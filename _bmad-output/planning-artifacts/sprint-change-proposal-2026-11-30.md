@@ -9,13 +9,14 @@
 
 ## 1. Issue Summary
 
-**Problem statement.** Today hullcracker.io is the game wearing a home screen: the home page boots the whole game (Pixi, the Colyseus SDK, audio, the full sim) and draws a live slice of a match behind its buttons. Every lobby step — ship select, settings, the queue, private lobbies — is an overlay on that game page. Two static pages (How to Play, Privacy) stand apart. Eric: the site should instead be a clean, CIC-themed **website** with its own navigation and footer (the colonist.io model) — home, a lobby/play page with the queue built in, How to Play, a leaderboard, About, Contact, Terms, Patch notes, Privacy — that loads the game canvas only when a match has been filled, and that will pass AdSense publisher review.
+**Problem statement.** Today hullcracker.io is the game wearing a home screen: the home page boots the whole game (Pixi, the Colyseus SDK, audio, the full sim) and draws a live slice of a match behind its buttons. Every lobby step — ship select, settings, the queue, private lobbies — is an overlay on that game page. Two static pages (How to Play, Privacy) stand apart. Eric: the site should instead be a clean, CIC-themed **website** with its own navigation and footer (the colonist.io model) — home, a lobby/play page with the queue built in, How to Play, News and Updates, a leaderboard, About, Contact, Terms, Privacy — that loads the game canvas only when a match has been filled, and that will pass AdSense publisher review.
 
 **Rulings (Eric, AskUserQuestion, 2026-11-30):**
 - (a) **Leaderboard: scaffold now, filled by accounts.** Verbatim: *"We will have scaffolding for it and a plan ready to go. I don't forsee the callsign thing being an issue, as your display callsign can be changed at any time by any player - logged in or not. Certain features (like unlocking extra stuff, participating in the leaderboards, etc) would be reserved for actual accounts."* This epic designs and builds the leaderboard page with no data; Epic 14 fills it. A display callsign stays freely changeable by anyone; leaderboard participation and unlocks are account-only.
 - (b) **Background: a still image.** Verbatim: *"Still image of the water and islands. No need for ships, radar, animation or anything."* Site pages never load Pixi.
 - (c) **Pages added:** About + Contact, Terms of Service, Patch notes (picked from: About + Contact, Terms, Patch notes, FAQ — FAQ not picked). With Home, Play (lobby/queue), How to Play, Privacy and the Leaderboard scaffold, that is the site.
 - (d) Batch review.
+- (e) **No Patch notes page — News instead.** Eric, at the review of this draft, verbatim: *"Skip the patch notes page. There will be a Latest News section on the home page, we can add a News and Updates section, use it like... for events and patch notes and shit."* One set of news posts (events, patch notes, anything else): the home's **Latest News** section shows the newest; a **News and Updates** page lists them all. Supersedes (c)'s Patch notes pick.
 
 **Supersedes** epic-13 amendment 1(b) "home look unchanged" (already loosened by amendment 4 to "UI layout only") and amendment 1(d) "no About / Contact page up front"; the 2026-11-24 memory "never propose a visible home change".
 
@@ -33,7 +34,6 @@
 | Return to port ends in `location.reload()`; the interstitial fires at return to port | `app/returnToPort.ts`, `main.ts` |
 | AdSense loader + consent defaults injected on `/` only; How to Play / Privacy load no ads, no analytics | `ads/adsHead.ts` |
 | No persistent store (`NullWriter`); `/liveness` has live counts only | `server/src/game/accountWriter.ts`, `liveness.ts` |
-| `CHANGELOG.md` last entry **0.19.20 (2026-11-12)**; `VERSION` is **0.20.16** — 16 releases unrecorded | `CHANGELOG.md`, `VERSION` |
 
 ## 2. Impact Analysis
 
@@ -52,7 +52,7 @@
 | 3.1 GDD / PRD | [!] | E13 + E14 rows (§4.4) |
 | 3.2 Architecture | [!] | Short addendum: the site / game split (§4.5) |
 | 3.3 UX | [!] | DESIGN.md / EXPERIENCE.md rewritten by Story 13.2's sitting, not by this proposal (§4.6) |
-| 3.4 Other | [!] | `CHANGELOG.md` backfill; `render.yaml` none; trackers (§4.7–4.9) |
+| 3.4 Other | [!] | `render.yaml` none; trackers (§4.7–4.9) |
 | 4.1 Direct adjustment | Viable | Re-cut inside Epic 13 — chosen |
 | 4.2 Rollback | Not viable | 13.1 is the foundation, nothing to undo |
 | 4.3 MVP review | Not needed | Scope grows, goal unchanged (approved publisher site + live game) |
@@ -76,7 +76,7 @@
 | — | **13.3 The Site Shell** | new — shared page frame, nav, footer, still background; How to Play + Privacy onto it |
 | — | **13.4 The Play Page** | new — home becomes a site page; lobby/queue page; the game loaded only on the seat |
 | — | **13.5 The Settings Page** | new — settings as a site page; the in-match ESC overlay is the same component |
-| — | **13.6 The Content Pages** | new — About, Contact, Terms, Patch notes, Leaderboard scaffold |
+| — | **13.6 The Content Pages** | new — News and Updates (+ the home's Latest News), About, Contact, Terms, Leaderboard scaffold |
 | 13.4 Publisher Approval | **13.7 Publisher Approval** | renumbered; "About/Contact only if named" dropped (built in 13.6); given the whole site on production |
 | — | **14.13 The Leaderboard** | new — accounts-only participation, data from the match tables |
 
@@ -110,7 +110,7 @@ OLD header: `### Epic 13: The Front Door *(…)*`
 NEW header: `### Epic 13: The Website *(renamed 2026-11-30 from The Front Door — `sprint-change-proposal-2026-11-30.md`; …existing history kept…)*`
 
 OLD body (from "*(Re-cut 2026-11-24 …)*" to the end of Standing constraints) → NEW:
-> H5 Games Ads is approved; the AdSense site review says Google cannot crawl the site and finds no content (…unchanged…). *(Re-cut 2026-11-30 — `sprint-change-proposal-2026-11-30.md`; Eric: "A nice, clean, CIC-themed website, queue integrated, serves the game when a match has been filled.")* Every page carries its real text in the HTML at build time (13.1, shipped). The site becomes a website around the game on the colonist.io model: one page frame with navigation and footer over a still image of water and islands; Home, Play (ship select, modes and the queue built in), How to Play, Leaderboard (scaffold, filled by Epic 14), About, Contact, Terms, Patch notes, Privacy and Settings; the game canvas loads only when a match has been filled; and the site is carried through publisher approval to the first live interstitial on production.
+> H5 Games Ads is approved; the AdSense site review says Google cannot crawl the site and finds no content (…unchanged…). *(Re-cut 2026-11-30 — `sprint-change-proposal-2026-11-30.md`; Eric: "A nice, clean, CIC-themed website, queue integrated, serves the game when a match has been filled.")* Every page carries its real text in the HTML at build time (13.1, shipped). The site becomes a website around the game on the colonist.io model: one page frame with navigation and footer over a still image of water and islands; Home (with a Latest News section), Play (ship select, modes and the queue built in), How to Play, News and Updates (events and patch notes), Leaderboard (scaffold, filled by Epic 14), About, Contact, Terms, Privacy and Settings; the game canvas loads only when a match has been filled; and the site is carried through publisher approval to the first live interstitial on production.
 > **Standing constraints:** DESIGN.md is the design source of truth and the site's look is Eric's pick at 13.2 (agent-rendered candidates); site pages never load Pixi or the game; one version of every page (served HTML is the page, JS only adds); desktop sizes only; no `position:absolute` layout; NFR2's load budget untouched or improved; staging's noindex / gate untouched; no visible copy without Eric's words; `PROTOCOL_VERSION` unchanged.
 
 ### 4.2 `epics.md` — Epic 13 body
@@ -130,12 +130,14 @@ Standing-constraints sentence: as §4.1.
 > I want to see the whole site — every page, the navigation, the footer and the background — before anything is built,
 > So that the website is designed once, by my pick, and every build story follows it.
 >
-> **Eric (2026-11-30):** *"A nice, clean, CIC-themed website, queue integrated, serves the game when a match has been filled … So we need a thorough design pass."* **Ruled:** the background is *"Still image of the water and islands. No need for ships, radar, animation or anything."*; pages are Home, Play, How to Play, Leaderboard (scaffold), About, Contact, Terms, Patch notes, Privacy, Settings (epic-13 amendment 9).
+> **Eric (2026-11-30):** *"A nice, clean, CIC-themed website, queue integrated, serves the game when a match has been filled … So we need a thorough design pass."* **Ruled:** the background is *"Still image of the water and islands. No need for ships, radar, animation or anything."*; pages are Home (with Latest News), Play, How to Play, News and Updates, Leaderboard (scaffold), About, Contact, Terms, Privacy, Settings (epic-13 amendment 9). *"Skip the patch notes page. There will be a Latest News section on the home page, we can add a News and Updates section, use it like... for events and patch notes and shit."*
 >
 > **Given** DESIGN.md / EXPERIENCE.md, today's home (`ui/home.ts`, `homeBars.ts`, amendments 4 and 7), ship select (`ui/classSelect.ts`), settings (`ui/settings.ts`), the queue and lobby modals, and colonist.io as Eric's named reference
-> **When** the design sitting runs
-> **Then** the agent proposes the site map (pages, URLs, header navigation, footer) and renders 2–3 candidate directions for the page frame (header, footer, background still from `generateMap` + the island painter) on one artifact page from DESIGN.md's real tokens; Eric picks or adjusts
-> **And** on the picked frame the agent renders every page: Home, Play (callsign, ship select with the real hull art and index data, SPECIAL, horn, the mode buttons, CREATE | JOIN, the queue and private-lobby states inline or modal as Eric picks, the moment the game loads), How to Play, Leaderboard (the empty scaffold), About, Contact, Terms, Patch notes, Privacy, Settings (the real list of rows); Eric picks or adjusts each
+> **When** the design phase runs — **research, then discussion, then candidates** (Eric 2026-11-30: *"This needs design consideration, research, and discussion."*)
+> **Then** RESEARCH first: how single-game browser sites are built and what they carry (colonist.io as Eric's reference, plus comparable io / browser games: home, lobby / play page, news and events, leaderboard, footer and legal pages, where ads sit), what AdSense publisher review actually looks for on a game site, and the ways a small site can author and publish news (in-repo files, a headless CMS, an admin page) with their costs; findings go on one artifact page in plain words
+> **And** DISCUSSION with Eric over the findings before anything is drawn: the site map, what the home is for, the Play page's shape, how News works, the open items below; every answer recorded in epic-13 amendments as it is given
+> **And** then the agent proposes the site map (pages, URLs, header navigation, footer) and renders 2–3 candidate directions for the page frame (header, footer, background still from `generateMap` + the island painter) on one artifact page from DESIGN.md's real tokens; Eric picks or adjusts
+> **And** on the picked frame the agent renders every page: Home (incl. the Latest News section), Play (callsign, ship select with the real hull art and index data, SPECIAL, horn, the mode buttons, CREATE | JOIN, the queue and private-lobby states inline or modal as Eric picks, the moment the game loads), How to Play, News and Updates (the post list and a single post), Leaderboard (the empty scaffold), About, Contact, Terms, Privacy, Settings (the real list of rows); Eric picks or adjusts each
 > **And** what each screen offers (ship select's hulls / SPECIAL / horn / keys; every setting's stored key and behavior) stays unless Eric rules a change at the sitting; every visible word not already shipped is Eric's (`[unruled]` until he gives it)
 > **And** the sitting rules, and records: where return to port lands (Home or Play); whether display ad units appear on site pages and where; what the leaderboard scaffold shows with no data; the Contact method; the order of the header links
 > **And** the picks are recorded in DESIGN.md (a dated v5 update: the site frame, page template, background) and EXPERIENCE.md (Information Architecture: the site map and Journey A's first visit) — the home's "DOM over live ambient CIC canvas" row superseded
@@ -188,17 +190,17 @@ Standing-constraints sentence: as §4.1.
 **Story 13.6: The Content Pages** *(new)*
 
 > As a visitor (and as Google's reviewer),
-> I want to read what Hullcracker is, how to reach it, the terms of use, what changed in each release, and where the leaderboard will be,
+> I want to read the latest news, what Hullcracker is, how to reach it, the terms of use, and where the leaderboard will be,
 > So that the site has real content and reads as a real publisher.
 >
-> **Eric (2026-11-30):** picked About + Contact, Terms of Service, Patch notes; leaderboard *"We will have scaffolding for it and a plan ready to go."*
+> **Eric (2026-11-30):** picked About + Contact and Terms of Service; *"Skip the patch notes page. There will be a Latest News section on the home page, we can add a News and Updates section, use it like... for events and patch notes and shit."*; leaderboard *"We will have scaffolding for it and a plan ready to go."*
 >
 > **Given** 13.3's shell and 13.2's page designs
 > **When** the content pages land
-> **Then** About, Contact, Terms and Patch notes are served pages in the shell, in `SITE_PAGES` (sitemap, canonical, Open Graph, page title), every word Eric's — the agent may draft for his redline, nothing ships unruled; About and Terms keep the Privacy page's operator-anonymity voice (third-person Hullcracker.io, no operator name — epic-7 amendment 19) unless Eric rules otherwise for Terms
-> **And** Patch notes is built from `CHANGELOG.md` at build time (one source, never a second copy); `CHANGELOG.md` is backfilled from 0.19.21 through the current version in the existing player-facing voice, Eric's redline
+> **Then** News and Updates, About, Contact and Terms are served pages in the shell, in `SITE_PAGES` (sitemap, canonical, Open Graph, page title), every word Eric's — the agent may draft for his redline, nothing ships unruled; About and Terms keep the Privacy page's operator-anonymity voice (third-person Hullcracker.io, no operator name — epic-7 amendment 19) unless Eric rules otherwise for Terms
+> **And** News and Updates (events, patch notes) and the home's Latest News are built as 13.2 decided them — how a post is written, stored and published, what a post looks like, and how the home shows the newest are settled in 13.2's research and discussion, not here; the first posts are Eric's words
 > **And** the Leaderboard page is the scaffold 13.2 designed — its route, frame and empty state — with no data source; Story 14.13 fills it
-> **And** structural tests only (every page in `SITE_PAGES`; Patch notes' sections come from the changelog's headings); no copy pins; `PROTOCOL_VERSION` unchanged.
+> **And** structural tests only (every page in `SITE_PAGES`; the home's Latest News and the News page read one source); no copy pins; `PROTOCOL_VERSION` unchanged.
 
 **Story 13.7: Publisher Approval** *(was 13.4 until 2026-11-30)* — text unchanged except:
 - "**Given** 13.1 on production" → "**Given** the website (13.1–13.6) on production"
@@ -227,7 +229,7 @@ Epic 14 intro: "Eleven stories" → "Twelve stories (14.13 added 2026-11-30, bui
 
 ### 4.4 GDD `gdd.md` — E13 and E14 rows (line ~546)
 
-E13: name → **The Website** *(was The Front Door until 2026-11-30)*; goal cell → "H5 Games Ads approved; every page's text in the HTML at build time (shipped 13.1); a CIC-themed website around the game (colonist.io model): one frame with nav and footer over a still ocean; Home, Play (queue integrated), How to Play, Leaderboard scaffold, About, Contact, Terms, Patch notes, Privacy, Settings; the canvas loads only when a match is filled; publisher approval and the first live interstitial *(re-cut 2026-11-30 — `sprint-change-proposal-2026-11-30.md`)*"; outcome → "The site is a website; the game loads when you play; the ads can run".
+E13: name → **The Website** *(was The Front Door until 2026-11-30)*; goal cell → "H5 Games Ads approved; every page's text in the HTML at build time (shipped 13.1); a CIC-themed website around the game (colonist.io model): one frame with nav and footer over a still ocean; Home (Latest News), Play (queue integrated), How to Play, News and Updates, Leaderboard scaffold, About, Contact, Terms, Privacy, Settings; the canvas loads only when a match is filled; publisher approval and the first live interstitial *(re-cut 2026-11-30 — `sprint-change-proposal-2026-11-30.md`)*"; outcome → "The site is a website; the game loads when you play; the ads can run".
 E14: goal cell gains "; the leaderboard (accounts only) fills the Epic 13 scaffold (14.13, 2026-11-30)".
 
 ### 4.5 `game-architecture.md` — addendum
@@ -253,7 +255,7 @@ epic-13: in-progress  # 2026-11-30 correct-course (sprint-change-proposal-2026-1
 13-3-the-site-shell: backlog  # one frame, nav, footer, still background; How to Play + Privacy onto it
 13-4-the-play-page: backlog  # home becomes a site page; queue integrated; game imported on the seat
 13-5-the-settings-page: backlog  # one settings component, site page + in-match overlay
-13-6-the-content-pages: backlog  # About, Contact, Terms, Patch notes (CHANGELOG backfill), Leaderboard scaffold
+13-6-the-content-pages: backlog  # News and Updates + home Latest News, About, Contact, Terms, Leaderboard scaffold
 13-4-publisher-approval: cancelled  # 2026-11-30 renumbered -> 13-7-publisher-approval
 13-7-publisher-approval: backlog  # was 13-4; given the website on production
 14-13-the-leaderboard: backlog  # 2026-11-30; accounts only; built after 14-7
@@ -273,8 +275,8 @@ epic-13: in-progress  # 2026-11-30 correct-course (sprint-change-proposal-2026-1
 | Developer agent (now) | Apply §4.1–4.9 on branch `worktree-correct-course-website`; one PR to `development` |
 | `gds-create-story 13-2` then the design sitting | Site map + rendered candidates; Eric picks; DESIGN.md / EXPERIENCE.md v5 |
 | `gds-dev-story` 13-3 → 13-6 | Build in order; 13.4 carries the smokes and `playCheck.mjs` |
-| Eric | Every pick at 13.2; every visible word (About, Contact, Terms, Patch-notes backfill, empty states); the AdSense resubmit at 13.7 |
+| Eric | Every pick at 13.2; every visible word (About, Contact, Terms, the first news posts, empty states); the AdSense resubmit at 13.7 |
 
-**Open items carried to 13.2 (Eric's, not blocking this proposal):** where return to port lands; ad units on site pages; the leaderboard scaffold's empty state (an empty page is thin content to a reviewer — Eric may prefer to hold its nav link until 14.13); the Contact method (the Privacy page already carries a contact address); whether Terms keeps the no-operator-name voice.
+**Open items carried to 13.2 (Eric's, not blocking this proposal):** where return to port lands; ad units on site pages; the leaderboard scaffold's empty state (an empty page is thin content to a reviewer — Eric may prefer to hold its nav link until 14.13); how many posts Latest News shows; the Contact method (the Privacy page already carries a contact address); whether Terms keeps the no-operator-name voice.
 
 **Success criteria:** epics.md, the GDD rows, the architecture addendum, both trackers and amendment 9 all name the same seven Epic 13 stories in the same order plus 14.13; nothing still asks for a ship-select or settings overlay redesign on the old home; nothing still says the home's look is unchanged or that About/Contact wait on Google.
