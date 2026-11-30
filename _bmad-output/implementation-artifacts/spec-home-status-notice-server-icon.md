@@ -2,7 +2,7 @@
 title: 'Home: fading notice under CREATE/JOIN; server icon with status tooltip'
 type: 'feature'
 created: '2026-11-27'
-status: 'in-progress'
+status: 'done'
 baseline_revision: '4751cc2fe4fa987cabb6479e3493c6c1045bfebe'
 review_loop_iteration: 0
 context:
@@ -89,6 +89,20 @@ warnings: []
 
 ## Review Triage Log
 
+### 2026-11-27 — Review pass
+- intent_gap: 0
+- bad_spec: 0
+- patch: 6 (medium 3, low 3)
+- defer: 0
+- reject: 4 (fades are Eric's rule as given: CONNECTING… and remedy-bearing errors fade; resume failure in a background tab; notice width literal)
+- addressed_findings:
+  - `[medium]` `[patch]` late boot probe could paint OFFLINE over a proven live socket (Fable ×2 + Codex) — `serverProven` guard in main.ts
+  - `[medium]` `[patch]` busy press after clearStatus painted CONNECTING… under the queue modal — busy press re-shows only a real lastStatus; NOTE_CONNECTING fallback removed
+  - `[medium]` `[patch]` a new attempt could re-show a prior attempt's failure — setBusy false→true resets lastStatus
+  - `[low]` `[patch]` failed connect left the icon ONLINE — `reportConnectFailure` re-probes
+  - `[low]` `[patch]` show() after dispose() armed timers on a detached node — dead flag
+  - `[low]` `[patch]` tooltip closed on mouseleave while focused; icon lacked role — hover/focus tracked separately, role="img"
+
 ## Verification
 
 **Commands:**
@@ -99,3 +113,7 @@ warnings: []
 
 **Manual checks:**
 - Own dev server in the worktree (scratch ports, killed after). Playwright screenshots at 1366x768, 1920x1080 and about 1366x480, muted, bounded. Capture the icon, the tooltip open, a notice mid-hold, and blank after fade.
+
+## Auto Run Result
+
+Status: done. Home status messages now fade in a fixed slot under CREATE | JOIN (4 s + 1 s fade); the top-left is a probe-tinted Font Awesome server icon whose hover/focus tooltip lists each service (GAME SERVER ONLINE / OFFLINE / CHECKING…). Queue modal unchanged. Reviewed by Fable (blind + edge-case) and Codex; six patches applied. Verified visually in Chromium at 1366x768, 1920x1080 and 1366x480 against an own Vite + server on scratch ports (notice shows and fades with no layout shift; tooltip ONLINE/OFFLINE). Out-of-spec but ordered by Eric in the same run: the suite-wide purge of tests that restate ruled numbers (epic-13 amendment 8), which also turned `development`'s red gate green. Residual risk: client UI tests were partly triaged by grep.
