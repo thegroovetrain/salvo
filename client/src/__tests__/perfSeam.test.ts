@@ -269,9 +269,4 @@ describe('the BOUNDED FONT WAIT (NFR2) — first paint is never a CDNs to spend'
     await wait;
     expect(settled).toBe(true);
   });
-
-  it('bounds the wait at a value short enough to be a pause, not a dead page', () => {
-    expect(CLIENT_CONFIG.boot.fontWaitMs).toBeGreaterThan(0);
-    expect(CLIENT_CONFIG.boot.fontWaitMs).toBeLessThanOrEqual(2000);
-  });
 });

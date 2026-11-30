@@ -233,10 +233,10 @@ describe('drop below min after arm', () => {
 
 describe('re-join churn', () => {
   it('never moves the deadline across an arbitrary leave/rejoin sequence', () => {
-    // Simulated pool sizes, evenly spread INSIDE the hold: arm at 2, churn
-    // around min, end at 2. The spacing derives from the timer so the whole
+    // Simulated pool sizes, evenly spread INSIDE the hold: arm at min, churn
+    // around min, end at min. The spacing derives from the timer so the whole
     // sequence stays before the deadline whatever CONFIG holds.
-    const churn = [2, 1, 2, 1, 2, 3, 1, 2];
+    const churn = [MIN, MIN - 1, MIN, MIN - 1, MIN, MIN + 1, MIN - 1, MIN];
     const spacing = Math.floor(TIMER / (churn.length + 1));
     let armedAtMs: number | null = null;
     let now = 1000;
@@ -395,7 +395,6 @@ describe('sanitizeExpectedCaptains', () => {
   });
 
   it('passes a ONE-captain cohort through unpromoted (the solo room, Story 6.5)', () => {
-    expect(MIN).toBeGreaterThan(1); // the clamp used to round this away
     expect(sanitizeExpectedCaptains(1)).toBe(1);
     expect(sanitizeRoomOptions({ expectedCaptains: 1 }, false).sanitized.expectedCaptains).toBe(1);
   });

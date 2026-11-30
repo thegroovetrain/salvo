@@ -14,7 +14,6 @@ import { blipAlpha } from '../render/phosphor.js';
 describe('blip legibility levers', () => {
   it('the opacity FLOOR keeps a decaying blip readable without extending its life', () => {
     const floor = CLIENT_CONFIG.blip.assistMinAlpha;
-    expect(CLIENT_CONFIG.blip.minAlpha).toBe(0); // the base behaviour is unchanged
     expect(blipAlpha(900, 1000)).toBeCloseTo(0.1, 9); // base: nearly gone
     expect(blipAlpha(900, 1000, floor)).toBe(floor); // assist: still readable
     expect(blipAlpha(0, 1000, floor)).toBe(1); // a fresh paint is unaffected

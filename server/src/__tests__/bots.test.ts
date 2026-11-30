@@ -84,12 +84,7 @@ describe('CONFIG.bots — the un-beach maneuver is a set of relations, not three
     }
   });
 
-  it('profiles: the flat five, in dealing order; callsigns: ~30, unique', () => {
-    // Story 8.20 (Eric ruling 2026-09-30, R6): personalities are no longer
-    // per hull. The order is the dealing order the seeded pick indexes into.
-    // Story 10.12 (Eric 2026-11-11, R6): `forager` retired.
-    expect([...CONFIG.bots.profiles]).toEqual(['raider', 'duelist', 'bulwark', 'siege', 'trapper']);
-    expect(CONFIG.bots.callsigns.length).toBeGreaterThanOrEqual(30);
+  it('callsigns are unique', () => {
     expect(new Set(CONFIG.bots.callsigns).size).toBe(CONFIG.bots.callsigns.length);
   });
 

@@ -299,7 +299,7 @@ describe('cardCounts / boonStackCount — the copy-count spine', () => {
   it('counts occurrences, caps at the line cap, drops junk, and keeps CATALOG order', () => {
     const counts = cardCounts(['reload', 'armor', 'reload', 'nope', 'constructor', 'armor', 'armor']);
     expect([...counts]).toEqual([['armor', 3], ['reload', 2]]); // catalog order: armor before reload
-    expect(cardCounts(new Array<string>(9).fill('reload')).get('reload')).toBe(5); // capped
+    expect(cardCounts(new Array<string>(CATALOG.reload.cap + 4).fill('reload')).get('reload')).toBe(CATALOG.reload.cap); // capped
     expect([...cardCounts([])]).toEqual([]);
   });
 

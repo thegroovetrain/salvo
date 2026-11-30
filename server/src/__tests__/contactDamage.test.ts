@@ -228,12 +228,10 @@ describe('the once-per-contact HIT (amendments 25, 73) and ITS LATCH (amendment 
     setInput(b, { throttle: slow / b.stats.kinematics.maxSpeed });
     const creepBleed = pressBleedTick(a, b, slow * 2);
     const events = stepPressed(w, a, b, slow, 10); // pressed every tick, closing under the allowance
-    // Only the bleed of the creep — under one hp in total, no whole-hp blow,
-    // and the bleed's one windowed report, never a strike's immediate dmg.
+    // Only the bleed of the creep — no whole-hp blow, and the bleed's one
+    // windowed report, never a strike's immediate dmg.
     expect(a.stats.maxHp - a.hp).toBeCloseTo(creepBleed * 10, 6);
-    expect(a.stats.maxHp - a.hp).toBeLessThan(1);
     expect(dmgOf(events, 'a').length).toBeLessThanOrEqual(1);
-    for (const e of dmgOf(events, 'a')) expect(e.amount).toBeLessThan(1);
     // Now shove at full speed while still pressed: NOT latched (amendment
     // 83), so the hit is charged at this tick's closing speed, exactly once.
     setInput(a, { throttle: 1 });

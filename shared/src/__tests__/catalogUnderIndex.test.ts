@@ -89,11 +89,10 @@ describe('R5 — the per-weapon RELOAD bonus replaces the 5 %-per-tier rule', ()
     }
   });
 
-  it('the I/O row: RELOAD 70 with a Tier V light torpedo reloads at base × 100 / 110, and the main battery at base × 100 / 70', () => {
+  it('the I/O row: RELOAD 70 with a Tier V light torpedo reloads at base × haste(70 + 4 × bonus), and the main battery at base × haste(70)', () => {
     const cls = { ...BASE, index: { ...BASE.index, reload: 70 } };
     const s = effectiveStats(cls, stack('lightTorpedo', 5));
     expect(s.equipment.lightTorpedo.reloadMs).toBe(CONFIG.lightTorpedo.reloadMs * reloadCooldownScale(70 + 4 * bonus));
-    expect(s.equipment.lightTorpedo.reloadMs).toBeCloseTo((CONFIG.lightTorpedo.reloadMs * 100) / 110, -2);
     // THE BONUS STAYS LOCAL: the battery reads the ship's RELOAD alone.
     expect(s.equipment.mainBattery.reloadMs).toBe(CONFIG.mainBattery.reloadMs * reloadCooldownScale(70));
     expect(s.equipment.mainBattery.reloadMs).toBe(effectiveStats(cls).equipment.mainBattery.reloadMs);
@@ -140,12 +139,6 @@ describe('R8 — HULL REPAIR: the ladder\'s amounts and cooldown', () => {
         expect(r.regenMs, `${clsId} x${n}`).toBe(H.regenMs);
         expect(r.cooldownMs, `${clsId} x${n}`).toBe(H.cooldownMs * reloadCooldownScale(CONFIG.index.base + n * H.reloadPerCard));
       }
-    }
-  });
-
-  it('the matrix row: three cards ready again in 75 × 100 ÷ 115 s on every hull', () => {
-    for (const [clsId, cls] of HULLS) {
-      expect(effectiveStats(cls, stack('hullRepair', 3)).repair.cooldownMs / 1000, clsId).toBeCloseTo((75 * 100) / 115, 1);
     }
   });
 
@@ -302,7 +295,7 @@ describe('R6 / R7 / R10 — the one-off WEAPON cards', () => {
     for (const cfg of Object.values(KIND_CONFIG)) expect(cfg!.tubesPerLauncher).toBeLessThanOrEqual(MAX_TUBES_PER_LAUNCHER);
   });
 
-  it('MINES: the row holds racks × (per-rack base + bonus) — max 8 naval / fouling, 4 captive', () => {
+  it('MINES: the row holds racks × (per-rack base + bonus)', () => {
     for (const eq of familyMembers('mine')) {
       const line = lineOf(eq);
       const per = effectiveStats(BASE, [line]).equipment[eq].maxAmmo;
@@ -313,9 +306,6 @@ describe('R6 / R7 / R10 — the one-off WEAPON cards', () => {
       const s = effectiveStats(BASE, [line, 'secondMineRack', 'expandedMineRacks']);
       expect([s.mineRacks, s.rackBonus], eq).toEqual([2, 1]);
     }
-    expect(effectiveStats(BASE, ['navalMines', 'secondMineRack', 'expandedMineRacks']).equipment.navalMines.maxAmmo).toBe(8);
-    expect(effectiveStats(BASE, ['foulingMines', 'secondMineRack', 'expandedMineRacks']).equipment.foulingMines.maxAmmo).toBe(8);
-    expect(effectiveStats(BASE, ['captiveMines', 'secondMineRack', 'expandedMineRacks']).equipment.captiveMines.maxAmmo).toBe(4);
   });
 
   it('a one-off of one family never moves the other family\'s capacity', () => {

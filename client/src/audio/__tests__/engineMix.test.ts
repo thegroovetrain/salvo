@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CONFIG } from '@salvo/shared';
 import type { CueId } from '../synth/cues.js';
-import type { StoppableBlast } from '../klaxon.js';
+import { KLAXON_BLASTS, type StoppableBlast } from '../klaxon.js';
 import { CLIENT_CONFIG } from '../../config.js';
 import { CLOSE_ALONGSIDE_CUTOFF } from '../engine.js';
 import {
@@ -307,7 +307,7 @@ describe('EngineMix — the klaxon (Story 10.13)', () => {
     expect(klaxons).toHaveLength(1);
     expect((klaxons[0][1] as { maxS: number }).maxS).toBeCloseTo(sinkingLeftS(0.5) as number, 9);
     r.mix.klaxonEdge('critical');
-    expect(r.audio.playCue.mock.calls.filter(([id]) => id === 'klaxon')).toHaveLength(4);
+    expect(r.audio.playCue.mock.calls.filter(([id]) => id === 'klaxon')).toHaveLength(1 + KLAXON_BLASTS.critical);
   });
 
   it('seconds left in the window from its progress; null when not sinking', () => {

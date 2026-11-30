@@ -1240,7 +1240,7 @@ describe('homeViewers — record then count', () => {
     expect(PRESENCE_TTL_MS).toBeGreaterThan(20_000);
     // ...and a closed tab is gone on its own shortly after, with nothing to
     // unsubscribe. Half a minute, not a session.
-    expect(await homeViewers(null, NOW + 31_000, p)).toBe(0);
+    expect(await homeViewers(null, NOW + PRESENCE_TTL_MS, p)).toBe(0);
     expect(PRESENCE_TTL_MS).toBeLessThanOrEqual(60_000);
   });
 

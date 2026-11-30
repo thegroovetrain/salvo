@@ -259,10 +259,9 @@ describe('spectator frames — dead observer in the active phase', () => {
     // standard captain level — both banked points ride a's own frame.
     w.sinkShip('b', 'a');
     w.step();
-    expect(buildFrame(w, 'a', 'active').events.filter((e) => e.k === 'pt')).toEqual([
-      { k: 'pt', id: 'a' },
-      { k: 'pt', id: 'a' },
-    ]);
+    expect(buildFrame(w, 'a', 'active').events.filter((e) => e.k === 'pt')).toEqual(
+      Array.from({ length: CONFIG.xp.killLevels + CONFIG.bounty.killLevels }, () => ({ k: 'pt', id: 'a' })),
+    );
   });
 
   it('adopts in-flight ballistics exactly once, with CURRENT params', () => {

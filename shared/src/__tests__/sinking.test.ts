@@ -55,18 +55,18 @@ describe('sinkingRemaining — the window fraction', () => {
 describe('applySinkingDecel — the linear cap (the applyGroundingDamp precedent)', () => {
   it('caps an over-cap speed and leaves an under-cap speed untouched', () => {
     const since = 0;
-    const half = WINDOW / 2; // cap = maxSpeed / 2 = 22.5
+    const half = WINDOW / 2; // cap = maxSpeed / 2
     const fast = ship(TB.maxSpeed);
     applySinkingDecel(fast, TB.maxSpeed, since, half);
     expect(fast.speed).toBeCloseTo(TB.maxSpeed / 2, 12);
-    const slow = ship(10); // below the 22.5 cap — a slow hull is NOT dragged down early
+    const slow = ship(TB.maxSpeed / 4); // below the half cap — a slow hull is NOT dragged down early
     applySinkingDecel(slow, TB.maxSpeed, since, half);
-    expect(slow.speed).toBe(10);
+    expect(slow.speed).toBe(TB.maxSpeed / 4);
   });
 
   it('preserves sign — a hull making sternway decays to a stop the same way', () => {
-    const astern = ship(-TB.reverseSpeed);
-    // Late in the window the cap (45 × 0.1 = 4.5) undercuts full astern (15).
+    const astern = ship(-TB.maxSpeed / 2);
+    // Late in the window the cap (maxSpeed × 0.1) undercuts half astern.
     applySinkingDecel(astern, TB.maxSpeed, 0, WINDOW * 0.9);
     expect(astern.speed).toBeCloseTo(-TB.maxSpeed * 0.1, 12);
   });

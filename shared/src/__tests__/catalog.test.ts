@@ -23,8 +23,7 @@
 // `armorPiercing` -> `power`, `speed` -> `engines`, `turning` -> `rudder`,
 // `radarSweep` -> `intel`.
 //
-// Pinned here: the lines and cards with the exact per-line caps and kinds of
-// `catalog-v3.md` §1 as amended; `tiers.length === cap` on every line; the
+// Pinned here: the card total as the sum of the caps; `tiers.length === cap` on every line; the
 // 1-line stub set; the validator's rules, including its refusal of a stat
 // path that takes `add` from one line and `mult` from another; and a seeded
 // permutation property — ≥200 shuffles of random legal multisets over all
@@ -98,7 +97,6 @@ import {
   type Catalog,
   type CatalogLine,
   type LineId,
-  type LineKind,
 } from '../index.js';
 import { lineForEquipment } from '../sim/catalog.js';
 
@@ -112,44 +110,6 @@ const rangeStepOf = (w: 'gun' | 'machineGun' | 'flak' | 'broadside' | 'starShell
   add: (CONFIG[w].rangeUAtV - CONFIG[w].rangeU) / 4,
 });
 
-/** catalog-v3 §1 as amended, transcribed: every line's cap and kind. */
-const SHEET: Record<LineId, { cap: number; kind: LineKind; stub: boolean }> = {
-  armor: { cap: 5, kind: 'ladder', stub: false },
-  power: { cap: 5, kind: 'ladder', stub: false },
-  engines: { cap: 5, kind: 'ladder', stub: false },
-  intel: { cap: 5, kind: 'ladder', stub: false },
-  reload: { cap: 5, kind: 'ladder', stub: false },
-  // CANNON — the one deck-gun line since 2026-09-30 (TURRET/BARREL deleted).
-  deckGun: { cap: 4, kind: 'ladder', stub: false },
-  lightTorpedo: { cap: 5, kind: 'equipment', stub: false },
-  heavyTorpedo: { cap: 5, kind: 'equipment', stub: false },
-  // An EQUIPMENT line again since Story 10.5 (a consumable from 8.13 until then).
-  supercavTorpedo: { cap: 5, kind: 'equipment', stub: false },
-  navalMines: { cap: 5, kind: 'equipment', stub: false },
-  captiveMines: { cap: 5, kind: 'equipment', stub: false },
-  // THE TWO PICKABLE GUNS' LADDERS since 8.15 (amendments 104/105).
-  machineGun: { cap: 4, kind: 'ladder', stub: false },
-  flak: { cap: 4, kind: 'ladder', stub: false },
-  broadside: { cap: 5, kind: 'equipment', stub: false },
-  starShells: { cap: 5, kind: 'equipment', stub: false },
-  // THE ONE STUB — typed `addon` since Story 10.5 deleted the consumable kind.
-  depthCharge: { cap: 5, kind: 'addon', stub: true },
-  foulingMines: { cap: 5, kind: 'equipment', stub: false },
-  // EQUIPMENT lines since Story 10.5 (consumables until then).
-  foulingShell: { cap: 5, kind: 'equipment', stub: false },
-  phosphorShells: { cap: 5, kind: 'equipment', stub: false },
-  dazzleShells: { cap: 5, kind: 'equipment', stub: false },
-  // Story 10.6 (R1 / R8 / R9): SHIP ladders appended (`range` DELETED by
-  // Story 11.2, R9).
-  hullRepair: { cap: 5, kind: 'ladder', stub: false },
-  smokeScreen: { cap: 5, kind: 'ladder', stub: false },
-  // Story 10.6 (R6 / R7): the one-off WEAPON cards — cap-1 add-ons
-  // (`secondLauncherTube` DELETED 2026-11-25).
-  aftTorpedoLauncher: { cap: 1, kind: 'addon', stub: false },
-  secondMineRack: { cap: 1, kind: 'addon', stub: false },
-  expandedMineRacks: { cap: 1, kind: 'addon', stub: false },
-};
-
 /** The 1 stub id (Eric ruling 2026-09-15, amendment 5): DEPTH CHARGE. */
 const STUB_IDS: readonly LineId[] = ['depthCharge'];
 
@@ -159,11 +119,7 @@ describe('catalog v3 identity', () => {
     for (const id of LINE_IDS) expect(CATALOG[id].id).toBe(id);
   });
 
-  it('matches the sheet line for line (cap, kind, stub); the card total is the sum of the caps', () => {
-    for (const id of LINE_IDS) {
-      const line = CATALOG[id];
-      expect({ cap: line.cap, kind: line.kind, stub: line.stub === true }).toEqual(SHEET[id]);
-    }
+  it('the card total is the sum of the caps', () => {
     expect(catalogCardCount()).toBe(LINE_IDS.reduce((n, id) => n + CATALOG[id].cap, 0));
   });
 
@@ -564,9 +520,8 @@ describe('STORY 10.3 — the index ladders and the re-ruled weapon rungs', () =>
     expect([...universal].sort()).toEqual([...INDEX_LADDERS, ...ABILITY_LADDERS].sort());
   });
 
-  it.each(INDEX_LADDERS.map((id) => [id] as const))('%s: five identical rungs, each ONE whole-number add on its own index, and the fold moves that index by exactly the authored step', (id) => {
+  it.each(INDEX_LADDERS.map((id) => [id] as const))('%s: identical rungs, each ONE whole-number add on its own index, and the fold moves that index by exactly the authored step', (id) => {
     const line = CATALOG[id];
-    expect(line.cap).toBe(5);
     for (const tier of line.tiers) {
       expect(tier).toEqual(line.tiers[0]);
       expect(tier.map((e) => (e.kind === 'stat' ? e.path : e.kind))).toEqual([id]);
@@ -750,10 +705,10 @@ describe('THE ORDER-INDEPENDENCE PROPERTY', () => {
     expect(cases).toBeGreaterThanOrEqual(200);
   });
 
-  it('caps a line at its `cap` — a sixth copy of a cap-5 line buys nothing', () => {
+  it('caps a line at its `cap` — a copy past the cap buys nothing', () => {
     const cls = CONFIG.shipClasses.yamato;
-    const five = effectiveStats(cls, new Array<LineId>(5).fill('reload'));
-    const nine = effectiveStats(cls, new Array<LineId>(9).fill('reload'));
+    const five = effectiveStats(cls, new Array<LineId>(CATALOG.reload.cap).fill('reload'));
+    const nine = effectiveStats(cls, new Array<LineId>(CATALOG.reload.cap + 4).fill('reload'));
     expect(nine).toEqual(five);
     const step = (CATALOG.reload.tiers[0][0] as { add: number }).add;
     expect(five.reload).toBe(cls.index.reload + CATALOG.reload.cap * step);

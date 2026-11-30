@@ -58,8 +58,7 @@ function twinPeaks(): Island {
 }
 
 describe('the hypsometric ramp (CLIENT_CONFIG.colors.terrain)', () => {
-  it('has one row per band level, shore (0) through summit (MAX_BAND_LEVEL) — the four ratified levels', () => {
-    expect(RAMP.length).toBe(4);
+  it('has one row per band level, shore (0) through summit (MAX_BAND_LEVEL)', () => {
     expect(RAMP.length).toBe(MAX_BAND_LEVEL + 1);
   });
 

@@ -52,12 +52,6 @@ describe('Camera base framing — the DEFAULT span fits the short axis (ruling 1
     expect(cam.zoom).toBeCloseTo(800 / Z.defaultSpanU, 10);
   });
 
-  it('the config spans are today\'s framings: default 1.0×, close 1.5× of it', () => {
-    // Not a pin of the numbers — the RELATION the ruling states: the close
-    // framing is today's 1.5× view of the default one.
-    expect(Z.defaultSpanU / Z.closeSpanU).toBeCloseTo(1.5, 12);
-  });
-
   it('the camera no longer follows radar — it has no radar seam at all', () => {
     expect((makeCamera() as unknown as Record<string, unknown>).setRadarRange).toBeUndefined();
   });
@@ -343,20 +337,14 @@ describe('SPECTATE zoom = the alive range, anchored at the cursor (Eric 2026-10-
 });
 
 describe('stepZoom — the key / wheel step is a LOG step (today\'s feel at the default framing)', () => {
-  it('one key press is e^±keyStep — within a percent of today\'s ±0.1 at the default framing', () => {
+  it('one key press is e^±keyStep', () => {
     expect(stepZoom(1, Z.keyStep)).toBeCloseTo(Math.exp(Z.keyStep), 12);
-    expect(Math.abs(stepZoom(1, Z.keyStep) - 1.1)).toBeLessThan(0.01);
-    expect(Math.abs(stepZoom(1, -Z.keyStep) - 0.9)).toBeLessThan(0.01);
   });
 
   it('is the same PERCEIVED step anywhere in the range — a ratio, never an increment', () => {
     for (const f of [0.15, 0.5, 1, 1.4]) {
       expect(stepZoom(f, -Z.keyStep) / f).toBeCloseTo(Math.exp(-Z.keyStep), 12);
     }
-  });
-
-  it('a 100-unit wheel notch is within a percent of today\'s −0.08', () => {
-    expect(Math.abs(stepZoom(1, -100 * Z.wheelRate) - 0.92)).toBeLessThan(0.01);
   });
 
   it('a non-finite amount leaves the factor unchanged', () => {

@@ -31,7 +31,7 @@ import {
 } from '@salvo/shared';
 import { SLOT_KEY_GLYPHS } from '../render/equipmentInfo.js';
 import { equipmentGlyphSvg } from '../render/equipmentIcons.js';
-import { LADDER_LINE_PX, LOADOUT_PX, LOADOUT_TEXT_FLOOR_PX, ladderEntries, ladderValue, loadoutRowSquares } from '../ui/loadoutBlock.js';
+import { LADDER_LINE_PX, LOADOUT_PX, LOADOUT_SCALE, LOADOUT_TEXT_FLOOR_PX, ladderEntries, ladderValue, loadoutRowSquares } from '../ui/loadoutBlock.js';
 import { ABILITY_SQUARES, HOTBAR_SQUARE_COUNT } from '../render/hotbarSquares.js';
 import { monoTextWidth } from '../util/monoMeasure.js';
 import { LINEAGE_TIERS } from '../ui/tierRamp.js';
@@ -406,7 +406,6 @@ describe('showResults — the elimination modal', () => {
     );
     expect(name?.style.color).toBe(rgbOf(textSafe(hue)));
     expect(textSafe(hue)).not.toBe(hue);
-    expect(name?.style.fontWeight).toBe('600');
   });
 
   it('omits the identity line and the LOADOUT block when there is no own hull to describe', () => {
@@ -471,9 +470,9 @@ describe('showResults — the elimination modal', () => {
       expect(n * P.slot + (n - 1) * P.slotGap).toBeLessThanOrEqual(530);
     });
 
-    it('squares are the bar × .72 and every fitted square wears its glyph', () => {
+    it('squares are the bar × the block scale and every fitted square wears its glyph', () => {
       open(mockOwn());
-      expect(LOADOUT_PX.slot).toBe(Math.round(CLIENT_CONFIG.results.loadout.slot * 0.72));
+      expect(LOADOUT_PX.slot).toBe(Math.round(CLIENT_CONFIG.results.loadout.slot * LOADOUT_SCALE));
       expect(square(0).style.width).toBe(`${LOADOUT_PX.slot}px`);
       // Every fitted square takes its glyph from the ONE glyph source
       // (equipmentIcons.ts), never art drawn by this block.

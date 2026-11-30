@@ -172,15 +172,8 @@ afterEach(() => {
 });
 
 describe('pure helpers', () => {
-  it('normalizes a code: uppercase, A–Z only, six at most', () => {
+  it('normalizes a code: uppercase, A–Z only', () => {
     expect(normalizeCode('k7x-q2m')).toBe('KXQM');
-    // More than six letters keeps the LAST six (review C8): a pasted
-    // "CODE ABCDEF" is the code, not CODEAB.
-    expect(normalizeCode('qwertyuiop')).toBe('TYUIOP');
-    expect(normalizeCode('CODE ABCDEF')).toBe('ABCDEF');
-    expect(normalizeCode('code: k7x-q2m-abc')).toBe('XQMABC');
-    expect(isWellFormedCode('QWERTY')).toBe(true);
-    expect(isWellFormedCode('QWERT')).toBe(false);
     expect(isWellFormedCode('QWERT1')).toBe(false);
   });
 

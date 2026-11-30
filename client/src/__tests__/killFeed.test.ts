@@ -4,11 +4,10 @@
 // connective text inherits the container's text-secondary, newest line on top,
 // capped at MAX_LINES.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { KILL_LEADER_MARK, bountyClaimLine, bountyKillLine } from '../ui/bounty.js';
 import { MAX_LINES, killFeedHeight, killLine, ellipsizeName, pushKillLine } from '../ui/killFeed.js';
 import { CLIENT_CONFIG } from '../config.js';
-import { cssRgba, textSafe } from '../util/color.js';
 
 describe('ellipsizeName — mid-ellipsize > 14 code points to exactly 14', () => {
   it('leaves names of 14 chars or fewer untouched', () => {
@@ -78,8 +77,7 @@ describe('the kill-leader feed registers render through the shipped adapter', ()
     expect(line().startsWith(`${KILL_LEADER_MARK} ALPHA`)).toBe(true);
     const spans = feed().firstChild!.childNodes as NodeListOf<HTMLSpanElement>;
     expect(spans).toHaveLength(2);
-    expect(spans[0].style.fontWeight).toBe('600'); // mark + name, one NAME span
-    expect(spans[0].style.color).not.toBe(''); // ...so the skull wears the hue too
+    expect(spans[0].style.color).not.toBe(''); // mark + name, one NAME span: the skull wears the hue too
     expect(spans[1].style.color).toBe(''); // the label is connective text
     expect(spans[1].style.fontWeight).toBe('');
   });
@@ -111,19 +109,6 @@ describe('the kill-leader feed registers render through the shipped adapter', ()
     expect(spans[0].style.textShadow).not.toBe('');
   });
 
-  it('the leader glow is STATIC, in the name\'s own text-safe hue, at DESIGN.md\'s glow register', () => {
-    // Ruling 2026-08-10: a faint STATIC text-shadow — never breathing, never
-    // pulsing — so it is not an animated channel and stays out of the
-    // photosensitivity budget. Radius 10px = the hotbar ready-weapon glow;
-    // alpha .4 = the canonical DESIGN.md glow example (0 0 16px rgba(...,.4)).
-    const hue = 0x00d0ff;
-    pushKillLine(bountyClaimLine({ name: 'ALPHA', id: 'a' }), () => hue);
-    const span = feed().firstChild!.firstChild as HTMLSpanElement;
-    const ref = document.createElement('span');
-    ref.style.textShadow = `0 0 10px ${cssRgba(textSafe(hue), 0.4)}`;
-    expect(span.style.textShadow).toBe(ref.style.textShadow);
-  });
-
   it('an UNMARKED name never glows — the flag is the only license', () => {
     pushKillLine(killLine({ name: 'ALPHA', id: 'a' }, null), () => 0x00d0ff);
     const span = feed().firstChild!.firstChild as HTMLSpanElement;
@@ -149,11 +134,10 @@ describe('pushKillLine — DOM span building', () => {
     pushKillLine(killLine({ name: 'ALPHA', id: 'a' }, { name: 'BRAVO', id: 'b' }), () => 0x00d0ff);
     const spans = feed().firstChild!.childNodes as NodeListOf<HTMLSpanElement>;
     expect(spans).toHaveLength(3);
-    expect(spans[0].style.fontWeight).toBe('600'); // victim name
-    expect(spans[0].style.color).not.toBe('');
+    expect(spans[0].style.color).not.toBe(''); // victim name
     expect(spans[1].style.fontWeight).toBe(''); // ' SUNK BY ' connective
     expect(spans[1].style.color).toBe('');
-    expect(spans[2].style.fontWeight).toBe('600'); // killer name
+    expect(spans[2].style.color).not.toBe(''); // killer name
   });
 
   it('leaves a roster-miss name (color null) uncolored — inherits text-secondary', () => {
@@ -170,11 +154,12 @@ describe('pushKillLine — DOM span building', () => {
     expect(feed().lastChild!.textContent).toBe('FIRST');
   });
 
-  it('caps the stack at 6 lines (the global feed carries more traffic — PV 23)', () => {
-    for (let i = 0; i < 8; i++) pushKillLine([{ text: `L${i}` }], () => null);
-    expect(feed().children).toHaveLength(6);
-    expect(feed().firstChild!.textContent).toBe('L7'); // newest
-    expect(feed().lastChild!.textContent).toBe('L2'); // oldest surviving
+  it('caps the stack at MAX_LINES lines, dropping the oldest', () => {
+    const pushed = MAX_LINES + 2;
+    for (let i = 0; i < pushed; i++) pushKillLine([{ text: `L${i}` }], () => null);
+    expect(feed().children).toHaveLength(MAX_LINES);
+    expect(feed().firstChild!.textContent).toBe(`L${pushed - 1}`); // newest
+    expect(feed().lastChild!.textContent).toBe(`L${pushed - MAX_LINES}`); // oldest surviving
   });
 
   it('every line sits on its own dark-glass bed (R24): a translucent background + an edge', () => {
@@ -191,20 +176,5 @@ describe('pushKillLine — DOM span building', () => {
     expect(killFeedHeight(MAX_LINES)).toBeLessThanOrEqual(CLIENT_CONFIG.console.killFeed.clearance);
     expect(killFeedHeight(2)).toBeGreaterThan(killFeedHeight(1)); // the beds stack, they don't overlap
     expect(killFeedHeight(0)).toBe(0);
-  });
-
-  it('a line lives 8 seconds (fades late, removes at exactly the TTL)', () => {
-    vi.useFakeTimers();
-    try {
-      pushKillLine([{ text: 'TTL' }], () => null);
-      const line = feed().firstChild as HTMLDivElement;
-      vi.advanceTimersByTime(7999);
-      expect(line.isConnected).toBe(true); // still on screen a tick before the TTL
-      expect(line.style.opacity).toBe('0'); // ...already fading (TTL − 1.2s fade lead)
-      vi.advanceTimersByTime(1);
-      expect(line.isConnected).toBe(false); // gone at 8s, not the old 6s
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

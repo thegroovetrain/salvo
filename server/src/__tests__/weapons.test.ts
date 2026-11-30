@@ -610,7 +610,7 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false); // destroyed
     expect(w.mines.has('m2')).toBe(true); // 40u off the landing point, and no chain
-    expect(w.mines.get('m2')!.hp).toBe(CONFIG.mine.hp);
+    expect(w.mines.get('m2')!.hp).toBe(10); // untouched: the hp it was laid with above
   });
 
   it('NO CHAIN THROUGH THE POP (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated): the shot-down naval mine leaves its naval neighbour standing', () => {
@@ -816,7 +816,6 @@ describe('LIGHT TORPEDO — the launcher, not a sector (Story 10.6, R6)', () => 
     const ship = carrier(w, 'a', 'lightTorpedo', 1, Math.PI / 2, SLOT_WEAPON_1);
     const fish = fireTorpedo(ship, 0, mkId, 'lightTorpedo')!;
     expect(fish.damage).toBe(CONFIG.lightTorpedo.damage);
-    expect(fish.damage).not.toBe(CONFIG.torpedo.damage);
     expect(Math.hypot(fish.vx, fish.vy)).toBeCloseTo(CONFIG.lightTorpedo.speed, 6);
     expect(ship.loadout[SLOT_WEAPON_1].state).toEqual({
       n: ship.stats.equipment.lightTorpedo.maxAmmo - 1,

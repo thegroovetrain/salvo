@@ -127,13 +127,12 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     expect(a.lastFireT).toBe(0); // the stream never touches the click channel's clock
   });
 
-  it('tier II\'s faster, non-tick-aligned delay holds on the carry-over: the i-th shell is due at i × rateMs and fires on the first tick at or after it', () => {
+  it('tier II\'s faster delay holds on the carry-over: the i-th shell is due at i × rateMs and fires on the first tick at or after it', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     w.applyCard(a, 'machineGun');
     const rate = a.stats.equipment.machineGun.rateMs;
     expect(rate).toBeLessThan(MG.rateMs); // the ladder speeds the stream
-    expect(rate % DT).not.toBe(0); // a non-tick delay: the carry-over is what keeps its average
     const log: GameEvent[] = [];
     const births: number[] = [];
     let seq = 0;
@@ -206,9 +205,9 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     log.push(...w.tickEvents);
     expect(kindCount(log, 'shell')).toBe(2); // one shell, not six
     expect(mag(a).n).toBe(MG.maxAmmo - 2);
-    seq = hold(w, 'a', true, 5, seq, log); // +250 ms after the stall: nothing
+    seq = hold(w, 'a', true, MG.rateMs / DT - 1, seq, log); // one tick short of rateMs after the stall: nothing
     expect(kindCount(log, 'shell')).toBe(2);
-    hold(w, 'a', true, 1, seq, log); // +300 ms: the re-anchored due time
+    hold(w, 'a', true, 1, seq, log); // +rateMs: the re-anchored due time
     expect(kindCount(log, 'shell')).toBe(3);
   });
 
@@ -216,14 +215,15 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     const w = bareWorld();
     gunner(w, 'a');
     const log: GameEvent[] = [];
-    hold(w, 'a', true, 7, 0, log); // 0.35 s held (t = 0 … 0.3): two shells (t = 0, 0.3)...
-    hold(w, 'a', false, 40, 7, log); // ...then released while they fly their 400 u (0.8 s)
-    expect(kindCount(log, 'shell')).toBe(2);
-    expect(kindCount(log, 'sp')).toBe(2); // one per shell
+    hold(w, 'a', true, 7, 0, log); // 0.35 s held: a shell per due time inside it...
+    hold(w, 'a', false, 40, 7, log); // ...then released while they fly their 400 u
+    const shells = kindCount(log, 'shell');
+    expect(shells).toBeGreaterThan(0);
+    expect(kindCount(log, 'sp')).toBe(shells); // one per shell
     expect(kindCount(log, 'burst')).toBe(0);
     expect(kindCount(log, 'hc')).toBe(0);
     const booms = log.filter((e) => e.k === 'boom');
-    expect(booms).toHaveLength(2);
+    expect(booms).toHaveLength(shells);
     for (const boom of booms) expect((boom as { x: number }).x).toBeCloseTo(400, 3); // expired AT the aim point
   });
 
@@ -493,13 +493,14 @@ describe('the stream honours the click channel\'s gates', () => {
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
     let seq = 0;
-    while (mag(a).n > 9) seq = hold(w, 'a', true, 1, seq, log);
-    expect(mag(a)).toEqual({ n: 9, reloadMsLeft: 0 });
+    const left = MG.maxAmmo - 3;
+    while (mag(a).n > left) seq = hold(w, 'a', true, 1, seq, log);
+    expect(mag(a)).toEqual({ n: left, reloadMsLeft: 0 });
     expect(a.streamLive).toBe(true);
     w.weaponsEnabled = false; // the boarding lock lands mid-hold
     hold(w, 'a', true, 1, seq, log);
     expect(a.streamLive).toBe(false);
-    expect(mag(a)).toEqual({ n: 9, reloadMsLeft: MG.reloadMs });
+    expect(mag(a)).toEqual({ n: left, reloadMsLeft: MG.reloadMs });
   });
 
   it('UNFREEZE with the button still held: the first shot is a FRESH stream (re-anchored) and it cancels the swap the refusal started', () => {

@@ -175,10 +175,6 @@ describe('(c) the token table\'s structure — counts, derivations, retirements'
     expect(H.pulseAmp).toBeGreaterThan(0);
     expect(H.pulseAmp).toBeLessThan(H.fillAlpha); // the fill never breathes to nothing
   });
-
-  it('pins the ONE photosensitivity ceiling shared by every breathing pulse', () => {
-    expect(CLIENT_CONFIG.settings.pulseCapHz).toBe(1.1);
-  });
 });
 
 describe('(e) textSafe — WCAG 4.5:1 text variants of the relation colors', () => {

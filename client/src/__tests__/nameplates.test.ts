@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Graphics, type Container } from 'pixi.js';
 import { CONFIG, DEFAULT_CLASS_ID, SHIP_CLASS_IDS, type Contact, type HullId } from '@salvo/shared';
 import { textSafe } from '../util/color.js';
+import { NAME_MAX } from '../util/text.js';
 import { relationStroke, type Relation } from '../render/relationColor.js';
 import {
   plateText,
@@ -86,32 +87,34 @@ describe('plateText — uppercase + ellipsize (ellipsis BEFORE uppercase)', () =
     expect(plateText('Sea Wolf')).toBe('SEA WOLF');
   });
 
-  it('leaves a 14-code-point name untouched (then uppercased)', () => {
-    expect(plateText('exactly14chars')).toBe('EXACTLY14CHARS');
+  it('leaves a NAME_MAX-code-point name untouched (then uppercased)', () => {
+    const atCap = 'abcdefghijklmnopqrstuvwxyz'.repeat(4).slice(0, NAME_MAX);
+    expect(plateText(atCap)).toBe(atCap.toUpperCase());
   });
 
-  it('mid-ellipsizes an over-length name to 14 code points, THEN uppercases', () => {
-    // Ellipsize the RAW name first (7 head + … + 6 tail), so the feed and the
-    // plate agree on which characters survive; uppercase is display-only.
-    expect(plateText('abcdefghijklmnopqrstuvwxyz')).toBe('ABCDEFG…UVWXYZ');
-    expect([...plateText('abcdefghijklmnopqrstuvwxyz')]).toHaveLength(14);
+  it('mid-ellipsizes an over-length name to NAME_MAX code points, THEN uppercases', () => {
+    // Ellipsize the RAW name first, so the feed and the plate agree on which
+    // characters survive; uppercase is display-only.
+    const long = 'abcdefghijklmnopqrstuvwxyz'.repeat(4).slice(0, NAME_MAX + 5);
+    expect([...plateText(long)]).toHaveLength(NAME_MAX);
+    expect(plateText(long)).toContain('…');
   });
 
   it('slices on CODE POINTS — a long emoji name never yields a lone surrogate', () => {
-    const name = '🚢'.repeat(16); // 16 code points, 32 UTF-16 units
+    const name = '🚢'.repeat(NAME_MAX + 2); // two UTF-16 units per code point
     const out = plateText(name);
-    expect([...out]).toHaveLength(14); // 7 head + … + 6 tail, counted in code points
+    expect([...out]).toHaveLength(NAME_MAX); // counted in code points
     const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     expect(loneSurrogate.test(out)).toBe(false);
     expect(out).not.toContain('�');
   });
 
   it('re-ellipsizes when uppercase EXPANDS code points past the cap (ß→SS)', () => {
-    // A 14-cp name at the cap: ellipsize leaves it, but toUpperCase doubles each
-    // ß to SS (28 chars) — the result must be re-ellipsized back to ≤ 14 cps so
+    // A name at the cap: ellipsize leaves it, but toUpperCase doubles each
+    // ß to SS — the result must be re-ellipsized back to ≤ NAME_MAX cps so
     // the plate can never overrun (Pixi would otherwise render an over-length line).
-    const out = plateText('ß'.repeat(14));
-    expect([...out].length).toBeLessThanOrEqual(14);
+    const out = plateText('ß'.repeat(NAME_MAX));
+    expect([...out].length).toBeLessThanOrEqual(NAME_MAX);
     expect(out).toContain('…'); // proof the uppercased overflow was re-ellipsized
   });
 });

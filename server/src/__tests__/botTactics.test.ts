@@ -61,7 +61,7 @@ import { ABILITY_WANTS } from '../game/ai/abilities.js';
 import { EQUIPMENT } from '../game/equipment/index.js';
 import { profileOf } from '../game/ai/profiles.js';
 import { pullBand } from '../game/ai/utility.js';
-import { noteTorpedoes } from '../game/ai/torpedoThreat.js';
+import { HUNKER_TORPEDO_U, noteTorpedoes } from '../game/ai/torpedoThreat.js';
 import { gunBand, legacyBandMaxU } from '../game/ai/doctrine.js';
 import { barRangeU, shotHitChance } from '../game/ai/hitChance.js';
 import { batteryAim, clearsHitBar, heldScatter } from '../game/ai/battery.js';
@@ -406,7 +406,6 @@ describe('steering — the priority order is the policy', () => {
     // is exactly the state the old speed trip could not see.
     rec.landContact = true;
     rec.state.speed = rec.stats.kinematics.maxSpeed * CONFIG.ship.islandSpeedMult;
-    expect(rec.state.speed).toBeGreaterThan(3); // the retired STUCK_SPEED trip
     let armedAtMs: number | null = null;
     for (let i = 0; i < 200 && armedAtMs === null; i += 1) {
       COMBAT_BRAIN.decide(rec, mind, port);
@@ -2206,7 +2205,7 @@ describe('END TO END — a real World full of bots, stepped for half a match-min
     // ...and a hull aground is still MAKING WAY — the grounding damp is a cap
     // (islandSpeedMult x maxSpeed), never a stop, which is the whole reason a
     // speed trip could not see this state and this flag can.
-    expect(fastestAground).toBeGreaterThan(3);
+    expect(fastestAground).toBeGreaterThan(0);
 
     // Hard against the map edge, driving straight out: pinned, but NOT aground.
     const r = w.map.radius;
@@ -2525,7 +2524,7 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
   // enemy torpedo is inbound on a collision line within 150 u — NEVER as a
   // reaction to damage already taken (the amendment-109 "within one second of
   // taking damage" rule is gone).
-  describe('HUNKER — proactive: engaged, or a fish inbound within 150 u (amendment 115)', () => {
+  describe('HUNKER — proactive: engaged, or a fish inbound within HUNKER_TORPEDO_U (amendment 115)', () => {
     const BS_RADIUS = polygonMaxRadius(hullSilhouette('yamato'));
     const FISH_SPEED = 65;
 
@@ -2587,22 +2586,22 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
       expect(mind.posture).toBe('disengage');
     });
 
-    it('an enemy fish at 140 u on a collision line: pressed even while disengaging', () => {
+    it('an enemy fish just inside HUNKER_TORPEDO_U on a collision line: pressed even while disengaging', () => {
       const { bs, port, shift } = setup(8157, true);
       const mind = mkMind('bulwark');
-      viewOf(mind, port.now, [fish('t1', port.now, 140, 0, Math.PI)]);
+      viewOf(mind, port.now, [fish('t1', port.now, HUNKER_TORPEDO_U - 10, 0, Math.PI)]);
       expect(COMBAT_BRAIN.decide(bs, mind, port).act).toBe(abilityCode('shift'));
       expect(mind.posture).toBe('disengage');
     });
 
-    it('the same fish at 160 u, or inside 150 u on a line that MISSES the hull or recedes: not pressed', () => {
+    it('the same fish just outside HUNKER_TORPEDO_U, or inside it on a line that MISSES the hull or recedes: not pressed', () => {
       const { bs, port } = setup(8158, true);
       const far = mkMind('bulwark');
-      viewOf(far, port.now, [fish('t1', port.now, 160, 0, Math.PI)]);
+      viewOf(far, port.now, [fish('t1', port.now, HUNKER_TORPEDO_U + 10, 0, Math.PI)]);
       expect(COMBAT_BRAIN.decide(bs, far, port).act).not.toBe(abilityCode('shift'));
       // Offset abeam by more than the hull's bounding radius, running parallel.
       const off = BS_RADIUS + CONFIG.torpedo.hitRadius + 8;
-      expect(Math.hypot(120, off)).toBeLessThan(150);
+      expect(Math.hypot(120, off)).toBeLessThan(HUNKER_TORPEDO_U);
       const miss = mkMind('bulwark');
       viewOf(miss, port.now, [fish('t2', port.now, 120, off, Math.PI)]);
       expect(COMBAT_BRAIN.decide(bs, miss, port).act).not.toBe(abilityCode('shift'));
@@ -2612,16 +2611,16 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
       expect(COMBAT_BRAIN.decide(bs, gone, port).act).not.toBe(abilityCode('shift'));
     });
 
-    it('a fish revealed ONCE far out is dead-reckoned in: pressed once it closes inside 150 u; its boom clears it', () => {
+    it('a fish revealed ONCE far out is dead-reckoned in: pressed once it closes inside HUNKER_TORPEDO_U; its boom clears it', () => {
       const { bs, port, shift } = setup(8159, true);
       const mind = mkMind('bulwark');
-      // The reveal is once per visit: seen at 300 u, then the views go quiet.
-      viewOf(mind, port.now, [fish('t1', port.now, 300, 0, Math.PI)]);
+      // The reveal is once per visit: seen two seconds' run outside the line, then the views go quiet.
+      viewOf(mind, port.now, [fish('t1', port.now, HUNKER_TORPEDO_U + 2 * FISH_SPEED, 0, Math.PI)]);
       expect(COMBAT_BRAIN.decide(bs, mind, port).act).not.toBe(abilityCode('shift'));
-      port.now += 2000; // 300 − 130 = 170 u: still outside
+      port.now += 1000; // one second's run still outside
       viewOf(mind, port.now, []);
       expect(COMBAT_BRAIN.decide(bs, mind, port).act).not.toBe(abilityCode('shift'));
-      port.now += 500; // 137.5 u: inside
+      port.now += 1500; // half a second's run inside
       viewOf(mind, port.now, []);
       expect(COMBAT_BRAIN.decide(bs, mind, port).act).toBe(abilityCode('shift'));
       // It detonated (a boom keyed by its id): the threat is gone.
@@ -2661,7 +2660,7 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
       bs.loadout[shift].state = { n: 0, reloadMsLeft: 20000 };
       const mind = mkMind('bulwark');
       plot(mind, track(port.now, { x: inBandX(bs), y: 0, speed: 0 }));
-      viewOf(mind, port.now, [fish('t1', port.now, 140, 0, Math.PI)]);
+      viewOf(mind, port.now, [fish('t1', port.now, HUNKER_TORPEDO_U - 10, 0, Math.PI)]);
       expect(COMBAT_BRAIN.decide(bs, mind, port).act).not.toBe(abilityCode('shift'));
       expect(mind.posture).toBe('engage');
     });

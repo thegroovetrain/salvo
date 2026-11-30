@@ -914,10 +914,9 @@ describe('A WAKE IS A MATERIAL, NEVER A CATEGORY (Story 4.12, amendments 198 + 2
   it('and it reads CLOSE IN, which is the entire point — the intensity channel '
     + 'alone is a ~3% effect there', () => {
     // The gap being filled, stated as arithmetic: at the near range where Eric
-    // saw the uniform bar, the oldest bucket's INTENSITY is within a few percent
-    // of the freshest, and both clear the threshold on their worst draw. Nothing
-    // about brightness could have made the tail read.
-    expect(MODEL.wakeAgeFloor).toBeGreaterThan(0.9);
+    // saw the uniform bar, both the oldest bucket and the freshest clear the
+    // threshold on their worst draw. Nothing about brightness could have made
+    // the tail read.
     // Even the OLDEST bucket's unluckiest draw still clears the threshold at the
     // material's own grain, so age alone cannot extinguish a near cell.
     expect(best(MODEL.wake * MODEL.wakeAgeFloor, MODEL.wakeGrain))

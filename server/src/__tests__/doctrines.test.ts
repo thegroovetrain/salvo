@@ -526,18 +526,16 @@ describe('CAPTIVE MINES — the mine never detonates; its torpedo is the attack'
   // FAIL-FIRST REGRESSION (amendment 84d): the TRIP RING steps ×1.1 per rung
   // and is DERIVED from the tier inside the stat clamp — while the 32u burst
   // is fixed, so the line grows the reach of the trap and never the bang.
-  it('the trip ring at tier V is the CONFIG ring × 1.1⁴ and the burst is still the fixed CONFIG burst', () => {
+  it('the trip ring at tier V is the shared captiveTriggerRadius(5) and the burst is still the fixed CONFIG burst', () => {
     const w = bareWorld(46);
     const o = placeBare(w, 'o', 600, 600, 0, 'warspite');
     fitTier(w, o, 'captiveMines', 5);
     const row = o.stats.equipment.captiveMines;
     expect(row.tier).toBe(5);
     expect(row.triggerRadius).toBeCloseTo(captiveTriggerRadius(5), 9);
-    expect(row.triggerRadius).toBeCloseTo(CONFIG.captiveMines.triggerRadius * 1.1 ** 4, 6);
     expect(row.blastRadius).toBe(CONFIG.captiveMines.blastRadius);
-    // And it TRIPS out there: a hull 160u away is inside the tier-V ring (175.7)
-    // and outside the tier-I one (120).
-    place(w, 'b', 0, 160);
+    // And it TRIPS out there: a hull between the tier-I and the tier-V rings.
+    place(w, 'b', 0, (captiveTriggerRadius(1) + row.triggerRadius) / 2);
     lay(w, 'm1', 'o', 0, 0, 'captive');
     w.step();
     expect(w.mines.size).toBe(0);
@@ -1309,7 +1307,7 @@ describe('FLASH SHELLS (`dazzleShells`) — a special-shell slot weapon whose on
     const a = w.addShip('a', 'A', 'captain', 'yamato', undefined, undefined);
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     w.applyCard(a, 'dazzleShells');
-    expect(a.loadout[BELT]).toEqual({ equipmentId: 'dazzleShells', state: { n: 1, reloadMsLeft: 0 } });
+    expect(a.loadout[BELT]).toEqual({ equipmentId: 'dazzleShells', state: { n: a.stats.equipment.dazzleShells.maxAmmo, reloadMsLeft: 0 } });
     const A = place(w, 'A', 500, 0, Math.PI / 2);
     const B = place(w, 'B', 400, FL.radius + 10, 0);
     const watcher = place(w, 'watcher', 560, 60);
@@ -1330,9 +1328,9 @@ describe('FLASH SHELLS (`dazzleShells`) — a special-shell slot weapon whose on
     expect(w.litZones.size).toBe(0);
     expect(w.burnZones.size).toBe(0);
     expect(w.foulZones.size).toBe(0);
-    // ONE ROUND: the pool is spent and its reload runs; the card stays fitted.
+    // ONE ROUND: the pool is spent by one and its reload runs; the card stays fitted.
     expect(a.loadout[BELT].equipmentId).toBe('dazzleShells');
-    expect(a.loadout[BELT].state!.n).toBe(0);
+    expect(a.loadout[BELT].state!.n).toBe(a.stats.equipment.dazzleShells.maxAmmo - 1);
     expect(a.loadout[BELT].state!.reloadMsLeft).toBeGreaterThan(0);
     expect(a.cards).toContain('dazzleShells');
   });

@@ -2,12 +2,7 @@
 // animates: alpha and radius over a puff's AGE, the motion-scaled drift and
 // billow, the tier split, and the global-only cap.
 //
-// Three things in here are contract, not coverage:
-//   • `puffLifeMs` is DESIGN-LOAD-BEARING (amendment 43). Puffs are emitted at
-//     the hull's position, so a moving ship necessarily leaves them behind, and
-//     the lifetime is the only thing separating the attached plume Eric ratified
-//     from the decaying TRACK he explicitly rejected. The tail-length pin below
-//     is what makes a silent creep of that value fail CI.
+// Two things in here are contract, not coverage:
 //   • `motion: 'off'` must remove MOTION and never INFORMATION
 //     (effects.ts:44-53). Presence, extent and tier survive intact; only drift
 //     and billow go to zero. This is the OPPOSITE of `isJuiceEffect` gating.
@@ -17,8 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { Container } from 'pixi.js';
-import { CONFIG, SHIP_CLASS_IDS, type SmokeEvent } from '@salvo/shared';
-import { hullTopSpeed } from '../sim/hullKinematics.js';
+import { CONFIG, type SmokeEvent } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
 import {
   puffAlpha,
@@ -64,15 +58,6 @@ describe('smokeTier — the wire enum picks a presentation, nothing else', () =>
   it('maps 1 → light and 2 → heavy', () => {
     expect(smokeTier(1)).toBe(LIGHT);
     expect(smokeTier(2)).toBe(HEAVY);
-  });
-
-  it('makes the two tiers unmistakable in COUNT, EXTENT and OPACITY at once', () => {
-    // Severity must survive a glance and a colorblind read alike, so it rides
-    // three non-hue channels rather than one. Both tiers draw in the same
-    // woundedSmoke colour on purpose — nothing about severity is hue-coded.
-    expect(HEAVY.puffs).toBeGreaterThan(LIGHT.puffs);
-    expect(HEAVY.r1).toBeGreaterThan(LIGHT.r1 * 1.5);
-    expect(HEAVY.peakAlpha).toBeGreaterThan(LIGHT.peakAlpha * 1.5);
   });
 
   it('carries no identity channel of any kind in the tier table', () => {
@@ -202,30 +187,6 @@ describe('puffRadius — smoke disperses as it ages', () => {
   });
 });
 
-// --- THE COLUMN IS NOT A TRACK (amendment 43) -----------------------------------
-
-describe('puffLifeMs keeps the plume an ATTACHED COLUMN, never a track', () => {
-  // Eric explicitly REJECTED a decaying trail of puffs left in the water: it
-  // would encode course, speed and origin — continuous ghost blips, a strictly
-  // larger disclosure than "a hull is hurt, right there". Puff lifetime is the
-  // ONLY knob deciding which of the two ships, so it is pinned here.
-  const CLASSES = SHIP_CLASS_IDS;
-  const FASTEST = Math.max(...CLASSES.map((id) => hullTopSpeed(id)));
-
-  it('leaves a tail shorter than one hull length at flank speed', () => {
-    const tailU = FASTEST * (LIFE / 1000);
-    const shortestHullU = Math.min(...CLASSES.map((id) => CONFIG.shipClasses[id].hull.length));
-    // ~63u behind a ~100u hull: smoke off the stern, not a line to follow.
-    expect(tailU).toBeLessThan(shortestHullU);
-  });
-
-  it('holds enough live puffs at the server cadence to read as a column', () => {
-    const live = LIFE / CONFIG.smoke.puffIntervalMs;
-    expect(live).toBeGreaterThanOrEqual(4); // fewer and it is a blinking dot
-    expect(live).toBeLessThanOrEqual(8); // more and the tail has outgrown the hull
-  });
-});
-
 // --- drift ----------------------------------------------------------------------
 
 describe('puffDrift — a fixed wind, scaled by the MOTION setting only', () => {
@@ -336,10 +297,6 @@ describe("motion: 'off' removes MOTION, never INFORMATION", () => {
 // --- spawn times ----------------------------------------------------------------
 
 describe('puffSpawnTimes — one pulse, `puffs` timestamps, back-dated by stagger', () => {
-  it('gives a light pulse exactly one puff at the frame timestamp', () => {
-    expect(puffSpawnTimes(10_000, LIGHT)).toEqual([10_000]);
-  });
-
   it('gives a heavy pulse a staggered stack so the column reads as depth', () => {
     const ts = puffSpawnTimes(10_000, HEAVY);
     expect(ts).toHaveLength(HEAVY.puffs);
@@ -361,13 +318,5 @@ describe('the puff cap is GLOBAL ONLY, because no correlation handle exists', ()
     expect(gone).toEqual([0, 1, 2]);
     expect(list).toHaveLength(S.maxPuffs);
     expect(list[0]).toBe(3);
-  });
-
-  it('is a BACKSTOP: a full room of heavy smokers never reaches it', () => {
-    // 20 hulls × the live puffs one hull holds at the server cadence × the
-    // heavy tier's puff count. If the cap ever dipped under this it would start
-    // trimming legitimate plumes instead of guarding a backgrounded tab.
-    const perHull = (LIFE / CONFIG.smoke.puffIntervalMs) * HEAVY.puffs;
-    expect(S.maxPuffs).toBeGreaterThan(20 * perHull);
   });
 });

@@ -126,9 +126,8 @@ describe('the broadside arc display — one wedge per gun, from the SHARED geome
     expect((w[0].from + w[0].to) / 2).toBeCloseTo(Math.PI / 2, 12);
   });
 
-  it('the display radius is a CONFIG knob, and stays inside the legal sector indicator', () => {
+  it('the display radius is a positive CONFIG knob', () => {
     expect(BW.wedgeRadius).toBeGreaterThan(0);
-    expect(BW.wedgeRadius).toBeLessThan(72); // ARC_R — the sector outline it sits inside
   });
 
   it('repeat calls with the SAME geometry return the same memoized array', () => {

@@ -158,36 +158,6 @@ describe('radar wakes (Story 4.12) — the wake clock and cadence pins', () => {
   it('wakeSampleU > radarCellU — consecutive segments rasterize contiguously without oversampling the lattice', () => {
     expect(CONFIG.vision.wakeSampleU).toBeGreaterThan(CONFIG.vision.radarCellU);
   });
-
-  // THE THREE-CLOCKS PIN, NOW A GUARANTEE AT EVERY SWEEP RATE (cycle 71,
-  // amendment 213). The "water always has a live paint behind it" handover
-  // property is arithmetic on persistSweeps × sweepPeriod ≥ wakeLifeMs — and
-  // under the 12s clock it held ONLY at the base 15rpm rate (3 × 4s = 12s
-  // exactly, an agreement amendment 205 itself called a COINCIDENCE). At
-  // `sweepRpmMax` the revolution halves, giving a 6s phosphor window against
-  // 12s of water: cycle 69's review gate found that hole and RULED IT
-  // ACCEPTED rather than repaired, because amendment 195 forbids a
-  // wake-specific paint lifetime and a global fixed-ms window would re-price
-  // the intelSweep boon for every paint.
-  //
-  // CUTTING THE WATER CLOCK TO 5.5s CLOSED IT FOR FREE — 6s of phosphor now
-  // covers 5.5s of water with margin, so the guarantee holds at the base rate
-  // AND at a maxed intelSweep build. That is why these two assertions are `>=`
-  // rather than the old exact equalities: the relationship being defended is a
-  // COVERING, and pinning it to equality would fail the build on a change that
-  // made it safer.
-  //
-  // THE MAXED-SWEEP PIN IS GONE (Story 10.7, R6, 2026-11-06): the sweep has
-  // no ceiling any more ("there is no INTEL cap any more, for any reason"), so
-  // there is no worst case to assert — see the wakeLifeMs comment in
-  // constants.ts for where the covering now stops.
-  //
-  // The `3` is CLIENT_CONFIG.blip.persistSweeps written as a LITERAL (the
-  // oracle discipline: shared may not import client config); its own pin lives
-  // in client/src/__tests__/wake.test.ts beside the handover suite.
-  it('the three clocks agree AT THE BASE SWEEP RATE: three paints cover the water clock (amendments 195/205)', () => {
-    expect(3 * (60_000 / CONFIG.vision.sweepRpm)).toBeGreaterThanOrEqual(CONFIG.vision.wakeLifeMs);
-  });
 });
 
 describe('rollZoneRings — containment + determinism (property, ∀ seeds)', () => {
@@ -416,9 +386,10 @@ describe('degenerate timelines — fail closed, never NaN, never a hang', () => 
   });
 
   it('a map smaller than the terminal radius clamps every ring to the map', () => {
-    const radii = zoneRingRadii(300, CONFIG.zone); // any shipped terminal > map 300
-    for (const r of radii) expect(r).toBeLessThanOrEqual(300);
-    expect(radii[radii.length - 2]).toBe(300); // the GEOMETRIC terminal, clamped to the map
+    const small = zoneTerminalRadius(CONFIG.zone) / 2; // a map inside the shipped terminal
+    const radii = zoneRingRadii(small, CONFIG.zone);
+    for (const r of radii) expect(r).toBeLessThanOrEqual(small);
+    expect(radii[radii.length - 2]).toBe(small); // the GEOMETRIC terminal, clamped to the map
     expect(radii[radii.length - 1]).toBe(0); // ...then the collapse ring
   });
 

@@ -472,7 +472,9 @@ describe('multi-barrel click — every shell that connects deals its own damage'
   function twinMount(seed = 11): { w: World; a: ShipRecord } {
     const { w, a } = armed(seed);
     w.applyCard(a, 'deckGun');
-    expect(a.stats.equipment.gun.barrels).toBe(2);
+    // The twin is a FIXTURE: the geometry below is built on two ±6 u tracks,
+    // so the mount is set to two barrels here rather than read off the dial.
+    a.stats = { ...a.stats, equipment: { ...a.stats.equipment, gun: { ...a.stats.equipment.gun, barrels: 2 } } };
     return { w, a };
   }
 
@@ -614,8 +616,7 @@ describe('BARREL fires PARALLEL, and straddles (R2.16)', () => {
 
   it('SIGNALS DO NOT MOVE: a multi-barrel gun salvo still collapses to ONE mz', () => {
     const { w, a } = armed(26);
-    expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels); // the production twin, Tier I
-    expect(CONFIG.gun.barrels).toBeGreaterThan(1);
+    expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels); // the production mount, Tier I
     w.submitInput('a', gunInput(HALF_PI, 300));
     w.step();
     expect(w.shells.size).toBe(CONFIG.gun.barrels); // every barrel's shell...
@@ -760,7 +761,7 @@ describe('the star-shell gun reach (R2.15) — an OWN lit zone extends the gun',
     w.submitInput('a', gunInput(HALF_PI, dist));
     w.step();
     const shells = [...w.shells.values()];
-    expect(shells).toHaveLength(2);
+    expect(shells).toHaveLength(a.stats.equipment.gun.barrels);
     for (const s of shells) expect(s.targetY).toBeCloseTo(y0 + dist, 6);
     const xs = shells.map((s) => s.targetX!).sort((p, q) => p - q);
     expect(xs[1] - xs[0]).toBeCloseTo(CONFIG.gun.barrelSpacingU, 9);

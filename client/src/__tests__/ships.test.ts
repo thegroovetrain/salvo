@@ -126,9 +126,9 @@ describe('the hull hit flash under a 20-hull stack', () => {
   it('LATCHES the verdict — a live flash never brightens as the window empties', () => {
     let t = 1_000;
     wireGate(() => t);
-    const hulls = Array.from({ length: 5 }, (_, i) => hullAt(100 + i, 100));
+    const hulls = Array.from({ length: FB.maxPerSecond + 1 }, (_, i) => hullAt(100 + i, 100));
     for (const h of hulls) h.flash();
-    const degraded = hulls[4];
+    const degraded = hulls[FB.maxPerSecond];
     t += FB.windowMs * 5; // the window empties under a flash already on screen
     expect(degraded.flashIntensityAt(performance.now())).toBeCloseTo(FB.degradeAlphaFactor, 10);
     for (const h of hulls) h.destroy();

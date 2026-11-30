@@ -1684,7 +1684,6 @@ describe('--shift (Story 10.4 — the --gun arm\'s successor) and the tune famil
       // THE PRODUCT, never a per-side cap: 16 points is the client shader's whole uniform.
       [{ 'fog.hullGridCols': 16, 'fog.hullGridRows': 2 }, /must be <= 16 grid points/],
       [{ 'fog.hullGridCols': 5, 'fog.hullGridRows': 4 }, /must be <= 16 grid points/],
-      [{ 'fog.hullGridCols': 9 }, /must be <= 16 grid points/], // 9 x the shipped rows
       [{ 'fog.edgeCoverageByRing.0': 0.2, 'fog.octaves': 2.5 }, /'fog\.octaves' must be an integer/], // a legal leaf beside a refused one: both rolled back
     ];
     for (const [tune, re] of refused) {

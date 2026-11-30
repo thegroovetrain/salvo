@@ -238,11 +238,11 @@ describe('point earn — who banks one (pool-drawn offers)', () => {
     w.step(); // flush joins
     w.sinkShip('b', 'a');
     w.step();
-    expect(a.bankedLevels).toBe(1);
+    expect(a.bankedLevels).toBe(CONFIG.xp.killLevels);
     expect(front(a)).toHaveLength(CONFIG.offer.size); // four lines from the pool
     expect(new Set(front(a)).size).toBe(CONFIG.offer.size); // all DIFFERENT lines
     expect(w.takes.size).toBe(0); // the DRAW takes nothing and records nothing
-    expect(a.level).toBe(1);
+    expect(a.level).toBe(CONFIG.xp.killLevels);
     // Earning applies NOTHING: the build and cached stats are the zero-card identity.
     expect(a.cards).toEqual(NO_SEED);
     expect(a.stats).toEqual(effectiveStats(a.cls));

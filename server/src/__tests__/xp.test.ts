@@ -116,8 +116,8 @@ describe('xpEnabled — the match-phase gate (amendment 34)', () => {
     w.xpEnabled = false;
     w.sinkShip('b', 'a');
     w.step();
-    expect(a.level).toBe(1);
-    expect(a.bankedLevels).toBe(1);
+    expect(a.level).toBe(XP.killLevels);
+    expect(a.bankedLevels).toBe(XP.killLevels);
   });
 
   // The Match-driven half of this gate (waiting/countdown off, active on,
@@ -134,8 +134,8 @@ describe('kill XP — value by victim, fraction always carried', () => {
     place(w, 'b', 100, 0);
     a.xpMs = Math.round(XP.levelMs * 0.4); // 40% of the way there
     w.sinkShip('b', 'a');
-    expect(a.level).toBe(1);
-    expect(a.bankedLevels).toBe(1);
+    expect(a.level).toBe(XP.killLevels);
+    expect(a.bankedLevels).toBe(XP.killLevels);
     expect(a.xpMs).toBe(Math.round(XP.levelMs * 0.4)); // the 0.4 carried, unscathed
   });
 
@@ -158,8 +158,8 @@ describe('kill XP — value by victim, fraction always carried', () => {
     place(w, 'b', 100, 0);
     a.xpMs = Math.round(XP.levelMs * 0.9);
     w.sinkShip('b', 'a'); // +1.0 → 1.9 total
-    expect(a.level).toBe(1);
-    expect(a.bankedLevels).toBe(1);
+    expect(a.level).toBe(XP.killLevels);
+    expect(a.bankedLevels).toBe(XP.killLevels);
     expect(a.xpMs).toBe(Math.round(XP.levelMs * 0.9));
   });
 

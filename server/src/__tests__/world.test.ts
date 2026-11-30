@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isAfloat, CONFIG, SHIP_CLASS_IDS, effectiveStats, hullSilhouette, polygonMaxRadius, transformPolygon, wrapPositive } from '@salvo/shared';
+import { isAfloat, CONFIG, DEFAULT_CLASS_ID, SHIP_CLASS_IDS, effectiveStats, hullSilhouette, polygonMaxRadius, transformPolygon, wrapPositive } from '@salvo/shared';
 import { World } from '../game/world.js';
 
 const SIM_DT = CONFIG.tick.simDtMs;
@@ -37,7 +37,7 @@ describe('World clock + lifecycle', () => {
   it('addShip creates a full-hp living ship and removeShip forgets it', () => {
     const w = new World(1);
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
-    expect(rec.hp).toBe(CONFIG.shipClasses.bismarck.hp);
+    expect(rec.hp).toBe(CONFIG.shipClasses[DEFAULT_CLASS_ID].hp);
     expect(isAfloat(rec.lifecycle)).toBe(true);
     expect(rec.role).toBe('captain');
     expect(w.ships.size).toBe(1);
@@ -45,10 +45,10 @@ describe('World clock + lifecycle', () => {
     expect(w.ships.size).toBe(0);
   });
 
-  it('addShip defaults to the torpedoBoat class', () => {
+  it('addShip defaults to DEFAULT_CLASS_ID', () => {
     const rec = new World(1).addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
-    expect(rec.hullId).toBe('bismarck');
-    expect(rec.cls).toBe(CONFIG.shipClasses.bismarck);
+    expect(rec.hullId).toBe(DEFAULT_CLASS_ID);
+    expect(rec.cls).toBe(CONFIG.shipClasses[DEFAULT_CLASS_ID]);
   });
 
   it('addShip applies the requested class (id, cached cls, and hp)', () => {
@@ -154,13 +154,13 @@ describe('World step — boundary', () => {
     rec.state.x = w.map.radius - 1;
     rec.state.y = 0;
     rec.state.heading = 0;
-    rec.state.speed = effectiveStats(CONFIG.shipClasses.bismarck).kinematics.maxSpeed;
+    rec.state.speed = effectiveStats(rec.cls).kinematics.maxSpeed;
     w.submitInput('a', input(1, 1, 0));
     w.step();
     const d = Math.hypot(rec.state.x, rec.state.y);
     // Bow-on, the hull stops with its BOW on the boundary — strictly further
     // out than the old bounding-circle wall, and the silhouette still fits.
-    const local = hullSilhouette('bismarck');
+    const local = hullSilhouette(rec.hullId);
     const bow = Math.max(...local.map((p) => p.x));
     expect(d).toBeCloseTo(w.map.radius - bow, 6);
     expect(d).toBeGreaterThan(w.map.radius - polygonMaxRadius(local));
@@ -168,7 +168,7 @@ describe('World step — boundary', () => {
       expect(Math.hypot(v.x, v.y)).toBeLessThanOrEqual(w.map.radius + 1e-6);
     }
     // Full way kept, so full rudder authority: the edge costs nothing.
-    expect(rec.state.speed).toBeCloseTo(effectiveStats(CONFIG.shipClasses.bismarck).kinematics.maxSpeed, 9);
+    expect(rec.state.speed).toBeCloseTo(effectiveStats(rec.cls).kinematics.maxSpeed, 9);
   });
 
   it('never lets a ship escape the map over a long full-throttle run', () => {
@@ -214,7 +214,7 @@ describe('World step — sweep + respawn', () => {
     expect(isAfloat(rec.lifecycle)).toBe(false);
     w.step();
     expect(isAfloat(rec.lifecycle)).toBe(true);
-    expect(rec.hp).toBe(CONFIG.shipClasses.bismarck.hp);
+    expect(rec.hp).toBe(CONFIG.shipClasses[DEFAULT_CLASS_ID].hp);
     expect(rec.respawnAt).toBe(0);
     expect(Math.hypot(rec.state.x, rec.state.y)).toBeCloseTo(w.map.spawnRing, 6);
   });

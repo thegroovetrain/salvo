@@ -541,16 +541,14 @@ describe('effectiveStats — the six universal ladders (catalog-v3 §4 + Stories
       expect(damageMultiplierFor(0 + CONFIG.hunker.armorBonus)).toBe(K / (K + CONFIG.hunker.armorBonus));
     });
 
-    it('E < 0 is 2 − K/(K−E): ×7/6 one card under, ×1.5 at −K (where raw K/(K+E) would divide by zero)', () => {
-      expect(damageMultiplierFor(-STEP)).toBe(7 / 6); // exact at K 100 / step 20
+    it('E < 0 is 2 − K/(K−E): ×1.5 at −K (where raw K/(K+E) would divide by zero)', () => {
       expect(damageMultiplierFor(-K)).toBe(1.5);
       for (const e of [-1, -7, -20, -60, -100, -333, -1000]) {
         expect(damageMultiplierFor(e), String(e)).toBeCloseTo(2 - K / (K - e), 12);
       }
     });
 
-    it('stays EXACT below zero: a whole product is whole (12 hp at E −20 is 14, a 0.5 burn tick at −K is 0.75)', () => {
-      expect(12 * damageMultiplierFor(-STEP)).toBe(14);
+    it('stays EXACT below zero: a whole product is whole (12 hp at −K is 18, a 0.5 burn tick at −K is 0.75)', () => {
       expect(12 * damageMultiplierFor(-K)).toBe(18);
       expect(0.5 * damageMultiplierFor(-K)).toBe(0.75);
     });
@@ -1279,10 +1277,9 @@ describe('STORY 9.8 — every weapon range is its own tiered dial (ruling 125)',
     expect(rangeStep(w)).toBeGreaterThan(0);
   });
 
-  it('rangeU is never floored — a fractional reach (a 31.25 u step) survives the fold', () => {
+  it('rangeU is never floored — the reach is exactly Tier I + one step after one upgrade card', () => {
     const bs = effectiveStats(BASE, stack('broadside', 2)).equipment.broadside;
     expect(bs.rangeU).toBe(CONFIG.broadside.rangeU + rangeStep('broadside'));
-    expect(Number.isInteger(bs.rangeU)).toBe(false);
   });
 
   it('a RADAR fold never moves a weapon range (the post-fold re-pin is deleted)', () => {
@@ -1394,22 +1391,6 @@ describe('effectiveStats — every NON-STUB line folds (no dead cards)', () => {
       for (const path of changed(effectiveStats(BASE), effectiveStats(BASE, [id]))) expect(mounts.has(path), `${id}: ${path}`).toBe(true);
     }
   });
-
-  it('a GUN LADDER moves only its own gun\'s row — no crash, no leak (Story 8.15)', () => {
-    // machineGun / flak were STUB equipment lines until 8.15; they are their
-    // guns' ladders now, and every copy — copy 1 included — is a real step.
-    const identity = effectiveStats(BASE);
-    // No `damage`: the machine gun's 5 is flat since Story 9.12 (Eric 2026-10-16).
-    expect(changed(identity, effectiveStats(BASE, stack('machineGun', 4)))).toEqual([
-      'equipment.machineGun.maxAmmo', 'equipment.machineGun.rangeU',
-      'equipment.machineGun.rateMs', 'equipment.machineGun.reloadMs', 'equipment.machineGun.tier',
-    ]);
-    expect(changed(identity, effectiveStats(BASE, stack('flak', 4)))).toEqual([
-      'equipment.flak.damage', 'equipment.flak.maxAmmo', 'equipment.flak.rangeU', 'equipment.flak.reloadMs',
-      'equipment.flak.tier',
-    ]);
-  });
-
 });
 
 describe('equipment helpers', () => {

@@ -62,14 +62,14 @@ function pressShift(w: World, id: string, seq: number): void {
 
 describe('slot 1 is the SEAT\'s Shift (Story 10.4)', () => {
   it.each(SHIFT_IDS.map((sh) => [sh] as const))(
-    '%s fits slot 1 with a full single charge on every hull, and keeps it across redeploy and respawn',
+    '%s fits slot 1 with a full charge on every hull, and keeps it across redeploy and respawn',
     (shift) => {
       for (const hull of SHIP_CLASS_IDS) {
         const w = bareWorld();
         const a = place(w, 'a', hull, shift);
         expect(a.shift).toBe(shift);
         expect(a.loadout[SLOT_BOOST].equipmentId).toBe(shift);
-        expect(a.loadout[SLOT_BOOST].state).toEqual({ n: 1, reloadMsLeft: 0 });
+        expect(a.loadout[SLOT_BOOST].state).toEqual({ n: a.stats.equipment[shift].maxAmmo, reloadMsLeft: 0 });
         w.resetForMatchStart();
         expect(a.loadout[SLOT_BOOST].equipmentId).toBe(shift);
         w.sinkShip('a', undefined);

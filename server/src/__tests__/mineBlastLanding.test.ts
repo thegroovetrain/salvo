@@ -70,17 +70,17 @@ function fire(w: World, id: string, dist: number): { log: GameEvent[]; shells: S
 }
 
 describe('the flak burst clears a cluster', () => {
-  it('pops two mines 40 u apart, each 20 u off the burst point — neither is under the click', () => {
+  it('hurts two mines 40 u apart, each 20 u off the burst point — neither is under the click', () => {
     const w = bareWorld();
     captain(w, 'a', 'flak');
     expect(20).toBeGreaterThan(CONFIG.mine.hitRadiusU); // off the 10 u marker: the old "on the mine" test would miss both
     expect(20).toBeLessThanOrEqual(CONFIG.flak.burstRadius + CONFIG.mine.hitRadiusU);
-    lay(w, 'm1', 280, 0);
-    lay(w, 'm2', 320, 0);
+    const tough = 100; // mines that survive, so the blow each took can be read
+    lay(w, 'm1', 280, 0, tough);
+    lay(w, 'm2', 320, 0, tough);
     fire(w, 'a', 300);
-    expect(settleBlow(CONFIG.flak.damage)).toBeGreaterThanOrEqual(CONFIG.mine.hp);
-    expect(w.mines.has('m1')).toBe(false);
-    expect(w.mines.has('m2')).toBe(false);
+    expect(w.mines.get('m1')!.hp).toBeLessThan(tough);
+    expect(w.mines.get('m2')!.hp).toBeLessThan(tough);
   });
 
   it('a mine just outside the blast-plus-marker reach is untouched', () => {
@@ -98,16 +98,15 @@ describe('the cannon — every barrel, one blow each', () => {
   // ruling 10) pops the 10 hp mine with ONE shell, so "one shell could not"
   // is no longer a fact of the tables; the contract kept is that a Tier I
   // click lands every barrel on the mine and the summed blows pop it once.
-  it('a Tier I click on a mine lands EVERY barrel\'s burst on it: the summed blows pop it, one boom', () => {
+  it('a Tier I click on a mine lands EVERY barrel\'s burst on it: one whole blow per barrel', () => {
     const w = bareWorld();
     const a = captain(w, 'a');
     expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels);
-    expect(CONFIG.gun.barrels * CONFIG.gun.damage).toBeGreaterThanOrEqual(CONFIG.mine.hp);
-    lay(w, 'm1', 300, 0);
-    const { log, shells } = fire(w, 'a', 300);
+    const tough = 100; // a mine that survives, so the hp spent can be read
+    lay(w, 'm1', 300, 0, tough);
+    const { shells } = fire(w, 'a', 300);
     expect(shells).toHaveLength(CONFIG.gun.barrels);
-    expect(w.mines.has('m1')).toBe(false);
-    expect(log.filter((e) => e.k === 'boom' && e.id === 'm1')).toHaveLength(1);
+    expect(tough - w.mines.get('m1')!.hp).toBe(CONFIG.gun.barrels * settleBlow(CONFIG.gun.damage));
   });
 
   it('a max-range landing deals the FULL blow per shell (flat with range, Story 11.1)', () => {

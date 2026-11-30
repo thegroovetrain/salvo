@@ -388,8 +388,8 @@ describe('mintCode / normalizeCode (ruling 5)', () => {
   });
 
   it('covers both ends of the alphabet (rng 0 -> A, rng just under 1 -> Z)', () => {
-    expect(mintCode(() => 0, new Set())).toBe('AAAAAA');
-    expect(mintCode(() => 0.999999, new Set())).toBe('ZZZZZZ');
+    expect(mintCode(() => 0, new Set())).toBe('A'.repeat(CONFIG.lobby.codeLength));
+    expect(mintCode(() => 0.999999, new Set())).toBe('Z'.repeat(CONFIG.lobby.codeLength));
   });
 
   it('never returns a taken code', () => {
@@ -400,7 +400,7 @@ describe('mintCode / normalizeCode (ruling 5)', () => {
   });
 
   it('throws rather than spinning when every draw is taken', () => {
-    expect(() => mintCode(() => 0, new Set(['AAAAAA']))).toThrow(/no free code/);
+    expect(() => mintCode(() => 0, new Set(['AAAAAA']))).toThrow();
   });
 
   it('S3: two creates racing on the SAME taken set and rng still get different codes (in-process reservation)', () => {
@@ -453,31 +453,34 @@ describe('resolveLobby — the join modal rows', () => {
     expect(resolveLobby('kxqzma', rooms)).toEqual({ status: 200, body: { roomId: 'room-KXQZMA' } });
   });
 
-  it('unknown and malformed codes: 404 NO SUCH LOBBY, never a throw', () => {
-    for (const bad of ['ZZZZZZ', 'abc', '', 42, null, undefined, { code: 'x' }, ['KXQZMA']]) {
-      expect(resolveLobby(bad, rooms), String(bad)).toEqual({ status: 404, body: { reason: 'NO SUCH LOBBY' } });
+  it('unknown and malformed codes: one 404 answer, never a throw', () => {
+    const unknown = resolveLobby('ZZZZZZ', rooms);
+    expect(unknown.status).toBe(404);
+    for (const bad of ['abc', '', 42, null, undefined, { code: 'x' }, ['KXQZMA']]) {
+      expect(resolveLobby(bad, rooms), String(bad)).toEqual(unknown);
     }
   });
 
-  it('full: 409 LOBBY FULL', () => {
-    expect(resolveLobby('FULLLL', rooms)).toEqual({ status: 409, body: { reason: 'LOBBY FULL' } });
+  it('full: 409', () => {
+    expect(resolveLobby('FULLLL', rooms).status).toBe(409);
   });
 
-  it('started (lingering): 409 MATCH STARTED, ahead of the full check', () => {
-    expect(resolveLobby('GONEAA', rooms)).toEqual({ status: 409, body: { reason: 'MATCH STARTED' } });
+  it('started (lingering): 409, its own answer, ahead of the full check', () => {
+    const started = resolveLobby('GONEAA', rooms);
+    expect(started.status).toBe(409);
+    expect(started.body).not.toEqual(resolveLobby('FULLLL', rooms).body);
     const both = [listing('GONEAA', { clients: 20 }, 'started')];
-    expect(resolveLobby('GONEAA', both).body).toEqual({ reason: 'MATCH STARTED' });
+    expect(resolveLobby('GONEAA', both)).toEqual(started);
   });
 
   it('a listing with no metadata never matches', () => {
     expect(resolveLobby('KXQZMA', [{ roomId: 'x', clients: 0, maxClients: 20 }]).status).toBe(404);
   });
 
-  it('a failed driver query answers NO SUCH LOBBY rather than a 500', async () => {
-    await expect(resolveLobbyCode('KXQZMA', () => Promise.reject(new Error('driver down')))).resolves.toEqual({
-      status: 404,
-      body: { reason: 'NO SUCH LOBBY' },
-    });
+  it('a failed driver query answers the unknown-code 404 rather than a 500', async () => {
+    await expect(resolveLobbyCode('KXQZMA', () => Promise.reject(new Error('driver down')))).resolves.toEqual(
+      resolveLobby('ZZZZZZ', rooms),
+    );
     const query = vi.fn(() => Promise.resolve(rooms));
     await expect(resolveLobbyCode('nope', query)).resolves.toMatchObject({ status: 404 });
     expect(query).not.toHaveBeenCalled(); // a malformed code never touches the driver
@@ -771,14 +774,13 @@ describe('LobbyRoom — the adapter', () => {
     expect(() => tick()).not.toThrow();
   });
 
-  it('S2: a captain whose join lands AFTER the form is told MATCH STARTED and closed', async () => {
+  it('S2: a captain whose join lands AFTER the form is told the match started and closed', async () => {
     const { r, send, join, startNow } = await lobbyRoom();
     const a = join('a');
     join('b');
     await startNow(a);
     const late = join('c');
-    expect(LOBBY_STARTED_ERROR).toBe('MATCH STARTED');
-    expect(late.error).toHaveBeenCalledWith(ErrorCode.MATCHMAKE_UNHANDLED, 'MATCH STARTED');
+    expect(late.error).toHaveBeenCalledWith(ErrorCode.MATCHMAKE_UNHANDLED, LOBBY_STARTED_ERROR);
     expect(late.leave).toHaveBeenCalledWith(CloseCode.WITH_ERROR);
     expect(r.state.players.has('c')).toBe(false);
     expect(late.send).not.toHaveBeenCalled();

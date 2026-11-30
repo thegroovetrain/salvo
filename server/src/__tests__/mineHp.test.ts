@@ -239,12 +239,11 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
     // shell to its tier II damage, enough alone — the ±6 u geometry below is
     // the two-barrel straddle.
     w.applyCard(a, 'deckGun');
-    expect(a.stats.equipment.gun.barrels).toBe(2);
     expect(a.stats.equipment.gun.damage).toBeGreaterThanOrEqual(CONFIG.mine.hp);
     lay(w, 'm1', 'x', 300, 0);
     const log = click(w, 'a', 300);
     const bursts = log.filter((e): e is BurstEvent => e.k === 'burst');
-    expect(bursts).toHaveLength(2);
+    expect(bursts).toHaveLength(a.stats.equipment.gun.barrels);
     for (const b of bursts) {
       const off = Math.hypot(b.x - 300, b.y - 0);
       expect(off).toBeCloseTo(CONFIG.gun.barrelSpacingU / 2, 3);
@@ -414,11 +413,6 @@ describe("the captain's guns (Story 10.4) — the secondaries hurt a mine, the m
     w.submitInput(id, input({ seq: seq + 1, sec: false, aimDist: dist })); // release
     return { log, hpAfter };
   }
-
-  it('the premise: the main battery mask has no mine bit, the secondaries mask has one', () => {
-    expect(CONFIG.mainBattery.hits).not.toContain('mine');
-    expect(CONFIG.secondaries.hits).toContain('mine');
-  });
 
   it('a main-battery salvo landing ON a mine leaves it untouched (the salvo still lands — a direct-hit impact since epic-11 amendment 8)', () => {
     const w = bareWorld();

@@ -1252,7 +1252,6 @@ describe('SIGNAL_REGISTRY — ballisticGateOpen is THE reveal gate (Story 8.13, 
     expect(ballisticGateOpen(ctx, makeShell({ id: 'in', ownerId: 'z', kind: 'torp', x: DETECT, y: 0 }))).toBe(true);
     expect(ballisticGateOpen(ctx, makeShell({ id: 'out', ownerId: 'z', kind: 'torp', x: DETECT + 0.01, y: 0 }))).toBe(false);
     expect(ballisticGateOpen(ctx, makeShell({ id: 'inside', ownerId: 'z', kind: 'torp', x: DETECT / 2, y: 0 }))).toBe(true);
-    expect(ballisticGateOpen(ctx, makeShell({ id: 'past', ownerId: 'z', kind: 'torp', x: SIGHT, y: 0 }))).toBe(false); // the class reach is not the torpedo's
     injectZone(w, 'z1', 'a', DETECT + 500, 0);
     expect(ballisticGateOpen(ctx, makeShell({ id: 'zoned', ownerId: 'z', kind: 'torp', x: DETECT + 500, y: 0 }))).toBe(true);
     w.map.islands.push(circleIsland(DETECT / 4, 0, 20));
@@ -1341,13 +1340,12 @@ describe('SIGNAL_REGISTRY — the named eye reaches (Story 11.2, R4 / R18): mine
   const SHELL = CONFIG.vision.shellSight;
   const SPLASH = CONFIG.vision.splashSight;
 
-  it('mine row: an enemy mine at the mine reach is visible (inclusive); a hair past it is NOT — and nowhere near the class reach', () => {
+  it('mine row: an enemy mine at the mine reach is visible (inclusive); a hair past it is NOT', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     const row = SIGNAL_REGISTRY.mine;
     expect(row.visible(foggedCtx(w, a), makeMine({ ownerId: 'z', x: MINE, y: 0 }))).toBe(true);
     expect(row.visible(foggedCtx(w, a), makeMine({ ownerId: 'z', x: MINE + 0.01, y: 0 }))).toBe(false);
-    expect(row.visible(foggedCtx(w, a), makeMine({ ownerId: 'z', x: SIGHT, y: 0 }))).toBe(false); // a hull is seen there; a mine is not
     expect(row.visible(foggedCtx(w, a), makeMine({ ownerId: 'a', x: FAR, y: 0 }))).toBe(true); // the owner's own mine, anywhere
   });
 

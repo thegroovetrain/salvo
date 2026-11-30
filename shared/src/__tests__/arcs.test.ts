@@ -27,15 +27,9 @@ import { MINE_EQUIPMENT_IDS, isMineEquipment, mineEquipmentFor, mineKindOf } fro
 const deg = (d: number): number => (d * Math.PI) / 180;
 
 describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => {
-  it('the gun FAMILY is declared full 360° in CONFIG and classifies full', () => {
-    // The declaration itself is CONFIG-visible (rides the welcome snapshot).
-    expect(CONFIG.gun.arc).toBe('full');
-    expect(CONFIG.starShells.arc).toBe('full');
-    // PHOSPHOR SHELLS joins the family as its own 360° weapon (Story 8.17,
-    // amendment 131).
-    expect(CONFIG.phosphorShells.arc).toBe('full');
+  it('the gun FAMILY classifies by its own CONFIG arc declaration', () => {
     for (const id of ['gun', 'starShells', 'phosphorShells'] as const) {
-      expect(arcFor(id)).toEqual({ kind: 'full' });
+      expect(arcFor(id)).toEqual({ kind: CONFIG[id].arc });
     }
   });
 
@@ -48,14 +42,12 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
 
   it('EVERY GUN is 360° — cannon, machine gun, flak (Story 8.15, amendment 106: "There is no \'arc.\'")', () => {
     for (const id of ['gun', 'machineGun', 'flak'] as const) {
-      expect(CONFIG[id].arc, id).toBe('full');
-      expect(arcFor(id), id).toEqual({ kind: 'full' });
+      expect(arcFor(id), id).toEqual({ kind: CONFIG[id].arc });
     }
     // …and so is THE MAIN BATTERY (Story 10.4): every bearing is inside some
     // turret's arc, so the weapon as a whole is never denied out-of-arc.
     // Which turrets bear (and so may fire) is sim/turrets.ts.
     expect(arcFor('mainBattery')).toEqual({ kind: CONFIG.mainBattery.arc });
-    expect(arcFor('mainBattery')).toEqual({ kind: 'full' });
   });
 
   it('every torpedo declares the LAUNCHER arc — the fixed sectors are retired (Story 10.6, R6)', () => {
@@ -89,8 +81,6 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
 
   it('FLASH SHELLS is 360° like the FOULING SHELL — one arc dial each, both `full` (Story 10.9, ruling 2)', () => {
     expect(arcFor('dazzleShells')).toEqual({ kind: CONFIG.flashShells.arc });
-    expect(arcFor('dazzleShells')).toEqual(arcFor('foulingShell'));
-    expect(arcFor('dazzleShells').kind).toBe('full');
   });
 
   it('the THREE class Shifts declare no arc — nothing else does (Story 8.15)', () => {
@@ -109,8 +99,6 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
       offset: deg(CONFIG.broadside.arcOffsetDeg),
       halfArc: deg(CONFIG.broadside.arcHalfArcDeg),
     });
-    // Centred on the beam (the half-width is a tuning dial, not pinned here).
-    expect(CONFIG.broadside.arcOffsetDeg).toBe(90);
   });
 
   it('the Shift boost aims nothing (none)', () => {

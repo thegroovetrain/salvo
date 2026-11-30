@@ -663,6 +663,11 @@ describe('worldCue (Story 4.7) — attenuate + place a cue that happened out the
 
 describe('hpBandEdge (Story 4.7) — one sting per DOWNWARD band crossing', () => {
   const { amberBelow, criticalBelow } = CONFIG.damageBands;
+  // One fraction strictly inside each band, derived from the bands themselves.
+  const healthy = (amberBelow + 1) / 2;
+  const hurt = (amberBelow + criticalBelow) / 2;
+  const hurtLower = (hurt + criticalBelow) / 2;
+  const critical = criticalBelow / 2;
 
   it('reads its thresholds from shared CONFIG, never from local literals', () => {
     // amendment 41's binding: 0.5 / 0.25 exist exactly once in the codebase, and
@@ -672,46 +677,46 @@ describe('hpBandEdge (Story 4.7) — one sting per DOWNWARD band crossing', () =
   });
 
   it('fires once on each crossing and is silent while you stay inside a band', () => {
-    expect(hpBandEdge(0.6, 0.4)).toBe('hurt');
-    expect(hpBandEdge(0.4, 0.35)).toBeNull(); // still hurt — no repeat
-    expect(hpBandEdge(0.4, 0.2)).toBe('critical');
-    expect(hpBandEdge(0.2, 0.05)).toBeNull(); // still critical — no repeat
-    expect(hpBandEdge(0.9, 0.8)).toBeNull(); // healthy the whole way
+    expect(hpBandEdge(healthy, hurt)).toBe('hurt');
+    expect(hpBandEdge(hurt, hurtLower)).toBeNull(); // still hurt — no repeat
+    expect(hpBandEdge(hurt, critical)).toBe('critical');
+    expect(hpBandEdge(critical, critical / 2)).toBeNull(); // still critical — no repeat
+    expect(hpBandEdge((1 + healthy) / 2, healthy)).toBeNull(); // healthy the whole way
   });
 
   it('is silent going UP — recovery makes no alarm', () => {
-    expect(hpBandEdge(0.1, 0.4)).toBeNull();
-    expect(hpBandEdge(0.4, 0.9)).toBeNull();
-    expect(hpBandEdge(0.1, 1)).toBeNull();
+    expect(hpBandEdge(critical, hurt)).toBeNull();
+    expect(hpBandEdge(hurt, healthy)).toBeNull();
+    expect(hpBandEdge(critical, 1)).toBeNull();
   });
 
   it('RE-ARMS by construction: heal above a band, take it again, and it fires again', () => {
     // There is no latch to reset — the edge is a function of two adjacent
     // frames, so nothing can get stuck armed or stuck fired.
-    expect(hpBandEdge(0.6, 0.4)).toBe('hurt');
-    expect(hpBandEdge(0.4, 0.7)).toBeNull(); // healed back over
-    expect(hpBandEdge(0.7, 0.45)).toBe('hurt'); // and down again
-    expect(hpBandEdge(0.2, 0.6)).toBeNull();
-    expect(hpBandEdge(0.6, 0.1)).toBe('critical');
+    expect(hpBandEdge(healthy, hurt)).toBe('hurt');
+    expect(hpBandEdge(hurt, healthy)).toBeNull(); // healed back over
+    expect(hpBandEdge(healthy, hurtLower)).toBe('hurt'); // and down again
+    expect(hpBandEdge(critical, healthy)).toBeNull();
+    expect(hpBandEdge(healthy, critical)).toBe('critical');
   });
 
   it('crossing BOTH bands in one step reports the WORSE one only, never two', () => {
-    expect(hpBandEdge(0.6, 0.1)).toBe('critical');
+    expect(hpBandEdge(healthy, critical)).toBe('critical');
     expect(hpBandEdge(1, 0)).toBe('critical');
   });
 
   it('treats a band bound as the BETTER state — the shared exclusive-lower-bound rule', () => {
-    expect(hpBandEdge(0.6, amberBelow)).toBeNull(); // exactly 0.5 is healthy
-    expect(hpBandEdge(0.4, criticalBelow)).toBeNull(); // exactly 0.25 is hurt
+    expect(hpBandEdge(healthy, amberBelow)).toBeNull(); // exactly amberBelow is healthy
+    expect(hpBandEdge(hurt, criticalBelow)).toBeNull(); // exactly criticalBelow is hurt
   });
 
   it('never reads a MISSING hull as 0 HP (spectating, the respawn gap, maxHp <= 0)', () => {
-    expect(hpBandEdge(null, 0.1)).toBeNull();
-    expect(hpBandEdge(0.6, null)).toBeNull();
+    expect(hpBandEdge(null, critical)).toBeNull();
+    expect(hpBandEdge(healthy, null)).toBeNull();
     expect(hpBandEdge(null, null)).toBeNull();
     for (const bad of [NaN, Infinity, -Infinity]) {
-      expect(hpBandEdge(bad, 0.1)).toBeNull();
-      expect(hpBandEdge(0.6, bad)).toBeNull();
+      expect(hpBandEdge(bad, critical)).toBeNull();
+      expect(hpBandEdge(healthy, bad)).toBeNull();
     }
   });
 });

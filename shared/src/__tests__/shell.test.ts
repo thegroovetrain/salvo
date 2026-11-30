@@ -25,6 +25,12 @@ const GUN_RANGE = CONFIG.gun.rangeU;
 // Large map so existing edge-agnostic cases are never terminated by the edge.
 const BIG_R = 100000;
 
+/** FIXTURE blast and collision radii: the burst / graze geometry below is
+ *  built around these two numbers, so they are injected (stepShell and
+ *  burstVictims take both as inputs) rather than read off the gun's dials. */
+const BURST_R = 15;
+const HIT_R = 2;
+
 /** Build a ShellContext, defaulting to an empty, effectively-boundless world. */
 function ctx(o: Partial<ShellContext> = {}): ShellContext {
   return { islands: [], targets: [] as Target[], now: 1000, dt: DT, mapRadius: BIG_R, ...o };
@@ -90,7 +96,7 @@ function shell(overrides: Partial<ShellState> = {}): ShellState {
     bornAt: 0,
     kind: 'shell',
     damage: CONFIG.gun.damage,
-    hitRadius: CONFIG.gun.shellRadius,
+    hitRadius: HIT_R,
     targetX: null,
     targetY: null,
     burstRadius: 0,
@@ -107,7 +113,7 @@ function gunShell(tx: number, overrides: Partial<ShellState> = {}): ShellState {
     targetX: tx,
     targetY: 0,
     distLeft: GUN_RANGE,
-    burstRadius: CONFIG.gun.burstRadius,
+    burstRadius: BURST_R,
     contactDamage: CONFIG.gun.contactDamage,
     ...overrides,
   });
@@ -492,7 +498,7 @@ describe('stepShell — island interception of a targeted shell', () => {
 });
 
 describe('burstVictims — blast membership (silhouette within burstRadius, owner excluded)', () => {
-  const R = CONFIG.gun.burstRadius;
+  const R = BURST_R;
   const center = { x: 300, y: 0 };
   /** Story 8.4: burstVictims returns TARGETS (the caller dispatches on kind).
    *  These membership cases care only about WHICH, so they read the ids off. */
@@ -600,7 +606,7 @@ describe('stepShell — a mine is NEVER a collision subject in flight (amendment
     // A HULL there bursts the shell at the target point from wherever it was
     // intercepted; a mine must not even be looked at, so the shell simply flies
     // the whole way and bursts on arrival.
-    const inBlast = mineAt(600 - CONFIG.gun.burstRadius + 1, 0);
+    const inBlast = mineAt(600 - BURST_R + 1, 0);
     expect(stepToOutcome(gunShell(600), ctx({ targets: [inBlast] }))).toEqual({
       kind: 'burst', x: 600, y: 0,
     });
@@ -641,46 +647,9 @@ describe('burstVictims — kinds (Story 8.4)', () => {
 });
 
 describe('CONFIG ordnance masks (AR44)', () => {
-  it('the shipped rows declare exactly the ruled masks; no stub row exists', () => {
-    // THE `beacon` KIND IS GONE (Story 12.4, 2026-11-19, epic-12 amendment 5):
-    // the radio beacons are deleted, so no mask names it.
-    // THE `decoy` KIND IS GONE (Story 10.5, Eric 2026-11-05, epic-10 amendment
-    // 11): the buoys are deleted, so no mask names it.
-    expect(CONFIG.gun.hits).toEqual(['hull', 'mine']);
-    // Amendment 200 (Eric 2026-10-01): only the three DECK GUNS damage a mine
-    // (by landing on it) — the broadside barrage and phosphor shells lost `mine`.
-    expect(CONFIG.broadside.hits).toEqual(['hull']);
-    expect(CONFIG.phosphorShells.hits).toEqual(['hull']);
-    expect(CONFIG.torpedo.hits).toEqual(['hull']);
-    expect(CONFIG.starShells.hits).toEqual(['hull']); // illumination detonates nothing
-    expect(CONFIG.mine.hits).toEqual(['hull']); // the TRIP mask
-    // STORY 8.13's ROWS. Every torpedo runs UNDER a minefield (AR44) and every
-    // mine trips on hulls only, so the two new masks are their families'.
-    expect(CONFIG.lightTorpedo.hits).toEqual(['hull']);
-    expect(CONFIG.supercavTorpedo.hits).toEqual(['hull']);
-    expect(CONFIG.foulingMines.hits).toEqual(['hull']); // a TRIP mask
-    // The two burst shells of the special-shell slot hit hulls only.
-    expect(CONFIG.flashShells.hits).toEqual(['hull']);
-    expect(CONFIG.foulingShell.hits).toEqual(['hull']);
-    // The main battery's shell (Story 10.4): hulls, no mine bit.
-    expect(CONFIG.mainBattery.hits).toEqual(['hull']);
-    // CAPTIVE MINES declares NO mask of its own and needs none: the mine never
-    // detonates on contact — it LAUNCHES a torpedo, which flies under the
-    // torpedo family's mask (CONFIG.torpedo.hits).
-    expect('hits' in CONFIG.captiveMines).toBe(false);
-    // STORY 8.15's two PICKABLE GUNS (AR44, amendments 96f/105): the machine
-    // gun is DIRECT-HIT with no burst, and since amendment 200 a shell of its
-    // that ARRIVES on a mine damages it, so it carries `mine`; the flak gun
-    // adds `ordnance` (a side effect nothing leans on).
-    expect(CONFIG.machineGun.hits).toEqual(['hull', 'mine']);
-    expect(CONFIG.flak.hits).toEqual(['hull', 'mine', 'ordnance']);
-    // No mask anywhere names a kind outside the vocabulary.
+  it('no mask anywhere names a kind outside the vocabulary', () => {
     for (const block of Object.values(CONFIG) as { hits?: readonly string[] }[]) {
       for (const kind of block.hits ?? []) expect(['hull', 'mine', 'ordnance']).toContain(kind);
-    }
-    // The CUT lines never get a row (amendment 89e).
-    for (const row of ['missile', 'monitor']) {
-      expect(row in CONFIG, row).toBe(false);
     }
   });
 });

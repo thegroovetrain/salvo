@@ -321,9 +321,9 @@ describe('open-ocean pin — pressing the map edge is not grounding', () => {
       }
     }
     expect(turnTick).toBeGreaterThanOrEqual(0);
-    // 78 ticks measured (3.9 s) at the full 0.4 rad/s; the pre-fix pin needed
-    // ~6 minutes at 0.24 deg/s, i.e. >7000 ticks.
-    expect(turnTick).toBeLessThan(100);
+    // Within twice the ideal quarter turn at the hull's full turn rate; the
+    // pre-fix pin needed ~6 minutes at 0.24 deg/s, i.e. >7000 ticks.
+    expect(turnTick).toBeLessThan((2 * (Math.PI / 2)) / kin.turnRate / DT);
     expect(s.speed).toBeGreaterThan(kin.steerageSpeed); // never lost steerage
   });
 });

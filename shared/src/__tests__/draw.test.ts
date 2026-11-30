@@ -352,8 +352,9 @@ describe('eligibleLines — the whole eligibility law', () => {
     }
   });
 
-  it('a gun ladder leaves the pool at its cap of 4 (the MG and flak ladders, like DECK GUN)', () => {
-    const mg: DrawShip = { ...OPEN, mountedGun: 'machineGun', held: ['machineGun', 'machineGun', 'machineGun'] };
+  it('a gun ladder leaves the pool at its cap (the MG and flak ladders, like DECK GUN)', () => {
+    const below = new Array<LineId>(CATALOG.machineGun.cap - 1).fill('machineGun');
+    const mg: DrawShip = { ...OPEN, mountedGun: 'machineGun', held: below };
     expect(eligibleLines(mg).some((e) => e.id === 'machineGun')).toBe(true);
     const capped: DrawShip = { ...mg, held: [...mg.held, 'machineGun'] };
     expect(eligibleLines(capped).some((e) => e.id === 'machineGun')).toBe(false);

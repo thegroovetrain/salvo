@@ -107,7 +107,6 @@ describe('the flak gun — a cannon-pattern burst gun with Eric\'s numbers (amen
       maxAmmo: FLAK.maxAmmo, reloadMs: FLAK.reloadMs, damage: FLAK.damage, burstRadius: FLAK.burstRadius, contactDamage: FLAK.contactDamage,
     });
     expect(a.stats.equipment.flak.rangeU).toBe(CONFIG.flak.rangeU); // its own dial (Story 9.8, ruling 125; a hectometer fact since Story 11.2)
-    expect(FLAK.hits).toEqual(['hull', 'mine', 'ordnance']); // the decoy kind left with Story 10.5, the beacon (Story 10.8) with Story 12.4
   });
 
   it('a click at 300 u: the shell bursts AT the click, the falloff hit to a hull 30 u off the point, one `hc`, `w: flak`', () => {
@@ -125,8 +124,8 @@ describe('the flak gun — a cannon-pattern burst gun with Eric\'s numbers (amen
     expect(a.damageDealt).toBe(AT_30U);
     for (const e of log) if (e.k === 'shell') expect(e.w).toBe('flak');
     expect(count(log, 'mz')).toBe(1);
-    // One round: the pool is now reloading the full 3.5 s.
-    expect(a.loadout[SLOT_GUN].state!.n).toBe(0);
+    // One round spent from the pool.
+    expect(a.loadout[SLOT_GUN].state!.n).toBe(FLAK.maxAmmo - 1);
   });
 
   it('a second click while reloading is refused `cooling` on the wire; no arc denial exists for any gun', () => {
@@ -242,8 +241,8 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     const w = bareWorld();
     flakker(w, 'a');
     hull(w, 'b', 2000, 2000);
-    fish(w, 'far', 'b', 300, 60); // 60 u off: outside r50
-    fish(w, 'near', 'b', 300, 40); // 40 u off: inside
+    fish(w, 'far', 'b', 300, FLAK.burstRadius + 10); // outside the blast
+    fish(w, 'near', 'b', 300, FLAK.burstRadius - 10); // inside
     click(w, 'a', 300);
     expect(w.shells.has('far')).toBe(true);
     expect(w.shells.has('near')).toBe(false);
@@ -263,14 +262,14 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     expect(count(log, 'hc')).toBe(0);
   });
 
-  it('removal re-checks the fish\'s LIVE point: a fish 49 u off at memo time that steps to 52 u before the burst resolves SURVIVES', () => {
+  it('removal re-checks the fish\'s LIVE point: a fish just inside the rim at memo time that steps just outside before the burst resolves SURVIVES', () => {
     const w = bareWorld();
     flakker(w, 'a', 0, -400); // X: a flak shell in flight this tick (aimed far), built first in the Map
     flakker(w, 'c', 0, 0); //     Y: the resolving flak shell, launched AFTER the fish
     hull(w, 'b', 2000, 2000);
     w.submitInput('a', makeInput({ seq: 1, fireSeq: 1, aimDist: 600, aim: 0 }));
     w.step(); // X launched
-    const f = fish(w, 'enemy-fish', 'b', 300, 49); // Map order: X, fish, (Y)
+    const f = fish(w, 'enemy-fish', 'b', 300, FLAK.burstRadius - 1); // Map order: X, fish, (Y)
     f.vy = 0.001; // parked (speed must be > 0 to stay in flight)
     w.submitInput('c', makeInput({ seq: 1, fireSeq: 1, aimDist: 300, aim: 0 }));
     w.step(); // Y launched
@@ -281,11 +280,11 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
       const step = FLAK.shellSpeed * (CONFIG.tick.simDtMs / 1000);
       const left = Math.hypot(y.targetX! - y.x, y.targetY! - y.y);
       if (left <= step) {
-        // Y resolves THIS tick: X steps first (memoizing the fish at 49 u),
-        // then the fish runs 3 u (60 u/s) out to 52 u, then Y bursts.
+        // Y resolves THIS tick: X steps first (memoizing the fish 1 u inside the rim),
+        // then the fish runs 3 u out to 2 u past it, then Y bursts.
         f.x = 300;
-        f.y = 49;
-        f.vy = 60;
+        f.y = FLAK.burstRadius - 1;
+        f.vy = 3 / (CONFIG.tick.simDtMs / 1000);
         resolved = true;
       }
       w.step();
@@ -293,7 +292,7 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     expect(resolved).toBe(true);
     expect(w.shells.has(y.id)).toBe(false); // Y burst
     expect([...w.shells.values()].some((s) => s.ownerId === 'a' && s.kind === 'shell')).toBe(true); // X still flying: it memoized
-    expect(f.y).toBeCloseTo(52, 6);
+    expect(f.y).toBeCloseTo(FLAK.burstRadius + 2, 6);
     expect(w.shells.has('enemy-fish')).toBe(true); // outside the blast when it went off
   });
 
@@ -302,7 +301,7 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     flakker(w, 'a');
     const reach = FLAK.burstRadius + CONFIG.mine.hitRadiusU;
     w.mines.set('m1', { id: 'm1', ownerId: 'b', x: 300, y: 30, armedAt: 0, kind: 'naval', hp: 10 });
-    w.mines.set('m2', { id: 'm2', ownerId: 'b', x: 300, y: -(reach + 1), armedAt: 0, kind: 'fouling', hp: 10 }); // fouling: no chain from m1's blast
+    w.mines.set('m2', { id: 'm2', ownerId: 'b', x: 300, y: -(reach + 1), armedAt: 0, kind: 'fouling', hp: CONFIG.mine.hp }); // fouling: no chain from m1's blast
     const log = click(w, 'a', 300);
     expect(w.mines.has('m1')).toBe(false); // inside the 50 u blast + the 10 u marker
     expect(w.mines.get('m2')!.hp).toBe(CONFIG.mine.hp); // past it

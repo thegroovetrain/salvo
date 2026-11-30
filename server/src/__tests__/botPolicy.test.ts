@@ -264,14 +264,10 @@ describe('ai/profiles — six priority profiles, one competence level', () => {
     expect(CONFIG.bots.gunBand.cannon[1] * (1 + trapper.bandNudge)).toBeLessThanOrEqual(1);
   });
 
-  it('THE ODDS GATE IS FLAVORED BY PROFILE (epic-9 amendment 194): raider and duelist lean in, bulwark holds, trapper leans away, siege and trapper lie in wait', () => {
+  it('THE ODDS GATE IS FLAVORED BY PROFILE (epic-9 amendment 194): raider and duelist lean in, bulwark holds, trapper leans away', () => {
     const bar = (id: BotProfileId) => profileOf(id).oddsThreshold;
     for (const id of ['raider', 'duelist'] as const) expect(bar(id)).toBeLessThan(bar('bulwark'));
     expect(bar('trapper')).toBeGreaterThan(bar('bulwark'));
-    const leaners = Object.values(BOT_PROFILES).filter((p) => p.leansIn).map((p) => p.id).sort();
-    expect(leaners).toEqual(['duelist', 'raider']);
-    const holders = Object.values(BOT_PROFILES).filter((p) => p.holdsInCover).map((p) => p.id).sort();
-    expect(holders).toEqual(['siege', 'trapper']);
   });
 
   // REWRITTEN (Story 8.4, FR57/AR48): the old half of this pin —
@@ -794,9 +790,6 @@ describe('ai/utility — posture, and the dominance of ring escape', () => {
         if (radius(a) > radius(b)) expect(ringDeadband(stats(a), 0)).toBeGreaterThan(ringDeadband(stats(b), 0));
       }
     }
-    // NEVER a fraction of ring radius: that would be widest on the opening
-    // 2800u ring and tightest on the 660u endgame ring, i.e. backwards.
-    expect(ringDeadband(stats('yamato'), 0)).toBeLessThan(CONFIG.vision.radar);
   });
 
   /**

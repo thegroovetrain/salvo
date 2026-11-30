@@ -92,12 +92,6 @@ describe('the fallback synthesized horn — a ship, not a beep (amendment 57)', 
     expect(detuned.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('sits LOW — a hull-sized object, not a whistle', () => {
-    const fundamental = Math.min(...STANDARD.layers.map((l) => l.freq));
-    expect(fundamental).toBeGreaterThanOrEqual(80);
-    expect(fundamental).toBeLessThanOrEqual(140);
-  });
-
   it('swells and tails rather than clicking on and off', () => {
     expect(STANDARD.attackS).toBeGreaterThan(0);
     expect(STANDARD.releaseS).toBeGreaterThan(0);

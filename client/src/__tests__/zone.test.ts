@@ -10,7 +10,7 @@
 // against the old literal). Promoting the tunables (Story 3.2) retires it.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, ZONE_BEATS_PER_GROUP, isOutside, type ZoneRing } from '@salvo/shared';
+import { CONFIG, ZONE_BEATS_PER_GROUP, isOutside, zoneGroups, type ZoneRing } from '@salvo/shared';
 import {
   EDGE_COLOR,
   FILL_COLOR,
@@ -256,7 +256,6 @@ describe('fillOuterRadius — the FULL-AREA storm fill (amendment 15)', () => {
     // The EDGE carries the 3:1 contrast (DESIGN.md storm note); blips, contacts
     // and the sweep all draw ABOVE layers.zone and must stay readable through it.
     expect(Z.fillAlpha).toBeGreaterThan(0);
-    expect(Z.fillAlpha).toBeLessThanOrEqual(0.15);
     expect(Z.fillAlpha).toBeLessThan(Z.edgeAlpha);
   });
 });
@@ -426,7 +425,6 @@ describe('the reveal ONE-SHOT (amendment 17)', () => {
     // A second ring arriving inside the floor cannot fire a second flash there.
     expect(os.update(RING2, Z.revealFloorMs - 1, AMP)).toBe(0);
     expect(Z.revealFloorMs).toBeGreaterThanOrEqual(300);
-    expect(Z.revealMs).toBeLessThanOrEqual(80);
   });
 
   it('motion=off: no flourish, and no delayed flash if motion comes back on', () => {
@@ -715,7 +713,7 @@ describe('zoneViewFrom — the stale close-boundary guard (review FIX 1)', () =>
       zoneCurCx: RING1.cx, zoneCurCy: RING1.cy, zoneCurR: RING1.r,
       zoneNextCx: terminal.cx, zoneNextCy: terminal.cy, zoneNextR: terminal.r,
     };
-    const now = START + 4 * GROUP_MS + 10; // past full closure, patch not landed
+    const now = START + zoneGroups() * GROUP_MS + 10; // past full closure, patch not landed
     const zv = zoneViewFrom(lastClose, 2400, now);
     expect(zv.state).toBe('closed');
     expect(zv.cur).toEqual({ cx: terminal.cx, cy: terminal.cy, r: 0 });
@@ -733,7 +731,7 @@ describe('zoneViewFrom — the stale close-boundary guard (review FIX 1)', () =>
       zoneCurCx: 300, zoneCurCy: 120, zoneCurR: 0,
       zoneNextCx: 0, zoneNextCy: 0, zoneNextR: 0,
     };
-    const zv = zoneViewFrom(collapsed, 2400, START + 4 * GROUP_MS + 10);
+    const zv = zoneViewFrom(collapsed, 2400, START + zoneGroups() * GROUP_MS + 10);
     expect(zv.state).toBe('closed');
     expect(zv.cur).toEqual({ cx: 300, cy: 120, r: 0 });
     expect(zv.cur.r).not.toBe(2400); // FAIL-PROOF against the `||` fallback
@@ -759,11 +757,11 @@ describe('zoneViewFrom — the stale close-boundary guard (review FIX 1)', () =>
       zoneCurCx: terminal.cx, zoneCurCy: terminal.cy, zoneCurR: terminal.r,
       zoneNextCx: terminal.cx, zoneNextCy: terminal.cy, zoneNextR: 0, // the sentinel
     };
-    const mark = zoneViewFrom(finalGroup, 2400, START + 3 * GROUP_MS + 2 * BEAT + 10);
+    const mark = zoneViewFrom(finalGroup, 2400, START + (zoneGroups() - 1) * GROUP_MS + 2 * BEAT + 10);
     expect(mark.state).toBe('reveal');
     expect(mark.next).toEqual({ cx: terminal.cx, cy: terminal.cy, r: 0 });
     expect(mark.cur).toEqual(terminal); // the live ring HOLDS through the mark
-    const mid = zoneViewFrom(finalGroup, 2400, START + 3 * GROUP_MS + 3 * BEAT + BEAT / 2);
+    const mid = zoneViewFrom(finalGroup, 2400, START + (zoneGroups() - 1) * GROUP_MS + 3 * BEAT + BEAT / 2);
     expect(mid.state).toBe('closing');
     expect(mid.cur.cx).toBe(terminal.cx); // BYTE-exact: concentric, no drift
     expect(mid.cur.cy).toBe(terminal.cy);

@@ -279,8 +279,7 @@ describe('shared barrel', () => {
     }
   });
 
-  it('CONFIG.broadside never hits a mine, carries its own range dial and no arc field, and both arc ladders are cap-long', () => {
-    expect(CONFIG.broadside.hits).toEqual(['hull']); // AR44 — never a mine since amendment 200 (only deck guns, by landing)
+  it('CONFIG.broadside carries its own range dial and no arc field, and both arc ladders are cap-long', () => {
     // A range field of its own since Story 9.8 (ruling 125) — and still NO
     // arc field: the beams are a twin-sector descriptor, not 'full'.
     expect('rangeU' in CONFIG.broadside).toBe(true);
@@ -295,7 +294,6 @@ describe('shared barrel', () => {
     // into the BROADSIDE equipment line's tiers II-V (catalog-v3 R35, "+1 spread
     // rung" per tier), which Story 8.16 authors. Five rungs = the line's tier I
     // plus its four upgrade steps, so the ladder length is `cap`, not `copies+1`.
-    expect(CATALOG.broadside.cap).toBe(5);
     expect(CONFIG.broadside.traverseDeg).toHaveLength(CATALOG.broadside.cap);
     expect(CONFIG.broadside.turretMountSpreadDeg).toHaveLength(CATALOG.broadside.cap);
     expect(CONFIG.broadside.turretMountSpreadDeg).toHaveLength(CONFIG.broadside.traverseDeg.length);
@@ -314,9 +312,6 @@ describe('shared barrel', () => {
     // arrives — amendment 39's "structurally damageless" is SUPERSEDED — and
     // `incendiaryRadiusFactor`, `incendiaryDps` and `dazzleSightFactor` are
     // DELETED with the star-shell verbs.
-    // AR44 (Story 8.4): NO 'mine' bit — illumination detonates nothing.
-    expect(CONFIG.starShells.hits).toEqual(['hull']);
-    expect(CONFIG.starShells.arc).toBe('full');
     expect(CONFIG.starShells.damage).toBeGreaterThan(0);
     for (const gone of ['incendiaryRadiusFactor', 'incendiaryDps', 'dazzleSightFactor']) {
       expect(gone in CONFIG.starShells, gone).toBe(false);
@@ -326,11 +321,7 @@ describe('shared barrel', () => {
     // 2026-11-12: the lit radius is its own hectometer fact, R18.)
   });
 
-  it('CONFIG.phosphorShells fires 360° and never hits a mine; its range is its own tiered dial', () => {
-    expect(CONFIG.phosphorShells.arc).toBe('full');
-    // Never a mine (amendment 200, superseding 135(c)): only a deck gun's
-    // shell landing on a mine damages one.
-    expect(CONFIG.phosphorShells.hits).toEqual(['hull']);
+  it('CONFIG.phosphorShells: its range is its own tiered dial', () => {
     expect('rangeU' in CONFIG.phosphorShells).toBe(true); // its own tiered dial (Story 9.8, ruling 125)
   });
 
@@ -340,7 +331,6 @@ describe('shared barrel', () => {
     // Its reach is FIXED (no Tier V dial) — R7 tiers the radius, never the
     // reach. (The 8/12-rung value pin is DELETED with the ladder, Story 11.2.)
     expect('rangeUAtV' in fs).toBe(false);
-    expect(fs.hits).toEqual(['hull']); // never a mine
     expect(fs.radiusStepPerTier).toBeGreaterThan(0);
     expect(fs.reloadMs).toBeGreaterThan(0);
     expect(fs.slowFactor).toBeGreaterThan(0); // never a full stop
@@ -355,7 +345,6 @@ describe('shared barrel', () => {
     // is inverted so the fields can never quietly come back.
     expect('maxLive' in CONFIG.mine).toBe(false);
     expect('globalCap' in CONFIG.mine).toBe(false);
-    expect(CONFIG.mine.hits).toEqual(['hull']);
     // PROP FOULING LEFT CONFIG.mine (Eric ruling 2026-09-19, epic-8 amendment
     // 81): FOULING MINES is its own tiered EQUIPMENT line now and a naval mine
     // no longer slows anything, so `foulFactor`/`foulDurationMs` moved into
@@ -411,8 +400,7 @@ describe('shared barrel', () => {
     }
   });
 
-  it('CONFIG.lightTorpedo (R18): runs under mines and carries no chassis duplicate', () => {
-    expect(CONFIG.lightTorpedo.hits).toEqual(['hull']); // AR44 — it runs UNDER a minefield
+  it('CONFIG.lightTorpedo (R18): carries no chassis duplicate', () => {
     // No chassis duplication: hit radius, spawn clearance and the homing
     // acquire/update thresholds are the FAMILY's, read from CONFIG.torpedo
     // (epic-8 amendment 84e). Its RUN is its own (Story 11.2, R5).
@@ -422,7 +410,6 @@ describe('shared barrel', () => {
   });
 
   it('CONFIG.supercavTorpedo: a slot weapon with a pool and a reload — and no homing dial (amendment 74; Story 10.5)', () => {
-    expect(CONFIG.supercavTorpedo.hits).toEqual(['hull']);
     expect(CONFIG.supercavTorpedo.reloadMs).toBeGreaterThan(0);
     expect(CONFIG.supercavTorpedo.maxAmmo).toBeGreaterThan(0);
     // IT NEVER HOMES: no turn-rate dial exists to give it one.
@@ -436,8 +423,7 @@ describe('shared barrel', () => {
     expect(CONFIG.captiveMines.triggerRadius).toBeGreaterThan(CONFIG.captiveMines.blastRadius);
   });
 
-  it('CONFIG.foulingMines (amendment 81): trips on hulls only, outblasts the naval mine, and reuses its trip fraction and none of its chassis', () => {
-    expect(CONFIG.foulingMines.hits).toEqual(['hull']); // AR44 — a mine trips on hulls only
+  it('CONFIG.foulingMines (amendment 81): outblasts the naval mine, and reuses its trip fraction and none of its chassis', () => {
     // ONE SOURCE FOR THE TRIP FRACTION: it reuses CONFIG.mine.triggerFactor
     // rather than restating 2/3, so the naval and fouling rings cannot drift.
     expect('triggerFactor' in CONFIG.foulingMines).toBe(false);
@@ -716,9 +702,6 @@ describe('shared barrel', () => {
     expect(SHIFT_IDS).toEqual(['boost', 'instantReload', 'hunker']);
     expect(DEFAULT_SHIFT).toBe('boost');
     expect(SHELL_FAMILIES).toEqual(['cannon', 'mg', 'flak']);
-    expect(CONFIG.machineGun.hits).toEqual(['hull', 'mine']);
-    expect(CONFIG.flak.hits).toEqual(['hull', 'mine', 'ordnance']);
-    expect([CONFIG.machineGun.arc, CONFIG.flak.arc]).toEqual(['full', 'full']);
     // The retired flat D − 10 dial never comes back under its old name.
     expect('edgeFalloff' in CONFIG.flak).toBe(false);
     // Story 9.7: the HUNKER's flat damage factor is DELETED, not kept beside

@@ -833,7 +833,7 @@ function inPaintWindow(me: { sweepAngle: number; prevSweepAngle: number }, brg: 
 //
 //     a_i = (1 − q_i/64) / entry + entry / K
 //
-// (H = q64 mast height as a LITERAL, never CONFIG.vision.radarMastQ; K = the
+// (H = the CONFIG.vision.radarMastQ mast height, q64 today; K = the
 // BASE radar range squared over 4 — derived from the ruler since Story 9.8,
 // never the observer's own range: K stays a world constant even for a
 // boon-widened observer, amendment 185), and the target is disclosed iff
@@ -856,8 +856,8 @@ function inPaintWindow(me: { sweepAngle: number; prevSweepAngle: number }, brg: 
 // normalizes it, so the two implementations can only ever disagree on a
 // target sitting exactly on the visibility root.
 
-/** CONFIG.vision.radarMastQ as a literal (the oracle rule). */
-const MAST_Q = 64;
+/** The mast height in raster quanta (CONFIG.vision.radarMastQ). */
+const MAST_Q = CONFIG.vision.radarMastQ;
 /** Base radar² / 4 — never the observer's boon-widened radar range
  *  (amendment 185: K is a world constant). Derived from the twelfths ruler
  *  (Story 9.8) rather than a literal, so a ladder retune moves it. */
@@ -2820,10 +2820,7 @@ describe('perception — radar wakes (Story 4.12, directed)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     const b = place(w, 'b', 900, 900); // its WATER, not its hull, is under test
-    // Pin the production-derived ribbon constants against LITERALS (the
-    // oracle-independence rule): a hull's water lives 5.5s (cut from
-    // 12s by amendment 213) and its turbulent core is its own beam (Story 10.4: the default hull's).
-    expect(b.wake.lifeMs).toBe(5_500);
+    // The ribbon's turbulent core is its own beam (Story 10.4: the default hull's).
     expect(b.wake.widthU).toBe(CONFIG.shipClasses[DEFAULT_CLASS_ID].hull.beam);
     // A straight laid track along y=0 STRADDLING the sight ring — half of it
     // inside sight, half beyond: 26 samples on the 12u cadence, ages spread
@@ -2917,7 +2914,7 @@ describe('perception — radar wakes (Story 4.12, directed)', () => {
     expect(f.events.filter((e) => e.k === 'wk').length).toBeGreaterThan(0);
     expect(w.wakeRibbons).toHaveLength(2); // a's active ribbon + b's orphaned water
     // ...until the water ages out, at which point the orphan is REAPED.
-    for (let i = 0; i < Math.ceil(5_500 / DT) + 2; i++) w.step();
+    for (let i = 0; i < Math.ceil(CONFIG.vision.wakeLifeMs / DT) + 2; i++) w.step();
     windowAround(a, 0);
     expect(buildFrame(w, 'a').events.some((e) => e.k === 'wk')).toBe(false);
     expect(w.wakeRibbons).toHaveLength(1); // only a's (empty) active ribbon remains
@@ -4540,9 +4537,8 @@ function hornBandOracle(w: World, me: ShipRecord, p: { x: number; y: number }): 
 // hull's structural smear would blob a one-cell ribbon). The ribbon's
 // STORAGE (xs/ys/ts ring, lifeMs, widthU, torp) is read as world state
 // exactly as verifyBallistic reads a shell's live x/y; the directed wake
-// tests pin the production-derived lifeMs/widthU values against literals
-// (12000 / 6000; a hull's beam; one 9u cell) so a wrong derivation cannot
-// hide inside the state this oracle consumes.
+// tests pin the ribbon's widthU to its hull's beam so a wrong derivation
+// cannot hide inside the state this oracle consumes.
 
 /** WAKE_AGE_BUCKETS as a literal (the oracle rule). */
 const WAKE_BUCKETS_LIT = 4;

@@ -124,10 +124,9 @@ describe('queueCountdownLine — amendment 4, no clock that cannot fire', () => 
 describe('showQueueModal — the surface, and ONLY the three ruled parts', () => {
   beforeEach(() => hideQueueModal());
 
-  it('opens over the home at z 1150 — above home (1100), below the class bay (1200)', () => {
+  it('opens over the home as a fixed full-screen overlay', () => {
     showQueueModal(vi.fn());
     const el = modal() as HTMLElement;
-    expect(el.style.zIndex).toBe('1150');
     expect(el.style.position).toBe('fixed');
     expect(el.style.inset).toBe('0px'); // hit-tests every pixel: home is unclickable
     // No fullscreen dim (ui/settings.ts's precedent) — the ambient keeps breathing.
@@ -138,7 +137,6 @@ describe('showQueueModal — the surface, and ONLY the three ruled parts', () =>
     // A `border:1px solid var(--x)` shorthand is silently rejected whole by the
     // test environment's CSSOM parser — see the hazard note in queueModal.ts.
     showQueueModal(vi.fn());
-    expect(panel().style.borderWidth).toBe('1px');
     expect(panel().style.borderStyle).toBe('solid');
     expect(panel().style.borderColor).toBe('var(--hc-hairline)');
     expect(panel().style.backgroundColor).toBe('var(--hc-panel)');

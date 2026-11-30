@@ -59,7 +59,7 @@ describe('Klaxon — the host', () => {
     const r = rig();
     r.k.band('critical');
     expect(r.shots.map((s) => s.blast.delayS)).toEqual(klaxonBlasts(recipe, 'critical'));
-    expect(r.shots.map((s) => s.blast.fallback)).toEqual(['hpCritical', null, null]);
+    expect(r.shots.map((s) => s.blast.fallback)).toEqual(klaxonBlasts(recipe, 'critical').map((_, i) => (i === 0 ? 'hpCritical' : null)));
     r.k.band('hurt');
     expect(r.shots.at(-1)?.blast.fallback).toBe('hpHurt');
   });
@@ -96,8 +96,8 @@ describe('Klaxon — the host', () => {
     const r = rig();
     r.k.band('critical');
     r.k.frame(true, 4);
-    for (const s of r.shots.slice(0, 3)) expect(s.stop).toHaveBeenCalledTimes(1);
-    expect(r.shots[3].stop).not.toHaveBeenCalled();
+    for (const s of r.shots.slice(0, KLAXON_BLASTS.critical)) expect(s.stop).toHaveBeenCalledTimes(1);
+    expect(r.shots[KLAXON_BLASTS.critical].stop).not.toHaveBeenCalled();
   });
 
   it('P10: the event-driven first blast (sinkStart) is not doubled by the per-frame repeat', () => {

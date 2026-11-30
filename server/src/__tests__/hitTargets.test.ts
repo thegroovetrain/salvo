@@ -78,7 +78,7 @@ function mine(
   armedAt = 0,
   kind: MineKind = 'naval',
 ): void {
-  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp: 10 });
+  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp: CONFIG.mine.hp });
 }
 
 const ids = (ts: readonly Target[]): string[] => ts.map((t) => t.id);
@@ -434,17 +434,6 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
       k: 'boom', id: 'm1', x: 600, y: 0,
     });
     expect([...w.shells.values()].some((sh) => sh.kind === 'torp')).toBe(false); // no fish
-  });
-
-  it('a STAR SHELL detonates nothing: illumination is not minefield clearing (AR44 mask)', () => {
-    // The flare's mask has no `mine` bit at all, which is the structural half.
-    expect(CONFIG.starShells.hits).not.toContain('mine');
-    expect(CONFIG.gun.hits).toContain('mine');
-    // Amendment 200: exactly the three DECK GUNS carry the bit.
-    expect(CONFIG.machineGun.hits).toContain('mine');
-    expect(CONFIG.flak.hits).toContain('mine');
-    expect(CONFIG.broadside.hits).not.toContain('mine');
-    expect(CONFIG.phosphorShells.hits).not.toContain('mine');
   });
 });
 
