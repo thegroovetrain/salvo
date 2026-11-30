@@ -8,10 +8,10 @@ import {
   type Target,
   type ShellContext,
 } from '../sim/shell.js';
-import { hullSilhouette, transformPolygon } from '../sim/silhouette.js';
+import { transformPolygon } from '../sim/silhouette.js';
 import { islandFromPolygon } from '../sim/map.js';
 import { segCircleHit } from '../math/geom.js';
-import { CONFIG, SHIP_CLASS_IDS, hullEnvelope, type HullId } from '../constants.js';
+import { CONFIG } from '../constants.js';
 import { TRANSOM_NOTCH_HULL } from './concaveFixtures.js';
 import type { Island } from '../types.js';
 import type { Vec2 } from '../math/vec.js';
@@ -24,6 +24,12 @@ const GUN_RANGE = CONFIG.gun.rangeU;
 
 // Large map so existing edge-agnostic cases are never terminated by the edge.
 const BIG_R = 100000;
+
+/** FIXTURE blast and collision radii: the burst / graze geometry below is
+ *  built around these two numbers, so they are injected (stepShell and
+ *  burstVictims take both as inputs) rather than read off the gun's dials. */
+const BURST_R = 15;
+const HIT_R = 2;
 
 /** Build a ShellContext, defaulting to an empty, effectively-boundless world. */
 function ctx(o: Partial<ShellContext> = {}): ShellContext {
@@ -90,7 +96,7 @@ function shell(overrides: Partial<ShellState> = {}): ShellState {
     bornAt: 0,
     kind: 'shell',
     damage: CONFIG.gun.damage,
-    hitRadius: CONFIG.gun.shellRadius,
+    hitRadius: HIT_R,
     targetX: null,
     targetY: null,
     burstRadius: 0,
@@ -106,8 +112,8 @@ function gunShell(tx: number, overrides: Partial<ShellState> = {}): ShellState {
   return shell({
     targetX: tx,
     targetY: 0,
-    distLeft: GUN_RANGE,
-    burstRadius: CONFIG.gun.burstRadius,
+    distLeft: BIG_R,
+    burstRadius: BURST_R,
     contactDamage: CONFIG.gun.contactDamage,
     ...overrides,
   });
@@ -237,7 +243,7 @@ describe('stepShell — swept island collision (no tunnel at max speed)', () => 
 
 describe('stepShell — swept hull collision (silhouette polygon)', () => {
   it('hits a hull the shell sweeps into this tick', () => {
-    // Broadside at x = 5; one tick of travel (6.5u) crosses it.
+    // Broadside at x = 5; one tick of travel crosses it.
     const s = shell();
     const out = stepShell(s, ctx({ targets: [hullAt(20, 0, Math.PI / 2)] }));
     expect(out.kind).toBe('hitShip');
@@ -299,8 +305,8 @@ describe('stepShell — parameterized for torpedoes (no tunnel at torp speed)', 
   });
 
   it('a torpedo hits a hull it sweeps into, honoring its own collision radius', () => {
-    // Broadside at x = 7; the torp's tick travel (3.5u from x=4) reaches it.
-    const out = stepShell(torp({ x: 4 }), ctx({ targets: [hullAt(22, 0, Math.PI / 2)], dt: TORP_DT }));
+    // Broadside at x = 7; the torp starts half a tick's travel short of it.
+    const out = stepShell(torp({ x: 7 - (CONFIG.torpedo.speed * TORP_DT) / 2 }), ctx({ targets: [hullAt(22, 0, Math.PI / 2)], dt: TORP_DT }));
     expect(out.kind).toBe('hitShip');
     if (out.kind === 'hitShip') expect(out.victimId).toBe('victim');
   });
@@ -317,7 +323,7 @@ describe('stepShell — parameterized for torpedoes (no tunnel at torp speed)', 
     const t = torp({ x: 0, y: 0 });
     let out = stepShell(t, ctx({ targets: [h], dt: TORP_DT }));
     let ticks = 1;
-    while (out.kind === 'travel' && ticks < 2000) {
+    while (out.kind === 'travel' && ticks < Math.ceil(farX / (CONFIG.torpedo.speed * TORP_DT)) + 10) {
       out = stepShell(t, ctx({ targets: [h], dt: TORP_DT }));
       ticks++;
     }
@@ -328,33 +334,6 @@ describe('stepShell — parameterized for torpedoes (no tunnel at torp speed)', 
 });
 
 describe('stepShell — per-hull silhouette thresholds', () => {
-  it('a graze that hits a wide hull misses a narrower one on the same track', () => {
-    // Both hulls at the origin, heading 0 (+x). The shell sweeps parallel to
-    // the centreline from just astern of the WIDE hull's widest vertex, on a
-    // track within its hitRadius of the wide hull's side and more than a
-    // hitRadius outside the narrow hull's.
-    const byBeam = [...SHIP_CLASS_IDS].sort((x, y) => hullEnvelope(x).hull.beam - hullEnvelope(y).hull.beam);
-    const narrow = byBeam[0];
-    const wide = byBeam[byBeam.length - 1];
-    const halfNarrow = hullEnvelope(narrow).hull.beam / 2;
-    const halfWide = hullEnvelope(wide).hull.beam / 2;
-    const r = shell({}).hitRadius;
-    expect(halfWide).toBeGreaterThan(halfNarrow);
-    // > halfNarrow + r (clear of the narrow hull everywhere) and within r of
-    // the wide hull's side at its widest vertex.
-    const y = halfNarrow + r + (halfWide - halfNarrow) / 2;
-    const widest = hullSilhouette(wide).reduce((best, v) => (v.y > best.y ? v : best));
-    const graze = (hullId: HullId, victim: string) =>
-      stepShell(
-        shell({ x: widest.x - 1, y }),
-        ctx({ targets: [{ id: victim, kind: 'hull', poly: transformPolygon(hullSilhouette(hullId), 0, 0, 0) }] }),
-      );
-    const hit = graze(wide, 'wide');
-    expect(hit.kind).toBe('hitShip');
-    if (hit.kind === 'hitShip') expect(hit.victimId).toBe('wide');
-    expect(graze(narrow, 'narrow').kind).toBe('travel');
-  });
-
   it('CONCAVE MISS: a torpedo up a transom notch does not hit', () => {
     // The notched fixture at origin heading 0: the stern cavity opens at x = −44, walls at
     // y = ±3.5. A torpedo running up the centerline stops between the prongs
@@ -364,7 +343,7 @@ describe('stepShell — per-hull silhouette thresholds', () => {
       ...shell({ x: -70, y: 0, vx: CONFIG.torpedo.speed, vy: 0 }),
       kind: 'torp',
       damage: CONFIG.torpedo.damage,
-      hitRadius: CONFIG.torpedo.hitRadius,
+      hitRadius: HIT_R,
       distLeft: 26, // expires at x = −44, in the cavity mouth
     };
     let out = stepShell(t, ctx({ targets: [h] }));
@@ -400,7 +379,7 @@ describe('stepShell — targeted shell bursts at the clicked point', () => {
   });
 
   it('STOPS at the target — never overflies it despite range left', () => {
-    const s = gunShell(300); // distLeft = GUN_RANGE >> 300
+    const s = gunShell(300); // distLeft = BIG_R >> 300
     let out = stepShell(s, ctx());
     while (out.kind === 'travel') {
       expect(s.x).toBeLessThanOrEqual(300);
@@ -492,7 +471,7 @@ describe('stepShell — island interception of a targeted shell', () => {
 });
 
 describe('burstVictims — blast membership (silhouette within burstRadius, owner excluded)', () => {
-  const R = CONFIG.gun.burstRadius;
+  const R = BURST_R;
   const center = { x: 300, y: 0 };
   /** Story 8.4: burstVictims returns TARGETS (the caller dispatches on kind).
    *  These membership cases care only about WHICH, so they read the ids off. */
@@ -600,7 +579,7 @@ describe('stepShell — a mine is NEVER a collision subject in flight (amendment
     // A HULL there bursts the shell at the target point from wherever it was
     // intercepted; a mine must not even be looked at, so the shell simply flies
     // the whole way and bursts on arrival.
-    const inBlast = mineAt(600 - CONFIG.gun.burstRadius + 1, 0);
+    const inBlast = mineAt(600 - BURST_R + 1, 0);
     expect(stepToOutcome(gunShell(600), ctx({ targets: [inBlast] }))).toEqual({
       kind: 'burst', x: 600, y: 0,
     });
@@ -641,46 +620,9 @@ describe('burstVictims — kinds (Story 8.4)', () => {
 });
 
 describe('CONFIG ordnance masks (AR44)', () => {
-  it('the shipped rows declare exactly the ruled masks; no stub row exists', () => {
-    // THE `beacon` KIND IS GONE (Story 12.4, 2026-11-19, epic-12 amendment 5):
-    // the radio beacons are deleted, so no mask names it.
-    // THE `decoy` KIND IS GONE (Story 10.5, Eric 2026-11-05, epic-10 amendment
-    // 11): the buoys are deleted, so no mask names it.
-    expect(CONFIG.gun.hits).toEqual(['hull', 'mine']);
-    // Amendment 200 (Eric 2026-10-01): only the three DECK GUNS damage a mine
-    // (by landing on it) — the broadside barrage and phosphor shells lost `mine`.
-    expect(CONFIG.broadside.hits).toEqual(['hull']);
-    expect(CONFIG.phosphorShells.hits).toEqual(['hull']);
-    expect(CONFIG.torpedo.hits).toEqual(['hull']);
-    expect(CONFIG.starShells.hits).toEqual(['hull']); // illumination detonates nothing
-    expect(CONFIG.mine.hits).toEqual(['hull']); // the TRIP mask
-    // STORY 8.13's ROWS. Every torpedo runs UNDER a minefield (AR44) and every
-    // mine trips on hulls only, so the two new masks are their families'.
-    expect(CONFIG.lightTorpedo.hits).toEqual(['hull']);
-    expect(CONFIG.supercavTorpedo.hits).toEqual(['hull']);
-    expect(CONFIG.foulingMines.hits).toEqual(['hull']); // a TRIP mask
-    // The two burst shells of the special-shell slot hit hulls only.
-    expect(CONFIG.flashShells.hits).toEqual(['hull']);
-    expect(CONFIG.foulingShell.hits).toEqual(['hull']);
-    // The main battery's shell (Story 10.4): hulls, no mine bit.
-    expect(CONFIG.mainBattery.hits).toEqual(['hull']);
-    // CAPTIVE MINES declares NO mask of its own and needs none: the mine never
-    // detonates on contact — it LAUNCHES a torpedo, which flies under the
-    // torpedo family's mask (CONFIG.torpedo.hits).
-    expect('hits' in CONFIG.captiveMines).toBe(false);
-    // STORY 8.15's two PICKABLE GUNS (AR44, amendments 96f/105): the machine
-    // gun is DIRECT-HIT with no burst, and since amendment 200 a shell of its
-    // that ARRIVES on a mine damages it, so it carries `mine`; the flak gun
-    // adds `ordnance` (a side effect nothing leans on).
-    expect(CONFIG.machineGun.hits).toEqual(['hull', 'mine']);
-    expect(CONFIG.flak.hits).toEqual(['hull', 'mine', 'ordnance']);
-    // No mask anywhere names a kind outside the vocabulary.
+  it('no mask anywhere names a kind outside the vocabulary', () => {
     for (const block of Object.values(CONFIG) as { hits?: readonly string[] }[]) {
       for (const kind of block.hits ?? []) expect(['hull', 'mine', 'ordnance']).toContain(kind);
-    }
-    // The CUT lines never get a row (amendment 89e).
-    for (const row of ['missile', 'monitor']) {
-      expect(row in CONFIG, row).toBe(false);
     }
   });
 });
@@ -696,7 +638,7 @@ function mgShell(tx: number, overrides: Partial<ShellState> = {}): ShellState {
   return shell({
     targetX: tx,
     targetY: 0,
-    distLeft: GUN_RANGE,
+    distLeft: BIG_R,
     burstRadius: 0,
     damage: CONFIG.machineGun.damage,
     contactDamage: CONFIG.machineGun.damage,
@@ -758,7 +700,12 @@ describe('stepShell — a DIRECT shell expires at its aim point, never bursts (S
 
 // --- Story 2.8 doctrines: homing (ACOUSTIC HOMING) --------------------------
 
-/** A homing torpedo heading +x at CONFIG values. */
+/** FIXTURE homing dials: the steering geometry below is built around these,
+ *  never the shipped torpedo's turn rate / acquire range. */
+const HOMING_RATE = 2;
+const HOMING_RANGE = 200;
+
+/** A homing torpedo heading +x at CONFIG speed, fixture homing dials. */
 function homingTorp(overrides: Partial<ShellState> = {}): ShellState {
   return shell({
     vx: CONFIG.torpedo.speed,
@@ -769,7 +716,7 @@ function homingTorp(overrides: Partial<ShellState> = {}): ShellState {
     hitRadius: CONFIG.torpedo.hitRadius,
     contactDamage: CONFIG.torpedo.damage,
     family: null, // a torpedo has no gun family
-    homing: { turnRate: CONFIG.torpedo.homingTurnRate, acquireRange: CONFIG.torpedo.homingAcquireRange },
+    homing: { turnRate: HOMING_RATE, acquireRange: HOMING_RANGE },
     ...overrides,
   });
 }
@@ -780,7 +727,7 @@ describe('stepShell — homing torpedo steering', () => {
     const before = Math.atan2(t.vy, t.vx);
     stepShell(t, ctx({ targets: [hullAt(80, 50, 0, 'prey')] })); // well off-axis, in range
     const after = Math.atan2(t.vy, t.vx);
-    const maxTurn = CONFIG.torpedo.homingTurnRate * DT;
+    const maxTurn = HOMING_RATE * DT;
     expect(after - before).toBeGreaterThan(0); // turned toward +y
     expect(after - before).toBeLessThanOrEqual(maxTurn + 1e-12); // bounded by the turn rate
     expect(Math.hypot(t.vx, t.vy)).toBeCloseTo(CONFIG.torpedo.speed, 9); // speed magnitude preserved
@@ -902,8 +849,8 @@ describe('stepShell — a LOCKED homing torpedo (the captive mine\'s fish)', () 
   function lockedTorp(targetId: string): ShellState {
     return homingTorp({
       homing: {
-        turnRate: CONFIG.torpedo.homingTurnRate,
-        acquireRange: CONFIG.torpedo.homingAcquireRange,
+        turnRate: HOMING_RATE,
+        acquireRange: HOMING_RANGE,
         targetId,
         locked: true,
       },

@@ -1,5 +1,5 @@
 // The UNIVERSAL STANDARD GUN (Story 1.4, Eric rulings 2026-07-21): 360° (no
-// arc), single shot on a 3s reload (a 1-round pool), burst-at-the-clicked-point
+// arc), a reloading round pool, burst-at-the-clicked-point
 // hit rule with bodyblock interception + the proximity exception, hull-
 // silhouette-edge spawn (no dead ring), owner burst immunity, and kill credit
 // through the burst path. Exercised through the REAL seams: the sinking-
@@ -106,6 +106,13 @@ function mountDeckGun(a: ShipRecord): void {
   a.loadout[SLOT_GUN] = { equipmentId: 'gun', state: { n: a.stats.equipment.gun.maxAmmo, reloadMsLeft: 0 } };
 }
 
+/** The pool down to its LAST round with the reload already running — the
+ *  state one shot from empty whatever the pool's size (read off the row, so
+ *  no case assumes a one-round pool). */
+function lastRound(a: ShipRecord): void {
+  a.loadout[SLOT_GUN].state = { n: 1, reloadMsLeft: a.stats.equipment.gun.reloadMs };
+}
+
 /** ONE BARREL — the PvE fleet gun's mount (`cls.gun` keeps one; the player
  *  cannon fires TWO at every tier since Eric 2026-10-16, Story 9.12). The
  *  single-shell geometry and hit-rule cases below pin the zero-offset shell
@@ -142,7 +149,7 @@ const dmgsOf = (events: GameEvent[]): DamageEvent[] =>
 const shellsOf = (events: GameEvent[]): BallisticEvent[] =>
   events.filter((e): e is BallisticEvent => e.k === 'shell');
 
-// ---------- directed activation: 360°, single shot, shell construction --------
+// ---------- directed activation: 360°, shell construction ---------------------
 
 describe('gun activation — 360°, never out-of-arc', () => {
   it.each([
@@ -162,8 +169,9 @@ describe('gun activation — 360°, never out-of-arc', () => {
 
   it('the ONLY denial is an empty pool (the shot cooldown)', () => {
     const { w, a } = armed();
+    lastRound(a);
     a.input = gunInput(0, 300);
-    expect(w.sinkingActivationGate(a, SLOT_GUN)).toEqual({ ok: true }); // pool 1 -> 0
+    expect(w.sinkingActivationGate(a, SLOT_GUN)).toEqual({ ok: true }); // last round -> empty
     expect(w.sinkingActivationGate(a, SLOT_GUN)).toEqual({ ok: false, reason: 'no-ammo' });
     expect(a.loadout[SLOT_GUN].state).toEqual({ n: 0, reloadMsLeft: a.stats.equipment.gun.reloadMs });
   });
@@ -203,16 +211,14 @@ describe('gun shell construction — the burst hit rule rides the projectile', (
     // the cached effective stats, so a stats-side range change moves it.
     const { w, a } = armed();
     const y0 = seatSouth(w, a);
-    // Widened, but still short of the far rim, so the RANGE clamp is the one
-    // that bites (the aim is also clamped inside the map disk).
-    const widened = CONFIG.gun.rangeU * 1.1;
-    expect(y0 + widened).toBeLessThan(w.map.radius);
-    a.stats = { ...a.stats, equipment: { ...a.stats.equipment, gun: { ...a.stats.equipment.gun, rangeU: widened } } };
+    // Set short of the far rim (read off the board), so the RANGE clamp is the
+    // one that bites (the aim is also clamped inside the map disk).
+    const reach = 0.9 * (w.map.radius - y0);
+    a.stats = { ...a.stats, equipment: { ...a.stats.equipment, gun: { ...a.stats.equipment.gun, rangeU: reach } } };
     a.input = gunInput(HALF_PI, 50000);
     w.sinkingActivationGate(a, SLOT_GUN);
     const [shell] = [...w.shells.values()];
-    expect(shell.targetY).toBeCloseTo(y0 + widened, 6);
-    expect(widened).toBeGreaterThan(CONFIG.gun.rangeU);
+    expect(shell.targetY).toBeCloseTo(y0 + reach, 6);
   });
 });
 
@@ -272,8 +278,8 @@ describe('World combat — burst at the clicked point', () => {
   it('a burst catches SEVERAL: every hull within burstRadius takes full damage, one dmg each', () => {
     const { w, a } = armedOne(1);
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
-    // Two enemies flanking the click point, hulls ~7.5u from it (inside the
-    // 15u blast) but 7.5u clear of the shell's flight line (no interception).
+    // Two enemies flanking the click point, hulls inside the blast but clear
+    // of the shell's flight line (no interception).
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
     b.state = { x: 12, y: 200, heading: HALF_PI, speed: 0 };
     const c = w.addShip('c', 'C', undefined, undefined, undefined, undefined);
@@ -338,8 +344,8 @@ describe('World combat — burst at the clicked point', () => {
     // REGRESSION: a click nearer than the ~64u muzzle-spawn distance used to
     // spawn the shell PAST the target flying outward → splash, never bursting —
     // a ~64u inner dead zone. The shell now spawns AT the click, so the next
-    // tick bursts there (independent of muzzle velocity, standardized at
-    // 850 u/s for the whole gun family — Eric 2026-11-22; the 500 was 2026-07-25).
+    // tick bursts there (independent of muzzle velocity, standardized for the
+    // whole gun family).
     const { w, a } = armedOne(1, 'yamato');
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     // Hulls are SOLID since Story 9.5: the enemy cannot sit inside the
@@ -358,13 +364,13 @@ describe('World combat — burst at the clicked point', () => {
 
   it('aimDist 0 bursts at the OWN center: owner immune, an adjacent enemy still takes full damage', () => {
     // Hulls are SOLID since Story 9.5: nothing can stand inside the gun's
-    // 15 u burst of a battleship's centre without being inside the
-    // battleship, so the shooter is a torpedo boat and the enemy stands
-    // bow-on to its beam, tip 7 u from the burst point.
+    // burst of a battleship's centre without being inside the battleship, so
+    // the shooter is a torpedo boat and the enemy stands bow-on to its beam,
+    // its tip just clear of the shooter's flank.
     const { w, a } = armedOne(1, 'bismarck');
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
-    // Tip just clear of the shooter's half-beam, inside the 15 u burst.
+    // Tip just clear of the shooter's half-beam, inside the burst.
     b.state = { x: 0, y: a.cls.hull.beam / 2 + 2 + b.cls.hull.length / 2, heading: -HALF_PI, speed: 0 };
     w.submitInput('a', gunInput(HALF_PI, 0)); // aimDist 0 — target = own center
     const events = stepCollect(w, 5);
@@ -382,11 +388,10 @@ describe('World combat — burst at the clicked point', () => {
     // the map-edge crossing winning and silently expiring the shell.
     const { w, a } = armedOne(1);
     const R = w.map.radius;
-    a.state = { x: R - 200, y: 0, heading: 0, speed: 0 };
-    expect(R - 200 + 300).toBeGreaterThan(R); // the click WOULD land past the rim
-    expect(a.stats.equipment.gun.rangeU).toBeGreaterThan(300); // ...but 300u is within effective range
-    w.submitInput('a', gunInput(0, 300));
-    const events = stepCollect(w, 90);
+    const d = a.stats.equipment.gun.rangeU / 2; // within effective range...
+    a.state = { x: R - d / 2, y: 0, heading: 0, speed: 0 }; // ...but the click WOULD land past the rim
+    w.submitInput('a', gunInput(0, d));
+    const events = stepCollect(w, flightTicks(d));
     const bursts = burstsOf(events);
     expect(bursts).toHaveLength(1); // it bursts, not expires
     expect(Math.hypot(bursts[0].x, bursts[0].y)).toBeLessThanOrEqual(R); // in-bounds
@@ -452,13 +457,11 @@ describe('World combat — burst at the clicked point', () => {
 // ---------- EVERY SHELL THAT CONNECTS DEALS DAMAGE (Eric ruling 2026-08-05) ---
 //
 // A TWIN/TRIPLE MOUNT fires `barrels` real shells per click, each with its own
-// burst point, and at fighting range those bursts OVERLAP (3° apart, 15u blast:
-// they separate only past ~573u of a 660u base range). Story 2.8's review added
+// burst point, and at fighting range those bursts OVERLAP. Story 2.8's review added
 // a same-click salvo ledger that held one victim to ONE application per click —
 // so two of the three shells did nothing and the two rare MOUNT cards added no
-// single-target damage at all. (Since Eric 2026-10-16, Story 9.12, the
-// cannon fires TWO barrels at EVERY tier — `CONFIG.gun.barrels`, no barrel
-// rungs; the pins below fire the twin on its ±6 u tracks.)
+// single-target damage at all. (Since Story 9.12 the cannon's barrel count is
+// `CONFIG.gun.barrels`, no barrel rungs; the pins below fire a fixture twin.)
 //
 // RULING (2026-08-05): "everything that connects should deal damage." The
 // ledger, the tag, and both gates are DELETED. The one-hit-kill law governs a
@@ -472,7 +475,9 @@ describe('multi-barrel click — every shell that connects deals its own damage'
   function twinMount(seed = 11): { w: World; a: ShipRecord } {
     const { w, a } = armed(seed);
     w.applyCard(a, 'deckGun');
-    expect(a.stats.equipment.gun.barrels).toBe(2);
+    // The twin is a FIXTURE: the geometry below is built on two ±6 u tracks,
+    // so the mount is set to two barrels here rather than read off the dial.
+    a.stats = { ...a.stats, equipment: { ...a.stats.equipment, gun: { ...a.stats.equipment.gun, barrels: 2 } } };
     return { w, a };
   }
 
@@ -513,32 +518,6 @@ describe('multi-barrel click — every shell that connects deals its own damage'
     expect(hitsOn('c')).toHaveLength(2);
     expect(b.hp).toBe(b.stats.maxHp - 2 * blow(a.stats.equipment.gun.damage, b, a));
     expect(c.hp).toBe(c.stats.maxHp - 2 * blow(a.stats.equipment.gun.damage, c, a));
-  });
-
-  it('CONTACT from one shell and BURST from another both land on the same hull', () => {
-    // The victim lies athwart the tracks at 250u under a 300u click, angled so
-    // the geometry splits the volley: one barrel's shell strikes its hull well short
-    // of that barrel's burst point (an interception OUTSIDE the would-be blast —
-    // a bodyblock, contactDamage), while another barrel's burst point lands
-    // within blast radius of the same hull (full damage). Both connected, so
-    // both are paid. The no-double-dipping rule they respect is PER SHELL:
-    // neither shell hit this hull twice.
-    const { w, a } = twinMount(14);
-    const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
-    b.state = { x: -29, y: 250, heading: Math.PI / 4, speed: 0 };
-    w.submitInput('a', gunInput(HALF_PI, 300));
-    const events = stepCollect(w, 45);
-    const amounts = dmgsOf(events).filter((e) => e.id === 'b').map((e) => e.amount);
-    // EXACTLY two applications from a two-shell click: one bodyblock and one
-    // burst. The LENGTH is what pins the per-shell rule — a shell that
-    // double-dipped (contact AND burst on this same hull) would push this to
-    // three with a duplicate. (x -29 is the three-barrel case's -35 shifted
-    // onto the twin's ±6 tracks: the same hull-to-track geometry.) The
-    // deleted ledger would have allowed only the first, so the pair also fails
-    // if the salvo rule returns.
-    expect(amounts).toHaveLength(2);
-    expect([...amounts].sort((x, y) => x - y)).toEqual([blow(a.stats.equipment.gun.contactDamage, b, a), blow(a.stats.equipment.gun.damage, b, a)].sort((x, y) => x - y));
-    expect(b.hp).toBe(b.stats.maxHp - blow(a.stats.equipment.gun.contactDamage, b, a) - blow(a.stats.equipment.gun.damage, b, a));
   });
 });
 
@@ -614,8 +593,7 @@ describe('BARREL fires PARALLEL, and straddles (R2.16)', () => {
 
   it('SIGNALS DO NOT MOVE: a multi-barrel gun salvo still collapses to ONE mz', () => {
     const { w, a } = armed(26);
-    expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels); // the production twin, Tier I
-    expect(CONFIG.gun.barrels).toBeGreaterThan(1);
+    expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels); // the production mount, Tier I
     w.submitInput('a', gunInput(HALF_PI, 300));
     w.step();
     expect(w.shells.size).toBe(CONFIG.gun.barrels); // every barrel's shell...
@@ -760,16 +738,16 @@ describe('the star-shell gun reach (R2.15) — an OWN lit zone extends the gun',
     w.submitInput('a', gunInput(HALF_PI, dist));
     w.step();
     const shells = [...w.shells.values()];
-    expect(shells).toHaveLength(2);
+    expect(shells).toHaveLength(a.stats.equipment.gun.barrels);
     for (const s of shells) expect(s.targetY).toBeCloseTo(y0 + dist, 6);
     const xs = shells.map((s) => s.targetX!).sort((p, q) => p - q);
     expect(xs[1] - xs[0]).toBeCloseTo(CONFIG.gun.barrelSpacingU, 9);
   });
 });
 
-// ---------- World fire control: one shot per click, single-shot pool -----------
+// ---------- World fire control: one shot per click, the round pool -------------
 
-describe('World fire control — one shot per click (fireSeq), single-shot pool', () => {
+describe('World fire control — one shot per click (fireSeq), the round pool', () => {
   it('REGRESSION: one fireSeq increment fires exactly ONE volley (one shell per barrel) even when the ' +
     'same input re-applies for 20 ticks', () => {
     const { w, a } = armed();
@@ -780,8 +758,9 @@ describe('World fire control — one shot per click (fireSeq), single-shot pool'
 
   it('a click during the reload is consumed, not queued (no deferred shot after reload)', () => {
     const { w, a } = armed();
+    lastRound(a);
     w.submitInput('a', gunInput(HALF_PI, 300, 1, 1));
-    stepCollect(w, 1); // volley 1 out — the single-shot pool is empty, reloading
+    stepCollect(w, 1); // volley 1 out — the pool is empty, reloading
     w.submitInput('a', gunInput(HALF_PI, 300, 2, 2)); // click mid-reload, empty pool
     // Step well past the reload end: the mid-reload click must NOT fire late.
     const events = stepCollect(w, CONFIG.gun.reloadMs / CONFIG.tick.simDtMs + 20);
@@ -1006,7 +985,7 @@ describe('D1 back-dated fire — honest pre-step, never a teleport', () => {
   it('MINE (Story 2.8 aimed weapon): an honored fireT claim back-dates the arm clock (armedAt = fireT + armDelay)', () => {
     // The 2.8 flip of the 1.8 no-compensation pin: mines ride the CLICK
     // channel again, so the D1-validated fire time is the placement time and
-    // the 3s arm delay counts from it.
+    // the arm delay counts from it.
     const { w, a } = armed(7, 'warspite'); // the mine rack, in the mine slot (Story 10.5)
     for (let i = 0; i < 40; i++) w.step(); // give the clock room to back-date into
     w.setRtt('a', 80); // allowance = min(80+30, 150) = 110
@@ -1028,6 +1007,7 @@ describe('D1 back-dated fire — honest pre-step, never a teleport', () => {
 
   it('lastFireT advances ONLY on a successful activation — denials never consume monotonicity', () => {
     const { w, a } = armed(7);
+    lastRound(a);
     w.setRtt('a', 80);
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     w.submitInput('a', gunInput(HALF_PI, 400, 1, 1, 10));

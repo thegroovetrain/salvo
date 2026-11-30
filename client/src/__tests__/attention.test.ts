@@ -26,6 +26,9 @@ import { CLIENT_CONFIG } from '../config.js';
 const V = CLIENT_CONFIG.console.hull;
 const Z = CLIENT_CONFIG.zone;
 const X = CLIENT_CONFIG.console.chip;
+/** Hull fractions read off the ruled bands, never restated as literals. */
+const CRIMSON = V.criticalBelow / 2;
+const AMBER = (V.criticalBelow + V.amberBelow) / 2;
 
 /**
  * main.ts's Tier-1 denied input, modelled exactly: the ON-WATER arc pulse OR'd
@@ -46,7 +49,7 @@ describe('tier1Active — the threat channels (amendments 16, 239)', () => {
   it('is true in the CRIMSON band, and only there (the rail exports the gate)', () => {
     // Deliberately no second threshold in attention.ts: the rail's own
     // `hullCritical` IS the condition, so the two can never drift apart.
-    for (const frac of [0.24, 0.1, 0]) {
+    for (const frac of [V.criticalBelow - 0.01, CRIMSON, 0]) {
       expect(tier1Active({ hpFrac: frac, deniedLive: false })).toBe(hullCritical(frac));
       expect(tier1Active({ hpFrac: frac, deniedLive: false })).toBe(true);
     }
@@ -56,9 +59,9 @@ describe('tier1Active — the threat channels (amendments 16, 239)', () => {
     // The proof amendment 239's change did not move the rail's display grammar:
     // at 40% hull the rail is breathing exactly as it always has, and Tier 1 is
     // nonetheless inactive.
-    expect(hullPulsing(0.4)).toBe(true);
-    expect(tier1Active({ hpFrac: 0.4, deniedLive: false })).toBe(false);
-    for (const frac of [0.49, 0.4, 0.3, 0.26]) {
+    expect(hullPulsing(AMBER)).toBe(true);
+    expect(tier1Active({ hpFrac: AMBER, deniedLive: false })).toBe(false);
+    for (const frac of [V.amberBelow - 0.01, AMBER, V.criticalBelow + 0.01]) {
       expect(hullPulsing(frac)).toBe(true);
       expect(tier1Active({ hpFrac: frac, deniedLive: false })).toBe(false);
     }
@@ -109,7 +112,7 @@ describe('Tier 1 -> Tier 2: the in-storm vignette holds at its lit keyframe', ()
   const LIT = Z.vignetteBase + AMP;
 
   it('holds steady at max alpha for every frame a Tier-1 channel is live', () => {
-    const hold = holdAtLitKeyframe(tier1Active({ hpFrac: 0.2, deniedLive: false }));
+    const hold = holdAtLitKeyframe(tier1Active({ hpFrac: CRIMSON, deniedLive: false }));
     expect(hold).toBe(true);
     for (const t of [0, 0.21, 0.45, 1.9, 12.7]) {
       expect(vignetteAlpha(true, t, AMP, hold)).toBeCloseTo(LIT, 9);
@@ -117,7 +120,7 @@ describe('Tier 1 -> Tier 2: the in-storm vignette holds at its lit keyframe', ()
   });
 
   it('resumes breathing the moment the channel clears', () => {
-    const clear = holdAtLitKeyframe(tier1Active({ hpFrac: 0.9, deniedLive: false }));
+    const clear = holdAtLitKeyframe(tier1Active({ hpFrac: 1, deniedLive: false }));
     expect(clear).toBe(false);
     const samples = [0, 0.25, 0.5, 0.75, 1].map((t) => vignetteAlpha(true, t, AMP, clear));
     expect(new Set(samples.map((a) => a.toFixed(6))).size).toBeGreaterThan(1); // it moves
@@ -211,12 +214,12 @@ describe('amberPulseWinner — the amber corollary', () => {
     // At 40% hull with the ring urgent, the ring pulses and the amber rail holds.
     // At 20% the rail is crimson: it is no longer an amber channel at all, it is
     // Tier 1, under which every Tier-2 channel (the ring included) holds lit.
-    const amberRail = hullPulsing(0.4) && !hullCritical(0.4);
+    const amberRail = hullPulsing(AMBER) && !hullCritical(AMBER);
     expect(amberPulseWinner({ ring: true, hullGauge: amberRail })).toBe('ring');
-    const crimson = tier1Active({ hpFrac: 0.2, deniedLive: false });
+    const crimson = tier1Active({ hpFrac: CRIMSON, deniedLive: false });
     expect(crimson).toBe(true);
     expect(holdAtLitKeyframe(crimson)).toBe(true);
-    expect(hullCritical(0.2)).toBe(true);
+    expect(hullCritical(CRIMSON)).toBe(true);
   });
 });
 
@@ -257,7 +260,7 @@ describe('ALL denied pulses are Tier 1 — the plural in the table (Story 4.8)',
 
 describe('Tier 1 pins BOTH Tier-2 channels at their lit keyframe', () => {
   it('holds the vignette AND the ring segment in the same frame', () => {
-    const tier1 = tier1Active({ hpFrac: 0.2, deniedLive: false }); // crimson rail
+    const tier1 = tier1Active({ hpFrac: CRIMSON, deniedLive: false }); // crimson rail
     expect(tier1).toBe(true);
     const hold = holdAtLitKeyframe(tier1) ? 1 : 0;
     // Channel 1 — the storm vignette, at its lit (max-alpha) keyframe.
@@ -272,7 +275,7 @@ describe('Tier 1 pins BOTH Tier-2 channels at their lit keyframe', () => {
   });
 
   it('both resume breathing together the moment the threat clears', () => {
-    const hold = holdAtLitKeyframe(tier1Active({ hpFrac: 0.9, deniedLive: false })) ? 1 : 0;
+    const hold = holdAtLitKeyframe(tier1Active({ hpFrac: 1, deniedLive: false })) ? 1 : 0;
     expect(hold).toBe(0);
     expect(vignetteHeld(true, 0.5, Z.vignetteAmp, hold)).not.toBeCloseTo(Z.vignetteBase + Z.vignetteAmp, 6);
     expect(ringSegmentAlpha(Math.PI, 0.4, hold)).toBeLessThan(RING_LIT_ALPHA);
@@ -299,7 +302,7 @@ describe('Tier 3: the bank chip freezes at its DIM keyframe (amendment 243)', ()
     const breathing = [0.1, 0.6, 1.2].map((t) => chipHeld(banked, t, X.pulseAmp, clear));
     expect(new Set(breathing.map((a) => a.toFixed(6))).size).toBeGreaterThan(1);
     expect(breathing).toEqual([0.1, 0.6, 1.2].map((t) => chipAlpha(banked, t, X.pulseAmp)));
-    const threat = freezeAtDimKeyframe(tier1Active({ hpFrac: 0.2, deniedLive: false }), false) ? 1 : 0;
+    const threat = freezeAtDimKeyframe(tier1Active({ hpFrac: CRIMSON, deniedLive: false }), false) ? 1 : 0;
     expect(chipHeld(banked, 0.6, X.pulseAmp, threat)).toBeCloseTo(X.chipAlpha - X.pulseAmp, 9);
   });
 
@@ -351,7 +354,7 @@ describe('the SPECTATE path never activates Tier 1', () => {
   });
 
   it('and the amber HP globe is not a channel a spectator can lose', () => {
-    expect(hullAmberChannel(0.4)).toBe(true); // ...on a LIVE hull
-    expect(amberPulseWinner({ ring: false, hullGauge: hullAmberChannel(0.4) })).toBe('hullGauge');
+    expect(hullAmberChannel(AMBER)).toBe(true); // ...on a LIVE hull
+    expect(amberPulseWinner({ ring: false, hullGauge: hullAmberChannel(AMBER) })).toBe('hullGauge');
   });
 });

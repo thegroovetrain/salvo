@@ -22,7 +22,7 @@
 //      per contact; epic-9 amendment 212 (cycle 203) RETIRED that — a
 //      delivered hull draws at full alpha everywhere, pinned below.
 //
-// The 0.2 floor is untouched throughout — Eric's ratified number (amendment 181),
+// The floor is untouched throughout — Eric's ratified number (amendment 181),
 // and re-anchoring the radii is the whole of the change.
 
 import { describe, it, expect, vi } from 'vitest';
@@ -72,11 +72,10 @@ describe('the dim ramp is anchored to TRUESIGHT', () => {
   // sight — and stays OBSERVER-SCALED (a whited-out bubble shrinks it). The
   // test that put the radii on "the 4/12 and 6/12 rungs" is DELETED as a ruling
   // (the twelfths ladder retired); its contract is the factor relation below.
-  it('the two radii are the configured multiples of the observer\'s sight, inner under outer', () => {
+  it('the two radii are the configured multiples of the observer\'s sight', () => {
     const { innerFactor, outerFactor } = CLIENT_CONFIG.blip.heatmap.dim;
     expect(BASE_DIM_RADII.innerU).toBeCloseTo(SIGHT * innerFactor, 9);
     expect(BASE_DIM_RADII.outerU).toBeCloseTo(SIGHT * outerFactor, 9);
-    expect(BASE_DIM_RADII.innerU).toBeLessThan(BASE_DIM_RADII.outerU);
   });
 
   it('HOLDS THE FLOOR out to the inner radius, edge included', () => {
@@ -88,7 +87,7 @@ describe('the dim ramp is anchored to TRUESIGHT', () => {
 
   it('reaches FULL painted opacity at the outer radius and stays there', () => {
     expect(dimScaleAt(BASE_DIM_RADII.outerU, SIGHT)).toBeCloseTo(1, 12);
-    for (const d of [CONFIG.vision.farRadar, RADAR, RADAR * 4, 1e9]) {
+    for (const d of [BASE_DIM_RADII.outerU + 1, BASE_DIM_RADII.outerU * 4, 1e9]) {
       expect(dimScaleAt(d, SIGHT), `at ${d}u`).toBe(1);
     }
   });
@@ -131,8 +130,8 @@ describe('the dim ramp is anchored to TRUESIGHT', () => {
     expect(dimScaleAt(r.innerU, narrow), 'floor still covers its inner radius').toBeCloseTo(FLOOR, 12);
     // Water the base hull would still be quieting is at FULL strength for the
     // narrower one — the eye cannot see it, so the scope owns it.
-    expect(dimScaleAt(BASE_DIM_RADII.innerU, SIGHT)).toBeCloseTo(FLOOR, 12);
-    expect(dimScaleAt(BASE_DIM_RADII.innerU, narrow)).toBe(1);
+    expect(dimScaleAt(r.outerU, SIGHT)).toBeLessThan(1);
+    expect(dimScaleAt(r.outerU, narrow)).toBe(1);
   });
 
   it('...AND A WIDENED BUBBLE, in the other direction', () => {

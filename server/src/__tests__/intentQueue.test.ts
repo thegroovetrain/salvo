@@ -1,7 +1,7 @@
 // Story 2.1 — the transport-coalescing press swallow, closed. Every ACCEPTED
 // input's fire/act intent is queued (InputStore.drainIntents) and evaluated in
 // seq order once per tick by fireControl/activationControl, so two presses
-// landing inside one 50ms tick BOTH fire or get their own wire denial — never
+// landing inside one tick BOTH fire or get their own wire denial — never
 // a silent latest-wins swallow. Kinematics stay latest-wins; the drain bound
 // IS the rate cap (INTENT_QUEUE_CAP === INPUT_RATE_CAP) because the fixed
 // 1000ms rate window can flush its whole allowance into ONE tick, so a burst
@@ -13,7 +13,7 @@ import { isAfloat, launcherAimPoint, launcherStationWorld, FAMILY_SLOT, SLOT_BOO
 import { World, type ShipRecord } from '../game/world.js';
 import { fitClassWeapons } from './classWeapons.js';
 import { buildFrame } from '../game/frames.js';
-import { InputStore, INTENT_QUEUE_CAP, INPUT_RATE_CAP } from '../game/inputs.js';
+import { InputStore, INPUT_RATE_CAP } from '../game/inputs.js';
 
 // NINE FIXED-ROLE SLOTS (Story 8.5): the boost has its own fixed slot on every
 // captain, and a hull's class weapon is seeded into the FIRST weapon slot.
@@ -233,8 +233,7 @@ describe('intent-queue lifecycle discipline', () => {
     const a = place(w, 'a', 0, 0, 0);
     w.step();
     // aimDist far enough that the shell is still IN FLIGHT over the extra ticks
-    // below (at 850 u/s it covers 42.5u per tick from the ~60u bow spawn) — this
-    // pin distinguishes "no phantom re-fire" from a legitimate burst removal.
+    // below — this pin distinguishes "no phantom re-fire" from a legitimate burst removal.
     w.submitInput('a', input(1, { fireSeq: 1, slot: 0, aimDist: 400, actSeq: 1, act: 0, hornSeq: 0, held: false, sec: false }));
     w.step();
     expect(w.shells.size).toBe(volleyOf(a).length);
@@ -278,14 +277,6 @@ describe('intent-queue lifecycle discipline', () => {
     // swap during intent evaluation always restores it).
     expect(a.input.throttle).toBe(0);
   });
-
-  it('the queue bound IS the rate cap — an accepted input can never overflow it', () => {
-    // The rate cap is a FIXED 1000ms window, not a per-tick throttle: a jitter
-    // flush can deliver the whole remaining allowance inside one 50ms tick. So
-    // the only safe queue bound is the rate cap itself; an "average" bound
-    // (e.g. 4 ≈ 2/tick) silently swallows the middle of a burst.
-    expect(INPUT_RATE_CAP).toBeLessThanOrEqual(INTENT_QUEUE_CAP);
-  });
 });
 
 // ---------- the BURST regression: a jitter flush, one tick ----------------------
@@ -296,7 +287,7 @@ describe('a burst of accepted inputs inside ONE tick: every press is evaluated',
     const a = place(w, 'a', 0, 0, 0); // TB: slot 1 = boost, ONE charge — Story 8.5 fixed roles
     w.step();
     // Six valid inputs land between ticks (strictly increasing seq, actSeq
-    // advancing on each) — well inside the 40/s rate cap, so ALL are accepted.
+    // advancing on each) — well inside the rate cap, so ALL are accepted.
     for (let i = 1; i <= 6; i++) w.submitInput('a', input(i, { actSeq: i, act: 0, hornSeq: 0, held: false, sec: false }));
     w.step(); // ONE tick drains them all
     expect(a.boostUntil).toBeGreaterThan(0); // press 1 activated

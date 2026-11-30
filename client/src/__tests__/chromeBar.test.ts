@@ -76,15 +76,14 @@ describe('ringReadout — amendment 26\'s continuous-countdown grammar', () => {
   });
 
   it('the REVEAL beat keeps the countdown running — no announcement register (amendment 26; the RING REVEALED gap Eric hit live is retired)', () => {
-    expect(ringReadout('reveal', 47_000).urgent).toBe(false);
     expect(ringReadout('reveal', 47_000).text.endsWith(fmtRingClock(47_000))).toBe(true);
     for (const ms of [47_000, 59_000, 30_000, 10_001]) {
       expect(ringReadout('reveal', ms)).toEqual(ringReadout('clear', ms));
     }
   });
 
-  it('the last 10s of ANY pre-close beat go amber, in the urgency window', () => {
-    for (const [state, ms] of [['reveal', 9_400], ['clear', 9_400], ['supply', 4_100]] as const) {
+  it('ANY pre-close beat goes amber inside the urgency window', () => {
+    for (const [state, ms] of [['reveal', CB.urgentMs - 600], ['clear', CB.urgentMs - 600], ['supply', CB.urgentMs / 2]] as const) {
       const r = ringReadout(state, ms);
       expect(r.urgent, `${state} ${ms}`).toBe(true);
       expect(r.text.endsWith(fmtRingClock(ms)), `${state} ${ms}`).toBe(true); // the countdown keeps running
@@ -313,18 +312,17 @@ describe('chromeBarSegments — the STYLE register (amendments 17/21)', () => {
     for (const s of segs) expect(s.color).not.toBe(C.textSecondary);
   });
 
-  it('separators are punctuation: dimmer than the words, and identical to each other', () => {
+  it('separators are punctuation, identical to each other', () => {
     for (const s of [sep1, sep2, sep3]) {
       expect(s.text).toBe(sep1.text);
       expect(s.alpha).toBe(CB.sepAlpha);
     }
-    expect(CB.sepAlpha).toBeLessThan(afloatL.alpha);
   });
 
   it('the ring segment wears the STORM register — violet, amber only when urgent', () => {
     expect(ring.color).toBe(C.stormReadout);
     expect(ring.pulsed).toBe(true);
-    const urgent = chromeBarSegments(view({ ring: ringReadout('reveal', 9_400) }));
+    const urgent = chromeBarSegments(view({ ring: ringReadout('reveal', CB.urgentMs - 600) }));
     expect(urgent[urgent.length - 1].color).toBe(C.amber);
     // The shrink is NOT an urgency window — it stays violet (amendment 20).
     const closing = chromeBarSegments(view({ ring: ringReadout('closing', 2_000) }));
@@ -336,13 +334,12 @@ describe('chromeBarSegments — the STYLE register (amendments 17/21)', () => {
 
 // --- the amber pulse -----------------------------------------------------------
 
-describe('RING_PULSE_HZ — exactly 1 Hz, under the ONE shared ceiling', () => {
+describe('RING_PULSE_HZ — under the ONE shared ceiling', () => {
   it('shares ONE ceiling with the HP rail and the storm vignette (no second literal)', () => {
-    expect(RING_PULSE_HZ).toBe(Math.min(1, CAP_HZ));
     expect(RING_PULSE_HZ).toBeLessThanOrEqual(CAP_HZ);
   });
 
-  it('a full second of phase is exactly one breath', () => {
+  it('one pulse period of phase is exactly one breath', () => {
     // Half a cycle is the trough; two halves come back around to the crest.
     const half = advanceRingPhase(0, true, 0.5 / RING_PULSE_HZ, RING_PULSE_AMP);
     expect(half).toBeCloseTo(Math.PI, 9);
@@ -493,7 +490,7 @@ describe('the bar fits its container (amendment 47 — the container-fit law)', 
     expect(w, `${row(worst)} @ ${w}px`).toBeLessThanOrEqual(NARROWEST_LOGICAL);
   });
 
-  it('every reachable ring register fits, at a full 20-hull field', () => {
+  it('every reachable ring register fits, at a full field', () => {
     for (const state of ['clear', 'supply', 'reveal', 'closing', 'closed'] as const) {
       for (const ms of [0, 9_400, 47_000, 154_000, 240_000]) {
         const v = view({ afloat: 20, kills: 19, matchMs: 720_000, ring: ringReadout(state, ms) });

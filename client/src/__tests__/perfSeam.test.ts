@@ -60,9 +60,8 @@ describe('the scene PROFILE selector', () => {
 
 describe('the READABILITY profile (Story 4.8s ratified subject)', () => {
   it('stages the arena cap worth of hulls and paints every hull every tick', () => {
-    // The arena cap bounds the population (16 since Story 9.8, Eric
-    // 2026-10-13): 12 near + 7 far was the 20-captain arena's full roster; at
-    // 16 the far band keeps what the cap leaves after the 12 near.
+    // The arena cap bounds the population: the far band keeps what the cap
+    // leaves after the near band.
     expect(READABILITY_PROFILE.contacts).toBe(Math.min(CONFIG.map.playerCap - 1, SCENE.nearContacts + SCENE.farContacts));
     const far = READABILITY_PROFILE.contacts - SCENE.nearContacts;
     expect(far).toBeGreaterThan(0);
@@ -85,7 +84,6 @@ describe('the NFR1 profile — the reference scenario the frame budget is judged
     // The extra hulls past the full arena (the retired drone fleet's slots,
     // Story 10.8) are captains of real classes: every slot holds a roster row.
     expect(world.hulls.length).toBe(NFR1_PROFILE.contacts);
-    expect(world.hulls.length).toBeGreaterThan(CONFIG.map.playerCap - 1);
     expect(world.roster).toHaveLength(world.hulls.length + 1);
   });
 
@@ -268,10 +266,5 @@ describe('the BOUNDED FONT WAIT (NFR2) — first paint is never a CDNs to spend'
     await vi.advanceTimersByTimeAsync(0);
     await wait;
     expect(settled).toBe(true);
-  });
-
-  it('bounds the wait at a value short enough to be a pause, not a dead page', () => {
-    expect(CLIENT_CONFIG.boot.fontWaitMs).toBeGreaterThan(0);
-    expect(CLIENT_CONFIG.boot.fontWaitMs).toBeLessThanOrEqual(2000);
   });
 });

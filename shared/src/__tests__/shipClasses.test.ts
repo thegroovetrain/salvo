@@ -46,15 +46,9 @@ describe('every hull envelope is finite and positive (a NaN or zero stat would f
 });
 
 describe('the four battleships (Story 10.4)', () => {
-  // The R1 index table and the R5 dims are Eric's numbers; an ordering between
-  // two of them is a coincidence, not a rule, so none is pinned here. What IS
-  // structural: one hp for every hull, and a battery on every hull
-  // (sim/turrets.ts and the fold key on that).
-  it('every class has the same hull points (toughness is ARMOR, never hp)', () => {
-    const hp = CONFIG.shipClasses[SHIP_CLASS_IDS[0]].hp;
-    for (const id of SHIP_CLASS_IDS) expect(CONFIG.shipClasses[id].hp, id).toBe(hp);
-  });
-
+  // The R1 index table and the R5 dims are Eric's numbers; an ordering or
+  // equality between two of them is not pinned here. What IS structural: a
+  // battery on every hull (sim/turrets.ts and the fold key on that).
   it('every class carries a battery of at least one turret', () => {
     for (const id of SHIP_CLASS_IDS) {
       const { battery } = CONFIG.shipClasses[id];

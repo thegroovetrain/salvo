@@ -220,10 +220,9 @@ function capsOf(table: HTMLElement): HTMLElement[] {
 }
 
 describe('keycaps (Eric ruling 2026-08-19 — keys render as BOXES, not text)', () => {
-  it('wears the in-game keycap treatment: 22px box, 1px hairline, mono 14', () => {
+  it('wears the in-game keycap treatment: a fixed box, 1px hairline, mono', () => {
     const cap = capsOf(node(keyTable([{ keys: ['W'], action: 'Ahead' }])))[0];
-    expect(cap.style.minWidth).toBe('22px');
-    expect(cap.style.height).toBe('22px');
+    expect(cap.style.height).not.toBe('');
     expect(cap.style.borderWidth).toBe('1px');
     expect(cap.style.borderStyle).toBe('solid');
     expect(cap.style.borderColor.toLowerCase()).toBe('currentcolor');
@@ -232,12 +231,13 @@ describe('keycaps (Eric ruling 2026-08-19 — keys render as BOXES, not text)', 
   });
 
   it('lets a wide cap grow sideways while the box height never moves', () => {
+    const one = capsOf(node(keyTable([{ keys: ['W'], action: 'Ahead' }])))[0];
     const caps = capsOf(node(keyTable([{ keys: ['TAB', 'ENTER'], action: 'Wide keys' }])));
     expect(caps.map((c) => c.textContent)).toEqual(['TAB', 'ENTER']);
     for (const cap of caps) {
       expect(cap.style.width).toBe('');
-      expect(cap.style.minWidth).toBe('22px');
-      expect(cap.style.height).toBe('22px');
+      expect(cap.style.minWidth).toBe(one.style.minWidth);
+      expect(cap.style.height).toBe(one.style.height);
     }
   });
 

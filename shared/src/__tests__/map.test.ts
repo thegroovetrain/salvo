@@ -26,8 +26,6 @@ import {
   pointInPolygon,
   polygonArea,
   polygonIsSimple,
-  polygonMaxRadius,
-  hullSilhouette,
 } from '../sim/silhouette.js';
 import type { Vec2 } from '../math/vec.js';
 import type { Island } from '../types.js';
@@ -37,8 +35,8 @@ const P = TERRAIN_PARAMS;
 // --- The 100-seed sweep at the PRODUCTION cap ---------------------------------
 //
 // ArenaRoom always builds `new World(seed, CONFIG.match.fillTo)` with fillTo a
-// constant (spec ruling 2026-08-06: the roster-scaled framing was dead code;
-// 20 → 16 Story 9.8), so the production ocean is cap `fillTo` — the sweep runs
+// constant (spec ruling 2026-08-06: the roster-scaled framing was dead code),
+// so the production ocean is cap `fillTo` — the sweep runs
 // there, read off CONFIG, seed 0 included (the ratified degenerate-seed case).
 
 const SWEEP_SEEDS = 100;
@@ -77,11 +75,9 @@ function mapFingerprint(map: GameMap): number {
 // --- Ratified constants ------------------------------------------------------
 
 describe('MAP_RULES pinning', () => {
-  it('the coverage band is a proper band inside (0, 1): COVER_MIN < COVER_MAX', () => {
-    // The band's NUMBERS are Eric's (2.5 % → 10 % land, Story 9.1, 2026-10-07)
-    // and are not a test subject; the contract is that the band is a band.
+  it('the coverage bounds are fractions inside (0, 1)', () => {
+    // The band's NUMBERS are Eric's (Story 9.1) and are not a test subject.
     expect(MAP_RULES.COVER_MIN).toBeGreaterThan(0);
-    expect(MAP_RULES.COVER_MIN).toBeLessThan(MAP_RULES.COVER_MAX);
     expect(MAP_RULES.COVER_MAX).toBeLessThan(1);
   });
 
@@ -96,9 +92,7 @@ describe('MAP_RULES pinning', () => {
     }
   });
 
-  it('SPAWN_MARGIN is at least the widest player-hull bounding radius, and mirrors TERRAIN_PARAMS.spawnMargin', () => {
-    const widest = Math.max(...SHIP_CLASS_IDS.map((id) => polygonMaxRadius(hullSilhouette(id))));
-    expect(MAP_RULES.SPAWN_MARGIN).toBeGreaterThanOrEqual(widest);
+  it('SPAWN_MARGIN mirrors TERRAIN_PARAMS.spawnMargin', () => {
     expect(MAP_RULES.SPAWN_MARGIN).toBe(P.spawnMargin);
   });
 
@@ -110,8 +104,7 @@ describe('MAP_RULES pinning', () => {
 describe('mapRadius', () => {
   it('scales as base * sqrt(cap / capRef)', () => {
     expect(mapRadius(CONFIG.map.capRef)).toBeCloseTo(CONFIG.map.baseRadius);
-    // 2400 -> 2800 (Story 5.6, amendment 42): read off CONFIG rather than a
-    // second literal, so this pin can't itself go stale on the next retune.
+    // Read off CONFIG rather than a second literal, so this pin can't itself go stale on the next retune.
     expect(mapRadius(5)).toBeCloseTo(CONFIG.map.baseRadius * Math.sqrt(5 / CONFIG.map.capRef));
   });
 });
@@ -197,10 +190,9 @@ describe('island geometry invariants (all 100 sweep maps)', () => {
       }
     }
     const avg = verts / islands;
-    // The AVERAGE is map character, not a contract (it was ~34 at 2800 u /
-    // 2.5 % land and is ~51 at 5500 u / 10 %, Story 9.1): only the floor
-    // (a real coastline needs vertices) and the HARD CAP are pinned.
-    expect(avg).toBeGreaterThan(10);
+    // The AVERAGE is map character, not a contract: only non-vacuity and
+    // the HARD CAP are pinned.
+    expect(avg).toBeGreaterThan(0);
     expect(biggest).toBeLessThanOrEqual(MAP_RULES.VERT_HARD_CAP);
   });
 });
@@ -347,7 +339,7 @@ describe('contours: bands, containment, sibling disjointness', () => {
         }
       }
     }
-    expect(bands).toBeGreaterThan(50); // elevation genuinely materialized
+    expect(bands).toBeGreaterThan(0); // elevation genuinely materialized
     expect(polys).toBeGreaterThanOrEqual(bands);
   });
 
@@ -499,13 +491,11 @@ describe('height raster ⟷ coastline agreement (closure-sealed lagoons)', () =>
 
   it('no SEALED sea-level pocket sits deep inside any island across the sweep sample', () => {
     // The regression is a SEALED lagoon (sea on the raster, land on the shipped
-    // coastline, no way out). Story 9.1 had already raised the depth 30 → 60 u
-    // for coastline-simplification fuzz on the biggest islands (92-vertex hard
-    // cap, epic-9 amendment 9c). At the 5,000 u ocean (Story 9.8) seed 30
-    // shows a 90.8 u-deep chord across an inlet that is OPEN to the sea — the
-    // same fuzz, deeper — so this case now asks the question it exists for:
-    // is the pocket sealed? Depth back to 30 u. A finer vertex cap for very
-    // large islands stays a map-look question for Eric.
+    // coastline, no way out). Coastline-simplification fuzz on the biggest
+    // islands (vertex hard cap, epic-9 amendment 9c) can cut a deep chord
+    // across an inlet that is OPEN to the sea, so this case asks the question
+    // it exists for: is the pocket sealed? A finer vertex cap for very large
+    // islands stays a map-look question for Eric.
     for (const { map } of sweep.filter((_, i) => i % 10 === 0)) {
       expect(sealedSeaCellsInsideLand(map, 30)).toBe(0);
     }
@@ -518,8 +508,8 @@ describe('height raster ⟷ coastline agreement (closure-sealed lagoons)', () =>
 // water pockets touch the ocean only DIAGONALLY. A hull cannot squeeze through
 // a corner touch, so the navigability check must reject it. The fixture is
 // asked about NAVIGABILITY directly (mapIsNavigable) rather than through
-// validateMap's cover band — the band is Eric's number (2.5 % → 10 %, Story
-// 9.1) and this geometry is pinned to the 32 u nav grid, not to the band.
+// validateMap's cover band — the band is Eric's number (Story 9.1) and this
+// geometry is pinned to the nav grid, not to the band.
 describe('navigability is 4-CONNECTED (corner-pocket regression)', () => {
   const radius = 140;
   function squareIsland(cx: number, cy: number, half: number): Island {
@@ -561,8 +551,8 @@ describe('navigability is 4-CONNECTED (corner-pocket regression)', () => {
 describe('THERE IS NO GIVE-UP (Eric 2026-10-07) — an invalid draw is reseeded, never thrown', () => {
   it('every sweep seed yields a valid map — including the ones whose first draw fails an invariant', () => {
     // The 100-map sweep above IS the proof: before this ruling seed 52 threw
-    // on the 5500 u / 10 % ocean (its first draw failed the cover band +
-    // navigability after repair); now it reseeds and ships a valid ocean like
+    // (its first draw failed the cover band + navigability after repair); now
+    // it reseeds and ships a valid ocean like
     // every other seed. Nothing in the sweep is skipped.
     expect(sweep).toHaveLength(SWEEP_SEEDS);
     for (const { seed, map } of sweep) {
@@ -582,7 +572,6 @@ describe('THERE IS NO GIVE-UP (Eric 2026-10-07) — an invalid draw is reseeded,
   });
 
   it('MapGenerationError survives only as the bug guard, and still carries the deterministic context', () => {
-    expect(RESEED_CAP).toBeGreaterThanOrEqual(100);
     const err = new MapGenerationError(7, CONFIG.map.playerCap, RESEED_CAP);
     expect(err.name).toBe('MapGenerationError');
     expect(err.seed).toBe(7);

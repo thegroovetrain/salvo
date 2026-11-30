@@ -6,7 +6,6 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  CONFIG,
   HULL_IDS,
   SHIP_CLASS_IDS,
   hullEnvelope,
@@ -178,6 +177,8 @@ describe('polygon queries — concave-safe', () => {
 
 describe('segPolygonHit — swept projectile vs silhouette', () => {
   const ml = TRANSOM_NOTCH_HULL;
+  /** A fixture projectile radius narrower than the fixtures' cavities. */
+  const PROBE_R = 2;
 
   it('returns the closest-approach fraction on a broadside crossing', () => {
     // Perpendicular pass through the hull midships: enters within radius early.
@@ -198,25 +199,25 @@ describe('segPolygonHit — swept projectile vs silhouette', () => {
   it('CONCAVE MISS: a torpedo running up a transom notch does not hit', () => {
     // Straight up the stern cavity along the centerline, stopping between the
     // prongs: nearest hull edges are the prong walls at y = ±3.5 — farther
-    // than the torpedo hitRadius (2), and the endpoint is outside the hull.
+    // than the probe radius, and the endpoint is outside the hull.
     const a0 = { x: -70, y: 0 };
     const a1 = { x: -40, y: 0 };
-    expect(segPolygonHit(a0, a1, ml, CONFIG.torpedo.hitRadius)).toBeNull();
+    expect(segPolygonHit(a0, a1, ml, PROBE_R)).toBeNull();
 
     // The retired capsule model would have HIT here (documents the fix): the
     // old axis segment for an 88×20 hull spans ±34 with radius 10, so the
     // endpoint sat 6u from the axis — inside radius + hitRadius.
     const capsuleDist = pointSegmentDistance(a1, { x: -34, y: 0 }, { x: 34, y: 0 });
-    expect(capsuleDist).toBeLessThanOrEqual(10 + CONFIG.torpedo.hitRadius);
+    expect(capsuleDist).toBeLessThanOrEqual(10 + PROBE_R);
   });
 
   it('CONCAVE MISS: a V stern-notch cavity is missable too', () => {
     const tb = V_NOTCH_HULL;
     // Approach dead astern, stopping at the cavity mouth: prong tips sit at
-    // (−50, ±3.5), > hitRadius away from the centerline path.
-    expect(segPolygonHit({ x: -80, y: 0 }, { x: -50, y: 0 }, tb, CONFIG.torpedo.hitRadius)).toBeNull();
+    // (−50, ±3.5), > the probe radius away from the centerline path.
+    expect(segPolygonHit({ x: -80, y: 0 }, { x: -50, y: 0 }, tb, PROBE_R)).toBeNull();
     // Pressing deeper into the narrow V does connect (the cavity converges).
-    expect(segPolygonHit({ x: -80, y: 0 }, { x: -44, y: 0 }, tb, CONFIG.torpedo.hitRadius)).not.toBeNull();
+    expect(segPolygonHit({ x: -80, y: 0 }, { x: -44, y: 0 }, tb, PROBE_R)).not.toBeNull();
   });
 
   it('a crossing path still hits even when both endpoints are outside (swept, not sampled)', () => {
@@ -514,7 +515,7 @@ describe('polygonFitLimit — how far a posed polygon may sit from a circle cent
   });
 
   it('a hull running parallel to the edge sits nearer it than one pointing at it', () => {
-    const poly = hullSilhouette('yamato');
+    const poly = TRANSOM_NOTCH_HULL;
     expect(polygonFitLimit(poly, Math.PI / 2, 1, 0, 500)).toBeGreaterThan(polygonFitLimit(poly, 0, 1, 0, 500));
   });
 

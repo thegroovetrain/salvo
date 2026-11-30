@@ -492,14 +492,13 @@ describe('the quitter wreck (Eric 2026-11-09: a scuttle leaves a wreck only IN C
     expect(wrecks(w)).toHaveLength(0);
   });
 
-  it('a captain hit by another hull 5 s ago and then scuttled leaves ONE wreck crate', () => {
-    expect(WINDOW()).toBeGreaterThan(5000); // the case needs the hit inside the window
+  it('a captain hit by another hull half an assistWindowMs ago and then scuttled leaves ONE wreck crate', () => {
     const w = liveWorld();
     const a = leveled(captain(w, 'a', 0, 0), 1);
     captain(w, 'b', 0, 1500);
     hitHull(w, 'b', a, 1);
     expect(a.damageFrom.has('b')).toBe(true);
-    w.now += 5000; // a clock jump: the case is about the ledger's age, not the sea between
+    w.now += WINDOW() / 2; // a clock jump: the case is about the ledger's age, not the sea between
     w.sinkShip('a', undefined, { scuttle: true });
     expect(wrecks(w)).toHaveLength(1);
   });
@@ -519,7 +518,7 @@ describe('the quitter wreck (Eric 2026-11-09: a scuttle leaves a wreck only IN C
     const w = new World(1008);
     w.map.islands.length = 0;
     const hooks = { lock: () => {}, unlock: () => {}, broadcastResults: () => {}, requeue: () => {}, disconnect: () => {} };
-    const m = new Match(w, { countdownMs: 100, resultsMs: 200, joinWindowMs: 0 }, hooks);
+    const m = new Match(w, { countdownMs: 100, resultsMs: 200, joinWindowMs: 0, minHumans: 2 }, hooks);
     for (const id of ['a', 'b', 'c', 'd']) {
       w.addShip(id, id.toUpperCase(), 'captain', undefined, undefined, undefined);
       m.notifyRosterChanged();

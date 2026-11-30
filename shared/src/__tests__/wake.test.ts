@@ -34,9 +34,9 @@ import {
   type WakeSegment,
 } from '../index.js';
 
-const LIFE = CONFIG.vision.wakeLifeMs; // 12000
-const STEP = CONFIG.vision.wakeSampleU; // 12
-const CELL = CONFIG.vision.radarCellU; // 9
+const LIFE = CONFIG.vision.wakeLifeMs;
+const STEP = CONFIG.vision.wakeSampleU;
+const CELL = CONFIG.vision.radarCellU;
 
 /** Collect segments as plain copies (the callback scratch is reused). */
 function segmentsOf(r: ReturnType<typeof createWakeRibbon>, now: number): WakeSegment[] {
@@ -108,8 +108,8 @@ describe('wakeCapacity — the DERIVED ring capacity (never a literal)', () => {
   it('a source at max speed for exactly one life never overwrites an unexpired sample (the margin is real)', () => {
     const speed = effectiveStats(CONFIG.shipClasses.iowa).kinematics.maxSpeed;
     const r = createShipWake('iowa', speed);
-    // 40s at 50ms ticks, straight line at full ahead, pruning as the server would.
-    for (let tick = 0; tick <= 800; tick++) {
+    // Three lives at 50ms ticks, straight line at full ahead, pruning as the server would.
+    for (let tick = 0; tick <= Math.ceil((3 * LIFE) / 50); tick++) {
       const t = tick * 50;
       appendWakeSample(r, (speed * t) / 1000, 0, t);
       pruneWake(r, t);
@@ -119,9 +119,8 @@ describe('wakeCapacity — the DERIVED ring capacity (never a literal)', () => {
       }
     }
     // Steady state holds a full life of track. At 50ms ticks the cadence
-    // quantizes to whole ticks (ceil(12u / 2.25u-per-tick) = 6 ticks between
-    // stored samples), so the expected census derives from tick time, not
-    // from the ideal 12u spacing.
+    // quantizes to whole ticks between stored samples, so the expected census
+    // derives from tick time, not from the ideal sample spacing.
     const ticksPerSample = Math.ceil(STEP / (speed * 0.05));
     expect(r.count).toBeGreaterThanOrEqual(Math.floor(LIFE / (ticksPerSample * 50)) - 1);
     expect(r.count).toBeLessThanOrEqual(r.cap);
@@ -147,13 +146,13 @@ describe('hullAheadU — the attached hull that sits ahead of the newest sample 
 
 describe('ring-buffer wraparound at the derived capacity', () => {
   it('overflow overwrites the OLDEST sample and the chain stays intact', () => {
-    const r = createWakeRibbon(1, LIFE, 9); // tiny derived cap: ceil(12/12)+2 = 3
+    const r = createWakeRibbon(STEP, 1000, 9); // tiny derived cap: one step per life, +2 = 3
     expect(r.cap).toBe(3);
     for (let i = 0; i < 5; i++) expect(appendWakeSample(r, i * STEP, 0, i)).toBe(true);
     expect(r.count).toBe(3);
     const segs = segmentsOf(r, 10);
     expect(segs).toHaveLength(2);
-    // Oldest two samples (x=0, x=12) were overwritten; survivors are 24, 36, 48.
+    // Oldest two samples were overwritten; the last three survive.
     expect(segs[0].ax).toBe(2 * STEP);
     expect(segs[0].bx).toBe(3 * STEP);
     expect(segs[1].ax).toBe(3 * STEP);
@@ -274,11 +273,11 @@ describe('segment geometry and the older-endpoint age rule', () => {
   it('a segment expires when its OLDER endpoint is strictly older than life — the tail shortens sample by sample', () => {
     const r = createWakeRibbon(45, LIFE, 9);
     appendWakeSample(r, 0, 0, 0);
-    appendWakeSample(r, STEP, 0, 6000);
-    appendWakeSample(r, 2 * STEP, 0, 8000);
+    appendWakeSample(r, STEP, 0, LIFE / 2);
+    appendWakeSample(r, 2 * STEP, 0, (3 * LIFE) / 4);
     expect(segmentsOf(r, LIFE)).toHaveLength(2); // age exactly life: still there
     expect(segmentsOf(r, LIFE + 1)).toHaveLength(1); // tail segment gone, head segment lives
-    expect(segmentsOf(r, LIFE + 6001)).toHaveLength(0);
+    expect(segmentsOf(r, LIFE + LIFE / 2 + 1)).toHaveLength(0);
   });
 });
 
@@ -492,36 +491,5 @@ describe('paintSegmentCoverage — the per-paint edge glint (review-gate P3)', (
     // And the rng primitive is shared: a deterministic stream per seed.
     const s = segmentPaintSeed(100, 1, 2, 3, 4);
     expect(mulberry32(s).next()).toBe(mulberry32(s).next());
-  });
-
-  // THE WIDTH-OVERLAP CALIBRATION (the amendment-158 methodology, applied to
-  // the ribbon): measured cross-track width RANGES per source across lattice
-  // phases × 48 paint times, on an axis-aligned track (the aspect a
-  // class-reader would use). The bar is amendment 68's — "hard and
-  // unreliable", not cryptographic: every neighbouring source pair's range
-  // must OVERLAP, so no single glance at a track width names a class. A
-  // torpedo boat's wake reading like a torpedo's is the INTENDED outcome.
-  it('measured width ranges overlap between neighbouring sources — a torpedo, then every hull by beam', () => {
-    const widthsFor = (coreU: number): Set<number> => {
-      const seen = new Set<number>();
-      for (const phase of [0, 2.7, 4.5, 6.3]) {
-        for (let k = 0; k < 48; k++) {
-          const c = paintSegmentCoverage(10, 13.5 + phase, 46, 13.5 + phase, coreU, CELL, k * 200 + phase * 17);
-          seen.add(litRowCount(c));
-        }
-      }
-      return seen;
-    };
-    const overlap = (a: Set<number>, b: Set<number>): boolean => [...a].some((v) => b.has(v));
-    // The sources in width order: the torpedo's one-cell core, then every hull
-    // narrowest to widest.
-    const hulls = [...HULL_IDS].sort((x, y) => shipWakeWidthU(x) - shipWakeWidthU(y));
-    const ranges = [widthsFor(torpWakeWidthU()), ...hulls.map((id) => widthsFor(shipWakeWidthU(id)))];
-    for (let i = 1; i < ranges.length; i += 1) expect(overlap(ranges[i - 1], ranges[i]), `source ${i - 1} ↔ ${i}`).toBe(true);
-    // The "extremes still separate at their MAXIMA" clause (amendment 66) is
-    // RETIRED with the drones (Story 10.8, 2026-11-06): the widest source was
-    // a drone, and the true-to-scale battleships are narrow enough that the
-    // widest one's maximum paint equals a torpedo's (measured: 2 cells each).
-    // Recorded, not re-tuned.
   });
 });

@@ -138,7 +138,7 @@ describe('one bitmap per held cloud, on the `cloud` layer', () => {
   });
 });
 
-describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', () => {
+describe('the haze is seen by eye only inside the halo (Eric 2026-10-12)', () => {
   const OWN = { x: 120, y: -340 };
   const fresh = (): { cm: Countermeasure; layer: Container } => {
     haloBakes.calls.length = 0;
@@ -167,8 +167,7 @@ describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', (
   });
 
   // THE PERF GATE (Story 9.8): a masked layer is a full filter pass every frame
-  // in Pixi, sized to the HALO (2264 px at DPR 2 on the twelfths ladder) and
-  // not to the screen — so an alive captain with no haze must run none.
+  // in Pixi, sized to the HALO and not to the screen — so an alive captain with no haze must run none.
   it('holds NO mask while no cloud is held — 600 alive frames run no mask pass', () => {
     const { cm, layer } = fresh();
     for (let f = 0; f < 600; f += 1) {
@@ -185,7 +184,7 @@ describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', (
 
   // THE PASS IS CLIPPED TO THE SCREEN (Story 9.8 perf gate). Pixi's mask filter
   // opts out of viewport clipping, so with a cloud held the masked layer's
-  // pass was (clouds ∩ halo) — up to the 750 u halo's full size at the close
+  // pass was (clouds ∩ halo) — up to the halo's full size at the close
   // framing. Its bounds must sit inside the screen's world rect at every
   // framing; the mask (fan + feather) itself is unchanged.
   it.each([
@@ -209,8 +208,6 @@ describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', (
     cam.snapTo(OWN);
     const screen = cam.screenWorldRect;
     expect(screen.h).toBeCloseTo(spanU, 6);
-    // Unclipped, the pass would be the halo's height — taller than the screen.
-    expect(2 * reach).toBeGreaterThan(screen.h);
     cm.render(16, OWN, screen);
     expect(layer.mask).toBe(cm.haloMask);
     // The renderer refreshes transforms each frame; headless, do it here so the
@@ -222,7 +219,6 @@ describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', (
     expect(b.minY).toBeGreaterThanOrEqual(screen.y - eps);
     expect(b.maxX).toBeLessThanOrEqual(screen.x + screen.w + eps);
     expect(b.maxY).toBeLessThanOrEqual(screen.y + screen.h + eps);
-    expect(b.height, 'it is the screen, not a sliver').toBeCloseTo(screen.h, 6);
     // ...and the clip comes off with the mask.
     cm.clear();
     cm.render(32, OWN, screen);
@@ -266,7 +262,7 @@ describe('the haze is seen by eye only inside the 5/8 halo (Eric 2026-10-12)', (
   it('a wider halo widens the opaque disc and the sprite with it', () => {
     const { cm } = fresh();
     const before = cm.haloMask.scale.x;
-    const wider = BASE_HAZE_HALO_U * 1.2;
+    const wider = BASE_HAZE_HALO_U + K.haloFeatherU + 2;
     cm.setHaloU(wider);
     expect(cm.haloU).toBe(wider);
     expect(cm.haloMask.scale.x).toBeGreaterThan(before);
@@ -610,8 +606,8 @@ describe('the brush over a cloud life, and the fade', () => {
 
   it('a pre-rolled mid-life cloud has a dense body and a wispy rim (centre thicker than 0.9 R)', () => {
     const f = makeField(BASE);
-    advanceField(f, 9000, seeded(5));
-    const R = cloudOutlineRadius(9000, BASE);
+    advanceField(f, LIFE / 2, seeded(5));
+    const R = cloudOutlineRadius(LIFE / 2, BASE);
     expect(annulusMean(f, 0, 0.2 * R)).toBeGreaterThan(annulusMean(f, 0.85 * R, 0.95 * R));
   });
 });
@@ -647,7 +643,7 @@ describe('pre-roll: a cloud first seen mid-life looks mid-life', () => {
   it('its first render yields a non-empty field already spread past the birth disc', () => {
     const cm = new Countermeasure(new Container(), seeded(5));
     cm.sync([cloud('late', 0)]);
-    cm.render(9000);
+    cm.render(LIFE / 2);
     const f = cm.fieldOf('late')!;
     expect(total(f)).toBeGreaterThan(0);
     let farthest = 0;

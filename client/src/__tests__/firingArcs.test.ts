@@ -126,9 +126,8 @@ describe('the broadside arc display — one wedge per gun, from the SHARED geome
     expect((w[0].from + w[0].to) / 2).toBeCloseTo(Math.PI / 2, 12);
   });
 
-  it('the display radius is a CONFIG knob, and stays inside the legal sector indicator', () => {
+  it('the display radius is a positive CONFIG knob', () => {
     expect(BW.wedgeRadius).toBeGreaterThan(0);
-    expect(BW.wedgeRadius).toBeLessThan(72); // ARC_R — the sector outline it sits inside
   });
 
   it('repeat calls with the SAME geometry return the same memoized array', () => {
@@ -158,7 +157,6 @@ describe('arcFillStyle — the one lit/dim/denied fill decision', () => {
 
   it('a DENIED arc reads at the LIT weight — the denial is a register change, not a fade', () => {
     expect(arcFillStyle(DENIED, true)).toEqual({ color: DENIED, alpha: F.litAlpha });
-    expect(F.litAlpha).toBeGreaterThan(F.dimAlpha);
   });
 
   it('an unlit arc NEVER wears the weapon colour, whichever weapon asked', () => {

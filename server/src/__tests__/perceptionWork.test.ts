@@ -1,7 +1,7 @@
 // THE PERCEPTION WORK GUARD (Story 11.2 follow-up).
 //
-// Story 11.2 grew every eye reach about tenfold and the 20 Hz tick went from
-// ~6 ms to ~49 ms on a 16-hull match: every observer paid a fog lattice walk
+// Story 11.2 grew every eye reach many times over and the server tick cost
+// grew several-fold on a full match: every observer paid a fog lattice walk
 // AND an every-island scan for every hull and every shell inside geometric
 // reach, every tick — walks for rays an island already blocked, walks for
 // rays so short no fog could hide them. This suite keeps that from coming

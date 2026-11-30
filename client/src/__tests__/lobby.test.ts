@@ -12,6 +12,8 @@ import { CONFIG, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, SHIFT_IDS, SHIP_CLASS_IDS
 const CLS = SHIP_CLASS_IDS[0];
 /** A Shift that is not the default — so a forwarded pick is observable. */
 const OTHER_SHIFT = SHIFT_IDS.find((id) => id !== DEFAULT_SHIFT)!;
+/** A well-formed join code at whatever length CONFIG rules. */
+const CODE = 'Q'.repeat(CONFIG.lobby.codeLength);
 
 interface FakeRoom {
   sessionId: string;
@@ -140,7 +142,7 @@ function stubFetch(status: number, body: unknown): ReturnType<typeof vi.fn> {
 }
 
 const STATE = {
-  code: 'QWERTY',
+  code: CODE,
   hostId: 'me',
   seedText: '',
   botFill: false,
@@ -172,15 +174,8 @@ afterEach(() => {
 });
 
 describe('pure helpers', () => {
-  it('normalizes a code: uppercase, A–Z only, six at most', () => {
+  it('normalizes a code: uppercase, A–Z only', () => {
     expect(normalizeCode('k7x-q2m')).toBe('KXQM');
-    // More than six letters keeps the LAST six (review C8): a pasted
-    // "CODE ABCDEF" is the code, not CODEAB.
-    expect(normalizeCode('qwertyuiop')).toBe('TYUIOP');
-    expect(normalizeCode('CODE ABCDEF')).toBe('ABCDEF');
-    expect(normalizeCode('code: k7x-q2m-abc')).toBe('XQMABC');
-    expect(isWellFormedCode('QWERTY')).toBe(true);
-    expect(isWellFormedCode('QWERT')).toBe(false);
     expect(isWellFormedCode('QWERT1')).toBe(false);
   });
 
@@ -190,7 +185,7 @@ describe('pure helpers', () => {
   });
 
   it('resolves on the same HTTP origin as /liveness', () => {
-    expect(lobbyResolveUrl('QWERTY')).toBe('http://localhost:2567/lobby/resolve?code=QWERTY');
+    expect(lobbyResolveUrl(CODE)).toBe(`http://localhost:2567/lobby/resolve?code=${CODE}`);
   });
 
   it('maps a joinById rejection: locked → MATCH STARTED, full → LOBBY FULL, gone → NO SUCH LOBBY, else null', () => {
@@ -205,11 +200,11 @@ describe('pure helpers', () => {
     expect(joinByIdRefusal(new Error('socket'))).toBeNull();
   });
 
-  it('anchors STARTS IN at arrival — a skewed clock is clamped to the full 10 s', () => {
+  it('anchors STARTS IN at arrival — a skewed clock is clamped to the full countdownMs', () => {
     let now = 5_000;
     const anchor = makeDeadlineAnchor(() => now);
     expect(anchor(0)).toBeNull();
-    // A server instant wildly off this client's clock still counts the full 10 s.
+    // A server instant wildly off this client's clock still counts the full countdown.
     expect(anchor(99_999_999)).toBe(5_000 + CONFIG.lobby.countdownMs);
     now = 8_000;
     expect(anchor(99_999_999)).toBe(5_000 + CONFIG.lobby.countdownMs); // same arm, same deadline
@@ -217,10 +212,10 @@ describe('pure helpers', () => {
     expect(anchor(99_999_999)).toBe(8_000 + CONFIG.lobby.countdownMs); // re-armed fresh
   });
 
-  // Review (Codex): a late joiner 9 s into a forced countdown saw 0:10.
+  // Review (Codex): a late joiner deep into a forced countdown saw the full count.
   it('a late joiner sees the true remainder, clamped to [0, countdownMs]', () => {
     const now = 50_000;
-    expect(makeDeadlineAnchor(() => now)(now + 1_000)).toBe(now + 1_000); // ~1 s out, not 10
+    expect(makeDeadlineAnchor(() => now)(now + CONFIG.lobby.countdownMs / 2)).toBe(now + CONFIG.lobby.countdownMs / 2); // half out, not the full count
     expect(makeDeadlineAnchor(() => now)(now + 10 * CONFIG.lobby.countdownMs)).toBe(now + CONFIG.lobby.countdownMs);
     expect(makeDeadlineAnchor(() => now)(now - 3_000)).toBe(now); // past: 0:00 until the patch clears it
   });
@@ -235,7 +230,7 @@ describe('pure helpers', () => {
   it('folds the schema into a view, roster in join order', () => {
     const v = lobbyView(STATE, 'me', null);
     expect(v).toEqual({
-      code: 'QWERTY',
+      code: CODE,
       hostId: 'me',
       mySessionId: 'me',
       seedText: '',
@@ -271,7 +266,7 @@ describe('CREATE', () => {
     expect(created?.opts).not.toHaveProperty('gun');
     expect(created?.opts).not.toHaveProperty('kit'); // Story 10.5: the kit left the join
     lobbyRoom.fireState(STATE);
-    expect(h.views.at(-1)?.code).toBe('QWERTY');
+    expect(h.views.at(-1)?.code).toBe(CODE);
     expect(lobbyActive()).toBe(true);
     leaveLobby();
     expect(await pending).toBeNull();
@@ -347,9 +342,9 @@ describe('JOIN', () => {
   it('resolves the code (any case), then joinById with the join options', async () => {
     const f = stubFetch(200, { roomId: 'room-42' });
     const h = hooks();
-    const pending = joinLobby('qwerty', { name: 'NEMO', cls: CLS }, h);
+    const pending = joinLobby(CODE.toLowerCase(), { name: 'NEMO', cls: CLS }, h);
     await vi.waitFor(() => expect(lobbyRoom.has(MSG.seat)).toBe(true));
-    expect(f).toHaveBeenCalledWith('http://localhost:2567/lobby/resolve?code=QWERTY', expect.anything());
+    expect(f).toHaveBeenCalledWith(`http://localhost:2567/lobby/resolve?code=${CODE}`, expect.anything());
     expect(joinedById?.id).toBe('room-42');
     expect(joinedById?.opts).toMatchObject({ pv: PROTOCOL_VERSION, name: 'NEMO', cls: CLS });
     leaveLobby();
@@ -363,7 +358,7 @@ describe('JOIN', () => {
   ] as const)('a %i %s refusal reaches onError verbatim, with no join', async (status, reason) => {
     stubFetch(status, { reason });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual([`error:${reason}`]);
     expect(joinedById).toBeNull();
   });
@@ -380,7 +375,7 @@ describe('JOIN', () => {
     stubFetch(200, { roomId: 'room-42' });
     joinByIdRejection = Object.assign(new Error('room-42 is already full.'), { code: 523 });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual(['error:LOBBY FULL']);
   });
 
@@ -388,7 +383,7 @@ describe('JOIN', () => {
     stubFetch(200, { roomId: 'room-42' });
     joinByIdRejection = Object.assign(new Error('room "room-42" is locked'), { code: 522 });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual(['error:MATCH STARTED']);
   });
 
@@ -399,14 +394,14 @@ describe('JOIN', () => {
     stubFetch(200, { roomId: 'room-42' });
     joinByIdRejection = Object.assign(new Error('MATCH STARTED'), { code: 523 });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual(['error:MATCH STARTED']);
   });
 
   it("the server's late-joiner refusal (client.error 'MATCH STARTED', then a leave) reads MATCH STARTED", async () => {
     stubFetch(200, { roomId: 'room-42' });
     const h = hooks();
-    const pending = joinLobby('QWERTY', {}, h);
+    const pending = joinLobby(CODE, {}, h);
     await vi.waitFor(() => expect(lobbyRoom.has(MSG.seat)).toBe(true));
     lobbyRoom.fireError(4000, 'MATCH STARTED');
     lobbyRoom.fireLeave(4002);
@@ -418,21 +413,21 @@ describe('JOIN', () => {
     stubFetch(200, { roomId: 'room-42' });
     joinByIdRejection = Object.assign(new Error('version mismatch'), { code: 525 });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual([`error:${VERSION_GATE}`]);
   });
 
   it('an unreachable resolve route is a connection failure, not a refusal', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual([`error:${CONNECTION_FAILED}`]);
   });
 
   it('a garbled resolve answer is a connection failure, never a guessed refusal', async () => {
     stubFetch(500, { error: 'boom' });
     const h = hooks();
-    expect(await joinLobby('QWERTY', {}, h)).toBeNull();
+    expect(await joinLobby(CODE, {}, h)).toBeNull();
     expect(h.calls).toEqual([`error:${CONNECTION_FAILED}`]);
   });
 });

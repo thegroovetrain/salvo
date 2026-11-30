@@ -55,8 +55,6 @@ import {
   stepLaunchers,
   torpedoLaunchPoint,
   transformPolygon,
-  turretMounts,
-  turretStation,
   wrapAngle,
   type AimPose,
   type LauncherState,
@@ -72,7 +70,6 @@ const band = (hull: ShipClassId, i: number): { dead: number; train: number } => 
   const row = i === 0 ? l.fore : l.aft;
   return { dead: row.deadDeg * DEG, train: row.trainDeg * DEG };
 };
-const BEAM = Math.PI / 2;
 const FAR = 1e6; // u — far enough that station parallax is nothing
 const HULL: ShipClassId = 'iowa';
 const POSE: AimPose = { x: 40, y: -25, heading: 0.7 };
@@ -80,6 +77,10 @@ const POSE: AimPose = { x: 40, y: -25, heading: 0.7 };
 const FORE = band(HULL, 0);
 const AFT = band(HULL, 1);
 const DEAD = FORE.dead;
+/** rad off the bow — the middle of the FORE launcher's band (read off CONFIG). */
+const MID = (FORE.dead + FORE.train) / 2;
+/** rad off the bow — where the fore band's far edge and the aft band's far edge overlap (both bear). */
+const BOTH = (FORE.train + Math.PI - AFT.train) / 2;
 
 const counts = (torpedoLaunchers: number, tubesPerLauncher: number) => ({ torpedoLaunchers, tubesPerLauncher });
 /** A world point at a HULL-RELATIVE bearing from the ship centre. */
@@ -94,7 +95,7 @@ const loadedTubes = (states: readonly LauncherState[]): number =>
   states.reduce((n, l) => n + l.tubes.filter((t) => t <= 0).length, 0);
 
 describe('launcher geometry', () => {
-  it.each(SHIP_CLASS_IDS)('%s: both stations sit inside the hull, outboard of the end turrets', (hull) => {
+  it.each(SHIP_CLASS_IDS)('%s: both stations sit on the centerline inside the hull', (hull) => {
     const poly = hullSilhouette(hull);
     const fore = launcherStation(hull, 0);
     const aft = launcherStation(hull, 1);
@@ -102,9 +103,6 @@ describe('launcher geometry', () => {
       expect(st.y).toBe(0);
       expect(pointInPolygon(st, poly)).toBe(true);
     }
-    const turretXs = turretMounts(hull).map((_, i) => turretStation(hull, i).x);
-    expect(fore.x).toBeGreaterThan(Math.max(...turretXs)); // ahead of every turret
-    expect(aft.x).toBeLessThan(Math.min(...turretXs)); // abaft every turret
   });
 
   it('rests dead ahead (fore) and dead astern (aft)', () => {
@@ -183,7 +181,7 @@ describe('the arc and the derived angle', () => {
 
   it('NO TRAVERSE (R16): one step points a launcher at an aim inside its firing band, whichever side it was on', () => {
     const ls = initialLaunchers(HULL, counts(2, 1));
-    for (const rel of [BEAM, -BEAM, BEAM, 1.0]) {
+    for (const rel of [MID, -MID, MID, (FORE.dead + MID) / 2]) {
       const aim = at(POSE, rel);
       stepLaunchers(ls, HULL, POSE, aim, DT);
       ls.forEach((l, i) => expect(l.a, `${rel}/${i}`).toBe(launcherAngle(HULL, i, POSE, aim)));
@@ -193,14 +191,14 @@ describe('the arc and the derived angle', () => {
 
   it('RESTS when the aim leaves its firing band (dead wedge or blind sector); keeps its angle with no aim at all', () => {
     const ls = initialLaunchers(HULL, counts(1, 1));
-    stepLaunchers(ls, HULL, POSE, at(POSE, 1.2), DT);
+    stepLaunchers(ls, HULL, POSE, at(POSE, MID), DT);
     expect(ls[0].a).not.toBe(launcherRest(0));
     stepLaunchers(ls, HULL, POSE, at(POSE, Math.PI), DT); // dead astern: the fore launcher's blind wedge
     expect(ls[0].a).toBe(launcherRest(0));
-    stepLaunchers(ls, HULL, POSE, at(POSE, 1.2), DT);
+    stepLaunchers(ls, HULL, POSE, at(POSE, MID), DT);
     stepLaunchers(ls, HULL, POSE, at(POSE, DEAD / 2), DT); // inside its dead wedge
     expect(ls[0].a).toBe(launcherRest(0));
-    stepLaunchers(ls, HULL, POSE, at(POSE, 1.2), DT);
+    stepLaunchers(ls, HULL, POSE, at(POSE, MID), DT);
     const held = ls[0].a;
     stepLaunchers(ls, HULL, POSE, null, DT);
     expect(ls[0].a).toBe(held);
@@ -260,10 +258,10 @@ describe('the pick (R16, no traverse)', () => {
   });
 
   it('FIRST CLICK TICK: a loaded launcher whose band holds the aim fires AT the aim point at once, wherever it pointed before (rest, the other side, its wedge)', () => {
-    for (const before of [0, -BEAM, DEAD / 2]) {
+    for (const before of [0, -MID, DEAD / 2]) {
       const ls = initialLaunchers(HULL, counts(1, 1));
       ls[0].a = before;
-      const aim = at(POSE, BEAM);
+      const aim = at(POSE, MID);
       const pick = pickTube(ls, HULL, POSE, aim);
       expect(pick, `${before}`).toMatchObject({ verdict: 'fire', launcher: 0, tube: 0 });
       if (pick.verdict !== 'fire') return;
@@ -275,7 +273,7 @@ describe('the pick (R16, no traverse)', () => {
 
   it('FORE FIRST: both launchers bear and are loaded — the fore launcher fires; once it is empty, the aft', () => {
     const ls = initialLaunchers(HULL, counts(2, 1));
-    const aim = at(POSE, Math.PI / 2);
+    const aim = at(POSE, BOTH);
     expect(pickTube(ls, HULL, POSE, aim)).toMatchObject({ verdict: 'fire', launcher: 0 });
     fireTube(ls, 0, 0, 9000);
     const pick = pickTube(ls, HULL, POSE, aim);
@@ -302,7 +300,7 @@ describe('the pick (R16, no traverse)', () => {
 
   it('both launchers bear, four tubes loaded: exactly ONE torpedo per click', () => {
     const ls = initialLaunchers(HULL, counts(2, 2));
-    const aim = at(POSE, Math.PI / 2); // the beam: inside both arcs
+    const aim = at(POSE, BOTH); // inside both bands
     const pick = pickTube(ls, HULL, POSE, aim);
     expect(pick.verdict).toBe('fire');
     if (pick.verdict !== 'fire') return;
@@ -327,7 +325,7 @@ describe('the pick (R16, no traverse)', () => {
 
   it('arc holds but every tube is reloading: cooling', () => {
     const ls = initialLaunchers(HULL, counts(1, 2));
-    const aim = at(POSE, 1.0);
+    const aim = at(POSE, MID);
     fireTube(ls, 0, 0, 20000);
     fireTube(ls, 0, 1, 20000);
     expect(pickTube(ls, HULL, POSE, aim)).toEqual({ verdict: 'cooling' });
@@ -335,7 +333,7 @@ describe('the pick (R16, no traverse)', () => {
 
   it('a bearing launcher with no loaded tube yields to a bearing one that has one', () => {
     const ls = initialLaunchers(HULL, counts(2, 1));
-    const aim = at(POSE, Math.PI / 2);
+    const aim = at(POSE, BOTH);
     fireTube(ls, 0, 0, 20000);
     expect(pickTube(ls, HULL, POSE, aim)).toMatchObject({ verdict: 'fire', launcher: 1, tube: 0 });
   });
@@ -352,7 +350,7 @@ describe('tube count is bounded', () => {
 describe('tubes', () => {
   it('each tube has its own clock', () => {
     const ls = initialLaunchers(HULL, counts(1, 2));
-    const aim = at(POSE, BEAM);
+    const aim = at(POSE, MID);
     settle(ls, HULL, POSE, aim);
     const first = pickTube(ls, HULL, POSE, aim);
     expect(first).toMatchObject({ verdict: 'fire', tube: 0 });

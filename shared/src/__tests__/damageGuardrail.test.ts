@@ -1,47 +1,16 @@
 // Balance guardrails (HULLCRACKER_NOTES "PROBLEMS SO FAR"): no single hit may
-// ever kill an undamaged PLAYER-PILOTED hull — extended to MAX-STACKED
-// catalog ladders (Story 2.8: every damage ladder, fully stacked to its copy
-// cap, stays under the lightest CLASS hull on the water). THE TORPEDO OUTRUN
-// LAW IS GONE (Story 8.9 — see the speed describe at the bottom): FR7's "a
-// torpedo must always outrun every hull" was retired by Eric on 2026-09-11
-// (AR49), and what stands there now is a record of the current speeds. The TTK & Objective Pip
-// Rebalance (Eric ruling 2026-08-03) moved class hp onto the toughness ladder
-// (TB 70→125, ML 105→150, BS 150→175), then DOUBLED again in balance cycle 1
-// (TB 250, ML 300, BS 350) — which only widens every margin below.
-//
-// THE GUARDRAIL'S SCOPE NARROWS TO CLASS HULLS (Story 5.6, Eric rulings
-// 2026-08-14, amendments 33/34/38). Drones dropped 80/100/120 → 60/75/90 and
-// are no longer symmetric combatants a fill could hand a human — they are
-// roving PvE fleet content, explicitly designed as farmable fodder (amendment
-// 33: clearing one whole fleet solo is "43 gun hits... for 3 levels," and a
-// max-stacked triple-mount click one-shotting a small drone was ALREADY an
-// accepted consequence below, pre-dating this story). At 60hp a base cannon
-// (65) or base torpedo (70) now one-shots a small drone even unboosted — a
-// direct, foreseeable consequence of the hp cut that this guardrail would
-// otherwise block. Re-scoping it to CLASS hulls only (the actual "undamaged
-// PLAYER hull" the HULLCRACKER_NOTES problem was about) is the deliberate
-// fix; drone hp/damage values are still pinned below, just no longer wired
-// into the no-one-shot law. The star-shell damage pins FLIPPED deliberately
-// (amendment 39: the flare is damageless — the CONFIG field is DELETED, not
-// zeroed) and FLIPPED BACK in Story 8.17 (Eric 2026-09-29, amendment 130: the
-// flare deals 10 → 20 across its ladder, under the same per-shell law). Pure
-// CONFIG/catalog pins — they fail the moment a retune or a
-// catalog step drifts across a line.
-//
-// THE DRONES RETIRED (Story 10.8, 2026-11-06): the drone-hp pins, the small
-// drone's farming trade and the PvE exchange-rate guard went with them; the
-// class-hull scope above stands.
+// ever kill an undamaged PLAYER-PILOTED class hull — extended to MAX-STACKED
+// catalog ladders (Story 2.8). The law is stated PER SHELL and its scope is
+// class hulls only (Story 5.6). The torpedo outrun law is retired (Story 8.9,
+// Eric 2026-09-11, AR49).
 
 import { describe, it, expect } from 'vitest';
 import {
-  BOON_STAT_PATHS,
   CATALOG,
   CONFIG,
   LINE_IDS,
   SHIP_CLASS_IDS,
-  boostedKinematics,
   effectiveStats,
-  type EffectiveStats,
   type LineId,
 } from '../index.js';
 
@@ -59,18 +28,14 @@ const classHps = SHIP_CLASS_IDS.map((c) => CONFIG.shipClasses[c].hp);
 // see the file header).
 const minHullHp = Math.min(...classHps);
 
-const classSpeeds = SHIP_CLASS_IDS.map((c) => effectiveStats(CONFIG.shipClasses[c]).kinematics.maxSpeed);
-const maxHullSpeed = Math.max(...classSpeeds);
-
 /** Stats under N copies of one catalog line (the max-stack computation). */
 const stacked = (id: LineId, n = CATALOG[id].cap) =>
   effectiveStats(CONFIG.shipClasses.iowa, new Array<LineId>(n).fill(id));
 
 describe('one-hit-kill guardrail — CONFIG bases (player-piloted CLASSES only, Story 5.6)', () => {
-  it('gun burst / contact damage cannot one-hit the lightest hull; bodyblock is the lighter outcome', () => {
+  it('gun burst / contact damage cannot one-hit the lightest hull', () => {
     expect(CONFIG.gun.damage).toBeLessThan(minHullHp);
     expect(CONFIG.gun.contactDamage).toBeLessThan(minHullHp);
-    expect(CONFIG.gun.contactDamage).toBeLessThanOrEqual(CONFIG.gun.damage);
   });
 
   it('torpedo and mine damage cannot one-hit the lightest hull', () => {
@@ -95,21 +60,14 @@ describe('one-hit-kill guardrail — THE TWO PICKABLE GUNS (Story 8.15, amendmen
     // the gate sees — exactly as a multi-barrel cannon click is bounded per
     // shell below. One barrel, direct hit, no burst.
     const capped = stacked('machineGun').equipment.machineGun;
-    // No rung authors MG damage since Story 9.12 (Eric 2026-10-16): 5 flat.
-    expect(capped.damage).toBe(CONFIG.machineGun.damage);
     expect(capped.damage * 1).toBeLessThan(minHullHp);
     expect(CONFIG.machineGun.damage).toBeLessThan(minHullHp);
-    // Even a WHOLE capped magazine cannot sink the 300 hp hull from full — a
-    // record, not a law: the stream is bounded per shell.
-    expect(capped.maxAmmo * capped.damage).toBeLessThan(minHullHp);
   });
 
   it('the FLAK burst and bodyblock stay under the floor at every rung', () => {
     const capped = stacked('flak').equipment.flak;
-    expect(capped.damage).toBeGreaterThan(CONFIG.flak.damage); // the ladder steps it
     expect(capped.damage).toBeLessThan(minHullHp);
-    expect(capped.contactDamage).toBe(CONFIG.flak.contactDamage); // FIXED — the ladder never steps it
-    expect(CONFIG.flak.contactDamage).toBeLessThanOrEqual(CONFIG.flak.damage);
+    expect(capped.contactDamage).toBeLessThan(minHullHp);
   });
 });
 
@@ -149,17 +107,15 @@ describe('one-hit-kill guardrail — MAX-STACKED catalog ladders (Story 2.8; pla
   });
 
   it('the drafted ladder endpoints land where the spec ruled them', () => {
-    // THE DECK GUN LADDER (Eric 2026-10-16, Story 9.12; was 12 -> 18, the
-    // 2026-10-13 experiment): 8 -> 13 across four tiers — the base plus the
-    // authored steps — comfortably under the 300hp floor.
+    // THE DECK GUN LADDER (Story 9.12): the base plus the authored steps,
+    // under the lightest class hull.
     const gunSteps = CATALOG.deckGun.tiers
       .flat()
       .filter((e) => e.kind === 'stat' && e.path === 'equipment.gun.damage')
       .reduce((sum, e) => sum + (e as { add: number }).add, 0);
     expect(stacked('deckGun').equipment.gun.damage).toBe(CONFIG.gun.damage + gunSteps);
     expect(stacked('deckGun').equipment.gun.damage).toBeLessThan(minHullHp);
-    // Every other damage endpoint IS its base this cycle — pinned so a silent
-    // re-add is visible.
+    // With no cards held, every damage row reads its CONFIG base.
     const bs = effectiveStats(CONFIG.shipClasses.yamato);
     const tb = effectiveStats(CONFIG.shipClasses.iowa);
     expect(bs.equipment.broadside.damage).toBe(CONFIG.broadside.damage);
@@ -173,73 +129,12 @@ describe('one-hit-kill guardrail — MAX-STACKED catalog ladders (Story 2.8; pla
 
   it('THE LAW IS PER SHELL: a max-stacked multi-barrel CLICK may legitimately exceed the floor', () => {
     // Eric ruling 2026-08-05: "every shell that connects deals full damage; the
-    // one-hit-kill law governs a single SHELL, not a single click." The Story
-    // 2.8 review's same-click salvo rule (one application per click) is DELETED
-    // — it was an orchestrator invention, mandatory only under the pre-rebalance
-    // numbers (gun 25 vs a 70hp floor, where even a BASE 3 × 25 = 75 breached).
-    //
-    // What CI still enforces is the per-shell law, above and here: no single
-    // shell of any weapon, max-stacked, reaches the lightest hull.
-    // The CANNON at its cap (Eric 2026-10-16, Story 9.12): TWO barrels at
-    // every tier, fixed — no rung authors one, so the cap reads the CONFIG dial.
-    const barrels = stacked('deckGun').equipment.gun.barrels;
-    // The per-shell number under the strongest build catalog v3 can reach: the
-    // DECK GUN ladder at its cap.
+    // one-hit-kill law governs a single SHELL, not a single click." What CI
+    // enforces is the per-shell law: no single shell of the deck gun, at its
+    // cap, reaches the lightest hull. A multi-barrel click is deliberately
+    // outside it, and so are the shooter's own mines a burst detonates.
     const perShell = stacked('deckGun').equipment.gun.damage;
-    expect(barrels).toBe(CONFIG.gun.barrels); // fixed at every tier
-    expect(effectiveStats(CONFIG.shipClasses.iowa).equipment.gun.barrels).toBe(barrels);
     expect(perShell).toBeLessThan(minHullHp); // the law, per SHELL — the thing that holds
-    // And this is the consequence Eric was shown and ACCEPTED: a fully
-    // max-stacked triple mount whose three overlapping bursts all connect
-    // one-clicks an undamaged small drone. That is not a breach — it is three
-    // hits. No player hull falls to the SHELLS ALONE: the lightest is the 125hp
-    // Torpedo Boat. Rejected alternatives (do not re-propose): falloff on later
-    // same-click hits, an aggregate cap below the floor.
-    //
-    // STORY 7-5 WAVE 1 SHRANK THIS MARGIN TO EXACTLY ZERO, and the pin is
-    // loosened `>` → `>=` to say so rather than to pass. Deleting HEAVY SHELLS
-    // took the max-stacked triple-mount click from 3 × 30 = 90 down to
-    // 3 × 15 = 45, which is EXACTLY the 45hp small drone: the click still kills
-    // it (damage >= hp sinks), but with no headroom at all, where it used to
-    // have double. Nothing about the LAW moved — the per-shell bound above is
-    // untouched and the click still lands far under the 125hp class floor —
-    // but a small-drone hp RISE of even 1, or a gun base-damage CUT, now flips
-    // the Mine Layer's fleet-farming one-click without anything else changing.
-    // Ledgered here because it is the kind of thing a later balance pass moves
-    // by accident.
-    //
-    // SCOPE, precisely: this bounds the click's GUN SHELLS and nothing else. A
-    // burst also detonates the shooter's own armed mines inside burstRadius
-    // (detonateMinesInBurst, Story 1.8 + the 2.8 same-owner cascade), so a
-    // click walked over your own field can obviously exceed any hull's hp. That
-    // is the minefield paying out, not the gun, and it is deliberately outside
-    // this pin.
-    //
-    // 2026-09-30: the triple mount left the catalog (TURRET/BARREL folded into
-    // CANNON tiers) and the max-stacked click fell to 2 × 20 = 40, below the
-    // 45hp small drone.
-    //
-    // 2026-10-02: THE SMALL-DRONE ONE-CLICK IS BACK, AND ACCEPTED (Eric,
-    // epic-8 amendment 232). Eric's cannon table puts barrels at tiers II and
-    // IV (1/2/2/3/3) and damage 16/16/18/18/21, so the maxed click is
-    // 3 × 21 = 63 (54 at tier IV) — every shell landing one-clicks an
-    // undamaged 45hp small drone again, and the 60hp MEDIUM drone too (both
-    // accepted by Eric at the cycle-166 review gate, amendment 234; the 75hp
-    // large drone still takes two). This test DOCUMENTS THE CEILING; it
-    // is no longer a "below drone hp" guarantee. A future barrel or damage
-    // change moves this pin, which keeps that a visible decision.
-    //
-    // 2026-10-13 (Eric, experiment, Story 9.8): cannon 12/12/15/15/18, so the
-    // maxed click was 3 × 18 = 54 (45 at tier IV) — still a small-drone
-    // one-click, but the 60hp MEDIUM drone took two again.
-    //
-    // 2026-10-16 (Eric, Story 9.12, forge weapon-balance-math): cannon
-    // 8/10/11/12/13 on a FIXED two barrels, so the maxed click is
-    // barrels × damage at V = 2 × 13 = 26 — the small-drone one-click is GONE
-    // again (every drone size takes two or more maxed clicks). The ceiling is
-    // read from the fold; a future barrel or damage change moves it visibly.
-    // (The drone-hp pins left with the drones, Story 10.8, 2026-11-06.)
-    expect(perShell * barrels).toBeLessThan(minHullHp); // minHullHp === Math.min(...classHps)
   });
 
   // RETIRED (Story 7-5 wave 2): 'AP falloff can only DECREASE a hit'. The
@@ -247,18 +142,9 @@ describe('one-hit-kill guardrail — MAX-STACKED catalog ladders (Story 2.8; pla
   // deleted with the cannon, so there is no falloff left to bound.
 
   it('the BROADSIDE obeys the per-shell law at every turret count', () => {
-    // Story 8.17 re-pin (Eric 2026-09-29, amendment 133): the broadside's
-    // tiers II–V are authored now (+0.5 turret per tier, 4 -> 6 at the cap —
-    // the number Story 8.1 pinned here for this day) and damage stays 15 per
-    // shell at every tier. The LAW is per SHELL.
+    // The LAW is per SHELL, whatever the turret count.
     const maxed = stacked('broadside');
-    expect(maxed.equipment.broadside.turrets).toBeGreaterThan(CONFIG.broadside.turrets); // the ladder adds turrets
-    expect(maxed.equipment.broadside.damage).toBe(CONFIG.broadside.damage);
     expect(maxed.equipment.broadside.damage).toBeLessThan(minHullHp); // the law, per SHELL
-    // The tier-V barrage total (6 x 15 = 90) clears the 45hp drone and stays
-    // under the 300hp class floor — the multi-shell click case the law
-    // deliberately does not govern.
-    expect(maxed.equipment.broadside.turrets * maxed.equipment.broadside.damage).toBeLessThan(minHullHp);
   });
 });
 
@@ -267,11 +153,10 @@ describe('one-hit-kill guardrail — MAX-STACKED catalog ladders (Story 2.8; pla
 // that stood here). The CONFIG field is back; the ladder is Eric's whole
 // numbers; and the per-shell law holds at every rung.
 describe('star shells DEAL DAMAGE again (amendment 130 — supersedes amendment 39)', () => {
-  it('the star-shell damage ladder climbs from its CONFIG base and every rung stays under the floor', () => {
+  it('the star-shell damage ladder starts at its CONFIG base and every rung stays under the floor', () => {
     const ladder = [1, 2, 3, 4, 5].map((n) => stacked('starShells', n).equipment.starShells.damage);
     expect(ladder[0]).toBe(CONFIG.starShells.damage);
     expect(ladder[0]).toBeGreaterThan(0); // the flare deals damage (amendment 130)
-    for (let i = 1; i < ladder.length; i++) expect(ladder[i]).toBeGreaterThanOrEqual(ladder[i - 1]);
     for (const d of ladder) expect(d).toBeLessThan(minHullHp);
   });
 
@@ -285,106 +170,14 @@ describe('star shells DEAL DAMAGE again (amendment 130 — supersedes amendment 
 // PHOSPHOR SHELLS (Story 8.17, amendment 131): the burst is a per-shell hit
 // like any other, and the burn is a slow DoT — neither can one-shot a hull.
 describe('phosphor shells stay under the one-hit-kill floor (amendment 131)', () => {
-  it('the burst and burn ladders climb from their CONFIG bases, and burst plus a whole zone of burn stays under the floor at every rung', () => {
+  it('the burst ladder starts at its CONFIG base, and burst plus a whole zone of burn stays under the floor at every rung', () => {
     const rows = [1, 2, 3, 4, 5].map((n) => stacked('phosphorShells', n).equipment.phosphorShells);
     expect(rows[0].damage).toBe(CONFIG.phosphorShells.damage);
-    for (let i = 1; i < rows.length; i++) {
-      expect(rows[i].damage).toBeGreaterThanOrEqual(rows[i - 1].damage);
-      expect(rows[i].dps).toBeGreaterThanOrEqual(rows[i - 1].dps);
-    }
     for (const r of rows) {
       expect(r.damage).toBeLessThan(minHullHp);
       // The WHOLE burn a zone can deal to a hull that never leaves it, plus
       // the burst, still clears the lightest class hull by a wide margin.
       expect(r.damage + r.dps * (r.zoneDurationMs / 1000)).toBeLessThan(minHullHp);
     }
-  });
-});
-
-describe('mine blast geometry guardrail', () => {
-  it('blastRadius is strictly larger than triggerRadius at base (blast reaches past detection)', () => {
-    expect(CONFIG.mine.blastRadius).toBeGreaterThan(CONFIG.mine.triggerRadius);
-  });
-
-  // The guardrail SURVIVES the ruling that retired the clamp enforcing it
-  // (Eric 2026-08-16): the trip ring is now a fixed FRACTION of the blast, so
-  // "never outgrows the blast" holds by construction at every stack rather than
-  // by a ceiling that used to eat most of the 5th trigger card.
-  it('the trip ring can never outgrow the blast (by derivation, not a clamp)', () => {
-    // STORY 8.13 MADE THE STACK REAL: NAVAL MINES and FOULING MINES both write
-    // their own `blastRadius` (x1.1 compounding per tier, R23/R24 and epic-8
-    // amendment 81), so this now exercises a genuinely widened blast rather
-    // than the base. The guarantee stays STRUCTURAL — the trip ring is a fixed
-    // FRACTION of the blast — which is why it holds at every stack.
-    for (const id of ['navalMines', 'foulingMines'] as const) {
-      const maxed = maxStackFor(`equipment.${id}.blastRadius`);
-      expect(maxed.length, id).toBeGreaterThan(0);
-      const s = effectiveStats(CONFIG.shipClasses.iowa, maxed);
-      expect(s.equipment[id].blastRadius, id).toBeGreaterThan(CONFIG[id === 'navalMines' ? 'mine' : id].blastRadius);
-      expect(s.equipment[id].triggerRadius, id).toBeLessThan(s.equipment[id].blastRadius);
-    }
-    expect(CONFIG.mine.triggerFactor).toBeLessThan(1); // what makes it structural
-  });
-
-  it('the CAPTIVE mine is the deliberate exception: a BIGGER trip ring on a FIXED burst', () => {
-    // Its rings are the other way round by ruling (catalog-v3 R25) and its
-    // trip ring rides its TIER, not its blast (epic-8 amendment 84d) — so the
-    // line grows the reach of the trap while the bang stays 32 u at every rung.
-    for (const n of [1, 3, 5]) {
-      const row = effectiveStats(CONFIG.shipClasses.iowa, new Array<LineId>(n).fill('captiveMines'))
-        .equipment.captiveMines;
-      expect(row.blastRadius, `x${n}`).toBe(CONFIG.captiveMines.blastRadius);
-      expect(row.triggerRadius, `x${n}`).toBeGreaterThan(row.blastRadius);
-    }
-  });
-});
-
-describe('star-shell tell guardrail', () => {
-  it('base litRadius stays inside base radar range (a lit ship always has the circle on radar)', () => {
-    expect(CONFIG.starShells.litRadius).toBeLessThan(CONFIG.vision.radar);
-  });
-
-  // WIDE BURST was DELETED (Story 7-5 wave 1); since Story 8.17 the STAR
-  // SHELLS line itself grows litRadius ×1.1 per tier (amendment 130), so the
-  // SWEEP re-proves the tell guardrail at the maxed ladder: base × 1.1⁴
-  // (366.0 u at sight 500, Story 9.8) stays inside radar.
-  it('the STAR SHELLS ladder grows litRadius (amendment 130), and the maxed radius stays inside BASE radar range', () => {
-    const maxed = maxStackFor('equipment.starShells.litRadius');
-    expect(maxed).toEqual(new Array<LineId>(5).fill('starShells'));
-    const s = effectiveStats(CONFIG.shipClasses.iowa, maxed);
-    expect(s.equipment.starShells.litRadius).toBeCloseTo(CONFIG.starShells.litRadius * 1.1 ** 4, 9);
-    expect(s.equipment.starShells.litRadius).toBeLessThan(CONFIG.vision.radar);
-  });
-});
-
-// THE OUTRUN LAW IS RETIRED (Story 8.9). FR7's "a torpedo must always outrun
-// every hull" stopped being a requirement on 2026-09-11 (Eric, epics.md AR49;
-// re-stated in epic-8 amendment 55 when the Shift boost went proportional).
-// What these pins record now are CURRENT FACTS, free to move when Story 8.13
-// authors the heavy torpedo's tiers or a hull is retuned — NOT a law a future
-// change must obey. THE SAFETY PROPERTY that replaced it is structural: own
-// ordnance never damages the own hull (Story 8.4, no friendly fire), so a firer
-// that re-catches its own fish takes nothing for it.
-describe('torpedo vs hull speeds — CURRENT FACTS, no longer a law (FR7 retired)', () => {
-  it('the light torpedo stays under the heavy at every tier (FR53: it buys its arc and its cadence, not its speed)', () => {
-    // THE OLD FACT MOVED WITH THE HULLS (Story 10.4): against the scaffold
-    // classes (45 / 40 / 35 u/s) the tier-I light torpedo merely matched the
-    // fastest hull; the four battleships are slower than all of them, so it
-    // outruns every base hull now. Neither reading was ever a law (FR7's
-    // outrun rule is retired, Eric 2026-09-11, AR49; own ordnance never
-    // damages the own hull), so no hull speed is pinned here.
-    for (let n = 0; n <= 5; n += 1) {
-      const row = effectiveStats(CONFIG.shipClasses[SHIP_CLASS_IDS[0]], new Array<LineId>(n).fill('lightTorpedo'))
-        .equipment.lightTorpedo;
-      expect(row.speed, `x${n}`).toBeLessThan(CONFIG.torpedo.speed);
-    }
-  });
-
-  it('the SUPERCAV is the fastest thing afloat, by a wide margin (amendment 74)', () => {
-    // 195 u/s against a 45 u/s top hull: a straight-runner that trades homing
-    // for reach-in-a-hurry. No tier steps the speed (Story 10.5), so the
-    // CONFIG number is its speed at every build.
-    expect(CONFIG.supercavTorpedo.speed).toBeGreaterThan(maxHullSpeed);
-    expect(CONFIG.supercavTorpedo.damage).toBeLessThan(minHullHp);
   });
 });

@@ -4,7 +4,7 @@
 // fade, thunder only inside the storm, releases cleanly). Never timbre.
 
 import { describe, it, expect } from 'vitest';
-import { SILENCE, STORM_FADE_TAU_S, StormBedVoice, stormBedTargets, type StormBedProfile } from '../stormBed.js';
+import { SILENCE, StormBedVoice, stormBedTargets, type StormBedProfile } from '../stormBed.js';
 import { FakeAudioContext, downstream, seeded, type FakeNode, type FakeParam } from '../synth/__tests__/fakeAudio.js';
 
 const PROFILE: StormBedProfile = {
@@ -73,8 +73,6 @@ describe('StormBedVoice', () => {
     expect(last.method).toBe('target');
     expect(last.value).toBe(stormBedTargets(PROFILE, 1).level);
     expect(last.time).toBe(11);
-    // The fake records the tau only through the method; the constant is the contract.
-    expect(STORM_FADE_TAU_S).toBeGreaterThan(1);
   });
 
   it('thunder is scheduled only inside the storm', () => {

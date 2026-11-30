@@ -4,8 +4,8 @@
 // lift is 0; the forward maxSpeed cap raised by `lift` OF ITSELF through the
 // PINNED expression `m + m * lift`; reverse untouched; the input never
 // mutated. The "Fold order" matrix row proves the pinned composition
-// boosted → slowed → drafted → hooks, and CONFIG.wake.draft's numbers are
-// pinned beside it.
+// boosted → slowed → drafted → hooks, and CONFIG.wake.draft's dials are
+// sanity-checked beside it.
 
 import { describe, it, expect } from 'vitest';
 import {

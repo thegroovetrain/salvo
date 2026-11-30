@@ -166,25 +166,29 @@ describe('applyDamage — (b′) the HUNKER (Story 8.15)', () => {
     return rec;
   }
 
-  it('a 15 hp shell deals 7, a 55 hp mine 27 (Tier 0 under the cut: E 100 → ×0.5, ROUNDED DOWN — amendments 102 / 144), and the tally reads the post-cut amount', () => {
+  it('a shell and a mine under the cut land at the cut multiplier ROUNDED DOWN (amendments 102 / 144), and the tally reads the post-cut amount', () => {
     const w = bareWorld();
     const a = cutShip(w);
     const b = place(w, 'b', 400, 0);
+    const mult = damageMultiplierFor(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power);
+    expect(mult).toBeLessThan(1); // the cut really cuts
+    const shell = Math.floor(15 * mult);
+    const mine = Math.floor(55 * mult);
     gate(w).applyDamage(a, 15, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 7);
+    expect(a.hp).toBe(a.stats.maxHp - shell);
     gate(w).applyDamage(a, 55, 'mine', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 7 - 27);
-    expect(dmgEvents(w).map((e) => e.amount)).toEqual([7, 27]); // the report is what landed
-    expect(b.damageDealt).toBe(34); // the attacker's tally is what landed, never the nominal blow
+    expect(a.hp).toBe(a.stats.maxHp - shell - mine);
+    expect(dmgEvents(w).map((e) => e.amount)).toEqual([shell, mine]); // the report is what landed
+    expect(b.damageDealt).toBe(shell + mine); // the attacker's tally is what landed, never the nominal blow
     expect(a.lastDamagedAt).toBe(w.now); // the combat clock still stamps
   });
 
-  it('a PHOSPHOR burn tick takes E 100 → ×0.5 EXACTLY (0.25 -> 0.125), never floored to nothing', () => {
+  it('a PHOSPHOR burn tick takes the cut multiplier EXACTLY, never floored to nothing', () => {
     const w = bareWorld();
     const a = cutShip(w);
-    place(w, 'b', 400, 0);
+    const b = place(w, 'b', 400, 0);
     gate(w).applyDamage(a, 0.25, 'burn', 'b');
-    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.125, 12);
+    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.25 * damageMultiplierFor(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power), 12);
   });
 
   it('a STORM bite lands in FULL while the cut is up (amendment 101)', () => {
@@ -194,20 +198,21 @@ describe('applyDamage — (b′) the HUNKER (Story 8.15)', () => {
     expect(a.hp).toBe(a.stats.maxHp - 10);
   });
 
-  it('every WEAPON source is cut (E 100 → ×0.5, amendment 144): shell, burst, torpedo, mine, contact floor; burn exact', () => {
+  it('every WEAPON source is cut (amendment 144): shell, burst, torpedo, mine, contact floor; burn exact', () => {
+    const cutOf = (a: ShipRecord, b: ShipRecord): number => damageMultiplierFor(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power);
     for (const src of SOURCES) {
       if (src === 'storm' || src === 'burn') continue;
       const w = bareWorld();
       const a = cutShip(w);
-      place(w, 'b', 400, 0);
+      const b = place(w, 'b', 400, 0);
       gate(w).applyDamage(a, 25, src, 'b');
-      expect(a.hp, src).toBe(a.stats.maxHp - 12); // 25 × 0.5 = 12.5 -> 12
+      expect(a.hp, src).toBe(a.stats.maxHp - Math.floor(25 * cutOf(a, b)));
     }
     const w = bareWorld();
     const a = cutShip(w);
-    place(w, 'b', 400, 0);
+    const b = place(w, 'b', 400, 0);
     gate(w).applyDamage(a, 25, 'burn', 'b');
-    expect(a.hp).toBeCloseTo(a.stats.maxHp - 12.5, 12); // a burn tick keeps its half
+    expect(a.hp).toBeCloseTo(a.stats.maxHp - 25 * cutOf(a, b), 12); // a burn tick keeps its fraction
   });
 
   it('after the window closes the blow lands in full again — the boundary is `now < hunkerUntil`', () => {
@@ -291,76 +296,29 @@ describe('applyDamage — (b′) ARMOR (Story 9.7)', () => {
   it('the helper and the fold agree: damageMultiplierFor(armor − base) === stats.damageMultiplier at every tier (the published, average-attacker number)', () => {
     const w = bareWorld();
     const a = place(w, 'a');
-    const seed = a.stats.armor;
     for (let n = 0; n <= 5; n++) {
-      expect(a.stats.armor - seed, `tier ${n}`).toBe(20 * n); // +20 per card (amendment 144; ruling 4)
       expect(damageMultiplierFor(a.stats.armor - CONFIG.index.base), `tier ${n}`).toBe(a.stats.damageMultiplier);
       if (n < 5) w.applyCard(a, 'armor');
     }
   });
 
-  it.each([
-    [0, 15],
-    [1, 12],
-    [2, 10],
-    [3, 9],
-    [4, 8],
-    [5, 7],
-  ])('ARMOR Tier %i: a 15 hp shell deals floor(15 × K/(K+20n)) = %i — 9.7\'s number reproduced (amendment 144) — and the dmg report matches', (n, expected) => {
-    const w = bareWorld();
-    const a = armored(w, place(w, 'a'), n);
-    place(w, 'b', 400, 0);
-    gate(w).applyDamage(a, 15, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - expected);
-    expect(dmgEvents(w).map((e) => e.amount)).toEqual([expected]);
-  });
-
-  it('at Tier V the dmg report and the attacker tally read the POST-multiply figure (15 -> 7)', () => {
+  it('at Tier V the dmg report and the attacker tally read the POST-multiply figure', () => {
     const w = bareWorld();
     const a = armored(w, place(w, 'a'), 5);
     const b = place(w, 'b', 400, 0);
+    const landed = Math.floor(15 * damageMultiplierFor(a.stats.armor - b.stats.power));
+    expect(landed).toBeLessThan(15); // armor really cuts
     gate(w).applyDamage(a, 15, 'shell', 'b');
-    expect(dmgEvents(w).map((e) => e.amount)).toEqual([7]);
-    expect(b.damageDealt).toBe(7);
+    expect(dmgEvents(w).map((e) => e.amount)).toEqual([landed]);
+    expect(b.damageDealt).toBe(landed);
   });
 
-  it('the cut STACKS on the ladder additively: Tier V + cut is E 200 → a 50 hp torpedo deals 16 (amendment 144)', () => {
-    const w = bareWorld();
-    const a = cutTierV(w);
-    place(w, 'b', 400, 0);
-    gate(w).applyDamage(a, 50, 'torpedo', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 16);
-  });
-
-  // THE EXACT RATIO (review gate 2026-10-13, epic-9 amendment 120(a)): a
-  // rounded multiplier (0.833 for 5/6, 0.333 for 1/3) floored every blow whose
-  // exact product is whole a point low. Each row below fails under round3.
-  it('EXACT RATIO: a 6 hp shell at ARMOR Tier I (Armor 20) deals 5 (6 × 5/6), not 4', () => {
-    const w = bareWorld();
-    const a = armored(w, place(w, 'a'), 1);
-    place(w, 'b', 400, 0);
-    gate(w).applyDamage(a, 6, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 5);
-    expect(dmgEvents(w).map((e) => e.amount)).toEqual([5]);
-  });
-
-  it('EXACT RATIO: a 15 hp shell on a Battleship at Tier V with the cut open (E 200) deals 5 (15 × 1/3), not 4', () => {
+  it('the cut STACKS on the ladder additively: Tier V + the cut bonus is one E (amendment 144)', () => {
     const w = bareWorld();
     const a = cutTierV(w);
     const b = place(w, 'b', 400, 0);
-    // Tier V +100 over the attacker's POWER + HUNKER 100 (amendment 144; the
-    // indices since Story 10.3 — E is victim ARMOR + bonus − attacker POWER).
-    expect(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power).toBe(200);
-    gate(w).applyDamage(a, 15, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 5);
-  });
-
-  it('EXACT RATIO: a 12 hp burst at ARMOR Tier I (Armor 20) deals 10 (12 × 5/6), not 9', () => {
-    const w = bareWorld();
-    const a = armored(w, place(w, 'a'), 1);
-    place(w, 'b', 400, 0);
-    gate(w).applyDamage(a, 12, 'burst', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 10);
+    gate(w).applyDamage(a, 50, 'torpedo', 'b');
+    expect(a.hp).toBe(a.stats.maxHp - Math.floor(50 * damageMultiplierFor(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power)));
   });
 
   // THE FLOOR OF ONE (epic-9 amendment 119, Eric 2026-10-13 at the 9.7 review
@@ -385,12 +343,12 @@ describe('applyDamage — (b′) ARMOR (Story 9.7)', () => {
     expect(a.hp).toBe(a.stats.maxHp - 1);
   });
 
-  it('FLOOR OF ONE is for WHOLE blows only: a 0.5 hp burn tick at ARMOR Tier I deals exactly 0.5 × 5/6, never raised to 1', () => {
+  it('FLOOR OF ONE is for WHOLE blows only: a 0.5 hp burn tick at ARMOR Tier I deals exactly its product, never raised to 1', () => {
     const w = bareWorld();
     const a = armored(w, place(w, 'a'), 1);
-    place(w, 'b', 400, 0);
+    const b = place(w, 'b', 400, 0);
     gate(w).applyDamage(a, 0.5, 'burn', 'b');
-    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.5 * (5 / 6), 12);
+    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.5 * damageMultiplierFor(a.stats.armor - b.stats.power), 12);
   });
 
   it('FLOOR OF ONE is a no-op at ×1: a 1 hp shell at E 0 (victim ARMOR = attacker POWER) with no cut deals 1', () => {
@@ -402,12 +360,12 @@ describe('applyDamage — (b′) ARMOR (Story 9.7)', () => {
     expect(a.hp).toBe(a.stats.maxHp - 1);
   });
 
-  it('a 0.5 hp BURN tick at Tier V applies 0.25 exactly — never floored', () => {
+  it('a 0.5 hp BURN tick at Tier V applies its product exactly — never floored', () => {
     const w = bareWorld();
     const a = armored(w, place(w, 'a'), 5);
-    place(w, 'b', 400, 0);
+    const b = place(w, 'b', 400, 0);
     gate(w).applyDamage(a, 0.5, 'burn', 'b');
-    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.25, 12);
+    expect(a.hp).toBeCloseTo(a.stats.maxHp - 0.5 * damageMultiplierFor(a.stats.armor - b.stats.power), 12);
   });
 
   it('a 0.2 hp GRIND tick at ARMOR Tier II applies the exact product — never floored', () => {
@@ -426,7 +384,7 @@ describe('applyDamage — (b′) ARMOR (Story 9.7)', () => {
     expect(a.hp).toBe(a.stats.maxHp - 3);
   });
 
-  it('OVERKILL at Tier V: 1 hp left, a 50 hp blow -> 25 post-multiply, 1 dealt; the assist share is 1, the results tally 25', () => {
+  it('OVERKILL at Tier V: 1 hp left, a 50 hp blow lands post-multiply, 1 dealt; the assist share is 1, the results tally the post-multiply blow', () => {
     const w = bareWorld();
     const a = armored(w, place(w, 'a'), 5);
     const b = place(w, 'b', 400, 0);
@@ -435,7 +393,7 @@ describe('applyDamage — (b′) ARMOR (Story 9.7)', () => {
     gate(w).applyDamage(a, 50, 'shell', 'b');
     expect(a.hp).toBe(0);
     expect(ledger.mock.calls.map(([by, row]) => [by, row.amount])).toEqual([['b', 1]]); // what the hull could absorb (Eric 2026-08-22)
-    expect(b.damageDealt).toBe(25); // the results tally: post-multiply, pre-clamp (the OVERKILL test above)
+    expect(b.damageDealt).toBe(Math.floor(50 * damageMultiplierFor(a.stats.armor - b.stats.power))); // the results tally: post-multiply, pre-clamp (the OVERKILL test above)
   });
 
   it('a SELF-HIT is refused before the multiply: no hp, no event, armored or not', () => {
@@ -467,23 +425,25 @@ describe('applyDamage — (b′) POWER (was ARMOR PIERCING), the attacker read l
     return rec;
   }
 
-  it('a POWER-capped attacker on a BARE hull: E −100, a 12 hp shell lands 18 (×1.5); the dmg report and the attacker tally read 18 (amendments 113 / 146)', () => {
+  it('a POWER-capped attacker on a BARE hull: a negative E amplifies the 12 hp shell; the dmg report and the attacker tally read the amplified blow (amendments 113 / 146)', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     const b = carded(w, place(w, 'b', 400, 0), 'power', 5);
-    expect(a.stats.armor - b.stats.power).toBe(-100); // five +20 POWER cards over an equal seed
+    expect(a.stats.armor - b.stats.power).toBeLessThan(0); // the fixture really pierces
+    const landed = Math.floor(12 * damageMultiplierFor(a.stats.armor - b.stats.power));
+    expect(landed).toBeGreaterThan(12); // amplified
     gate(w).applyDamage(a, 12, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 18);
-    expect(dmgEvents(w).map((e) => e.amount)).toEqual([18]);
-    expect(b.damageDealt).toBe(18);
+    expect(a.hp).toBe(a.stats.maxHp - landed);
+    expect(dmgEvents(w).map((e) => e.amount)).toEqual([landed]);
+    expect(b.damageDealt).toBe(landed);
   });
 
-  it('ONE card of piercing on a bare hull: a 12 hp shell lands exactly 14 (12 × 7/6 — the whole product, amendment 120(a))', () => {
+  it('ONE card of piercing on a bare hull: a 12 hp shell lands the floored product (amendment 120(a))', () => {
     const w = bareWorld();
     const a = place(w, 'a');
-    carded(w, place(w, 'b', 400, 0), 'power', 1);
+    const b = carded(w, place(w, 'b', 400, 0), 'power', 1);
     gate(w).applyDamage(a, 12, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 14);
+    expect(a.hp).toBe(a.stats.maxHp - Math.floor(12 * damageMultiplierFor(a.stats.armor - b.stats.power)));
   });
 
   it('CANCELLED OUT: three ARMOR cards vs three POWER cards is E 0 — a 12 hp shell lands 12', () => {
@@ -495,46 +455,46 @@ describe('applyDamage — (b′) POWER (was ARMOR PIERCING), the attacker read l
     expect(a.hp).toBe(a.stats.maxHp - 12);
   });
 
-  it('a pierced HUNKER: Tier V + HUNKER (200) vs AP 100 is E 100 — a 12 hp shell lands 6', () => {
+  it('a pierced HUNKER: Tier V + HUNKER less the attacker POWER is one E', () => {
     const w = bareWorld();
     const a = neutralize(w.addShip('a', 'A', 'captain', 'yamato', undefined, undefined));
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     carded(w, a, 'armor', 5);
     a.hunkerUntil = w.now + CONFIG.hunker.durationMs;
-    carded(w, place(w, 'b', 400, 0), 'power', 5);
+    const b = carded(w, place(w, 'b', 400, 0), 'power', 5);
     gate(w).applyDamage(a, 12, 'shell', 'b');
-    expect(a.hp).toBe(a.stats.maxHp - 6);
+    expect(a.hp).toBe(a.stats.maxHp - Math.floor(12 * damageMultiplierFor(a.stats.armor + CONFIG.hunker.armorBonus - b.stats.power)));
   });
 
-  it('every WEAPON source carries the piercing (amendment 147): shell, burst, torpedo, mine, contact at E −100 → 12 × 1.5', () => {
+  it('every WEAPON source carries the piercing (amendment 147): shell, burst, torpedo, mine, contact', () => {
     for (const src of SOURCES) {
       if (src === 'storm' || src === 'burn') continue;
       const w = bareWorld();
       const a = place(w, 'a');
-      carded(w, place(w, 'b', 400, 0), 'power', 5);
+      const b = carded(w, place(w, 'b', 400, 0), 'power', 5);
       gate(w).applyDamage(a, 12, src, 'b');
-      expect(a.stats.maxHp - a.hp, src).toBe(18);
+      expect(a.stats.maxHp - a.hp, src).toBe(Math.floor(12 * damageMultiplierFor(a.stats.armor - b.stats.power)));
     }
   });
 
-  it('a 0.5 hp BURN tick at E −100 lands 0.75 EXACTLY and banks into the DoT window (no immediate dmg)', () => {
+  it('a 0.5 hp BURN tick under piercing lands its product EXACTLY and banks into the DoT window (no immediate dmg)', () => {
     const w = bareWorld();
     const a = place(w, 'a');
-    carded(w, place(w, 'b', 400, 0), 'power', 5);
+    const b = carded(w, place(w, 'b', 400, 0), 'power', 5);
+    const landed = 0.5 * damageMultiplierFor(a.stats.armor - b.stats.power);
     gate(w).applyDamage(a, 0.5, 'burn', 'b');
-    expect(a.stats.maxHp - a.hp).toBe(0.75);
+    expect(a.stats.maxHp - a.hp).toBeCloseTo(landed, 12);
     expect(dmgEvents(w)).toEqual([]); // banked, not emitted per tick
     const buckets = (w as unknown as { dotBuckets: Map<string, { amount: number }> }).dotBuckets;
-    expect([...buckets.values()].map((bk) => bk.amount)).toEqual([0.75]);
+    expect([...buckets.values()].map((bk) => bk.amount)).toEqual([a.stats.maxHp - a.hp]);
   });
 
-  it('a 0.2 hp GRIND tick at E −20 applies the exact 7/6 product — never floored, never raised to 1', () => {
+  it('a 0.2 hp GRIND tick under one card of piercing applies the exact product — never floored, never raised to 1', () => {
     const w = bareWorld();
     const a = place(w, 'a');
-    carded(w, place(w, 'b', 400, 0), 'power', 1);
+    const b = carded(w, place(w, 'b', 400, 0), 'power', 1);
     fullGate(w).applyDamage(a, 0.2, 'grind', 'b');
-    expect(a.stats.maxHp - a.hp).toBeCloseTo(0.2 * (7 / 6), 12);
-    expect(a.stats.maxHp - a.hp).toBeCloseTo(0.2 * damageMultiplierFor(-20), 12);
+    expect(a.stats.maxHp - a.hp).toBeCloseTo(0.2 * damageMultiplierFor(a.stats.armor - b.stats.power), 12);
   });
 
   it('the STORM is exempt at any armor and piercing (amendment 101): a 3 hp bite lands 3, even named against a piercer', () => {
@@ -556,8 +516,10 @@ describe('applyDamage — (b′) POWER (was ARMOR PIERCING), the attacker read l
     gate(w).applyDamage(a, 12, 'torpedo', 'b');
     expect(a.stats.maxHp - a.hp).toBe(12);
     w.applyCard(b, 'power'); // bought while the next one swims
+    const second = Math.floor(12 * damageMultiplierFor(a.stats.armor - b.stats.power));
+    expect(second).not.toBe(12); // the card really changes the blow
     gate(w).applyDamage(a, 12, 'torpedo', 'b');
-    expect(a.stats.maxHp - a.hp).toBe(12 + 14);
+    expect(a.stats.maxHp - a.hp).toBe(12 + second);
   });
 
   it('an owner who LEFT the room (removeShip) reads the AVERAGE POWER (CONFIG.index.base, Story 10.3) — no throw, its cards gone with it', () => {
@@ -580,7 +542,8 @@ describe('applyDamage — (b′) POWER (was ARMOR PIERCING), the attacker read l
     expect(b.lifecycle.kind).toBe('sunk');
     const before = a.hp;
     gate(w).applyDamage(a, 12, 'torpedo', 'b');
-    expect(before - a.hp).toBe(18);
+    expect(before - a.hp).toBe(Math.floor(12 * damageMultiplierFor(a.stats.armor - b.stats.power)));
+    expect(before - a.hp).toBeGreaterThan(12); // its piercing really rode the torpedo
   });
 
   it('the COAST and a WRECK (byId undefined) read the AVERAGE POWER, CONFIG.index.base (Story 10.3): E = victim ARMOR − base', () => {

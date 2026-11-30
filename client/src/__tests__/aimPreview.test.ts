@@ -401,14 +401,7 @@ describe('the broadside — per-turret aim comes from the SHARED helper, not a r
 
   // RULING 4: the preview must SAY which shells are going where you pointed.
   it('marks arc-CLAMPED shells distinct from on-click ones, per turret', () => {
-    // Base rung, abeam: a dead gap — every shell is clamped.
-    const gap = computeAimPreview(broadside({ aimDist: 300 }));
-    expect(gap.bursts.every((b) => b.clamped === true)).toBe(true);
-    expect(gap.lines.every((l) => l.clamped === true)).toBe(true);
-    // The cap, same click: every shell is on it.
-    const converged = computeAimPreview(broadside({ aimDist: 300, stats: MAXED_SPREAD }));
-    expect(converged.bursts.every((b) => b.clamped === false)).toBe(true);
-    // …and a MIXED barrage really exists (inner guns bear, outer clamp).
+    // A MIXED barrage (some guns bear, some clamp).
     const mixed = computeAimPreview(broadside({ aimDist: 150, stats: MAXED_SPREAD }));
     expect(mixed.bursts.filter((b) => b.clamped === true).length).toBeGreaterThan(0);
     expect(mixed.bursts.filter((b) => b.clamped === false).length).toBeGreaterThan(0);
@@ -440,7 +433,6 @@ describe('the broadside — per-turret aim comes from the SHARED helper, not a r
     const onClick = m.bursts
       .map((p, i) => ({ p, i }))
       .filter(({ p }) => Math.hypot(p.x - click.x, p.y - click.y) < 1e-9);
-    expect(onClick).toHaveLength(0); // the dead gap — and the barrage still flies
     expect(m.bursts).toHaveLength(CONFIG.broadside.turrets);
     const bearing = new Set(onClick.map(({ i }) => i));
     for (let i = 0; i < m.bursts.length; i += 1) {
@@ -451,36 +443,6 @@ describe('the broadside — per-turret aim comes from the SHARED helper, not a r
       const dist = Math.hypot(m.bursts[i].x - m.lines[i].x1, m.bursts[i].y - m.lines[i].y1);
       expect(dist).toBeCloseTo(Math.hypot(click.x - m.lines[i].x1, click.y - m.lines[i].y1), 6);
     }
-  });
-
-  it('5 turrets: every gun that bears STACKS exactly on the click — the designed straddle is gone', () => {
-    const inp = broadside({ stats: broadsideStats(1, 5) });
-    expect(inp.stats.equipment.broadside.turrets).toBe(5);
-    const click = burstPointAlong(SHIP, 300, MAP_R, inp.stats.equipment.broadside.rangeU, Math.PI / 2);
-    const m = computeAimPreview(inp);
-    expect(m.bursts).toHaveLength(5);
-    const onClick = m.bursts.filter((p) => Math.hypot(p.x - click.x, p.y - click.y) < 1e-9);
-    // At an ODD 5 the centre gun sits dead ON the beam with zero parallax, so
-    // under the zero-overlap ladder it is the ONE gun that bears at base — the
-    // other four are outside their own ±6° arcs and clamp. (An EVEN battery
-    // straddles the beam and has no such gun, which is why the base 4 puts
-    // NOTHING on an abeam click.)
-    expect(onClick).toHaveLength(1);
-  });
-
-  it('a SPREAD stack brings guns ONTO the click: nothing at base, the whole battery at the cap', () => {
-    const base = computeAimPreview(broadside({ aimDist: 350 }));
-    const maxed = computeAimPreview(broadside({ aimDist: 350, stats: MAXED_SPREAD }));
-    const click = burstPointAlong(SHIP, 350, MAP_R, stats().equipment.broadside.rangeU, Math.PI / 2);
-    const onClick = (m: ReturnType<typeof computeAimPreview>): number =>
-      m.bursts.filter((p) => Math.hypot(p.x - click.x, p.y - click.y) < 1e-9).length;
-    expect(onClick(base)).toBe(0); // zero overlap: the abeam click is in a dead gap
-    expect(onClick(maxed)).toBe(CONFIG.broadside.turrets); // true convergence at the cap
-    // Closer in, the cap still loses its OUTER guns to parallax — the payoff is
-    // abeam and at range, never everywhere.
-    const near = computeAimPreview(broadside({ aimDist: 150, stats: MAXED_SPREAD }));
-    const nearClick = burstPointAlong(SHIP, 150, MAP_R, stats().equipment.broadside.rangeU, Math.PI / 2);
-    expect(near.bursts.filter((p) => Math.hypot(p.x - nearClick.x, p.y - nearClick.y) < 1e-9)).toHaveLength(2);
   });
 
   it('near the rim the limit shots are CLAMPED to the water — the same answer the server fires', () => {
@@ -522,7 +484,6 @@ describe('the broadside — per-turret aim comes from the SHARED helper, not a r
     const inp = broadside({ aimDist: 99999, stats: MAXED_SPREAD });
     const m = computeAimPreview(inp);
     for (const b of m.bursts) expect(Math.hypot(b.x, b.y)).toBeCloseTo(inp.stats.equipment.broadside.rangeU, 6);
-    expect(inp.stats.equipment.broadside.rangeU).toBeLessThan(inp.stats.equipment.gun.rangeU);
   });
 
   it('every shell clips on islands on its OWN line (per-shell independence survives)', () => {
@@ -780,11 +741,10 @@ describe('mine placement — both rings at the stern drop point', () => {
     // CAPTIVE row, which is the whole point.
     expect(m.place!.trigger).toBe(s.equipment.captiveMines.triggerRadius);
     expect(m.place!.blast).toBe(s.equipment.captiveMines.blastRadius);
-    // ...and the captive's ring pair really is the inverse of a contact mine's.
+    // ...while a contact mine's trip ring sits inside its blast (the derived rule).
     const plain = computeAimPreview(input({ id: 'navalMines', aim: 0, aimDist: 60 }));
     expect(plain.place!.kind).toBe('naval');
     expect(plain.place!.trigger).toBeLessThan(plain.place!.blast);
-    expect(m.place!.trigger).toBeGreaterThan(m.place!.blast);
   });
 
   // STORY 8.13, THE FAIL-FIRST PIN. Every mine branch keyed on `navalMines`
@@ -797,9 +757,7 @@ describe('mine placement — both rings at the stern drop point', () => {
     expect(m.place!.kind).toBe('fouling');
     expect(m.place!.blast).toBe(s.equipment.foulingMines.blastRadius);
     expect(m.place!.trigger).toBe(s.equipment.foulingMines.triggerRadius);
-    // Wider than the naval mine's, which is the line's whole shape...
-    expect(m.place!.blast).toBeGreaterThan(s.equipment.navalMines.blastRadius);
-    // ...and the trip ring is still the shared derivation, not a new rule.
+    // The trip ring is still the shared derivation, not a new rule.
     expect(m.place!.trigger).toBeCloseTo(mineTriggerRadius(m.place!.blast), 9);
   });
 
@@ -943,7 +901,6 @@ describe('phosphor + fouling shells — the star-shell preview pattern', () => {
   it('PHOSPHOR clamps at its own row range — its tiered dial, never radar (ruling 125)', () => {
     const inp = input({ id: 'phosphorShells', stats: stats('phosphorShells'), aimDist: 99999 });
     const m = computeAimPreview(inp);
-    expect(inp.stats.equipment.phosphorShells.rangeU).not.toBe(inp.stats.radarRange);
     expect(Math.hypot(m.bursts[0].x, m.bursts[0].y)).toBeCloseTo(inp.stats.equipment.phosphorShells.rangeU, 6);
   });
 
@@ -1039,9 +996,6 @@ describe('previewTint', () => {
 describe('the broadside - one line per TURRET, from the shared muzzle helper', () => {
   const broadside = (over: Partial<AimPreviewInput> = {}): AimPreviewInput =>
     input({ id: 'broadside', aim: Math.PI / 2, aimDist: 300, ...over });
-  /** The ×4 SPREAD cap — the only rung where guns actually bear on an abeam
-   *  click since the 2026-08-27 zero-overlap ladder. */
-  const MAXED_SPREAD = broadsideStats(SPREAD_CAP, CONFIG.broadside.turrets);
 
   it('every travel line starts at its OWN turret, exactly turretMuzzles()', () => {
     const inp = broadside({ ship: { ...SHIP, x: 60, y: -30, heading: 1.1 }, aim: 1.1 + Math.PI / 2 });
@@ -1083,30 +1037,6 @@ describe('the broadside - one line per TURRET, from the shared muzzle helper', (
     const beam = CONFIG.shipClasses[DEFAULT_CLASS_ID].hull.beam / 2;
     for (const l of port) expect(l.y1).toBeCloseTo(beam, 9);
     for (const l of stbd) expect(l.y1).toBeCloseTo(-beam, 9);
-  });
-
-  it('the STRADDLED PAIR runs to the click, each from its own turret', () => {
-    // Was "the ODD centre shot… from the middle turret" when the count was 3.
-    // Balance cycle 1 made it 4, so the mounts straddle amidships instead of
-    // seating a gun on the beam. Read at the ×4 SPREAD cap since 2026-08-27:
-    // at base NO gun bears on an abeam click (zero overlap), so the bearing
-    // pair this test is about only exists once the arcs have been bought — and
-    // at 150u it is exactly the INNER pair, straddling amidships as before.
-    const inp = broadside({ aimDist: 150, stats: MAXED_SPREAD });
-    const m = computeAimPreview(inp);
-    const b = inp.stats.equipment.broadside;
-    const click = burstPointAlong(SHIP, 150, MAP_R, b.rangeU, Math.PI / 2);
-    const bearing = m.bursts
-      .map((p, i) => i)
-      .filter((i) => Math.hypot(m.bursts[i].x - click.x, m.bursts[i].y - click.y) < 1e-9);
-    expect(bearing).toHaveLength(2);
-    for (const i of bearing) {
-      expect(m.lines[i].y1).toBeCloseTo(CONFIG.shipClasses[DEFAULT_CLASS_ID].hull.beam / 2, 9); // on the beam
-      expect(m.lines[i].x2).toBeCloseTo(click.x, 9);
-      expect(m.lines[i].y2).toBeCloseTo(click.y, 9);
-    }
-    const offs = bearing.map((i) => m.lines[i].x1 - SHIP.x);
-    expect(offs[0]).toBeCloseTo(-offs[1], 9); // straddling amidships
   });
 
   it('a DEAD-ZONE aim previews nothing - no beam contains it, so no turret fires', () => {

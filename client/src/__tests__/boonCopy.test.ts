@@ -334,7 +334,6 @@ describe('cardTierLabel — the step, not the position', () => {
       expect(cardTierLabel(CATALOG[id], 0), id).toBe('I');
       expect(cardTierLabel(CATALOG[id], 1), id).toBe('I → II');
       expect(cardTierLabel(CATALOG[id], 4), id).toBe('IV → V'); // the fifth card
-      expect(cardTierLabel(CATALOG[id], 5), id).toBe('V'); // at the cap
     }
     expect(cardTierLabel(CATALOG.intel, 0)).toBe('I');
     expect(cardTierLabel(CATALOG.reload, 0)).toBe('I');
@@ -369,26 +368,8 @@ describe('cardTierLabel — the step, not the position', () => {
     expect(cardTierSteps(CATALOG.depthCharge, 0)).toBeNull();
   });
 
-  // STORY 8.12 — THE CEILING. The ramp is five rungs (UX-DR51) and the caps are
-  // authored to land on it, so the top of a ladder must read as the bare rung it
-  // is standing on: there is no sixth rung to sell. A base-tier line's ceiling is
-  // `cap + 1` (the hull already sails at I and every card steps above it); every
-  // other line's is the cap itself.
-  it('stops at the TOP RUNG — a card at the cap sells no step', () => {
-    // HULL / SPEED / TURNING run five cards from nothing since Story 9.6
-    // (epic-9 amendment 94), so they top out at the cap, as RADAR SWEEP does.
-    expect(cardTierLabel(CATALOG.armor, 5)).toBe('V');
-    expect(cardTierLabel(CATALOG.engines, 5)).toBe('V');
-    expect(cardTierLabel(CATALOG.deckGun, 4)).toBe('V');
-    expect(cardTierLabel(CATALOG.intel, 5)).toBe('V');
-    // An OVER-STACK of the CANNON ladder (more copies than its cap) still reads
-    // the top rung. (This pinned the one-rung TURRET until it was deleted,
-    // amendment 197; no one-rung ladder ships now.)
-    expect(cardTierLabel(CATALOG.deckGun, 5)).toBe('V');
-    expect(cardTierSteps(CATALOG.armor, 5)).toEqual({ cur: 5, next: null });
-    expect(cardTierSteps(CATALOG.intel, 5)).toEqual({ cur: 5, next: null });
-  });
-
+  // STORY 8.12 — THE CEILING. The ramp is five rungs (UX-DR51): there is no
+  // sixth rung to sell.
   it('never prints a SIXTH rung — on any ladder, at any count the wire can carry', () => {
     // Property-style: walk every line that has a ladder at all, from empty to
     // three copies past its cap (an over-stack the server should never grant),

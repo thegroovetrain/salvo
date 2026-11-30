@@ -68,11 +68,9 @@ describe('dimScaleAt with a reach — the slide', () => {
     for (const d of sweepD()) expect(dimScaleAt(d, SIGHT, R)).toBeCloseTo(dimScaleAt(d + (INNER - R), SIGHT), 9);
   });
 
-  it('REGRESSION (Story 12.3): a rain fan whose reach ends at 3,000 u keeps the full radial floor → 1 ramp', () => {
+  it('REGRESSION (Story 12.3): a rain fan whose reach ends between the floor and sight keeps the full radial floor → 1 ramp', () => {
     DIM.fogLift = 1;
-    const R = 3000;
-    expect(R, 'premise: the reach ends past the floor and short of sight').toBeGreaterThan(INNER);
-    expect(R).toBeLessThan(SIGHT);
+    const R = (INNER + SIGHT) / 2;
     expect(dimSlideU(SIGHT, R)).toBe(0);
     for (const d of sweepD()) expect(dimScaleAt(d, SIGHT, R)).toBe(dimScaleAt(d, SIGHT));
     expect(dimScaleAt(INNER, SIGHT, R)).toBe(FLOOR);

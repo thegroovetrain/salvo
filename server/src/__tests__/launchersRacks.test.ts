@@ -356,14 +356,15 @@ describe('racks on the world — restock, alternation, the empty-turn rack (R7 /
     expect(a.racks.next).toBe(0);
   });
 
-  it('EXPANDED after SECOND (captive): 2 racks × 2 = 4 held, the expanded seats arrive holding', () => {
+  it('EXPANDED after SECOND (captive): both racks full at the expanded capacity, the expanded seats arrive holding', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     w.applyCard(a, 'captiveMines');
     w.applyCard(a, 'secondMineRack');
     w.applyCard(a, 'expandedMineRacks');
-    expect(a.racks.racks.map((r) => r.n)).toEqual([2, 2]);
-    expect(a.loadout[SLOT_MINE].state!.n).toBe(4);
+    const cap = rackCapacity(a.stats, 'captiveMines');
+    expect(a.racks.racks.map((r) => r.n)).toEqual([cap, cap]);
+    expect(a.loadout[SLOT_MINE].state!.n).toBe(2 * cap);
   });
 
   it('tier cards change no mines-per-rack (R4)', () => {
@@ -445,7 +446,7 @@ describe('HULL REPAIR and SMOKE read the ship\'s own folded numbers (R8 / R9 / R
     w.step();
   };
 
-  it('HULL REPAIR at three cards: +20 a card at once and in the pool; the cooldown is the law on EVERY hull', () => {
+  it('HULL REPAIR at three cards: hpPerCard a card at once and in the pool; the cooldown is the law on EVERY hull', () => {
     const w = bareWorld();
     const hulls: ShipClassId[] = ['yamato', 'iowa'];
     const waits: number[] = [];

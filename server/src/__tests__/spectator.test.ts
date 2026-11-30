@@ -259,10 +259,9 @@ describe('spectator frames — dead observer in the active phase', () => {
     // standard captain level — both banked points ride a's own frame.
     w.sinkShip('b', 'a');
     w.step();
-    expect(buildFrame(w, 'a', 'active').events.filter((e) => e.k === 'pt')).toEqual([
-      { k: 'pt', id: 'a' },
-      { k: 'pt', id: 'a' },
-    ]);
+    expect(buildFrame(w, 'a', 'active').events.filter((e) => e.k === 'pt')).toEqual(
+      Array.from({ length: CONFIG.xp.killLevels + CONFIG.bounty.killLevels }, () => ({ k: 'pt', id: 'a' })),
+    );
   });
 
   it('adopts in-flight ballistics exactly once, with CURRENT params', () => {
@@ -509,8 +508,8 @@ describe('THE INVARIANT extension — spec frames only for the dead/finished', (
           // Story 5.2 (amendment 7 discharged): the spectator gate keys on
           // isSunk — a SINKING observer in the active phase stays on the
           // FOGGED branch below, with `you` and no unfogged data. Within
-          // this 6-tick run a sinkShip'd hull never founders (window 5000ms),
-          // so every "death" here exercises the sinking case.
+          // this short run a sinkShip'd hull never founders (the sinking
+          // window outlasts it), so every "death" here exercises the sinking case.
           if (phase === 'finished' || (phase === 'active' && isSunk(me.lifecycle))) {
             expect(f.spec).toBe(true);
             expect(f.you).toBeUndefined();

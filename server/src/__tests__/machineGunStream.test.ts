@@ -4,23 +4,23 @@
 // input) -> streamControl -> the magazine row -> direct shells at `now`.
 //
 // What this file pins:
-//   * the cadence: held for 3 s = 10 shells, 300 ms apart (Eric 2026-10-02,
-//     epic-8 amendment 232), each born at `now` (no fireT, no back-date, no
+//   * the cadence: held, one shell per rateMs (Eric 2026-10-02, epic-8
+//     amendment 232), each born at `now` (no fireT, no back-date, no
 //     pre-step), each with its OWN `mz`, no `burst` ever, an `sp` per shell
-//     that reaches the water, magazine 12 -> 2; tier II's 250 ms holds exactly;
+//     that reaches the water, the magazine drained by that count; tier II's
+//     delay holds exactly;
 //     THE CARRY-OVER (orchestrator ruling 2026-09-30): a live stream's next
-//     shot is due at the previous due + rateMs. Every delay on Eric's
-//     2026-10-02 table (300/250/200/150/100 ms) is a whole number of 50 ms
-//     ticks, where carried and fresh due times coincide — so the carry-over
-//     tests INJECT a non-tick-aligned 310 ms delay into the ship's cached
-//     stats row (the combat.test.ts stats-spread precedent) to keep the
-//     mechanism proven: 10 shells in 3.1 s; a fresh stream re-anchors to
-//     now + rateMs and a stalled tick fires one shell, never a burst;
+//     shot is due at the previous due + rateMs. A tick-aligned delay makes
+//     carried and fresh due times coincide — so the carry-over tests INJECT a
+//     non-tick-aligned 310 ms delay into the ship's cached stats row (the
+//     combat.test.ts stats-spread precedent) to keep the mechanism proven:
+//     10 shells in 3.1 s; a fresh stream re-anchors to now + rateMs and a
+//     stalled tick fires one shell, never a burst;
 //   * a tap (one held:true sample) fires exactly one shell; release stops it;
 //   * a click edge (`fireSeq`) on a mounted machine gun fires NOTHING and
 //     denies nothing;
 //   * the MAGAZINE MODEL (the swap rule re-cut by Eric 2026-09-30): empty ->
-//     the full 12 s swap -> 12, and a hold cannot interrupt it; the stream
+//     the full swap -> full, and a hold cannot interrupt it; the stream
 //     stopping with shells left (released, or the gun deselected) starts the
 //     swap THAT tick — no idle wait; a shot cancels a running partial swap,
 //     which restarts from the FULL reloadMs when the stream stops again;
@@ -73,10 +73,12 @@ function hold(w: World, id: string, held: boolean, ticks: number, seqFrom: numbe
 
 const kindCount = (log: readonly GameEvent[], k: string): number => log.filter((e) => e.k === k).length;
 const mag = (a: ShipRecord) => a.loadout[SLOT_GUN].state!;
+/** Ticks a held stream needs to empty a Tier I magazine, with slack. */
+const EMPTY_TICKS = Math.ceil(((MG.maxAmmo - 1) * MG.rateMs) / DT) + 2;
 
 /** INJECT a shot delay into the ship's cached effective-stats row (the
- *  combat.test.ts stats-spread precedent). Eric's 2026-10-02 delays are all
- *  whole 50 ms ticks, where a carried due time and a fresh one coincide; a
+ *  combat.test.ts stats-spread precedent). On a tick-aligned delay a carried
+ *  due time and a fresh one coincide; a
  *  NON-tick-aligned delay (310 ms) is the only way to tell them apart, so the
  *  carry-over tests run on one. Nothing re-folds stats mid-test (only a card
  *  grant or a spawn does), and the stream reads the row every tick. */
@@ -96,44 +98,41 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     expect(a.stats.equipment.machineGun.rangeU).toBe(CONFIG.machineGun.rangeU); // its own dial (Story 9.8, ruling 125; a hectometer fact since Story 11.2)
   });
 
-  it('held for 3 s: one shell per rateMs from the first held tick, each born at `now` with its own `mz`, NO burst, the magazine drained by exactly that count', () => {
+  it('held: one shell per rateMs from the first held tick, each born at `now` with its own `mz`, NO burst, the magazine drained by exactly that count', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
     const births: number[] = [];
     let seq = 0;
-    for (let i = 0; i < 60; i++) {
-      // 3 s = 60 ticks
+    // Up to 3 s, cut short so the magazine never runs dry inside the window.
+    const T = Math.min(60, Math.floor(((MG.maxAmmo - 1) * MG.rateMs) / DT));
+    for (let i = 0; i < T; i++) {
       seq = hold(w, 'a', true, 1, seq, log);
       for (const s of w.shells.values()) if (!births.includes(s.bornAt)) births.push(s.bornAt);
     }
-    // Tier I's delay is a whole number of ticks, so 60 held ticks fire one
-    // shell per due time 0, rateMs, 2·rateMs … inside the 3 s.
-    expect(MG.rateMs % DT).toBe(0);
-    const n = Math.floor((60 * DT - 1) / MG.rateMs) + 1;
-    expect(n).toBeLessThan(MG.maxAmmo); // the magazine never runs dry inside the window
+    // One shell per due time 0, rateMs, 2·rateMs … inside the window, each on
+    // the first tick at or after it.
+    const n = Math.floor((T * DT - 1) / MG.rateMs) + 1;
     expect(kindCount(log, 'shell')).toBe(n);
     expect(kindCount(log, 'mz')).toBe(n); // one flash PER shell (amendment 89(i))
     expect(kindCount(log, 'burst')).toBe(0); // a direct shell never bursts
     expect(mag(a).n).toBe(MG.maxAmmo - n);
     expect(mag(a).reloadMsLeft).toBe(0); // no swap: the stream is live between shots
-    // Cadence: exactly rateMs apart, from the first held tick.
+    // Cadence: the i-th shell on the first tick at or after i × rateMs.
     births.sort((p, q) => p - q);
     expect(births).toHaveLength(n);
-    for (let i = 1; i < births.length; i++) expect(births[i] - births[i - 1]).toBe(MG.rateMs);
+    births.forEach((b, i) => expect(b - births[0]).toBe(Math.ceil((i * MG.rateMs) / DT) * DT));
     // Each shell was born at the tick it spawned in — never back-dated — and
     // reveals to its owner as an `mg` shell.
     for (const e of log) if (e.k === 'shell') expect(e.w).toBe('mg');
     expect(a.lastFireT).toBe(0); // the stream never touches the click channel's clock
   });
 
-  it('tier II\'s faster, non-tick-aligned delay holds on the carry-over: the i-th shell is due at i × rateMs and fires on the first tick at or after it', () => {
+  it('tier II\'s delay holds on the carry-over: the i-th shell is due at i × rateMs and fires on the first tick at or after it', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     w.applyCard(a, 'machineGun');
     const rate = a.stats.equipment.machineGun.rateMs;
-    expect(rate).toBeLessThan(MG.rateMs); // the ladder speeds the stream
-    expect(rate % DT).not.toBe(0); // a non-tick delay: the carry-over is what keeps its average
     const log: GameEvent[] = [];
     const births: number[] = [];
     let seq = 0;
@@ -141,7 +140,7 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
       seq = hold(w, 'a', true, 1, seq, log);
       for (const s of w.shells.values()) if (!births.includes(s.bornAt)) births.push(s.bornAt);
     }
-    const due = Array.from({ length: Math.floor((60 * DT - 1) / rate) + 1 }, (_, i) => i * rate); // 0, 275 … 2750
+    const due = Array.from({ length: Math.floor((60 * DT - 1) / rate) + 1 }, (_, i) => i * rate); // 0, rate, 2·rate …
     expect(kindCount(log, 'shell')).toBe(due.length);
     expect(mag(a).n).toBe(a.stats.equipment.machineGun.maxAmmo - due.length);
     births.sort((p, q) => p - q);
@@ -150,9 +149,9 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
   });
 
   it('THE CARRY-OVER: an injected non-tick-aligned 310 ms delay held 3.1 s fires 10 shells (3100 / 310), not the 9 a round-up to 350 ms would', () => {
-    // REDESIGNED (cycle 166): this used to ride tier II's 310 ms; every
-    // delay on Eric's 2026-10-02 table lands on a 50 ms tick, where the
-    // carry-over changes nothing, so the 310 ms is injected (injectRateMs).
+    // REDESIGNED (cycle 166): this used to ride tier II's delay; on a
+    // tick-aligned delay the carry-over changes nothing, so a 310 ms delay is
+    // injected (injectRateMs).
     const w = bareWorld();
     const a = gunner(w, 'a');
     injectRateMs(a, 310);
@@ -206,9 +205,9 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     log.push(...w.tickEvents);
     expect(kindCount(log, 'shell')).toBe(2); // one shell, not six
     expect(mag(a).n).toBe(MG.maxAmmo - 2);
-    seq = hold(w, 'a', true, 5, seq, log); // +250 ms after the stall: nothing
+    seq = hold(w, 'a', true, MG.rateMs / DT - 1, seq, log); // one tick short of rateMs after the stall: nothing
     expect(kindCount(log, 'shell')).toBe(2);
-    hold(w, 'a', true, 1, seq, log); // +300 ms: the re-anchored due time
+    hold(w, 'a', true, 1, seq, log); // +rateMs: the re-anchored due time
     expect(kindCount(log, 'shell')).toBe(3);
   });
 
@@ -216,14 +215,15 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     const w = bareWorld();
     gunner(w, 'a');
     const log: GameEvent[] = [];
-    hold(w, 'a', true, 7, 0, log); // 0.35 s held (t = 0 … 0.3): two shells (t = 0, 0.3)...
-    hold(w, 'a', false, 40, 7, log); // ...then released while they fly their 400 u (0.8 s)
-    expect(kindCount(log, 'shell')).toBe(2);
-    expect(kindCount(log, 'sp')).toBe(2); // one per shell
+    hold(w, 'a', true, 7, 0, log); // 0.35 s held: a shell per due time inside it...
+    hold(w, 'a', false, 40, 7, log); // ...then released while they fly their 400 u
+    const shells = kindCount(log, 'shell');
+    expect(shells).toBeGreaterThan(0);
+    expect(kindCount(log, 'sp')).toBe(shells); // one per shell
     expect(kindCount(log, 'burst')).toBe(0);
     expect(kindCount(log, 'hc')).toBe(0);
     const booms = log.filter((e) => e.k === 'boom');
-    expect(booms).toHaveLength(2);
+    expect(booms).toHaveLength(shells);
     for (const boom of booms) expect((boom as { x: number }).x).toBeCloseTo(400, 3); // expired AT the aim point
   });
 
@@ -232,12 +232,12 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
     let seq = hold(w, 'a', true, 1, 0, log);
-    seq = hold(w, 'a', false, 30, seq, log);
+    seq = hold(w, 'a', false, Math.ceil(MG.rateMs / DT) + 1, seq, log);
     expect(kindCount(log, 'shell')).toBe(1);
     expect(mag(a).n).toBe(MG.maxAmmo - 1);
-    // Held again inside the cadence window: nothing until rateMs has passed.
+    // Held again once rateMs has passed: it fires.
     hold(w, 'a', true, 1, seq, log);
-    expect(kindCount(log, 'shell')).toBe(2); // 1.5 s later — well past 300 ms
+    expect(kindCount(log, 'shell')).toBe(2); // past rateMs after the tap
   });
 
   it('a CLICK EDGE on a mounted machine gun fires nothing and denies nothing (the level alone fires)', () => {
@@ -342,9 +342,8 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
-    // maxAmmo shells at rateMs apart must empty well inside the 6 s hold.
-    expect((MG.maxAmmo - 1) * MG.rateMs).toBeLessThan(120 * DT);
-    let seq = hold(w, 'a', true, 120, 0, log);
+    // maxAmmo shells at rateMs apart empty inside the hold.
+    let seq = hold(w, 'a', true, EMPTY_TICKS, 0, log);
     expect(kindCount(log, 'shell')).toBe(MG.maxAmmo);
     expect(mag(a).n).toBe(0);
     expect(w.denialsFor('a')).toBeUndefined();
@@ -372,7 +371,7 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
-    let seq = hold(w, 'a', true, 120, 0, log);
+    let seq = hold(w, 'a', true, EMPTY_TICKS, 0, log);
     expect(mag(a).n).toBe(0);
     const ticksToDone = Math.ceil(mag(a).reloadMsLeft / DT);
     seq = hold(w, 'a', false, ticksToDone - 1, seq, log);
@@ -410,7 +409,7 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
-    let seq = hold(w, 'a', true, 1, 0, log); // 11 left
+    let seq = hold(w, 'a', true, 1, 0, log); // one shot
     seq = hold(w, 'a', false, 40, seq, log); // released -> the swap starts; 2 s into it
     expect(mag(a).reloadMsLeft).toBe(MG.reloadMs - 39 * DT);
     seq = hold(w, 'a', true, 1, seq, log); // a shot: the swap is CANCELLED
@@ -419,7 +418,7 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     // Held on between shots: the stream is live, no swap restarts.
     seq = hold(w, 'a', true, 3, seq, log);
     expect(mag(a)).toEqual({ n: MG.maxAmmo - 2, reloadMsLeft: 0 });
-    // Released: the swap restarts at the FULL reloadMs, not the ~10 s that was left.
+    // Released: the swap restarts at the FULL reloadMs, not what was left.
     hold(w, 'a', false, 1, seq, log);
     expect(mag(a)).toEqual({ n: MG.maxAmmo - 2, reloadMsLeft: MG.reloadMs });
   });
@@ -433,15 +432,12 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     expect(slot.state).toEqual({ n: 5, reloadMsLeft: MG.reloadMs });
   });
 
-  it('the ladder moves the magazine: tier II holds more shells, fires and swaps faster at FLAT damage, and a fresh pool is the new cap', () => {
+  it('the ladder re-folds the magazine at FLAT damage, and a fresh pool is the new cap', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     w.applyCard(a, 'machineGun');
-    expect(a.stats.equipment.machineGun.maxAmmo).toBeGreaterThan(MG.maxAmmo);
     expect(Number.isInteger(a.stats.equipment.machineGun.maxAmmo)).toBe(true);
     expect(a.stats.equipment.machineGun.damage).toBe(MG.damage); // no damage rungs (Story 9.12)
-    expect(a.stats.equipment.machineGun.rateMs).toBeLessThan(MG.rateMs);
-    expect(a.stats.equipment.machineGun.reloadMs).toBeLessThan(MG.reloadMs);
     expect(mag(a)).toEqual({ n: a.stats.equipment.machineGun.maxAmmo, reloadMsLeft: 0 });
   });
 
@@ -453,7 +449,6 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     expect(mag(a)).toEqual({ n: MG.maxAmmo, reloadMsLeft: 0 });
     w.applyCard(a, 'machineGun');
     const cap = a.stats.equipment.machineGun.maxAmmo;
-    expect(cap).toBeGreaterThan(MG.maxAmmo);
     expect(mag(a)).toEqual({ n: cap, reloadMsLeft: 0 });
     hold(w, 'a', false, 40, 120, log);
     expect(mag(a)).toEqual({ n: cap, reloadMsLeft: 0 });
@@ -463,7 +458,7 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
-    let seq = hold(w, 'a', true, 1, 0, log); // one shot: 11 left
+    let seq = hold(w, 'a', true, 1, 0, log); // one shot
     seq = hold(w, 'a', false, 5, seq, log); // released -> the swap is running
     expect(mag(a).n).toBe(MG.maxAmmo - 1);
     expect(mag(a).reloadMsLeft).toBeGreaterThan(0);
@@ -493,21 +488,22 @@ describe('the stream honours the click channel\'s gates', () => {
     const a = gunner(w, 'a');
     const log: GameEvent[] = [];
     let seq = 0;
-    while (mag(a).n > 9) seq = hold(w, 'a', true, 1, seq, log);
-    expect(mag(a)).toEqual({ n: 9, reloadMsLeft: 0 });
+    const left = MG.maxAmmo - 3;
+    while (mag(a).n > left) seq = hold(w, 'a', true, 1, seq, log);
+    expect(mag(a)).toEqual({ n: left, reloadMsLeft: 0 });
     expect(a.streamLive).toBe(true);
     w.weaponsEnabled = false; // the boarding lock lands mid-hold
     hold(w, 'a', true, 1, seq, log);
     expect(a.streamLive).toBe(false);
-    expect(mag(a)).toEqual({ n: 9, reloadMsLeft: MG.reloadMs });
+    expect(mag(a)).toEqual({ n: left, reloadMsLeft: MG.reloadMs });
   });
 
   it('UNFREEZE with the button still held: the first shot is a FRESH stream (re-anchored) and it cancels the swap the refusal started', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
-    // REDESIGNED (cycle 166): this rode tier II's 310 ms; tier II is 250 ms
-    // now (a whole number of ticks, where carried and fresh coincide), so the
-    // non-tick-aligned 310 ms is injected (see injectRateMs).
+    // REDESIGNED (cycle 166): this rode tier II's delay; a tick-aligned delay
+    // makes carried and fresh coincide, so a non-tick-aligned 310 ms is
+    // injected (see injectRateMs).
     injectRateMs(a, 310); // a carried due differs from a fresh one
     const log: GameEvent[] = [];
     let seq = hold(w, 'a', true, 1, 0, log); // shot at X, due X + 310

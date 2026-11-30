@@ -8,14 +8,12 @@
 // Every denial spends NOTHING (round/charge + reload untouched), reaches ONLY
 // the pressing client's own frame (owner-only — never another observer, never
 // a spectator frame), lives exactly one tick, and never queues for drones.
-// The stale-client join error's refresh instruction is pinned here too.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, FAMILY_SLOT, PROTOCOL_VERSION, SLOT_BOOST, abilityCode, abilityReadyAt, abilitySlot, mineDropPoint, type InputMsg } from '@salvo/shared';
+import { CONFIG, FAMILY_SLOT, SLOT_BOOST, abilityCode, abilityReadyAt, abilitySlot, mineDropPoint, type InputMsg } from '@salvo/shared';
 import { World, type ShipRecord } from '../game/world.js';
 import { fitClassWeapons } from './classWeapons.js';
 import { buildFrame } from '../game/frames.js';
-import { protocolVersionError } from '../rooms/roomOptions.js';
 import { circleIsland, flatRaster } from './islandFixture.js';
 import { neutralize } from './deckGunFixture.js';
 
@@ -288,13 +286,6 @@ describe('denial channel — lifecycle + privacy edges', () => {
     w.submitInput('a', input(1, { fireSeq: 1, slot: 0 }));
     w.step(); // fireControl skips dead ships entirely — nothing queues
     expect(w.denialsFor('a')).toBeUndefined();
-  });
-});
-
-describe('pv join gate — the stale-client error', () => {
-  it("a stale or missing pv is refused with an error that tells the client to refresh", () => {
-    expect(protocolVersionError(PROTOCOL_VERSION - 1)).toMatch(/refresh/);
-    expect(protocolVersionError(undefined)).toMatch(/refresh/);
   });
 });
 

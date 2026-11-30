@@ -40,7 +40,7 @@ describe('HOOK_REGISTRY — the registry lock (signals.test.ts pattern)', () => 
   });
 
   // THE EXPLICIT SHIPS-EMPTY PIN (Story 8.1). Catalog v3 authors no `behavior`
-  // effect on any of its 29 lines, so amendment 30 is still satisfied data-side
+  // effect on any of its lines, so amendment 30 is still satisfied data-side
   // and the registry needs no entry. Stated as its own assertion rather than
   // left implicit in the coverage lock above: a story that registers a hook
   // must come here and say so, and must bump PROTOCOL_VERSION with it (registry

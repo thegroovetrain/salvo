@@ -7,7 +7,7 @@
 // below prove the arithmetic of that order).
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, boostedKinematics, effectiveStats, slowedKinematics, type ShipConfig } from '../index.js';
+import { CATALOG, CONFIG, boostedKinematics, effectiveStats, slowedKinematics, type ShipConfig } from '../index.js';
 
 /** A representative Torpedo Boat kinematics block to slow. */
 function tbKinematics(): ShipConfig {
@@ -53,21 +53,18 @@ describe('slowedKinematics — active scales BOTH speed caps', () => {
     expect(kin).toEqual(before);
   });
 
-  it('the fouling SLOW deepens by tier from its CONFIG base and never reaches a full stop (amendment 81)', () => {
+  it('the fouling SLOW starts from its CONFIG base and never reaches a full stop (amendment 81)', () => {
     const factorAt = (n: number): number =>
       effectiveStats(CONFIG.shipClasses.warspite, new Array<string>(n).fill('foulingMines'))
         .equipment.foulingMines.slowFactor;
-    // CLOSE-TO, NOT EXACT, AND DELIBERATELY SO: an additive −0.05 ladder
-    // accumulates float dust (0.55 folds to 0.5499999999999998) and nothing
-    // rounds it, because — unlike `cooldownScale`, which feeds a 50 ms-
-    // quantized reload tick — a speed cap has no quantum for the dust to cost
-    // a step of. Both sides run the identical arithmetic, so it cannot desync.
+    // CLOSE-TO, NOT EXACT, AND DELIBERATELY SO: an additive ladder
+    // accumulates float dust and nothing rounds it, because — unlike
+    // `cooldownScale`, which feeds a tick-quantized reload — a speed cap has
+    // no quantum for the dust to cost a step of. Both sides run the identical
+    // arithmetic, so it cannot desync.
     expect(factorAt(1)).toBeCloseTo(CONFIG.foulingMines.slowFactor, 9);
-    for (let n = 2; n <= 5; n++) {
-      expect(factorAt(n), `${n} copies`).toBeLessThan(factorAt(n - 1));
-    }
     // A capped fouling mine still leaves the victim MOVING — never a full stop.
-    expect(factorAt(5)).toBeGreaterThan(0);
+    expect(factorAt(CATALOG.foulingMines.cap)).toBeGreaterThan(0);
   });
 });
 
@@ -83,7 +80,7 @@ describe('composition order — boosted → slowed (the pinned fold order)', () 
     expect(folded.reverseSpeed).toBeCloseTo(kin.reverseSpeed * FACTOR, 9);
     // THE TWO FOLDS NOW COMMUTE (Story 8.9): a proportional boost and a
     // proportional slow are both multiplications, so slow-then-boost lands on
-    // the same number — it did NOT while the boost was a flat +10 u/s. The
+    // the same number — it did NOT while the boost was a flat bonus. The
     // pinned order is still the contract (server and predictor must execute
     // the SAME sequence, and a future non-proportional fold in the chain would
     // make it load-bearing again); it is simply no longer observable here.

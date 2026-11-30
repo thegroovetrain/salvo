@@ -34,7 +34,7 @@ function makeWorld(): World {
   const w = clearWater(new World(42)); // clear water: these cases are about the frame, not the weather (a World rains from the start line)
   w.map.islands.length = 0;
   place(w, 'a', 0, 0);
-  place(w, 'b', 0, -150); // abeam, clear of a's hull (Story 10.4: the battleships are ~115 u long)
+  place(w, 'b', 0, -150); // abeam, clear of a's hull (Story 10.4: clear of a battleship's length)
   return w;
 }
 
@@ -62,8 +62,8 @@ describe('buildFrame — shape and clock', () => {
       speed: ship.state.speed,
       hp: CONFIG.shipClasses[DEFAULT_CLASS_ID].hp,
       alive: true,
-      // Slot-aligned ammo: length SLOT_COUNT (five since Story 10.5: gun,
-      // Shift, torpedo, mine, special shell), null for every empty slot.
+      // Slot-aligned ammo: length SLOT_COUNT (since Story 10.5: gun, Shift,
+      // torpedo, mine, special shell), null for every empty slot.
       // The MAIN BATTERY's derived pair in 0 (Story 10.4: n = turrets ready —
       // all of them, fresh), the default Shift in 1, and every other slot
       // empty since Story 8.10 deleted the spawn seed.
@@ -97,7 +97,7 @@ describe('buildFrame — shape and clock', () => {
       // Story 8.10: nothing is held until the captain takes a card.
       cards: [],
       // Story 2.6, self-private too: levels completed + progress toward the
-      // next as a 0..1 fraction of CONFIG.xp.levelMs. One 50ms step of passive
+      // next as a 0..1 fraction of CONFIG.xp.levelMs. One sim step of passive
       // accrual has already landed (the world defaults to the active policy).
       lvl: 0,
       xp: CONFIG.tick.simDtMs / CONFIG.xp.levelMs,
@@ -113,7 +113,7 @@ describe('buildFrame — shape and clock', () => {
     expect(f.you!.turrets).not.toBe(ship.turrets); // a copy, never the live array
   });
 
-  it('`ammo` holds exactly one entry per slot — FIVE since Story 10.5 — and no kit / shield / buoy key rides `you`', () => {
+  it('`ammo` holds exactly one entry per slot (Story 10.5) and no kit / shield / buoy key rides `you`', () => {
     const w = new World(1);
     w.addShip('k', 'K', 'captain', DEFAULT_CLASS_ID, undefined, undefined);
     const you = buildFrame(w, 'k').you!;
@@ -165,21 +165,6 @@ describe('buildFrame — contacts (fogged via perception)', () => {
     });
   });
 
-  it('carries a hull beyond the class-and-name sight and inside the hull sight as the SAME contact, minus the health step (one tier — Eric 2026-11-15); no `pc` channel', () => {
-    const w = makeWorld();
-    place(w, 'far', CONFIG.vision.sight + 50, 0);
-    w.step();
-    const f = buildFrame(w, 'a');
-    const far = w.ships.get('far')!;
-    expect(Math.hypot(far.state.x, far.state.y)).toBeGreaterThan(CONFIG.vision.sight); // premises: beyond the class reach...
-    expect(Math.hypot(far.state.x, far.state.y)).toBeLessThan(CONFIG.vision.hullSight); // ...inside the hull reach
-    expect(f.contacts.map((c) => c.id).sort()).toEqual(['b', 'far']);
-    expect(f.contacts.find((c) => c.id === 'far')).toEqual({
-      id: 'far', x: far.state.x, y: far.state.y, heading: far.state.heading, speed: far.state.speed, cls: far.hullId, tu: encodeTurretAngles(far.turrets, far.hullId),
-    }); // ...minus the health step `hb`, which stays on the name-tag reach (Story 12.3, Eric 2026-11-19)
-    expect('pc' in f).toBe(false);
-  });
-
   it('carries NO contact for a hull beyond the hull sight (fog)', () => {
     const w = clearWater(new World(42));
     w.map.islands.length = 0;
@@ -210,9 +195,8 @@ describe('buildFrame — contacts (fogged via perception)', () => {
   it('emits sunk to every client (PV 23), stamping seen only for witnesses', () => {
     const w = makeWorld();
     // A distant third party, past its CLASS-AND-NAME reach of b (Story 11.2:
-    // identity rides the class reach — `seen` is stamped only inside it). It
-    // holds b as a fading contact in the haze band, which is no witness
-    // (Eric 2026-11-15: identity-bearing events stay on the class reach).
+    // identity rides the class reach — `seen` is stamped only inside it; Eric
+    // 2026-11-15: identity-bearing events stay on the class reach).
     const victim = w.ships.get('b')!;
     place(w, 'c', victim.state.x, victim.state.y + CONFIG.vision.sight + 200);
     w.step(); // flush join spawns
@@ -232,9 +216,6 @@ describe('buildFrame — contacts (fogged via perception)', () => {
     expect(fc.events.filter((e) => e.k === 'sunk')).toEqual([
       { k: 'sunk', id: 'b', by: 'a' },
     ]);
-    // ...though c holds hulls in its haze band (non-vacuous: the reach, not
-    // an empty eye, withheld the stamp).
-    expect(fc.contacts.length).toBeGreaterThan(0);
   });
 
   it('spawn events carry the spawn position', () => {

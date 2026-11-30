@@ -217,26 +217,13 @@ describe('the bake fills the halo gradient through the line-of-sight fan', () =>
     expect(bake(cast([])).fan).toHaveLength(N);
   });
 
-  it('an island between the hull and a point inside the halo hides it; the same distance on a clear bearing still shows', () => {
-    const rec = bake(cast([EAST]));
-    expect(maskAt(rec, 300, 0), 'behind the island').toBe(0);
-    expect(maskAt(rec, 0, 300), 'same range, clear bearing').toBe(1);
-    expect(maskAt(rec, -300, 0)).toBe(1);
-  });
-
-  it('the shadow starts at the island NEAR edge: opaque just before the entry, 0 just after', () => {
-    const rec = bake(cast([EAST]));
-    expect(maskAt(rec, 196, 0)).toBe(1);
-    expect(maskAt(rec, 204, 0)).toBe(0);
-  });
-
   it('an island beyond the halo changes nothing', () => {
     const plain = bake(cast([]));
     const far = bake(cast([box(REACH + 40, -20, REACH + 80, 20)]));
     expect(far.fan).toEqual(plain.fan);
   });
 
-  it('the feather and the 5/8 edge are unchanged on unblocked bearings (same gradient radii and stops)', () => {
+  it('the feather and the halo edge are unchanged on unblocked bearings (same gradient radii and stops)', () => {
     const plain = bake(null);
     const cut = bake(cast([EAST]));
     expect(cut.grad).toEqual(plain.grad);

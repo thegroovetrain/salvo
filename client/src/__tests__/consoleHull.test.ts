@@ -31,6 +31,11 @@ const CAP_HZ = CLIENT_CONFIG.settings.pulseCapHz;
 const GREEN = CLIENT_CONFIG.colors.phosphor;
 const AMBER = CLIENT_CONFIG.colors.amber;
 const MARKER = CLIENT_CONFIG.colors.damageMarker;
+/** Fractions read off the shared bands, never typed: one above the amber line,
+ *  one in the amber channel, one under the critical line. */
+const UP = (1 + H.amberBelow) / 2;
+const HURT = (H.amberBelow + H.criticalBelow) / 2;
+const CRIT = H.criticalBelow / 2;
 
 describe('the hull bands (shared damageBands, one set of numbers)', () => {
   it('references CONFIG.damageBands, never a second set of thresholds', () => {
@@ -72,15 +77,15 @@ describe('the gates — breathing, the Tier-1 threat, the amber corollary', () =
   });
 
   it('the amber channel is the band BETWEEN the two gates; a critical hull is not in it', () => {
-    for (const frac of [0.49, 0.3, H.criticalBelow]) expect(hullAmberChannel(frac)).toBe(true);
-    for (const frac of [0.24, 0, H.amberBelow, 1]) expect(hullAmberChannel(frac)).toBe(false);
+    for (const frac of [HURT, H.criticalBelow]) expect(hullAmberChannel(frac)).toBe(true);
+    for (const frac of [CRIT, 0, H.amberBelow, 1]) expect(hullAmberChannel(frac)).toBe(false);
   });
 
   it('holds lit only as an amber channel that lost the ranking', () => {
-    expect(hullHoldsLit(0.4, false)).toBe(true);
-    expect(hullHoldsLit(0.4, true)).toBe(false);
-    expect(hullHoldsLit(0.2, false)).toBe(false);
-    expect(hullHoldsLit(0.9, false)).toBe(false);
+    expect(hullHoldsLit(HURT, false)).toBe(true);
+    expect(hullHoldsLit(HURT, true)).toBe(false);
+    expect(hullHoldsLit(CRIT, false)).toBe(false);
+    expect(hullHoldsLit(UP, false)).toBe(false);
   });
 });
 
@@ -89,13 +94,13 @@ describe('the breath — accelerating, hard-capped, integrated', () => {
     expect(hullPulseHz(H.amberBelow)).toBeCloseTo(H.pulseMinHz, 9);
     expect(hullPulseHz(H.pulseFloorFrac)).toBeCloseTo(CAP_HZ, 9);
     for (const f of [-1, 0, 0.05, 0.2, 0.4, 1]) expect(hullPulseHz(f)).toBeLessThanOrEqual(CAP_HZ + 1e-12);
-    const rates = [0.5, 0.4, 0.3, 0.2, 0.1].map(hullPulseHz);
+    const rates = [0, 1, 2, 3, 4].map((i) => H.amberBelow - ((H.amberBelow - H.pulseFloorFrac) * i) / 4).map(hullPulseHz);
     for (let i = 1; i < rates.length; i++) expect(rates[i]).toBeGreaterThan(rates[i - 1]);
   });
 
   it('advances at the fraction`s rate, wraps, holds at zero above the band and clamps a hitch', () => {
-    expect(advancePulsePhase(0, 0.2, 0.4)).toBeCloseTo(hullPulseHz(0.2) * 0.4 * Math.PI * 2, 9);
-    expect(advancePulsePhase(3, 0.8, 0.05)).toBe(0);
+    expect(advancePulsePhase(0, HURT, 0.4)).toBeCloseTo(hullPulseHz(HURT) * 0.4 * Math.PI * 2, 9);
+    expect(advancePulsePhase(3, UP, 0.05)).toBe(0);
     expect(advancePulsePhase(0, 0.05, 30)).toBe(advancePulsePhase(0, 0.05, 0.5));
     expect(advancePulsePhase(1, 0.05, -5)).toBe(1);
   });
@@ -116,21 +121,21 @@ describe('the breath — accelerating, hard-capped, integrated', () => {
   });
 
   it('holds the base at/above the band and at motion=off; reduced halves the swing', () => {
-    expect(hullFillAlpha(0.8, Math.PI / 2)).toBe(H.fillAlpha);
-    expect(hullFillAlpha(0.2, Math.PI / 2, motionScaled(H.pulseAmp, 'off'))).toBe(H.fillAlpha);
-    const full = hullFillAlpha(0.2, Math.PI / 2, motionScaled(H.pulseAmp, 'full')) - H.fillAlpha;
-    const half = hullFillAlpha(0.2, Math.PI / 2, motionScaled(H.pulseAmp, 'reduced')) - H.fillAlpha;
+    expect(hullFillAlpha(UP, Math.PI / 2)).toBe(H.fillAlpha);
+    expect(hullFillAlpha(HURT, Math.PI / 2, motionScaled(H.pulseAmp, 'off'))).toBe(H.fillAlpha);
+    const full = hullFillAlpha(HURT, Math.PI / 2, motionScaled(H.pulseAmp, 'full')) - H.fillAlpha;
+    const half = hullFillAlpha(HURT, Math.PI / 2, motionScaled(H.pulseAmp, 'reduced')) - H.fillAlpha;
     expect(half).toBeCloseTo(full / 2, 9);
   });
 
   it('a held gauge eases to the LIT keyframe and is never dimmer than breathing', () => {
     const LIT = H.fillAlpha + H.pulseAmp;
     const trough = (3 * Math.PI) / 2;
-    expect(hullFillHeld(0.4, trough, H.pulseAmp, 1)).toBeCloseTo(LIT, 9);
-    const one = hullFillHeld(0.4, trough, H.pulseAmp, easeHold(0, 1, 16));
-    expect(one).toBeGreaterThan(hullFillAlpha(0.4, trough));
+    expect(hullFillHeld(HURT, trough, H.pulseAmp, 1)).toBeCloseTo(LIT, 9);
+    const one = hullFillHeld(HURT, trough, H.pulseAmp, easeHold(0, 1, 16));
+    expect(one).toBeGreaterThan(hullFillAlpha(HURT, trough));
     expect(one).toBeLessThan(LIT - 1e-3);
-    expect(hullFillHeld(0.9, 1.2, H.pulseAmp, 1)).toBe(H.fillAlpha);
+    expect(hullFillHeld(UP, 1.2, H.pulseAmp, 1)).toBe(H.fillAlpha);
   });
 });
 
@@ -166,8 +171,8 @@ describe('the bar — fraction, pooled repair, segments', () => {
   });
 
   it('the redraw signature catches a band change the quantized fraction hides', () => {
-    expect(hullSig(0.4996)).not.toBe(hullSig(0.5));
-    expect(hullSig(0.8)).toBe(hullSig(0.80004));
-    expect(hullSig(0.8, 0.14)).not.toBe(hullSig(0.8, 0.13));
+    expect(hullSig(H.amberBelow - 4e-4)).not.toBe(hullSig(H.amberBelow));
+    expect(hullSig(UP)).toBe(hullSig(UP + 4e-5));
+    expect(hullSig(UP, 0.14)).not.toBe(hullSig(UP, 0.13));
   });
 });

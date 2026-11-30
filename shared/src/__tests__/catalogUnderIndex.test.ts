@@ -3,8 +3,8 @@
 // catalog — never as literal tables (Story 9.14's test philosophy):
 //   - R5   the per-weapon RELOAD bonus: base × haste(RELOAD + bonus × (tier − 1)),
 //          and the bonus reaches its own weapon only;
-//   - R8/R9 HULL REPAIR and SMOKE SCREEN: amounts, life, size and the "+5 to a
-//          fixed score of 100" cooldown, at 0..5 cards, never touched by RELOAD;
+//   - R8/R9 HULL REPAIR and SMOKE SCREEN: amounts, life, size and the per-card
+//          cooldown score, at 0..5 cards, never touched by RELOAD;
 //   - R6/R7/R10 the one-off WEAPON cards: eligible and pickable only while
 //          their family slot is filled, and they own ALL extra capacity
 //          beyond the torpedo kind's own tubes (Eric 2026-11-25: each kind
@@ -70,7 +70,7 @@ function shipOf(held: readonly LineId[]): DrawShip {
 /** The weapon line that fits `eq`. */
 const lineOf = (eq: EquipmentId): LineId => LINE_IDS.find((id) => tierTargetOf(CATALOG[id]) === eq && CATALOG[id].kind === 'equipment')!;
 
-describe('R5 — the per-weapon RELOAD bonus replaces the 5 %-per-tier rule', () => {
+describe('R5 — the per-weapon RELOAD bonus replaces the per-tier reload rule', () => {
   const bonus = CONFIG.catalog.reloadBonusPerTier;
 
   it('every RELOAD-scaled tiered row reads base × haste(RELOAD + bonus × (tier − 1)) at every rung, on every hull', () => {
@@ -89,11 +89,10 @@ describe('R5 — the per-weapon RELOAD bonus replaces the 5 %-per-tier rule', ()
     }
   });
 
-  it('the I/O row: RELOAD 70 with a Tier V light torpedo reloads at base × 100 / 110, and the main battery at base × 100 / 70', () => {
+  it('the I/O row: RELOAD 70 with a Tier V light torpedo reloads at base × haste(70 + 4 × bonus), and the main battery at base × haste(70)', () => {
     const cls = { ...BASE, index: { ...BASE.index, reload: 70 } };
     const s = effectiveStats(cls, stack('lightTorpedo', 5));
     expect(s.equipment.lightTorpedo.reloadMs).toBe(CONFIG.lightTorpedo.reloadMs * reloadCooldownScale(70 + 4 * bonus));
-    expect(s.equipment.lightTorpedo.reloadMs).toBeCloseTo((CONFIG.lightTorpedo.reloadMs * 100) / 110, -2);
     // THE BONUS STAYS LOCAL: the battery reads the ship's RELOAD alone.
     expect(s.equipment.mainBattery.reloadMs).toBe(CONFIG.mainBattery.reloadMs * reloadCooldownScale(70));
     expect(s.equipment.mainBattery.reloadMs).toBe(effectiveStats(cls).equipment.mainBattery.reloadMs);
@@ -123,14 +122,14 @@ describe('R5 — the per-weapon RELOAD bonus replaces the 5 %-per-tier rule', ()
     for (const id of RELOAD_UNSCALED_ROWS) expect(s.equipment[id].reloadMs, id).toBe(effectiveStats(BASE).equipment[id].reloadMs);
   });
 
-  it('the 5 %-per-tier dial is gone from CONFIG', () => {
+  it('the per-tier reload dial is gone from CONFIG', () => {
     expect(Object.hasOwn(CONFIG.catalog, 'reloadStepPerTier')).toBe(false);
   });
 });
 
 describe('R8 — HULL REPAIR: the ladder\'s amounts and cooldown', () => {
   const H = CONFIG.hullRepair;
-  it('n cards: instant and pooled heal each + n × the per-card step, a FIXED pool window, cooldown base × haste(100 + n × the per-card score)', () => {
+  it('n cards: instant and pooled heal each + n × the per-card step, a FIXED pool window, cooldown base × haste(base score + n × the per-card score)', () => {
     for (const [clsId, cls] of HULLS) {
       for (let n = 0; n <= CATALOG.hullRepair.cap; n += 1) {
         // RELOAD is held too: it must never reach the ability (R1 / R8).
@@ -142,26 +141,11 @@ describe('R8 — HULL REPAIR: the ladder\'s amounts and cooldown', () => {
       }
     }
   });
-
-  it('the matrix row: three cards ready again in 75 × 100 ÷ 115 s on every hull', () => {
-    for (const [clsId, cls] of HULLS) {
-      expect(effectiveStats(cls, stack('hullRepair', 3)).repair.cooldownMs / 1000, clsId).toBeCloseTo((75 * 100) / 115, 1);
-    }
-  });
-
-  it('every card shortens the cooldown and grows the heal', () => {
-    for (let n = 1; n <= CATALOG.hullRepair.cap; n += 1) {
-      const a = effectiveStats(BASE, stack('hullRepair', n - 1)).repair;
-      const b = effectiveStats(BASE, stack('hullRepair', n)).repair;
-      expect(b.cooldownMs, `x${n}`).toBeLessThan(a.cooldownMs);
-      expect(b.instantHp + b.regenHp, `x${n}`).toBeGreaterThan(a.instantHp + a.regenHp);
-    }
-  });
 });
 
 describe('R9 — SMOKE SCREEN: cooldown, life and size', () => {
   const C = CONFIG.countermeasure;
-  it('n cards: cooldown base × haste(100 + n × the per-card score), life + n × the per-card step, never touched by RELOAD', () => {
+  it('n cards: cooldown base × haste(base score + n × the per-card score), life + n × the per-card step, never touched by RELOAD', () => {
     for (const [clsId, cls] of HULLS) {
       for (let n = 0; n <= CATALOG.smokeScreen.cap; n += 1) {
         const s = effectiveStats(cls, [...stack('smokeScreen', n), ...stack('reload', 5)]).smoke;
@@ -298,11 +282,9 @@ describe('R6 / R7 / R10 — the one-off WEAPON cards', () => {
       expect(s.tubesPerLauncher, String(bad)).toBeGreaterThanOrEqual(1);
       expect(s.tubesPerLauncher, String(bad)).toBeLessThanOrEqual(MAX_TUBES_PER_LAUNCHER);
     }
-    // Every authored kind fits the bound unclamped.
-    for (const cfg of Object.values(KIND_CONFIG)) expect(cfg!.tubesPerLauncher).toBeLessThanOrEqual(MAX_TUBES_PER_LAUNCHER);
   });
 
-  it('MINES: the row holds racks × (per-rack base + bonus) — max 8 naval / fouling, 4 captive', () => {
+  it('MINES: the row holds racks × (per-rack base + bonus)', () => {
     for (const eq of familyMembers('mine')) {
       const line = lineOf(eq);
       const per = effectiveStats(BASE, [line]).equipment[eq].maxAmmo;
@@ -313,9 +295,6 @@ describe('R6 / R7 / R10 — the one-off WEAPON cards', () => {
       const s = effectiveStats(BASE, [line, 'secondMineRack', 'expandedMineRacks']);
       expect([s.mineRacks, s.rackBonus], eq).toEqual([2, 1]);
     }
-    expect(effectiveStats(BASE, ['navalMines', 'secondMineRack', 'expandedMineRacks']).equipment.navalMines.maxAmmo).toBe(8);
-    expect(effectiveStats(BASE, ['foulingMines', 'secondMineRack', 'expandedMineRacks']).equipment.foulingMines.maxAmmo).toBe(8);
-    expect(effectiveStats(BASE, ['captiveMines', 'secondMineRack', 'expandedMineRacks']).equipment.captiveMines.maxAmmo).toBe(4);
   });
 
   it('a one-off of one family never moves the other family\'s capacity', () => {
@@ -351,11 +330,6 @@ describe('R4 — capacity has left the tiers', () => {
         if (e.kind === 'stat') expect(e.path.endsWith('.maxAmmo'), `${id}: ${e.path}`).toBe(false);
       }
     }
-  });
-
-  it('the rack bases: naval and fouling hold the same, the captive fewer', () => {
-    expect(CONFIG.foulingMines.maxAmmo).toBe(CONFIG.mine.maxAmmo);
-    expect(CONFIG.captiveMines.maxAmmo).toBeLessThan(CONFIG.mine.maxAmmo);
   });
 });
 

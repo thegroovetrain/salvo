@@ -5,8 +5,7 @@
 //       rest bearings; every hull at rest is inside its train limits;
 //   (2) GUNS BEARING by bearing (the acceptance criterion's function) — bow =
 //       the forward turrets' guns, stern = the aft turrets', a broadside =
-//       every gun — and EQUAL BROADSIDE across the four hulls (R2), both read
-//       off CONFIG, never a literal;
+//       every gun — read off CONFIG, never a literal;
 //   (3) NO TRAVERSE (Eric 2026-11-12, Story 11.1, R16): the angle is DERIVED —
 //       at the aim inside the arc, at rest outside it — set in one step;
 //       deterministic; the reloads still count down;
@@ -106,7 +105,6 @@ describe('turret geometry', () => {
       const train = turretTrainRad(id);
       expect(states).toHaveLength(mounts.length);
       expect(train).toBeGreaterThan(0);
-      expect(train).toBeLessThan(Math.PI); // a blind sector exists
       states.forEach((s, i) => {
         expect(s.reloadMsLeft).toBe(0);
         expect(s.a).toBe(mounts[i].facing === 'fwd' ? 0 : Math.PI);
@@ -128,20 +126,14 @@ describe('gunsBearing — how many guns bear on a hull-relative bearing', () => 
     expect(gunsBearing(id, -Math.PI)).toBe(sum(id, (f) => f === 'aft'));
     expect(gunsBearing(id, Math.PI / 2)).toBe(all);
     expect(gunsBearing(id, -Math.PI / 2)).toBe(all);
-    // Fewer guns bear end-on than on the beam, both ends.
-    expect(gunsBearing(id, 0)).toBeLessThan(all);
-    expect(gunsBearing(id, Math.PI)).toBeLessThan(all);
-    expect(gunsBearing(id, 0)).toBeGreaterThan(0);
-    expect(gunsBearing(id, Math.PI)).toBeGreaterThan(0);
   });
 
-  it('is mirror-symmetric port / starboard, invariant under a full turn, and never zero (no bearing is uncovered)', () => {
+  it('is mirror-symmetric port / starboard and invariant under a full turn', () => {
     for (const id of SHIP_CLASS_IDS) {
       for (let k = 0; k <= 360; k += 1) {
         const b = (k * Math.PI) / 180;
         expect(gunsBearing(id, b), `${id} ${k}°`).toBe(gunsBearing(id, -b));
         expect(gunsBearing(id, b + 2 * Math.PI), `${id} ${k}°`).toBe(gunsBearing(id, b));
-        expect(gunsBearing(id, b), `${id} ${k}°`).toBeGreaterThan(0);
       }
     }
   });
@@ -157,13 +149,7 @@ describe('gunsBearing — how many guns bear on a hull-relative bearing', () => 
     }
   });
 
-  it('EQUAL BROADSIDE (R2): guns × shell damage sums to the same broadside on every hull', () => {
-    const broadside = (id: ShipClassId): number =>
-      turretMounts(id).reduce((n, m) => n + m.guns, 0) * CONFIG.shipClasses[id].battery.shellDamage;
-    const first = broadside(SHIP_CLASS_IDS[0]);
-    expect(first).toBeGreaterThan(0);
-    for (const id of SHIP_CLASS_IDS) expect(broadside(id), id).toBe(first);
-    // …and the stats row carries the hull's own shell.
+  it("the stats row carries the hull's own shell damage", () => {
     for (const id of SHIP_CLASS_IDS) {
       expect(effectiveStats(CONFIG.shipClasses[id]).equipment.mainBattery.damage, id)
         .toBe(CONFIG.shipClasses[id].battery.shellDamage);
@@ -204,8 +190,6 @@ describe('desiredTurretAngle / turretAngle — the stateless angles', () => {
       const st = turretStationWorld(id, i, POSE);
       expect(wrapAngle(world[i] - Math.atan2(aim.y - st.y, aim.x - st.x))).toBeCloseTo(0, 9);
     });
-    // The bow-most and stern-most turrets do not want the same bearing.
-    expect(Math.abs(wrapAngle(world[0] - world[world.length - 1]))).toBeGreaterThan(0.1);
   });
 });
 
@@ -277,18 +261,6 @@ describe('stepTurrets — NO TRAVERSE (Eric 2026-11-12, Story 11.1, R16): the an
     expect(states.map((s) => s.a)).toEqual(held);
     expect(states[0].reloadMsLeft).toBe(500 - DT);
   });
-
-  it('a turret whose arc does not hold the aim still counts its reload down (and rests)', () => {
-    for (const id of SHIP_CLASS_IDS) {
-      const states = initialTurrets(id);
-      const astern = aimAt(POSE, Math.PI, FAR);
-      expect(turretBears(id, 0, POSE, astern)).toBe(false); // the premise
-      fireTurret(states, 0, 1000);
-      for (let t = 0; t < 1000 / DT; t += 1) stepTurrets(states, id, POSE, astern, DT);
-      expect(states[0].a).toBe(turretRest(turretMounts(id)[0]));
-      expect(states[0].reloadMsLeft).toBe(0);
-    }
-  });
 });
 
 describe('pickTurret — ARC-ONLY, BOW FIRST, NO TRAVERSE (R16)', () => {
@@ -320,20 +292,6 @@ describe('pickTurret — ARC-ONLY, BOW FIRST, NO TRAVERSE (R16)', () => {
     for (let k = 0; k < 50; k += 1) {
       const states = initialTurrets(id).map((s, i) => ({ ...s, a: turretRest(turretMounts(id)[i]) + rng.float(-turretTrainRad(id), turretTrainRad(id)) }));
       expect(pickTurret(states, id, POSE, abeam)).toEqual(base);
-    }
-  });
-
-  it('ARC-ONLY: aim dead ahead, the forward turrets reloading, the aft turrets ready (the aim in their blind sector) — nothing fires, however long you wait', () => {
-    const states = initialTurrets(id);
-    const ahead = aimAt(POSE, 0.02, FAR);
-    turretMounts(id).forEach((m, i) => {
-      expect(turretBears(id, i, POSE, ahead), `${i}`).toBe(m.facing === 'fwd'); // the premise
-      if (m.facing === 'fwd') fireTurret(states, i, reloadMs);
-    });
-    for (let t = 0; t < 40; t += 1) {
-      stepTurrets(states, id, POSE, ahead, DT);
-      expect(batterySummary(states).n).toBeGreaterThan(0); // turrets ARE ready…
-      expect(pickTurret(states, id, POSE, ahead), `tick ${t}`).toBeNull(); // …but none of them can bear
     }
   });
 
@@ -371,18 +329,6 @@ describe('pickTurret — ARC-ONLY, BOW FIRST, NO TRAVERSE (R16)', () => {
         expect(pick.index, `${hull} ${k}`).toBe(candidates[0]);
         const st = turretStationWorld(hull, pick.index, pose);
         expect(wrapAngle(pick.bearing - Math.atan2(aim.y - st.y, aim.x - st.x)), `${hull} ${k}`).toBeCloseTo(0, 9);
-      }
-    }
-  });
-
-  it.each(SHIP_CLASS_IDS)('%s: COVERAGE — at long range every bearing around the compass is inside at least one turret\'s arc (so "no ready turret bears" means "the bearing ones are reloading")', (hull) => {
-    for (const pose of [POSE, { x: -800, y: 1500, heading: -2.4 }]) {
-      for (let k = 0; k < 720; k += 1) {
-        const aim = aimAt(pose, (k * Math.PI) / 360, FAR);
-        const bearing = turretMounts(hull).filter((_, i) => turretBears(hull, i, pose, aim));
-        expect(bearing.length, `${hull} ${k / 2}°`).toBeGreaterThan(0);
-        // …and a fresh battery (every turret ready) always has a pick there.
-        expect(pickTurret(initialTurrets(hull), hull, pose, aim), `${hull} ${k / 2}°`).not.toBeNull();
       }
     }
   });

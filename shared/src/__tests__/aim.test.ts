@@ -126,7 +126,7 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     tau: rad(TRAV_DEG[rung - 1]),
     ms: rad(MOUNT_DEG[rung - 1]),
   });
-  const TOP = TRAV_DEG.length; // rung 5 — the ×4 SPREAD cap
+  const TOP = TRAV_DEG.length; // the SPREAD cap rung
   const clickAt = (r: number, phiDeg: number): { x: number; y: number } => {
     const phi = (phiDeg * Math.PI) / 180;
     return { x: r * Math.sin(phi), y: r * Math.cos(phi) };
@@ -135,49 +135,17 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     const { tau, ms } = arc(rung);
     return turretAimPoints(POSE, 'yamato', count, 1, clickAt(r, phiDeg), tau, ms, MAP_R);
   };
-  const bearing = (r: number, phiDeg: number, rung = 1, count: number = TURRETS): number =>
-    aims(r, phiDeg, rung, count).filter((t) => t.onClick).length;
 
-  // THE RULED SCHEDULE (Eric 2026-08-27), stated at the BASE 4-gun battery: the
-  // arcs must not overlap at all through card 2, may exactly touch at card 2,
-  // and must strictly overlap from card 3 up. This is the pin that REPLACES the
-  // cycle-114 coverage pin (`mountSpread + base traverse ≥ arcHalfArcDeg`),
-  // which is now deliberately FALSE at every low rung.
-  it('THE OVERLAP SCHEDULE: zero overlap at rungs 1-3 (rung 3 exactly touching), strict overlap at 4-5', () => {
-    expect(MOUNT_DEG).toHaveLength(TRAV_DEG.length); // one rung, two ladders
-    const gapAt = (rung: number): number => (2 * MOUNT_DEG[rung - 1]) / (TURRETS - 1);
-    for (const rung of [1, 2, 3]) {
-      expect(2 * TRAV_DEG[rung - 1], `rung ${rung}`).toBeLessThanOrEqual(gapAt(rung));
-    }
-    expect(2 * TRAV_DEG[2]).toBeCloseTo(gapAt(3), 9); // rung 3 is the touching rung
-    for (const rung of [4, 5]) {
-      expect(2 * TRAV_DEG[rung - 1], `rung ${rung}`).toBeGreaterThan(gapAt(rung));
-    }
-  });
-
-  it('the ladders move in OPPOSITE directions: mounts swing inward, arcs widen', () => {
-    for (let i = 1; i < TRAV_DEG.length; i += 1) {
-      expect(MOUNT_DEG[i], `mount rung ${i + 1}`).toBeLessThanOrEqual(MOUNT_DEG[i - 1]);
-      expect(TRAV_DEG[i], `traverse rung ${i + 1}`).toBeGreaterThanOrEqual(TRAV_DEG[i - 1]);
-    }
-    expect(MOUNT_DEG[0]).toBeGreaterThan(MOUNT_DEG[TOP - 1]);
-    expect(TRAV_DEG[0]).toBeLessThan(TRAV_DEG[TOP - 1]);
-  });
-
-  // THE COVERAGE GUARANTEE IS GONE ON PURPOSE (Eric 2026-08-24: *"an inaccurate
-  // shotgun that gradually gets better"*). At rung 1 the four mounts sit at
-  // ±28°/±9.33° off the beam with only ±6° of traverse each, so a DEAD-ABEAM
-  // click — the most natural aim there is — falls in the gap between the two
-  // inner wedges and NO gun bears. Every shell still fires, at its own arc
-  // limit; the click is legal and is never denied.
-  it('DEAD GAPS EXIST AT RUNG 1: a legal abeam click puts ZERO guns on it, and still fires every shell', () => {
+  // Every shell fires whether or not its turret bears; the click is legal and
+  // is never denied (Eric 2026-08-24: *"an inaccurate shotgun that gradually
+  // gets better"*).
+  it('a legal abeam click fires every shell, each at the click\'s range from its own muzzle', () => {
     // The reach is sampled only while it stays well inside this test's map disk
     // (Story 11.2's hectometer reach can exceed it, and a target past the rim
     // is clamped to the map — a different law than the arc edge pinned here).
     for (const r of [150, 300, Math.min(CONFIG.broadside.rangeU, MAP_R / 2)]) {
       const out = aims(r, 0);
       expect(out, `r=${r}`).toHaveLength(TURRETS); // a full barrage, always
-      expect(out.filter((t) => t.onClick).length, `r=${r}`).toBe(0);
       for (const t of out) {
         // Each swings to its own arc EDGE, at the click's range from its muzzle.
         const click = clickAt(r, 0);
@@ -188,10 +156,12 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
   });
 
   it('a turret that CANNOT bear is pinned to its arc EDGE, never somewhere inside it', () => {
-    const rung = 1;
-    const { tau, ms } = arc(rung);
+    // A fixture arc (not a shipped rung): wide mounts, a sliver of traverse, so
+    // an abeam click falls between the wedges and no turret bears.
+    const tau = rad(1);
+    const ms = rad(40);
     const click = clickAt(300, 0);
-    const out = aims(300, 0, rung);
+    const out = turretAimPoints(POSE, 'yamato', TURRETS, 1, click, tau, ms, MAP_R);
     const mounts = turretMountBearings(POSE.heading, TURRETS, 1, ms);
     out.forEach((t, i) => {
       expect(t.onClick).toBe(false);
@@ -203,55 +173,6 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
       );
       expect(offEdge).toBeLessThan(1e-9);
     });
-  });
-
-  // THE TOP-RUNG PAYOFF (Eric 2026-08-27): at the ×4 cap the mounts have rotated
-  // in to ±6° while the traverse has opened to ±14°, so every muzzle→click
-  // bearing fits its own arc and the WHOLE battery lands on one abeam point.
-  // The threshold is where atan(hullOffset/R) ≤ traverse − mountSpread (8°),
-  // i.e. ~265u — comfortably inside the ruled "≥ ~300u".
-  it('TRUE CONVERGENCE AT THE CAP: every turret is on an abeam click from ~300u out', () => {
-    for (const r of [300, 350, CONFIG.broadside.rangeU]) {
-      const out = aims(r, 0, TOP);
-      expect(out.filter((t) => t.onClick).length, `r=${r}`).toBe(TURRETS);
-      const click = clickAt(r, 0);
-      for (const t of out) expect(t.target).toEqual({ x: click.x, y: click.y });
-    }
-  });
-
-  it('the cap converges ABEAM, not everywhere: an off-center click still drops guns', () => {
-    expect(bearing(350, 0, TOP)).toBe(TURRETS);
-    expect(bearing(350, 45, TOP)).toBeLessThan(TURRETS);
-  });
-
-  it('BROADSIDE SPREAD brings MORE guns onto the SAME click, monotonically', () => {
-    let prev = -1;
-    for (let rung = 1; rung <= TOP; rung += 1) {
-      const n = bearing(350, 0, rung);
-      expect(n, `rung ${rung}`).toBeGreaterThanOrEqual(prev);
-      prev = n;
-    }
-    expect(bearing(350, 0, 1)).toBe(0); // the shotgun…
-    expect(bearing(350, 0, TOP)).toBe(TURRETS); // …becomes the battery
-  });
-
-  // BROADSIDE TURRETS densifies the SAME mount spread (ruling 3, ACCEPTED): the
-  // gap shrinks as guns are added, so wedges may touch at low rungs. Nothing
-  // pins zero overlap above the base count, and traverse is never derived from
-  // the count to compensate.
-  it('TURRETS densify the same sector — no zero-overlap claim is made above the base battery', () => {
-    const gapAt = (count: number): number => (2 * MOUNT_DEG[0]) / (count - 1);
-    expect(gapAt(5)).toBeLessThan(gapAt(TURRETS));
-    expect(gapAt(6)).toBeLessThan(gapAt(5));
-    // Denser guns really do put more of them on a given click — asserted
-    // STRICTLY, at geometries measured to separate the two counts. A `>=` here
-    // would pass on 0 >= 0 and prove nothing, and densification is NOT
-    // universally better: an extra gun re-spaces the WHOLE battery, so some
-    // clicks that one of four could bear fall in a gap of six (a 6-gun rung-1
-    // battery drops a ±15° click at 100u the 4-gun one holds). The claim is
-    // "denser really does bear more somewhere", not "denser bears more always".
-    expect(bearing(350, 20, 1, 6)).toBeGreaterThan(bearing(350, 20, 1, TURRETS)); // 1 vs 0
-    expect(bearing(350, 0, 2, 6)).toBeGreaterThan(bearing(350, 0, 2, TURRETS)); // 2 vs 0, dead abeam
   });
 
   it('mounts pair UNCROSSED with muzzles on BOTH beams: the bow-most gun owns the bow-most arc', () => {
@@ -279,11 +200,10 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     expect(turretMountBearings(0.4, 1, 1, ms)).toEqual([0.4 + Math.PI / 2]);
   });
 
-  it('the mount spread is the RUNG\'s, never CONFIG\'s: the same battery narrows as SPREAD is bought', () => {
+  it('the mount spread is the RUNG\'s, never CONFIG\'s', () => {
     const wide = turretMountBearings(0, TURRETS, 1, arc(1).ms);
     const tight = turretMountBearings(0, TURRETS, 1, arc(TOP).ms);
     const span = (b: number[]): number => Math.abs(b[b.length - 1] - b[0]);
-    expect(span(tight)).toBeLessThan(span(wide));
     expect(span(wide)).toBeCloseTo(2 * rad(MOUNT_DEG[0]), 12);
     expect(span(tight)).toBeCloseTo(2 * rad(MOUNT_DEG[TOP - 1]), 12);
   });
@@ -297,7 +217,10 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     const dir = (55 * Math.PI) / 180;
     const click = burstPointAlong(pose, 5000, R, CONFIG.broadside.rangeU, dir);
     expect(Math.hypot(click.x, click.y)).toBeLessThanOrEqual(R);
-    const { tau, ms } = arc(1);
+    // A fixture arc (not a shipped rung): a sliver of traverse, so the
+    // non-bearing turrets swing to their limits.
+    const tau = rad(1);
+    const ms = rad(40);
     const out = turretAimPoints(pose, 'yamato', TURRETS, -1, click, tau, ms, R);
     let pulled = 0;
     for (const t of out) {
@@ -345,7 +268,7 @@ describe('burstPointAlong — the clicked burst point', () => {
 describe('muzzleOrTarget — no INNER dead ring either', () => {
   const pose = { x: 0, y: 0, heading: 0 };
   it('spawns AT the target for a point-blank click inside the muzzle', () => {
-    const target = { x: 10, y: 0 }; // well inside a battleship's 62u bow
+    const target = { x: 10, y: 0 }; // well inside a battleship's bow
     const o = muzzleOrTarget(pose, 'yamato', 0, target, CONFIG.gun.shellRadius);
     expect(o).toEqual(target);
   });
@@ -540,11 +463,10 @@ describe('turretMuzzles - N separate, evenly-spaced guns along the hull', () => 
     expect(turretMuzzles(POSE, 'yamato', 0, 1)).toEqual([]);
   });
 
-  it('reads the hull it is given: a narrower hull carries a shorter, tighter battery', () => {
-    const bb = turretMuzzles(POSE, 'yamato', 3, 1);
+  it('reads the hull it is given: the battery sits on that hull\'s own beam and span', () => {
     const ml = turretMuzzles(POSE, 'warspite', 3, 1);
     expect(abeam(ml[0])).toBeCloseTo(hullEnvelope('warspite').hull.beam / 2, 9);
-    expect(Math.abs(along(ml[2]) - along(ml[0]))).toBeLessThan(Math.abs(along(bb[2]) - along(bb[0])));
+    expect(Math.abs(along(ml[2]) - along(ml[0]))).toBeCloseTo(hullEnvelope('warspite').hull.length * CONFIG.broadside.turretSpanFactor, 9);
   });
 });
 

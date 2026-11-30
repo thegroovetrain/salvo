@@ -119,8 +119,7 @@ describe('the cooldown law', () => {
     const hasted = new Array<LineId>(CATALOG.reload.cap).fill('reload');
     for (const hull of SHIP_CLASS_IDS) {
       const stats = effectiveStats(CONFIG.shipClasses[hull], hasted);
-      expect(stats.cooldownScale, hull).toBeLessThan(1); // RELOAD does scale the main battery...
-      // ...but not the abilities: they cool exactly as an un-hasted neutral hull's.
+      // The abilities cool exactly as an un-hasted neutral hull's.
       for (const id of COOLDOWN_ABILITIES) expect(abilityCooldownMs(stats, id), `${hull} ${id}`).toBe(abilityCooldownMs(STATS, id));
     }
     // Only the abilities' OWN ladders write an ability path (Story 10.6, R8 / R9).

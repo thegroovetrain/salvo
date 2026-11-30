@@ -127,7 +127,7 @@ describe('OfferGroup — the corner group (O3)', () => {
     expect(px(cards()[1].style.top)).toBe(ROW.cards[1].y - ROW.band.y);
   });
 
-  it('the card face (AC 35): the name, the tier mark bottom-left, the TAB n chip bottom-right; a 2 px tier-colour border and its glow', () => {
+  it('the card face (AC 35): the name, the tier mark bottom-left, the key chip bottom-right; a 2 px tier-colour border and its glow', () => {
     const g = new OfferGroup(hooks());
     g.update(view(ownShip()), LIVE, 1);
     for (const b of cards()) {
@@ -139,7 +139,6 @@ describe('OfferGroup — the corner group (O3)', () => {
       expect(foot).toBe(chip.parentElement);
       expect(foot.firstElementChild).toBe(tier);
       expect(foot.lastElementChild).toBe(chip);
-      expect(chip.textContent?.startsWith('TAB')).toBe(true);
       expect(face(b).style.borderStyle).toBe('solid');
       expect(px(face(b).style.borderWidth)).toBe(CLIENT_CONFIG.console.offer.border);
       expect(face(b).style.boxShadow).not.toBe('none'); // the outer + inner glow at rest
@@ -168,18 +167,7 @@ describe('OfferGroup — the corner group (O3)', () => {
     expect(part(root, 'name')).toHaveLength(4);
     expect(part(root, 'redraw')).toHaveLength(1);
     for (const e of labels) expect(px(e.style.fontSize), e.dataset.part).toBeGreaterThanOrEqual(LABEL_FLOOR);
-    for (const e of [...part(root, 'header'), ...part(root, 'name'), ...part(root, 'redraw')]) {
-      expect(e.style.fontWeight, e.dataset.part).toBe('600');
-    }
     for (const e of part(root, 'chip')) expect(px(e.style.fontSize)).toBeGreaterThanOrEqual(CHIP_FLOOR);
-  });
-
-  it('the key chip never paints under the 9 px mono floor: its size lifts as 9 px over the HUD scale', () => {
-    const g = new OfferGroup(hooks());
-    g.update(view(ownShip())!, LIVE, 1);
-    const chips = part(panel(), 'chip');
-    expect(chips.length).toBeGreaterThan(0);
-    for (const e of chips) expect(e.style.fontSize.replace(/\s+/g, '')).toContain('calc(9px/var(--hc-ui-scale,1))');
   });
 
   it('sits on ONE dark band along the bottom, beneath everything, catching no pointer (AC 35)', () => {
@@ -330,7 +318,7 @@ describe('OfferGroup — the corner group (O3)', () => {
     g.pulseDenied(1, 1000);
     expect(claims).toEqual([FLASH_ELEMENTS.offerDenied]);
     expect(g.deniedActive()).toBe(true);
-    g.pulseDenied(MULLIGAN_CHOICE, 1100); // inside the same-source floor: dropped
+    g.pulseDenied(MULLIGAN_CHOICE, 1000 + CLIENT_CONFIG.console.offer.deniedFloorMs - 1); // inside the same-source floor: dropped
     expect(claims).toHaveLength(1);
   });
 

@@ -11,6 +11,10 @@ import { World, type ShipRecord } from '../game/world.js';
 
 const INTERVAL = CONFIG.smoke.puffIntervalMs;
 const DT = CONFIG.tick.simDtMs;
+const { amberBelow: AMBER, criticalBelow: CRITICAL } = CONFIG.damageBands;
+/** Fixture hp fractions read off the bands: one inside tier 1, one inside tier 2. */
+const IN_TIER1 = (AMBER + CRITICAL) / 2;
+const IN_TIER2 = CRITICAL / 2;
 
 /** World whose islands are cleared, for exact-geometry cases. */
 function bareWorld(seed = 1): World {
@@ -34,35 +38,35 @@ function smokes(events: readonly GameEvent[]): SmokeEvent[] {
 }
 
 describe('world — wounded smoke band arithmetic (exclusive lower bounds, the hpColor() reading)', () => {
-  it('a healthy hull emits nothing, and EXACTLY 0.5 is healthy (silent)', () => {
+  it('a healthy hull emits nothing, and EXACTLY the amber bound is healthy (silent)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(0); // full hp
-    a.hp = a.stats.maxHp * CONFIG.damageBands.amberBelow; // frac === 0.5 exactly
+    a.hp = a.stats.maxHp * AMBER; // frac === amberBelow exactly
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(0); // frac >= amberBelow reads healthy
   });
 
-  it('just below 0.5 emits tier 1 at the hull\'s true position', () => {
+  it('just below the amber bound emits tier 1 at the hull\'s true position', () => {
     const w = bareWorld();
     const a = place(w, 'a', 123, -456);
-    a.hp = a.stats.maxHp * 0.49;
+    a.hp = a.stats.maxHp * (AMBER - 0.01);
     w.step();
     const sm = smokes(w.tickEvents);
     expect(sm).toHaveLength(1);
     expect(sm[0]).toEqual({ k: 'sm', x: 123, y: -456, tier: 1 });
   });
 
-  it('EXACTLY 0.25 is still tier 1 (the exclusive bound), 0.24 is tier 2', () => {
+  it('EXACTLY the critical bound is still tier 1 (the exclusive bound), just below it is tier 2', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * CONFIG.damageBands.criticalBelow; // frac === 0.25 exactly
+    a.hp = a.stats.maxHp * CRITICAL; // frac === criticalBelow exactly
     w.step();
     expect(smokes(w.tickEvents)[0]?.tier).toBe(1);
     const w2 = bareWorld();
     const b = place(w2, 'b', 0, 0);
-    b.hp = b.stats.maxHp * 0.24;
+    b.hp = b.stats.maxHp * (CRITICAL - 0.01);
     w2.step();
     expect(smokes(w2.tickEvents)[0]?.tier).toBe(2);
   });
@@ -70,7 +74,7 @@ describe('world — wounded smoke band arithmetic (exclusive lower bounds, the h
   it('the world payload is exactly {k,x,y,tier} — no ship id even at the emission site', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.1;
+    a.hp = a.stats.maxHp * IN_TIER2;
     w.step();
     const sm = smokes(w.tickEvents);
     expect(sm).toHaveLength(1);
@@ -81,8 +85,8 @@ describe('world — wounded smoke band arithmetic (exclusive lower bounds, the h
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     const b = place(w, 'b', 1000, 0);
-    a.hp = a.stats.maxHp * 0.4;
-    b.hp = b.stats.maxHp * 0.2;
+    a.hp = a.stats.maxHp * IN_TIER1;
+    b.hp = b.stats.maxHp * IN_TIER2;
     w.step();
     const sm = smokes(w.tickEvents);
     expect(sm).toHaveLength(2);
@@ -94,7 +98,7 @@ describe('world — wounded smoke band arithmetic (exclusive lower bounds, the h
     const a = place(w, 'a', 0, 0);
     w.respawnEnabled = false;
     w.sinkShip('a');
-    a.hp = a.stats.maxHp * 0.1; // force a band fraction onto the wreck
+    a.hp = a.stats.maxHp * IN_TIER2; // force a band fraction onto the wreck
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(0);
   });
@@ -102,7 +106,7 @@ describe('world — wounded smoke band arithmetic (exclusive lower bounds, the h
   it('healing above the band silences emission the same tick (no hysteresis)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.4;
+    a.hp = a.stats.maxHp * IN_TIER1;
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(1);
     a.hp = a.stats.maxHp; // healed past the band
@@ -117,7 +121,7 @@ describe('world — wounded smoke cadence (one puff per CONFIG.smoke.puffInterva
   it('puffs immediately on entering a band, then throttles to the interval', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.4;
+    a.hp = a.stats.maxHp * IN_TIER1;
     const ticksPerInterval = INTERVAL / DT; // 250 / 50 = 5
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(1); // immediate first puff
@@ -132,11 +136,11 @@ describe('world — wounded smoke cadence (one puff per CONFIG.smoke.puffInterva
   it('a stale timer from an earlier wound does NOT delay a fresh wound (healthy hulls never advance it)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.4;
+    a.hp = a.stats.maxHp * IN_TIER1;
     w.step(); // puff — timer advanced
     a.hp = a.stats.maxHp; // fully healed
     for (let i = 0; i < 20; i++) w.step(); // timer expires far in the past
-    a.hp = a.stats.maxHp * 0.3; // wounded again
+    a.hp = a.stats.maxHp * IN_TIER1; // wounded again
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(1); // immediate — no leftover wait
   });
@@ -146,7 +150,7 @@ describe('world — wounded smoke timer resets at life boundaries', () => {
   it('respawn resets the timer: a fresh hull never inherits the old interval remainder', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.3;
+    a.hp = a.stats.maxHp * IN_TIER1;
     w.step(); // puff — nextSmokeAt = now + INTERVAL
     expect(smokes(w.tickEvents)).toHaveLength(1);
     w.sinkShip('a');
@@ -158,7 +162,7 @@ describe('world — wounded smoke timer resets at life boundaries', () => {
     w.step(CONFIG.ship.sinkingWindowMs); // respawns this tick, timer zeroed
     expect(isAfloat(a.lifecycle)).toBe(true);
     expect(a.nextSmokeAt).toBe(0);
-    a.hp = a.stats.maxHp * 0.3; // wounded again, still inside the OLD interval
+    a.hp = a.stats.maxHp * IN_TIER1; // wounded again, still inside the OLD interval
     w.step();
     expect(smokes(w.tickEvents)).toHaveLength(1); // puffs immediately — no stale wait
   });
@@ -166,7 +170,7 @@ describe('world — wounded smoke timer resets at life boundaries', () => {
   it('the match-start redeploy resets the timer too', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    a.hp = a.stats.maxHp * 0.3;
+    a.hp = a.stats.maxHp * IN_TIER1;
     w.step(); // puff — timer advanced
     expect(a.nextSmokeAt).toBeGreaterThan(0);
     w.resetForMatchStart();

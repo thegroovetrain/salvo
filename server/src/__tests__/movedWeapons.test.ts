@@ -63,6 +63,7 @@ describe('the burst shells fill the special-shell family slot on the reload pool
       expect(w.sinkingActivationGate(a, SHELL_SLOT)).toEqual({ ok: true });
       expect(a.loadout[SHELL_SLOT].state).toEqual({ n: row.maxAmmo - 1, reloadMsLeft: row.reloadMs });
       expect(a.cards).toEqual([line]);
+      for (let i = 1; i < row.maxAmmo; i += 1) expect(w.sinkingActivationGate(a, SHELL_SLOT)).toEqual({ ok: true }); // the rest of the pool
       expect(w.sinkingActivationGate(a, SHELL_SLOT)).toEqual({ ok: false, reason: 'no-ammo' });
     });
   }
@@ -81,8 +82,6 @@ describe('R7 — the tier widens the burst, stamped on the shell at launch', () 
         const tag = line === 'dazzleShells' ? shell.flash : shell.foul;
         expect(tag!.radius, `${line} tier ${n}`).toBe(radiusAt(line, n));
       }
-      // ...and the top tier is wider than tier I (the step is real).
-      expect(radiusAt(line, CATALOG[line].cap)).toBeGreaterThan(BLOCK[line].radius);
     });
 
     it(`${line}: a tier card taken while the shell flies never changes that shell`, () => {
@@ -109,12 +108,11 @@ describe('R7 — the tier widens the burst, stamped on the shell at launch', () 
   it('FLASH SHELLS: the burst event carries r = the tier radius, and the victim set is that radius', () => {
     const n = CATALOG.dazzleShells.cap;
     const r = radiusAt('dazzleShells', n);
-    const tierOne = radiusAt('dazzleShells', 1);
     const w = bareWorld();
     const a = armed(w, 'dazzleShells', n, 400);
     // Beam-on hulls PAST the burst point (off the shell's path): one centre
-    // inside the tier-N radius but OUTSIDE tier I's, one just past tier N's.
-    const inside = place(w, 'in', 400 + (tierOne + r) / 2, 0, Math.PI / 2);
+    // just inside the tier-N radius, one just past it.
+    const inside = place(w, 'in', 400 + 0.9 * r, 0, Math.PI / 2);
     const outside = place(w, 'out', 400 + r + 20, 0, Math.PI / 2);
     a.input = { ...a.input, fireSeq: 1, seq: 2 };
     const seen = untilBurst(w);

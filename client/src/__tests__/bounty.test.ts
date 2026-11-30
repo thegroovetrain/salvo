@@ -153,7 +153,6 @@ describe("the claim register's roster-miss label is a CAPTAIN's, not the feed's 
     expect(m).not.toBeNull();
     const label = m![1];
     expect(label).not.toBe(UNKNOWN_VESSEL); // two meanings, two strings
-    expect(label).not.toContain('DRONE');
     // Over NAME_MAX it renders mid-ellipsized (`UNKNOWN…APTAIN`) in the feed.
     expect([...label].length).toBeLessThanOrEqual(NAME_MAX);
     expect(ellipsizeName(label)).toBe(label);

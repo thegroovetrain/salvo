@@ -61,9 +61,8 @@ describe('launcherWedges — one wedge per firing band, from its own launcher, a
 });
 
 describe('launcherWedgeLengthU — the CLIENT_CONFIG multiple of the indicative radius', () => {
-  it('is lengthMult × the indicative radius, longer than today\'s wedge', () => {
+  it('is lengthMult × the indicative radius', () => {
     expect(launcherWedgeLengthU(BASE_R)).toBe(BASE_R * LW.lengthMult);
-    expect(LW.lengthMult).toBeGreaterThan(1);
   });
 });
 

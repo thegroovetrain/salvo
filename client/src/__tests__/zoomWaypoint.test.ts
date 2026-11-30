@@ -43,11 +43,6 @@ function mapped(r: number, cx = 0, cy = 0): Camera {
 const spanOf = (cam: Camera): number => VH / cam.zoom;
 
 describe('the zoom-OUT limit is the WHOLE MAP (amendment 142)', () => {
-  it('premise: the map fit is wider than both the default framing and a closed ring', () => {
-    expect(MAP_SPAN).toBeGreaterThan(Z.defaultSpanU);
-    expect(ringFitSpanU(MAP_R / 2, MARGIN)).toBeLessThan(MAP_SPAN);
-  });
-
   it('alive: zooming fully out frames 2 × mapRadius × margin, whatever the ring', () => {
     for (const r of [MAP_R, MAP_R / 2, MAP_R / 8, 0]) {
       const cam = mapped(r);

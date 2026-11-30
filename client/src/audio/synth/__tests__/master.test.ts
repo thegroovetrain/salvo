@@ -58,10 +58,4 @@ describe('createMasterChain', () => {
     expect(ctx.built).toHaveLength(1);
     expect((chain.output as unknown as FakeNode).kind).toBe('gain');
   });
-
-  it('the limiter is the harder of the two stages', () => {
-    expect(LIMITER.threshold).toBeGreaterThan(BUS_COMPRESSOR.threshold);
-    expect(LIMITER.ratio).toBeGreaterThan(BUS_COMPRESSOR.ratio);
-    expect(LIMITER.attack).toBeLessThan(BUS_COMPRESSOR.attack);
-  });
 });

@@ -80,8 +80,8 @@ describe('whiteoutModel — the frame the overlay draws', () => {
     expect(reflash.holeR).toBe(0);
   });
 
-  it('a re-flash RAMPS FROM WHERE THE WHITE IS (gate fix F3, amendment 5e): hits at t = 0 and t = 7 000 — the alpha never dips through the new ramp, and is 1 at the new ramp\'s end', () => {
-    const second = 7000;
+  it('a re-flash RAMPS FROM WHERE THE WHITE IS (gate fix F3, amendment 5e): hits at t = 0 and mid-clear — the alpha never dips through the new ramp, and is 1 at the new ramp\'s end', () => {
+    const second = rampMs + holdMs + clearMs / 2;
     const a6999 = whiteoutModel(FLASH_WINDOW_MS, second - 1, STATS, SCREEN).alpha;
     expect(a6999).toBeGreaterThan(0); // premise: the first whiteout is still clearing
     // The overlay carries its last alpha frame to frame (16 ms frames).
