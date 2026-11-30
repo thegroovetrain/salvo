@@ -81,7 +81,7 @@ describe('THE TIER MARK model (AC 40)', () => {
     const m = tierMarkModel(3, mark('index.armor.held', 4, 3))!;
     expect(m.numeral).toBe(`IV${PREVIEW_ARROW.up}`);
     expect(m.color).toBe(C.amber);
-    expect(m.dots).toEqual(['on', 'on', 'on', 'next', 'off']);
+    expect(m.dots).toEqual(['on', 'on', 'on', 'next', ...Array<string>(K.bar.tierMark.dots - 4).fill('off')]);
   });
 
   it('an untiered line leaves the slot empty; a tiered line at tier 0 shows its dots and no numeral', () => {

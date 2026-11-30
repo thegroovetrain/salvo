@@ -128,7 +128,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
     const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
     const index = new IslandIndex(map.islands);
     const rng = mulberry32(99);
-    for (const origin of [map.islands[0].pole, map.islands[5].poly[0], onDisc(rng, map.radius)]) {
+    for (const origin of [map.islands[0].pole, map.islands[map.islands.length - 1].poly[0], onDisc(rng, map.radius)]) {
       const hints = newLosHints();
       for (let n = 0; n < 400; n++) {
         const b = onDisc(rng, map.radius);
@@ -194,11 +194,11 @@ describe('IslandIndex — the same answers as the reference scan', () => {
     expect(first.isCurrent(islands)).toBe(false);
     expect(islandIndexFor(first, islands).losClear(a, b)).toBe(true);
     expect(sharedIslandIndex(islands)).not.toBe(sharedBefore);
-    islands.push(kept[3]); // ...then seat other land: same array, different islands
+    islands.push(kept[kept.length - 1]); // ...then seat other land: same array, different islands
     const second = islandIndexFor(first, islands);
     expect(second).not.toBe(first);
-    const p = { x: kept[3].pole.x - kept[3].r - 50, y: kept[3].pole.y };
-    expect(second.losClear(p, kept[3].pole)).toBe(false);
+    const p = { x: kept[kept.length - 1].pole.x - kept[kept.length - 1].r - 50, y: kept[kept.length - 1].pole.y };
+    expect(second.losClear(p, kept[kept.length - 1].pole)).toBe(false);
     islands[0] = kept[0]; // the same length, another island
     expect(second.isCurrent(islands)).toBe(false);
     expect(sharedIslandIndex(islands).losClear(a, b)).toBe(false);

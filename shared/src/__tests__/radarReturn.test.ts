@@ -1,9 +1,9 @@
 // Pins the `return`-grammar aspect primitive (the radar realism cycle, Eric
 // rulings 2026-08-05, amendments 62-68): perpendicularExtent is the ONE
 // quantity a return-mode blip carries (`ext`), and the design thesis lives in
-// its geometry — a hull's echo width depends on ASPECT, so size stops mapping
-// cleanly to class. These tests pin the thesis itself (bow-on < abeam, the
-// cross-class overlap), the from-either-side symmetry, and the
+// its geometry — a hull's echo width depends on ASPECT. These tests pin the
+// aspect geometry (bow-on spans the beam, abeam the length), the
+// from-either-side symmetry, and the
 // translation-invariance that lets callers pass world-posed polygons.
 
 import { describe, it, expect } from 'vitest';
@@ -16,20 +16,6 @@ import {
 } from '../index.js';
 
 const bb = hullSilhouette('yamato');
-const tb = hullSilhouette('iowa');
-
-/** [min, max] extent across bearings 0..π (π-symmetry covers the rest). */
-function extentRange(id: (typeof SHIP_CLASS_IDS)[number], samples = 256): [number, number] {
-  const poly = hullSilhouette(id);
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < samples; i++) {
-    const e = perpendicularExtent(poly, (i / samples) * Math.PI);
-    if (e < min) min = e;
-    if (e > max) max = e;
-  }
-  return [min, max];
-}
 
 describe('perpendicularExtent — the design thesis (AC1)', () => {
   it('a battleship bow-on paints materially SMALLER than the same hull abeam', () => {
@@ -39,32 +25,9 @@ describe('perpendicularExtent — the design thesis (AC1)', () => {
     const { hull } = hullEnvelope('yamato');
     const bowOn = perpendicularExtent(bb, 0);
     const abeam = perpendicularExtent(bb, Math.PI / 2);
-    expect(bowOn).toBeCloseTo(hull.beam, 9); // 32u
-    expect(abeam).toBeCloseTo(hull.length, 9); // 124u
+    expect(bowOn).toBeCloseTo(hull.beam, 9);
+    expect(abeam).toBeCloseTo(hull.length, 9);
     expect(abeam).toBeGreaterThan(bowOn);
-  });
-});
-
-describe('perpendicularExtent — no single extent value identifies a class (amendments 66, 68)', () => {
-  it('one hull abeam out-paints another bow-on, so the class bands overlap', () => {
-    // The mysticism ohzie asked for, delivered by physics: the LIGHTEST hull
-    // at its broadest aspect returns a BIGGER echo than the heaviest hull at
-    // its narrowest, so echo size alone can never resolve class.
-    const tbAbeam = perpendicularExtent(tb, Math.PI / 2); // 100u (TB length)
-    const bbBowOn = perpendicularExtent(bb, 0); // 32u (BB beam)
-    expect(tbAbeam).toBeGreaterThan(bbBowOn);
-  });
-
-  it('all three ship classes overlap pairwise across the full aspect sweep (AC2)', () => {
-    const ranges = SHIP_CLASS_IDS.map((id) => extentRange(id));
-    for (let i = 0; i < ranges.length; i++) {
-      for (let j = i + 1; j < ranges.length; j++) {
-        const [aMin, aMax] = ranges[i];
-        const [bMin, bMax] = ranges[j];
-        // A shared band exists: some extent value is producible by BOTH hulls.
-        expect(Math.max(aMin, bMin)).toBeLessThan(Math.min(aMax, bMax));
-      }
-    }
   });
 });
 

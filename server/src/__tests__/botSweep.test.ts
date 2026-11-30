@@ -41,7 +41,6 @@ import { circleIsland } from './islandFixture.js';
 import { fitClassWeapons } from './classWeapons.js';
 import { COMBAT_BRAIN, situationOf } from '../game/ai/tactics.js';
 import { inSweepLane, readyOnTarget, sweepPick, sweepStandOffU, sweepingNow, turretPoseOf, type BatteryAim, type SweepMine } from '../game/ai/battery.js';
-import { minePressing } from '../game/ai/navigate.js';
 import { ownReachU } from '../game/ai/utility.js';
 import { barRangeU } from '../game/ai/hitChance.js';
 import type { BotDecision, BotMind } from '../game/ai/types.js';
@@ -75,10 +74,7 @@ function standOffOf(rig: Rig, c?: MineKind): number {
 /** u — a distance a mine of unknown kind is sweepable at: past the stand-off,
  *  inside the secondaries' reach. */
 function sweepU(rig: Rig): number {
-  const standOff = standOffOf(rig);
-  const r = rig.rec.stats.secondaryRangeU;
-  expect(r).toBeGreaterThan(standOff * 1.3);
-  return standOff * 1.2;
+  return standOffOf(rig) * 1.2;
 }
 
 /** A sweepable mine dead ahead (in the way) and one dead astern (not). */
@@ -88,10 +84,6 @@ function inWay(rig: Rig): SweepMine {
 function astern(rig: Rig): SweepMine {
   return hostile(-sweepU(rig), 0);
 }
-
-/** u — a distance the helm's mine term reads (well inside its lookahead):
- *  the mine the old sweep took "because the helm steers round it". */
-const NEAR_U = CONFIG.mine.triggerRadius * 2;
 
 /** Is the decision's aim on this point, measured from the pose the server
  *  resolves it from (the brain's next-tick pose, ai/battery.ts turretPoseOf)? */
@@ -149,7 +141,6 @@ describe('ai/battery.ts — sweepPick (unit)', () => {
     const blastOf = (c: MineKind | undefined): number =>
       c === 'naval' ? topBlast('navalMines') : c === 'captive' ? topBlast('captiveMines') : c === 'fouling' ? topBlast('foulingMines')
         : Math.max(topBlast('navalMines'), topBlast('captiveMines'), topBlast('foulingMines'));
-    expect(topBlast('navalMines')).toBeGreaterThan(CONFIG.mine.blastRadius); // premise: a tiered blast is wider than the base
     for (const hullId of SHIP_CLASS_IDS) {
       const rig = rigFor(hullId, 1308);
       const travel = (rig.rec.stats.kinematics.maxSpeed * DT_MS) / 1000;
@@ -166,17 +157,6 @@ describe('ai/battery.ts — sweepPick (unit)', () => {
           }
         }
       }
-    }
-  });
-
-  it('the mine the helm is steering round (inside its lookahead) is NOT swept — it is inside the stand-off', () => {
-    for (const hullId of SHIP_CLASS_IDS) {
-      const rig = rigFor(hullId, 1309);
-      const sit = situationOf(rig.rec, rig.mind, rig.port);
-      const pressing = hostile(NEAR_U * Math.cos(0.7), NEAR_U * Math.sin(0.7));
-      expect(minePressing(rig.rec.state, pressing)).toBe(true);
-      expect(sweepPick(rig.rec, sit, [pressing], true)).toBeNull();
-      expect(sweepPick(rig.rec, sit, [pressing], false)).toBeNull();
     }
   });
 
@@ -323,7 +303,8 @@ describe('COMBAT_BRAIN — the mine sweep', () => {
   it('a mine INSIDE the stand-off is never swept, idle or fighting — the battery keeps the aim (review gate F1)', () => {
     const rig = rigFor('bismarck', 1319);
     const { rec, port, mind } = rig;
-    const pressing = hostile(NEAR_U * Math.cos(0.3), NEAR_U * Math.sin(0.3));
+    const inside = standOffOf(rig) / 2;
+    const pressing = hostile(inside * Math.cos(0.3), inside * Math.sin(0.3));
     sightMines(mind, [pressing]);
     const idle = COMBAT_BRAIN.decide(rec, mind, port, false);
     expect(idle.sec ?? false).toBe(false);

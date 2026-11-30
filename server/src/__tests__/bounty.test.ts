@@ -24,8 +24,8 @@ const SIM_DT = CONFIG.tick.simDtMs;
 /** Advance the world through a full respawn delay (ready-room posture only —
  *  respawnEnabled defaults true on a bare World). */
 function stepThroughRespawn(w: World): void {
-  // Story 5.2: a sunk hull first rides its 5000ms sinking window; the revive
-  // lands on the founder tick (window > the 3000ms respawn delay).
+  // Story 5.2: a sunk hull first rides its sinking window; the revive lands
+  // on the founder tick (the window outlasts the respawn delay).
   const ticks = CONFIG.ship.sinkingWindowMs / SIM_DT;
   for (let i = 0; i < ticks; i++) w.step();
 }
@@ -44,13 +44,15 @@ function place(w: World, id: string, x = 0, y = 0, hull: HullId = 'bismarck'): S
   return rec;
 }
 
-/** Feed `killer` one captain kill through the real pipeline: a fresh victim
- *  hull sunk by them. Victims are placed far out so nothing else interferes. */
+/** Feed `killer` `n` captain kills through the real pipeline: fresh victim
+ *  hulls sunk by them. Victims are placed far out so nothing else interferes. */
 let victimSeq = 0;
-function captainKill(w: World, killer: string): void {
-  const vid = `victim-${victimSeq++}`;
-  place(w, vid, 900, 900);
-  w.sinkShip(vid, killer);
+function captainKill(w: World, killer: string, n = 1): void {
+  for (let i = 0; i < n; i++) {
+    const vid = `victim-${victimSeq++}`;
+    place(w, vid, 900, 900);
+    w.sinkShip(vid, killer);
+  }
 }
 
 /** A candidate snapshot. `afloat` is a test-authoring convenience only — the
@@ -70,7 +72,7 @@ describe('nextBountyHolder — the strict-overtake throne rule (pure)', () => {
   it('vacant + a zero-kill field stays vacant — FAILS if `>` weakens to `>=` (the vacant direction)', () => {
     // minCaptainKills - 1 sits exactly ON the vacant floor: a weakened
     // comparison (<= floor -> < floor) would crown a captain with MIN-1
-    // kills, i.e. zero at the shipped MIN of 1.
+    // kills.
     expect(nextBountyHolder('', [cand('a', MIN - 1), cand('b', MIN - 1)])).toBe('');
     expect(nextBountyHolder('', [cand('a', MIN - 1)])).toBe('');
   });
@@ -138,9 +140,10 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 100, 0);
+    captainKill(w, 'a', MIN - 1);
     expect(w.bountyId).toBe('');
     w.sinkShip('b', 'a');
-    expect(a.kills).toBe(1);
+    expect(a.kills).toBe(MIN);
     expect(w.bountyId).toBe('a');
   });
 
@@ -148,12 +151,10 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     place(w, 'a');
     place(w, 'b', 50, 50);
-    captainKill(w, 'a');
-    captainKill(w, 'a'); // a holds at 2
-    captainKill(w, 'b');
-    captainKill(w, 'b'); // b reaches exactly 2
+    captainKill(w, 'a', MIN + 1); // a holds
+    captainKill(w, 'b', MIN + 1); // b reaches exactly a's count
     expect(w.bountyId).toBe('a');
-    captainKill(w, 'b'); // b reaches 3 — the strict overtake
+    captainKill(w, 'b'); // b goes one past — the strict overtake
     expect(w.bountyId).toBe('b');
   });
 
@@ -161,8 +162,9 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     place(w, 'a');
     place(w, 'c', 50, 50);
-    captainKill(w, 'a'); // a holds at 1
-    w.sinkShip('a', 'c'); // c sinks the holder: c's new kill (a captain, 1) competes now
+    captainKill(w, 'c', MIN - 1); // c one short of the floor
+    captainKill(w, 'a', MIN); // a holds
+    w.sinkShip('a', 'c'); // c sinks the holder: c's fresh count (MIN) competes now
     expect(w.bountyId).toBe('c');
   });
 
@@ -170,7 +172,7 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     place(w, 'a');
     place(w, 'b', 50, 50);
-    captainKill(w, 'a'); // a holds
+    captainKill(w, 'a', MIN); // a holds
     w.sinkShip('a'); // storm — no killer
     expect(w.bountyId).toBe('');
   });
@@ -178,7 +180,7 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
   it('SELF-sink of the holder: no credit, throne vacates', () => {
     const w = bareWorld();
     const a = place(w, 'a');
-    captainKill(w, 'a');
+    captainKill(w, 'a', MIN);
     const kills = a.kills;
     w.sinkShip('a', 'a');
     expect(a.kills).toBe(kills); // no self-credit
@@ -188,7 +190,7 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
   it('the holder must be ALIVE: ready-room churn vacates on the sink even though a respawn is scheduled', () => {
     const w = bareWorld(); // respawnEnabled defaults true — the ready-room posture
     place(w, 'a');
-    captainKill(w, 'a');
+    captainKill(w, 'a', MIN);
     expect(w.bountyId).toBe('a');
     w.sinkShip('a'); // respawnAt is scheduled, but dead is dead
     expect(w.bountyId).toBe('');
@@ -198,9 +200,8 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     place(w, 'a');
     place(w, 'b', 50, 50);
-    captainKill(w, 'a');
-    captainKill(w, 'a'); // a holds at 2
-    captainKill(w, 'b'); // b at 1
+    captainKill(w, 'a', MIN + 1); // a holds
+    captainKill(w, 'b', MIN); // b at the floor, below a
     w.removeShip('a');
     expect(w.bountyId).toBe('b'); // fresh strict unique max among the remaining alive captains
   });
@@ -210,10 +211,9 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     place(w, 'a');
     place(w, 'b', 50, 50);
     place(w, 'c', -50, 50);
-    captainKill(w, 'a');
-    captainKill(w, 'a'); // a holds at 2
-    captainKill(w, 'b'); // b at 1
-    captainKill(w, 'c'); // c at 1 — no transfer (tie below the incumbent anyway)
+    captainKill(w, 'a', MIN + 1); // a holds
+    captainKill(w, 'b', MIN);
+    captainKill(w, 'c', MIN); // b and c tie — no transfer (tie below the incumbent anyway)
     expect(w.bountyId).toBe('a');
     w.removeShip('a');
     expect(w.bountyId).toBe('');
@@ -223,9 +223,9 @@ describe('World — kill tally and throne recompute (per sink, in sink order)', 
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 50, 50);
-    captainKill(w, 'a');
+    captainKill(w, 'a', MIN);
     expect(w.bountyId).toBe('a');
-    expect(a.kills).toBe(1);
+    expect(a.kills).toBe(MIN);
     w.resetForMatchStart();
     expect(w.bountyId).toBe('');
     for (const s of w.ships.values()) expect(s.kills).toBe(0);
@@ -240,17 +240,17 @@ describe('World — respawn() re-evaluates the throne (the ready-room-only third
     const a = place(w, 'a');
     place(w, 'b', 50, 50);
     place(w, 'c', -50, 50);
-    captainKill(w, 'a');
-    captainKill(w, 'a'); // a holds at 2
-    captainKill(w, 'c'); // c at 1
+    captainKill(w, 'b', MIN - 1); // b one short of the floor
+    captainKill(w, 'a', MIN + 1); // a holds
+    captainKill(w, 'c', MIN); // c at the floor
     expect(w.bountyId).toBe('a');
-    w.sinkShip('a', 'b'); // b's fresh count (1) ties c (1) -> vacates
+    w.sinkShip('a', 'b'); // b's fresh count ties c -> vacates
     expect(w.bountyId).toBe('');
-    expect(a.kills).toBe(2); // persists across the death (only redeployShip zeroes it)
+    expect(a.kills).toBe(MIN + 1); // persists across the death (only redeployShip zeroes it)
     stepThroughRespawn(w);
     expect(isAfloat(a.lifecycle)).toBe(true);
-    // a (2) is the unique strict maximum among the alive captains (b=1, c=1) —
-    // ≥ minCaptainKills — so the throne must re-crown a on this transition.
+    // a is the unique strict maximum among the alive captains (b and c tie
+    // below it) — ≥ minCaptainKills — so the throne must re-crown a on this transition.
     expect(w.bountyId).toBe('a');
   });
 
@@ -259,18 +259,16 @@ describe('World — respawn() re-evaluates the throne (the ready-room-only third
     const b = place(w, 'b');
     place(w, 'a', 50, 50);
     place(w, 'c', -50, 50);
-    captainKill(w, 'b');
-    captainKill(w, 'b');
-    captainKill(w, 'b'); // b holds at 3
-    captainKill(w, 'a');
-    captainKill(w, 'a'); // a at 2
+    captainKill(w, 'c', MIN - 1);
+    captainKill(w, 'b', MIN + 2); // b holds
+    captainKill(w, 'a', MIN + 1); // a one below b
     expect(w.bountyId).toBe('b');
-    w.sinkShip('b', 'c'); // c reaches 1; a (2) is the unique alive max -> a crowned
+    w.sinkShip('b', 'c'); // c reaches MIN; a is the unique alive max -> a crowned
     expect(w.bountyId).toBe('a');
-    expect(b.kills).toBe(3); // persists across the death
+    expect(b.kills).toBe(MIN + 2); // persists across the death
     stepThroughRespawn(w);
     expect(isAfloat(b.lifecycle)).toBe(true);
-    // b (3) strictly exceeds the incumbent a (2) — the ratified transfer
+    // b strictly exceeds the incumbent a — the ratified transfer
     // condition — so the throne must move back to b on this transition.
     expect(w.bountyId).toBe('b');
   });
@@ -288,7 +286,7 @@ describe('World — the sunk emission names WHICH participant held the throne (b
     const w = bareWorld();
     place(w, 'a');
     place(w, 'c', 50, 50);
-    captainKill(w, 'a'); // a holds
+    captainKill(w, 'a', MIN); // a holds
     w.step(); // drain the setup sink from the event queue
     w.sinkShip('a', 'c');
     const sunk = sunkEventsAfterStep(w);
@@ -300,7 +298,7 @@ describe('World — the sunk emission names WHICH participant held the throne (b
   it("a STORM sink of the holder still marks the victim: bty 'v' (no killer, no bonus)", () => {
     const w = bareWorld();
     place(w, 'a');
-    captainKill(w, 'a');
+    captainKill(w, 'a', MIN);
     w.step();
     w.sinkShip('a'); // storm
     const sunk = sunkEventsAfterStep(w);
@@ -312,7 +310,7 @@ describe('World — the sunk emission names WHICH participant held the throne (b
     const w = bareWorld();
     place(w, 'a');
     place(w, 'b', 100, 0);
-    captainKill(w, 'a'); // a holds the throne
+    captainKill(w, 'a', MIN); // a holds the throne
     w.step();
     w.sinkShip('b', 'a'); // the leader sinks a captain
     const sunk = sunkEventsAfterStep(w);
@@ -334,7 +332,7 @@ describe('World — the sunk emission names WHICH participant held the throne (b
   it("a SELF-sink of the holder resolves as the VICTIM case ('v'), never 'k' — one throne, one mark", () => {
     const w = bareWorld();
     place(w, 'a');
-    captainKill(w, 'a'); // a holds
+    captainKill(w, 'a', MIN); // a holds
     w.step();
     w.sinkShip('a', 'a'); // the holder's own hand: by === id
     const sunk = sunkEventsAfterStep(w);
@@ -346,9 +344,10 @@ describe('World — the sunk emission names WHICH participant held the throne (b
     const w = bareWorld();
     place(w, 'a');
     place(w, 'c', 50, 50);
-    captainKill(w, 'a'); // a holds at 1
+    captainKill(w, 'c', MIN - 1);
+    captainKill(w, 'a', MIN); // a holds
     w.step();
-    w.sinkShip('a', 'c'); // c overtakes IN this evaluation (fresh count 1, a dead)
+    w.sinkShip('a', 'c'); // c overtakes IN this evaluation (fresh count MIN, a dead)
     expect(w.bountyId).toBe('c'); // the throne already moved...
     const sunk = sunkEventsAfterStep(w);
     expect(sunk[0].bty).toBe('v'); // ...but the emission names the pre-sink truth
@@ -362,9 +361,9 @@ describe('World — sinking the holder pays CONFIG.bounty.killLevels on top of t
     const w = bareWorld();
     place(w, 'a');
     const c = place(w, 'c', 50, 50);
-    captainKill(w, 'a'); // a holds
+    captainKill(w, 'a', MIN); // a holds
     w.sinkShip('a', 'c');
-    expect(c.level).toBe(CONFIG.xp.killLevels + CONFIG.bounty.killLevels); // 1 + 1 at shipped values
+    expect(c.level).toBe(CONFIG.xp.killLevels + CONFIG.bounty.killLevels);
     expect(c.bankedLevels).toBe(CONFIG.xp.killLevels + CONFIG.bounty.killLevels);
     expect(c.xpMs).toBe(0); // whole levels — the fractional carry is untouched
   });
@@ -373,7 +372,7 @@ describe('World — sinking the holder pays CONFIG.bounty.killLevels on top of t
     const w = bareWorld();
     place(w, 'a');
     const c = place(w, 'c', 50, 50);
-    captainKill(w, 'a'); // a holds — c's victim below does NOT
+    captainKill(w, 'a', MIN); // a holds — c's victim below does NOT
     place(w, 'v', 200, 0);
     w.sinkShip('v', 'c');
     expect(c.level).toBe(CONFIG.xp.killLevels);
@@ -383,7 +382,7 @@ describe('World — sinking the holder pays CONFIG.bounty.killLevels on top of t
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 100, 0);
-    captainKill(w, 'a'); // a takes the throne (and banks the standard level)
+    captainKill(w, 'a', MIN); // a takes the throne (and banks the standard level)
     const before = a.level;
     w.sinkShip('b', 'a'); // the leader sinks a captain — bty 'k' on the wire
     expect(a.level).toBe(before + CONFIG.xp.killLevels); // standard level, nothing on top
@@ -393,7 +392,7 @@ describe('World — sinking the holder pays CONFIG.bounty.killLevels on top of t
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 50, 50);
-    captainKill(w, 'a');
+    captainKill(w, 'a', MIN);
     const levelBefore = a.level;
     w.sinkShip('a'); // storm — no killer, no bonus
     for (const s of w.ships.values()) {

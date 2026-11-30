@@ -1,6 +1,6 @@
 // The ONE alert color rule (render/alertBlend.ts, Story 9.11 — epic-9
 // amendments 152–153, Eric's rulings (c) and (g) 2026-10-16): another's mine or
-// zone breathes yellow↔orange on one shared integrated 1 Hz phase; a smooth
+// zone breathes yellow↔orange on one shared integrated phase; a smooth
 // blend, half the swing at reduced, steady orange at motion off. Pure — no Pixi.
 
 import { describe, it, expect } from 'vitest';

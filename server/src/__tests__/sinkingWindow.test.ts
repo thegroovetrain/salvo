@@ -181,7 +181,7 @@ describe('motion seam — the hull keeps its way and decays to a stop', () => {
     w.step();
     expect(a.boostUntil).toBeGreaterThan(w.now); // the doomed surge opened
     stepN(w, 19); // t = +1000ms into the window
-    // Rated ramp at +1s is maxSpeed × (1 − 1000/5000); the boosted hull may
+    // Rated ramp at +1s is maxSpeed × (1 − 1000/window); the boosted hull may
     // legitimately exceed it — the proof that the cap scales kin.maxSpeed
     // (post-boost), never the rated class max.
     const ratedCap = a.stats.kinematics.maxSpeed * (1 - 1000 / WINDOW);
@@ -383,7 +383,7 @@ describe('the sinking frame (amendments 7/16) — fogged, with `you` and `sinkin
   it("a sinking captain's active-phase frame is fogged, carries you, and self-discloses the deadline", () => {
     const w = bareWorld();
     place(w, 'a', 0, 0);
-    place(w, 'b', 2 * SIGHT, 0); // far beyond a fogged bubble
+    place(w, 'b', 2 * CONFIG.vision.hullSight, 0); // far beyond both eye tiers
     w.respawnEnabled = false;
     const sankAt = w.now;
     w.sinkShip('a', 'b');
@@ -424,7 +424,7 @@ describe('perceivability (amendments 15/16) — still a contact, still a blip, n
   it('a sinking hull inside sight is a normal contact with the exact live-hull shape', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    place(w, 'b', 200, 0); // inside a's sight
+    place(w, 'b', SIGHT / 2, 0); // inside a's sight
     w.respawnEnabled = false;
     w.sinkShip('b', 'a');
     w.step();
@@ -453,7 +453,7 @@ describe('perceivability (amendments 15/16) — still a contact, still a blip, n
   it('a sinking hull in the radar annulus still paints a blip when the beam crosses it', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    const b = place(w, 'b', 700, 0); // sight < 700 ≤ dropout start < radar (Story 9.8: was 400, now inside sight)
+    const b = place(w, 'b', (CONFIG.vision.hullSight + CONFIG.vision.radar) / 2, 0); // radar-only water: past both eye tiers, inside radar
     w.respawnEnabled = false;
     w.sinkShip('b', 'a');
     windowAround(a, 0); // beam over b's bearing this tick
@@ -465,7 +465,7 @@ describe('perceivability (amendments 15/16) — still a contact, still a blip, n
   it('at founder the hull leaves both tiers', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    place(w, 'b', 200, 0);
+    place(w, 'b', SIGHT / 2, 0);
     w.respawnEnabled = false;
     w.sinkShip('b', 'a');
     w.step(WINDOW);
@@ -489,7 +489,8 @@ describe('perceivability (amendments 15/16) — still a contact, still a blip, n
 // CAPTAIN's window. Drones never hold; a hard safety-net deadline bounds the
 // hold even if the founder edge were ever to break.
 
-const TIMINGS = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0 };
+// minHumans pinned by the fixture (the room's override seam) so a 1v1 arms.
+const TIMINGS = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0, minHumans: 2 };
 
 function matchSetup(ids: string[]): { w: World; m: Match; results: ResultsMsg[] } {
   const w = new World(1);

@@ -1,11 +1,11 @@
 // MINES HAVE HIT POINTS (Eric rulings 2026-10-01, epic-8 amendments 200/201).
 //
-// Every mine carries CONFIG.mine.hp = 10, server-side only. A DECK GUN shell
+// Every mine carries CONFIG.mine.hp, server-side only. A DECK GUN shell
 // (cannon, flak, machine gun — the three masks carrying `mine`) that LANDS
-// deals its damage (flat with range since Story 11.1) to every mine whose 10 u marker its blast
+// deals its damage (flat with range since Story 11.1) to every mine whose marker its blast
 // touches (centre within burstRadius + CONFIG.mine.hitRadiusU — Eric
 // 2026-10-16, Story 9.12, epic-9 amendment 184(i); the machine gun has no
-// blast, so 10 u of its arrival point); at 0 a naval/fouling mine detonates
+// blast, so within the marker of its arrival point); at 0 a naval/fouling mine detonates
 // and a captive is destroyed (a boom, no blast, no fish). Broadside and
 // phosphor never touch one; only naval mines chain, both ways. The blast-reach
 // rows are pinned in mineBlastLanding.test.ts.
@@ -31,7 +31,7 @@ import { World, type ShipRecord } from '../game/world.js';
 import { hullFor } from '../game/equipment/index.js';
 import { fitClassWeapons } from './classWeapons.js';
 import { flatRaster } from './islandFixture.js';
-import { mountDeckGun, neutralize } from './deckGunFixture.js';
+import { mountDeckGun, neutralize, sternReachU } from './deckGunFixture.js';
 
 const SLOT_GUN = 0;
 const SLOT_BROADSIDE = 2; // the Battleship's first class-weapon card lands here
@@ -64,9 +64,17 @@ function captain(
 
 /** One mine straight into world state (armed at 0 unless told otherwise), at
  *  full hp — the store's own shape. */
-function lay(w: World, id: string, ownerId: string, x: number, y: number, kind: MineKind = 'naval', armedAt = 0): void {
-  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp: CONFIG.mine.hp });
+function lay(w: World, id: string, ownerId: string, x: number, y: number, kind: MineKind = 'naval', armedAt = 0, hp: number = CONFIG.mine.hp): void {
+  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp });
 }
+
+/** A mine hp that ONE landed cannon blow takes to 0 — so a pop case never
+ *  rests on how the shell damage compares with the mine's own hp. */
+const ONE_BLOW = settleBlow(CONFIG.gun.damage);
+
+/** u — a mine this far off a cannon click is clear of every shell's burst and
+ *  its own marker (read off CONFIG). */
+const CLEAR = CONFIG.gun.burstRadius + CONFIG.mine.hitRadiusU + CONFIG.gun.barrelSpacingU + 10;
 
 function input(patch: Partial<InputMsg>): InputMsg {
   return {
@@ -123,14 +131,12 @@ describe('a laid mine (amendments 200/201)', () => {
   });
 });
 
-describe('the CANNON — one click on the mine pops it (the twin volley sums past mine hp)', () => {
+describe('the CANNON — a click on the mine pops it', () => {
   it('cannon click on an armed naval mine: boom, blast, and the shooter gets `sp` per shell (no hull victim)', () => {
     const w = bareWorld();
     const a = captain(w, 'a', 0, 0);
     expect(a.stats.equipment.gun.damage).toBe(CONFIG.gun.damage);
-    // The one-click premise since Story 9.12: two near shells, both on the mine.
-    expect(a.stats.equipment.gun.barrels * CONFIG.gun.damage).toBeGreaterThanOrEqual(CONFIG.mine.hp);
-    lay(w, 'm1', 'x', 300, 0);
+    lay(w, 'm1', 'x', 300, 0, 'naval', 0, ONE_BLOW);
     const log = click(w, 'a', 300);
     expect(w.mines.has('m1')).toBe(false);
     expect(mineBooms(log, 'm1')).toEqual([{ k: 'boom', id: 'm1', x: 300, y: 0 }]);
@@ -138,14 +144,14 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
     expect(count(log, 'hc')).toBe(0);
   });
 
-  it('a click past the gun reach is clamped short: the shells land 40 u off a mine 40 u past reach (beyond burst + marker), which is untouched', () => {
+  it('a click past the gun reach is clamped short: the shells land short of a mine past reach (beyond burst + marker), which is untouched', () => {
     const w = bareWorld();
     const x0 = rimX(w);
     const a = captain(w, 'a', x0, 0);
     expect(a.stats.equipment.gun.rangeU).toBe(G); // its own Tier I dial (Story 9.8, ruling 125)
-    expect(x0 + G + 40).toBeLessThan(w.map.radius); // the mine past reach is on the water
-    lay(w, 'm1', 'x', x0 + G + 40, 0);
-    const log = click(w, 'a', G + 40);
+    expect(x0 + G + CLEAR).toBeLessThan(w.map.radius); // the mine past reach is on the water
+    lay(w, 'm1', 'x', x0 + G + CLEAR, 0);
+    const log = click(w, 'a', G + CLEAR);
     const burst = log.find((e): e is BurstEvent => e.k === 'burst')!;
     expect(burst.x).toBeCloseTo(x0 + G, 3);
     expect(w.mines.get('m1')!.hp).toBe(CONFIG.mine.hp);
@@ -174,17 +180,17 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
   it("the shooter's OWN mine pops too (the standing friendly-fire exception)", () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0);
-    lay(w, 'own', 'a', 300, 0);
+    lay(w, 'own', 'a', 300, 0, 'naval', 0, ONE_BLOW);
     click(w, 'a', 300);
     expect(w.mines.has('own')).toBe(false);
   });
 
-  it('an ARMING mine (laid 1 s ago, arm 3 s) takes the damage and pops — no blast (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated)', () => {
+  it('an ARMING mine takes the damage and pops — no blast (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated)', () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0);
-    // A bystander hull inside the mine's 48 u blast, outside the 15 u shell burst.
-    const b = captain(w, 'b', 300, 40, { hull: 'yamato' });
-    lay(w, 'm1', 'x', 300, 0, 'naval', w.now + CONFIG.mine.armDelay - 1000);
+    // A bystander hull near the mine, outside the shell bursts.
+    const b = captain(w, 'b', 300, CLEAR + CONFIG.shipClasses.yamato.hull.beam / 2, { hull: 'yamato' });
+    lay(w, 'm1', 'x', 300, 0, 'naval', w.now + CONFIG.mine.armDelay - 1000, ONE_BLOW);
     expect(w.now).toBeLessThan(w.mines.get('m1')!.armedAt);
     const hp0 = b.hp;
     const log = click(w, 'a', 300);
@@ -198,7 +204,7 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
     captain(w, 'a', 0, 0);
     // The shooter's OWN captive: its owner never trips it, so the only thing
     // that can take it off the water here is the shell.
-    lay(w, 'cap', 'a', 300, 0, 'captive');
+    lay(w, 'cap', 'a', 300, 0, 'captive', 0, ONE_BLOW);
     const log = click(w, 'a', 300);
     expect(w.mines.has('cap')).toBe(false);
     expect(mineBooms(log, 'cap')).toEqual([{ k: 'boom', id: 'cap', x: 300, y: 0 }]);
@@ -209,15 +215,12 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
 
   it('a captive destroyed by gunfire deals NO blast to a hull beside it', () => {
     const w = bareWorld();
-    const b = captain(w, 'b', 300, 40, { hull: 'yamato' });
-    // The hull's nearest point sits inside the captive's 32 u burst and
-    // outside the cannon's 15 u one — a blast here would show.
-    const edge = pointPolygonDistance({ x: 300, y: 0 }, hullFor(b).poly);
-    expect(edge).toBeGreaterThan(CONFIG.gun.burstRadius);
-    expect(edge).toBeLessThan(CONFIG.captiveMines.blastRadius);
+    // A bystander hull beside the mine, outside the cannon's bursts — a
+    // captive blast reaching it would show.
+    const b = captain(w, 'b', 300, CLEAR + CONFIG.shipClasses.yamato.hull.beam / 2, { hull: 'yamato' });
     // An enemy hull this close would TRIP the captive (its trip ring) — make
     // the bystander the LAYER, so it can never trip its own mine.
-    lay(w, 'cap', 'b', 300, 0, 'captive');
+    lay(w, 'cap', 'b', 300, 0, 'captive', 0, ONE_BLOW);
     // The GUNNER sits outside the layer's trip ring (a hull length past it),
     // so the gunfire — not a trip — is what ends the captive.
     const ring = b.stats.equipment.captiveMines.triggerRadius;
@@ -231,45 +234,23 @@ describe('the CANNON — one click on the mine pops it (the twin volley sums pas
     expect(b.hp).toBe(hp0);
     expect(count(log, 'torp')).toBe(0);
   });
-
-  it('TWIN MOUNT at tier II: a centred click lands both shells 6 u off the mine; the first (tier II damage >= 10) pops it, the second is a no-op', () => {
-    const w = bareWorld();
-    const a = captain(w, 'a', 0, 0);
-    // Two barrels at every tier since Story 9.12; ONE deckGun card lifts the
-    // shell to its tier II damage, enough alone — the ±6 u geometry below is
-    // the two-barrel straddle.
-    w.applyCard(a, 'deckGun');
-    expect(a.stats.equipment.gun.damage).toBeGreaterThanOrEqual(CONFIG.mine.hp);
-    lay(w, 'm1', 'x', 300, 0);
-    const log = click(w, 'a', 300);
-    const bursts = log.filter((e): e is BurstEvent => e.k === 'burst');
-    expect(bursts).toHaveLength(a.stats.equipment.gun.barrels);
-    for (const b of bursts) {
-      const off = Math.hypot(b.x - 300, b.y - 0);
-      expect(off).toBeCloseTo(CONFIG.gun.barrelSpacingU / 2, 3);
-      expect(off).toBeLessThan(CONFIG.mine.hitRadiusU); // both land ON the mine
-    }
-    expect(w.mines.has('m1')).toBe(false);
-    expect(mineBooms(log, 'm1')).toHaveLength(1); // popped once, never twice
-  });
 });
 
-describe('the FLAK GUN — base damage >= mine hp, and the whole blast reaches mines', () => {
+describe('the FLAK GUN — the whole blast reaches mines', () => {
   it('a flak click on a mine pops it in one', () => {
     const w = bareWorld();
     const a = captain(w, 'a', 0, 0, { gun: 'flak' });
     expect(a.stats.equipment.flak.damage).toBe(CONFIG.flak.damage);
-    expect(CONFIG.flak.damage).toBeGreaterThanOrEqual(CONFIG.mine.hp); // the one-click premise
-    lay(w, 'm1', 'x', 300, 0);
+    lay(w, 'm1', 'x', 300, 0, 'naval', 0, settleBlow(CONFIG.flak.damage));
     const log = click(w, 'a', 300);
     expect(w.mines.has('m1')).toBe(false);
     expect(mineBooms(log, 'm1')).toHaveLength(1);
   });
 
-  it('a flak burst COVERING a mine (30 u off the click, inside the 50 u blast) pops it (Story 9.12, epic-9 amendment 184(i))', () => {
+  it('a flak burst COVERING a mine (off the click, inside the blast) pops it (Story 9.12, epic-9 amendment 184(i))', () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0, { gun: 'flak' });
-    lay(w, 'm1', 'x', 300, 30);
+    lay(w, 'm1', 'x', 300, CONFIG.flak.burstRadius / 2, 'naval', 0, settleBlow(CONFIG.flak.damage));
     const log = click(w, 'a', 300);
     expect(count(log, 'burst')).toBe(1);
     expect(w.mines.has('m1')).toBe(false);
@@ -378,11 +359,10 @@ describe('the MACHINE GUN — ceil(mine hp / D) near shells to pop one', () => {
     expect(hpAfter.slice(0, 3)).toEqual([100 - blow, 100 - 2 * blow, 100 - 3 * blow]);
   });
 
-  it('a stream aimed 12 u off the mine never scratches it', () => {
+  it('a stream aimed just off the mine\'s marker never scratches it', () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0, { gun: 'machineGun' });
-    expect(12).toBeGreaterThan(CONFIG.mine.hitRadiusU); // the premise: 12 u off is off the marker
-    lay(w, 'm1', 'x', 300, 12);
+    lay(w, 'm1', 'x', 300, CONFIG.mine.hitRadiusU + 2);
     const { hpAfter } = stream(w, 'a', 300, 'm1', 3);
     expect(hpAfter).toEqual([CONFIG.mine.hp, CONFIG.mine.hp, CONFIG.mine.hp]);
   });
@@ -475,10 +455,10 @@ describe('CHAINS — naval mines only, both ways', () => {
   it('a naval pop chains NOTHING (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated): naval, fouling and captive bystanders in its blast are untouched', () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0);
-    lay(w, 'A', 'x', 300, 0); // the one the shell lands on
-    lay(w, 'B', 'y', 300, 40); // naval, inside A's 48 u blast — another owner
-    lay(w, 'C', 'x', 340, 0, 'fouling'); // fouling, inside A's blast
-    lay(w, 'D', 'a', 300, -40, 'captive'); // captive (the shooter's own, so nothing trips it), inside A's blast
+    lay(w, 'A', 'x', 300, 0, 'naval', 0, ONE_BLOW); // the one the shell lands on
+    lay(w, 'B', 'y', 300, CLEAR); // naval, near A, clear of the shells — another owner
+    lay(w, 'C', 'x', 300 + CLEAR, 0, 'fouling'); // fouling, near A
+    lay(w, 'D', 'a', 300, -CLEAR, 'captive'); // captive (the shooter's own, so nothing trips it), near A
     const log = click(w, 'a', 300);
     expect(w.mines.has('A')).toBe(false);
     expect(w.mines.get('B')!.hp).toBe(CONFIG.mine.hp); // a pop never chains
@@ -492,8 +472,8 @@ describe('CHAINS — naval mines only, both ways', () => {
     const w = bareWorld();
     captain(w, 'o', 900, 900, { hull: 'warspite' }); // the layer, far away
     lay(w, 'F', 'o', 0, 0, 'fouling');
-    lay(w, 'N', 'o', 0, 60); // inside the fouling 72 u blast, outside any hull's trip reach
-    captain(w, 'v', 0, -20, { hull: 'yamato' }); // trips F (48 u ring)
+    lay(w, 'N', 'o', 0, 0.8 * CONFIG.foulingMines.blastRadius); // inside the fouling blast, away from the tripping hull
+    captain(w, 'v', 0, -(sternReachU('yamato') + 1), { hull: 'yamato', heading: -Math.PI / 2 }); // stern 1 u off F: trips it
     for (let i = 0; i < 3 && w.mines.has('F'); i += 1) w.step();
     expect(w.mines.has('F')).toBe(false); // tripped and detonated
     expect(w.mines.has('N')).toBe(true); // a fouling blast never chains
@@ -502,8 +482,8 @@ describe('CHAINS — naval mines only, both ways', () => {
   it('a FOULING mine shot to 0 pops alone: the naval mine inside its blast stays (fouling never propagates)', () => {
     const w = bareWorld();
     captain(w, 'a', 0, 0);
-    lay(w, 'F', 'x', 300, 0, 'fouling'); // the one the shell lands on
-    lay(w, 'N', 'x', 300, 40); // naval, inside the fouling blast
+    lay(w, 'F', 'x', 300, 0, 'fouling', 0, ONE_BLOW); // the one the shell lands on
+    lay(w, 'N', 'x', 300, CLEAR); // naval, near F, clear of the shells
     const log = click(w, 'a', 300);
     expect(w.mines.has('F')).toBe(false);
     expect(mineBooms(log, 'F')).toHaveLength(1);

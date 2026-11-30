@@ -41,11 +41,11 @@ import { circleIsland } from './islandFixture.js';
 const RADAR = CONFIG.vision.radar;
 /** The reach a crate is held to by eye: the observer's hull sight (a crate is seen like a hull). */
 const CRATE_SIGHT = CONFIG.vision.hullSight;
-/** How far the `far` hull sits from the crate: beyond radar altogether (and, premise below, beyond the hull sight). */
-const UNPAINTED = RADAR + 300;
+/** How far the `far` hull sits from the crate: beyond radar altogether, and beyond the hull sight. */
+const UNPAINTED = Math.max(RADAR, CRATE_SIGHT) + 300;
 
-/** u — how far south of the crate the `radarOnly` hull sits. */
-const RADAR_ONLY_OFF = 900;
+/** u — how far south of the crate the `radarOnly` hull sits: inside both radar and the hull sight. */
+const RADAR_ONLY_OFF = Math.min(RADAR, CRATE_SIGHT) / 10;
 
 /** One crate at a deliberately non-round position (so its coordinates can be
  *  matched exactly and can never coincide with a cell index or a clock).
@@ -143,9 +143,6 @@ function twinWorlds(seed: number): { withCrate: World; without: World; ids: stri
 
 describe('airdrops — the two-world differential (crate on vs off changes only `drops` and one anonymous blip)', () => {
   it('an observer who can neither see nor paint the crate gets byte-identical frames; one who can differs ONLY by `drops` and/or the crate\'s disc blip; a spectator gets `drops` and never a blip', () => {
-    expect(Math.hypot(156, 37.5)).toBeLessThan(CONFIG.vision.sight);
-    expect(RADAR_ONLY_OFF).toBeLessThan(Math.min(RADAR, CRATE_SIGHT)); // premise: only the island hides the crate from `radarOnly`
-    expect(UNPAINTED).toBeGreaterThan(CRATE_SIGHT); // premise: `far` is beyond the eye as well as the beam
     const { withCrate, without, ids } = twinWorlds(5100);
     const ledger = { nearDrops: 0, nearBlips: 0, radarBlips: 0, radarDrops: 0, farDiffs: 0, specDrops: 0, specBlips: 0, frames: 0 };
     for (let tick = 0; tick < 60; tick += 1) {

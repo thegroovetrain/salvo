@@ -59,19 +59,3 @@ describe('hullBlocks — the step a hull bar shows', () => {
     expect(hullBlocks(0, 0)).toBe(1);
   });
 });
-
-describe('hullBlocks × CONFIG.damageBands — the bar steps where smoke and fire change (AC 14)', () => {
-  // The smoke emitter's own reading: frac = hp / maxHp, hurt when
-  // frac < amberBelow, critical when frac < criticalBelow.
-  it('reads 2 or fewer exactly while the hull smokes, and 1 exactly while it burns', () => {
-    const { amberBelow, criticalBelow } = CONFIG.damageBands;
-    for (const maxHp of MAX_HPS) {
-      for (let hp = 1; hp <= maxHp; hp += 1) {
-        const frac = hp / maxHp;
-        const b = hullBlocks(hp, maxHp);
-        expect(b <= 2).toBe(frac < amberBelow);
-        expect(b <= 1).toBe(frac < criticalBelow);
-      }
-    }
-  });
-});

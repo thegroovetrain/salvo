@@ -182,12 +182,13 @@ describe('resolveHullContacts — closing and sliding speed', () => {
   });
 
   it('two real bows meeting tip to tip read the full closing speed on the line of centres, not the sideways escape', () => {
-    // A speedboat (bow at +50) and a dreadnought (bow at +62, turned about)
-    // overlapping 5 u at the tips: the minimal geometric escape is nearly
-    // sideways (pointed bows slide off each other), but the contact speeds
-    // are measured on the line of centres, so the ram reads 45 + 35 = 80.
+    // Two hulls bow to bow (the second turned about), overlapping 5 u at the
+    // tips: the minimal geometric escape is nearly sideways (pointed bows
+    // slide off each other), but the contact speeds are measured on the line
+    // of centres, so the ram reads 45 + 35 = 80.
+    const bow = (poly: readonly Vec2[]): number => Math.max(...poly.map((p) => p.x));
     const a = body('a', hullSilhouette('iowa'), ship(0, 0, 0, 45), 250);
-    const b = body('b', hullSilhouette('yamato'), ship(50 + 62 - 5, 0, Math.PI, 35), 350);
+    const b = body('b', hullSilhouette('yamato'), ship(bow(hullSilhouette('iowa')) + bow(hullSilhouette('yamato')) - 5, 0, Math.PI, 35), 350);
     const [c] = resolveHullContacts([a, b]);
     expect(c.nx).toBeCloseTo(-1, 9);
     expect(c.ny).toBeCloseTo(0, 9);
@@ -208,10 +209,9 @@ describe('resolveHullContacts — closing and sliding speed', () => {
 });
 
 // THE DIALS ARE RE-BASED FOR MASS = ARMOR (Story 10.3, Eric 2026-11-04,
-// ruling 2): a hull's ramming mass is its ARMOR INDEX (100 on every scaffold
-// hull), not its max hull, and `energyPerHp` / `grindPerUnit` moved so that
-// every outcome keeps its FRACTION of a 1000 hp hull — a full-speed speedboat
-// head-on still costs each hull ~80 %. Every expectation below is the formula
+// ruling 2): a hull's ramming mass is its ARMOR INDEX (the index base on every
+// scaffold hull), not its max hull, and `energyPerHp` / `grindPerUnit` moved so
+// that every outcome keeps its FRACTION of a hull. Every expectation below is the formula
 // over CONFIG.ram at the index base; never a literal hp figure or fraction.
 describe('contact damage — Eric\'s calibration read from CONFIG.ram at mass = ARMOR (Story 10.3)', () => {
   const M = CONFIG.index.base; // every scaffold hull's ARMOR, so its mass
@@ -221,7 +221,7 @@ describe('contact damage — Eric\'s calibration read from CONFIG.ram at mass = 
     return Math.floor((0.5 * mu * vn * vn * (M / (M + M))) / RAM.energyPerHp);
   };
 
-  it('two equal hulls head-on at 90 u/s closing each take the energy law\'s split — about four fifths of a hull (Eric: "~80 %")', () => {
+  it('two equal hulls head-on at 90 u/s closing each take the energy law\'s split', () => {
     const hit = contactHitDamage(M, M, 90, RAM);
     expect(hit).toEqual({ a: equalHit(90), b: equalHit(90) });
     expect(Number.isInteger(hit.a)).toBe(true); // floored, whole hp
@@ -261,7 +261,7 @@ describe('contact damage — Eric\'s calibration read from CONFIG.ram at mass = 
     expect(g.a / g.b).toBeCloseTo(heavy / M, 12);
   });
 
-  it('land is the infinite-mass limit softened: a base hull dead-on at 45 u/s takes ½·M·vn²/energyPerHp × landSoftness — about a fifth of a hull', () => {
+  it('land is the infinite-mass limit softened: a base hull dead-on at 45 u/s takes ½·M·vn²/energyPerHp × landSoftness', () => {
     const want = Math.floor(((0.5 * M * 45 * 45) / RAM.energyPerHp) * RAM.landSoftness);
     expect(landHitDamage(M, 45, RAM)).toBe(want);
     expect(landGrindRate(45, RAM)).toBeCloseTo(RAM.grindPerUnit * 45 * RAM.landSoftness, 12);

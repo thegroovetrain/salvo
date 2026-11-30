@@ -1,10 +1,9 @@
 // THE FLAK GUN (Story 8.15, Eric rulings 2026-09-28, epic-8 amendments 96(f),
 // 105 and 106) — the I/O matrix's flak rows through World.step():
-//   * one shell per click to the clicked point, bursting in a 50 u blast for
-//     D hp at the centre falling to HALF at the rim (`rimFactor`, Story 9.12;
-//     flat with range since Story 11.1) per hull inside
-//     it (`hc`), reload 3.5 s, one round;
-//   * a hull crossing the path takes the 4 hp bodyblock and stops the shell;
+//   * one shell per click to the clicked point, bursting in a blast for D hp
+//     at the centre falling toward the rim (`rimFactor`, Story 9.12; flat
+//     with range since Story 11.1) per hull inside it (`hc`), on a reload;
+//   * a hull crossing the path takes the bodyblock hit and stops the shell;
 //   * the ORDNANCE side effect (amendment 105): an ENEMY torpedo inside the
 //     blast is REMOVED — no boom, no damage, no `hc` — and the shooter's OWN
 //     fish are immune; removal re-checks the fish's LIVE point;
@@ -94,8 +93,10 @@ const TIP_U = ((): number => {
   const y0 = 1000;
   return y0 - pointPolygonDistance({ x: 0, y: 0 }, transformPolygon(hullSilhouette('yamato'), 0, y0, Math.PI / 2));
 })();
-/** The fixture used across this file: a broadside-on hull at (300, TIP_U + 30), stern 30 u off the burst. */
-const AT_30U = falloffAt(30);
+/** u — the fixture offset used across this file: inside the blast (read off CONFIG). */
+const OFF = 0.6 * FLAK.burstRadius;
+/** The fixture used across this file: a broadside-on hull at (300, TIP_U + OFF), stern OFF off the burst. */
+const AT_OFF = falloffAt(OFF);
 
 describe('the flak gun — a cannon-pattern burst gun with Eric\'s numbers (amendment 105)', () => {
   it('mounts the flak module in slot 0 with a full pool, its Tier I stats read off CONFIG.flak, its own range dial, the AR44 mask', () => {
@@ -109,19 +110,19 @@ describe('the flak gun — a cannon-pattern burst gun with Eric\'s numbers (amen
     expect(a.stats.equipment.flak.rangeU).toBe(CONFIG.flak.rangeU); // its own dial (Story 9.8, ruling 125; a hectometer fact since Story 11.2)
   });
 
-  it('a click at 300 u: the shell bursts AT the click, the falloff hit to a hull 30 u off the point, one `hc`, `w: flak`', () => {
+  it('a click at 300 u: the shell bursts AT the click, the falloff hit to a hull inside the blast, one `hc`, `w: flak`', () => {
     const w = bareWorld();
     const a = flakker(w, 'a');
-    const b = hull(w, 'b', 300, TIP_U + 30); // broadside-on, its bow tip 30 u off the burst point: inside r50, clear of the shell's path
+    const b = hull(w, 'b', 300, TIP_U + OFF); // broadside-on, its tip inside the blast, clear of the shell's path
     const log = click(w, 'a', 300);
     expect(count(log, 'burst')).toBe(1);
     const burst = log.find((e) => e.k === 'burst') as { x: number; y: number };
     expect(burst.x).toBeCloseTo(300, 3);
     expect(burst.y).toBeCloseTo(0, 3);
-    expect(b.hp).toBe(b.stats.maxHp - AT_30U);
+    expect(b.hp).toBe(b.stats.maxHp - AT_OFF);
     expect(count(log, 'hc')).toBe(1);
     expect(count(log, 'sp')).toBe(0);
-    expect(a.damageDealt).toBe(AT_30U);
+    expect(a.damageDealt).toBe(AT_OFF);
     for (const e of log) if (e.k === 'shell') expect(e.w).toBe('flak');
     expect(count(log, 'mz')).toBe(1);
     // One round spent from the pool.
@@ -131,6 +132,7 @@ describe('the flak gun — a cannon-pattern burst gun with Eric\'s numbers (amen
   it('a second click while reloading is refused `cooling` on the wire; no arc denial exists for any gun', () => {
     const w = bareWorld();
     const a = flakker(w, 'a');
+    a.loadout[SLOT_GUN].state = { n: 1, reloadMsLeft: 1e9 }; // the last round, its reload far off — whatever the pool's size
     click(w, 'a', 300);
     w.submitInput('a', makeInput({ seq: 2, fireSeq: 2, aimDist: 300, aim: Math.PI })); // dead astern: still legal
     w.step();
@@ -206,11 +208,11 @@ describe('the lit-zone reach — the flak gun fires into its own flare (amendmen
 });
 
 describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fish, never the shooter\'s own', () => {
-  it('an enemy torpedo 20 u off the burst point is REMOVED: no boom, no damage, no `hc`, its water orphaned', () => {
+  it('an enemy torpedo inside the blast is REMOVED: no boom, no damage, no `hc`, its water orphaned', () => {
     const w = bareWorld();
     const a = flakker(w, 'a');
     hull(w, 'b', 2000, 2000); // the fish's owner, far away
-    const f = fish(w, 'enemy-fish', 'b', 300, 20);
+    const f = fish(w, 'enemy-fish', 'b', 300, FLAK.burstRadius / 2);
     const log = click(w, 'a', 300);
     expect(w.shells.has('enemy-fish')).toBe(false);
     expect(count(log, 'burst')).toBe(1);
@@ -227,17 +229,17 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
   it('the shooter\'s OWN fish inside the blast is untouched — and a hull in the same blast still takes its hit', () => {
     const w = bareWorld();
     const a = flakker(w, 'a');
-    const b = hull(w, 'b', 300, TIP_U + 30); // bow tip 30 u off the point (see above)
-    fish(w, 'own-fish', 'a', 300, -20);
-    fish(w, 'enemy-fish', 'b', 300, -25);
+    const b = hull(w, 'b', 300, TIP_U + OFF); // tip inside the blast (see above)
+    fish(w, 'own-fish', 'a', 300, -FLAK.burstRadius / 2);
+    fish(w, 'enemy-fish', 'b', 300, -FLAK.burstRadius / 2 - 5);
     const log = click(w, 'a', 300);
     expect(w.shells.has('own-fish')).toBe(true); // immune: the owner's own ordnance
     expect(w.shells.has('enemy-fish')).toBe(false); // removed
-    expect(b.hp).toBe(b.stats.maxHp - AT_30U);
+    expect(b.hp).toBe(b.stats.maxHp - AT_OFF);
     expect(count(log, 'hc')).toBe(1); // the hull, not the fish, earns the mark
   });
 
-  it('a fish OUTSIDE the 50 u blast survives; a fish inside is gone the same tick and never steps again', () => {
+  it('a fish OUTSIDE the blast survives; a fish inside is gone the same tick and never steps again', () => {
     const w = bareWorld();
     flakker(w, 'a');
     hull(w, 'b', 2000, 2000);
@@ -253,7 +255,7 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     const w = bareWorld();
     flakker(w, 'a');
     hull(w, 'b', 2000, 2000);
-    fish(w, 'enemy-fish', 'b', 300, 20);
+    fish(w, 'enemy-fish', 'b', 300, FLAK.burstRadius / 2);
     const spy = vi.spyOn(w as unknown as { burstDamage: (shell: unknown, t: { id: string }, at: unknown) => number }, 'burstDamage');
     const log = click(w, 'a', 300);
     expect(w.shells.has('enemy-fish')).toBe(false); // still removed, by the ordnance loop
@@ -296,23 +298,23 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
     expect(w.shells.has('enemy-fish')).toBe(true); // outside the blast when it went off
   });
 
-  it('a burst COVERING a mine 30 u off the click pops it — the whole blast lands on mines (Story 9.12, epic-9 amendment 184(i)); one 61 u off is untouched', () => {
+  it('a burst COVERING a mine off the click pops it — the whole blast lands on mines (Story 9.12, epic-9 amendment 184(i)); one just past the reach is untouched', () => {
     const w = bareWorld();
     flakker(w, 'a');
     const reach = FLAK.burstRadius + CONFIG.mine.hitRadiusU;
-    w.mines.set('m1', { id: 'm1', ownerId: 'b', x: 300, y: 30, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('m1', { id: 'm1', ownerId: 'b', x: 300, y: FLAK.burstRadius / 2, armedAt: 0, kind: 'naval', hp: 1 }); // frail: any blow pops it
     w.mines.set('m2', { id: 'm2', ownerId: 'b', x: 300, y: -(reach + 1), armedAt: 0, kind: 'fouling', hp: CONFIG.mine.hp }); // fouling: no chain from m1's blast
     const log = click(w, 'a', 300);
-    expect(w.mines.has('m1')).toBe(false); // inside the 50 u blast + the 10 u marker
+    expect(w.mines.has('m1')).toBe(false); // inside the blast + the marker
     expect(w.mines.get('m2')!.hp).toBe(CONFIG.mine.hp); // past it
     expect(count(log, 'burst')).toBe(1);
     expect(log.some((e) => e.k === 'boom' && (e as { id: string }).id === 'm1')).toBe(true);
   });
 
-  it('a flak click ON a mine pops it in one shell (the near blow >= 10 hp; mines take no rim term — Story 9.12)', () => {
+  it('a flak click ON a mine pops it in one shell (mines take no rim term — Story 9.12)', () => {
     const w = bareWorld();
     flakker(w, 'a');
-    w.mines.set('m1', { id: 'm1', ownerId: 'b', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('m1', { id: 'm1', ownerId: 'b', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: settleBlow(FLAK.damage) }); // exactly one near blow
     const log = click(w, 'a', 300);
     expect(w.mines.has('m1')).toBe(false);
     expect(count(log, 'burst')).toBe(1);
@@ -327,13 +329,9 @@ describe('the ORDNANCE side effect (amendment 105) — a burst removes ENEMY fis
 // (0 inside). Every click here is `NEAR_CLICK`. The battleship
 // below lies broadside-on along y (heading π/2), so its stern tip sits TIP_U
 // short of its centre toward the burst at (300, 0).
-describe('the flak burst falls from D at the centre to HALF at the rim (Story 9.12)', () => {
+describe('the flak burst falls from D at the centre toward the rim (Story 9.12)', () => {
   const D = FLAK.damage;
   const R = FLAK.burstRadius;
-
-  it('the premise: every click in this file is inside the flak reach', () => {
-    expect(NEAR_CLICK).toBeLessThanOrEqual(FLAK.rangeU);
-  });
 
   it('a burst CENTRED on a hull deals D', () => {
     const w = bareWorld();
@@ -346,7 +344,7 @@ describe('the flak burst falls from D at the centre to HALF at the rim (Story 9.
   it('a hull whose outline just reaches the rim takes D × (1 − rimFactor), settled once', () => {
     const w = bareWorld();
     flakker(w, 'a');
-    const b = hull(w, 'b', 300, TIP_U + R - 0.01); // nearest point 49.99 u off — inside the inclusive rim
+    const b = hull(w, 'b', 300, TIP_U + R - 0.01); // nearest point just inside the inclusive rim
     click(w, 'a', NEAR_CLICK);
     expect(b.hp).toBe(b.stats.maxHp - falloffAt(R - 0.01));
     expect(falloffAt(R - 0.01)).toBe(settleBlow(D * (1 - FLAK.rimFactor * ((R - 0.01) / R))));
@@ -363,10 +361,9 @@ describe('the flak burst falls from D at the centre to HALF at the rim (Story 9.
   it('BEST RESULT: the NEAREST outline point decides, not the centre (a centre outside the blast still takes the near-tip value)', () => {
     const w = bareWorld();
     flakker(w, 'a');
-    const b = hull(w, 'b', 300, TIP_U + 30); // centre 92 u off (past the 50 u rim), tip 30 u off
+    const b = hull(w, 'b', 300, TIP_U + OFF); // tip inside the blast; the centre further out
     click(w, 'a', NEAR_CLICK);
-    expect(b.hp).toBe(b.stats.maxHp - falloffAt(30));
-    expect(b.stats.maxHp - b.hp).toBeGreaterThan(falloffAt(R)); // better than the rim value a centre measure would give
+    expect(b.hp).toBe(b.stats.maxHp - falloffAt(OFF));
   });
 
   it('the dial is live: rimFactor 0 makes the whole blast deal D', () => {

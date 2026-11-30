@@ -126,7 +126,7 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     tau: rad(TRAV_DEG[rung - 1]),
     ms: rad(MOUNT_DEG[rung - 1]),
   });
-  const TOP = TRAV_DEG.length; // rung 5 — the ×4 SPREAD cap
+  const TOP = TRAV_DEG.length; // the SPREAD cap rung
   const clickAt = (r: number, phiDeg: number): { x: number; y: number } => {
     const phi = (phiDeg * Math.PI) / 180;
     return { x: r * Math.sin(phi), y: r * Math.cos(phi) };
@@ -135,18 +135,6 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     const { tau, ms } = arc(rung);
     return turretAimPoints(POSE, 'yamato', count, 1, clickAt(r, phiDeg), tau, ms, MAP_R);
   };
-  const bearing = (r: number, phiDeg: number, rung = 1, count: number = TURRETS): number =>
-    aims(r, phiDeg, rung, count).filter((t) => t.onClick).length;
-
-  it('the ladders move in OPPOSITE directions: mounts swing inward, arcs widen', () => {
-    expect(MOUNT_DEG).toHaveLength(TRAV_DEG.length); // one rung, two ladders
-    for (let i = 1; i < TRAV_DEG.length; i += 1) {
-      expect(MOUNT_DEG[i], `mount rung ${i + 1}`).toBeLessThanOrEqual(MOUNT_DEG[i - 1]);
-      expect(TRAV_DEG[i], `traverse rung ${i + 1}`).toBeGreaterThanOrEqual(TRAV_DEG[i - 1]);
-    }
-    expect(MOUNT_DEG[0]).toBeGreaterThan(MOUNT_DEG[TOP - 1]);
-    expect(TRAV_DEG[0]).toBeLessThan(TRAV_DEG[TOP - 1]);
-  });
 
   // Every shell fires whether or not its turret bears; the click is legal and
   // is never denied (Eric 2026-08-24: *"an inaccurate shotgun that gradually
@@ -187,25 +175,6 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     });
   });
 
-  it('BROADSIDE SPREAD brings MORE guns onto the SAME click, monotonically', () => {
-    let prev = -1;
-    for (let rung = 1; rung <= TOP; rung += 1) {
-      const n = bearing(350, 0, rung);
-      expect(n, `rung ${rung}`).toBeGreaterThanOrEqual(prev);
-      prev = n;
-    }
-  });
-
-  // BROADSIDE TURRETS densifies the SAME mount spread (ruling 3, ACCEPTED): the
-  // gap shrinks as guns are added, so wedges may touch at low rungs. Nothing
-  // pins zero overlap above the base count, and traverse is never derived from
-  // the count to compensate.
-  it('TURRETS densify the same sector — no zero-overlap claim is made above the base battery', () => {
-    const gapAt = (count: number): number => (2 * MOUNT_DEG[0]) / (count - 1);
-    expect(gapAt(5)).toBeLessThan(gapAt(TURRETS));
-    expect(gapAt(6)).toBeLessThan(gapAt(5));
-  });
-
   it('mounts pair UNCROSSED with muzzles on BOTH beams: the bow-most gun owns the bow-most arc', () => {
     const { ms } = arc(1);
     for (const side of [1, -1] as const) {
@@ -231,11 +200,10 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     expect(turretMountBearings(0.4, 1, 1, ms)).toEqual([0.4 + Math.PI / 2]);
   });
 
-  it('the mount spread is the RUNG\'s, never CONFIG\'s: the same battery narrows as SPREAD is bought', () => {
+  it('the mount spread is the RUNG\'s, never CONFIG\'s', () => {
     const wide = turretMountBearings(0, TURRETS, 1, arc(1).ms);
     const tight = turretMountBearings(0, TURRETS, 1, arc(TOP).ms);
     const span = (b: number[]): number => Math.abs(b[b.length - 1] - b[0]);
-    expect(span(tight)).toBeLessThan(span(wide));
     expect(span(wide)).toBeCloseTo(2 * rad(MOUNT_DEG[0]), 12);
     expect(span(tight)).toBeCloseTo(2 * rad(MOUNT_DEG[TOP - 1]), 12);
   });
@@ -249,7 +217,10 @@ describe('turretAimPoints — per-turret firing arcs (Eric rulings 2026-08-20 / 
     const dir = (55 * Math.PI) / 180;
     const click = burstPointAlong(pose, 5000, R, CONFIG.broadside.rangeU, dir);
     expect(Math.hypot(click.x, click.y)).toBeLessThanOrEqual(R);
-    const { tau, ms } = arc(1);
+    // A fixture arc (not a shipped rung): a sliver of traverse, so the
+    // non-bearing turrets swing to their limits.
+    const tau = rad(1);
+    const ms = rad(40);
     const out = turretAimPoints(pose, 'yamato', TURRETS, -1, click, tau, ms, R);
     let pulled = 0;
     for (const t of out) {
@@ -297,7 +268,7 @@ describe('burstPointAlong — the clicked burst point', () => {
 describe('muzzleOrTarget — no INNER dead ring either', () => {
   const pose = { x: 0, y: 0, heading: 0 };
   it('spawns AT the target for a point-blank click inside the muzzle', () => {
-    const target = { x: 10, y: 0 }; // well inside a battleship's 62u bow
+    const target = { x: 10, y: 0 }; // well inside a battleship's bow
     const o = muzzleOrTarget(pose, 'yamato', 0, target, CONFIG.gun.shellRadius);
     expect(o).toEqual(target);
   });

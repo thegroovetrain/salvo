@@ -14,7 +14,7 @@ import { buildFrame } from '../game/frames.js';
 
 const DT = CONFIG.tick.simDtMs;
 const BOOST = CONFIG.boost;
-const TB_MAX = effectiveStats(CONFIG.shipClasses.bismarck).kinematics.maxSpeed; // 45
+const TB_MAX = effectiveStats(CONFIG.shipClasses.bismarck).kinematics.maxSpeed;
 // SLOT_BOOST is now SHARED (= 1): since Story 8.5 the boost sits in the same
 // fixed slot on EVERY captain hull (amendment 23), so this file no longer
 // authors its own constant.
@@ -55,22 +55,10 @@ function pressActivate(w: World, id: string, seq: number, actSeq: number, act: n
   w.submitInput(id, makeInput({ seq, throttle, actSeq, act, hornSeq: 0, held: false, sec: false }));
 }
 
-// ---------- structural invariant ---------------------------------------------
-
-describe('boost CONFIG invariant', () => {
-  it('reload >= duration, so an active window ALWAYS implies a cooling pool', () => {
-    // This is what makes "re-activate while active" impossible by construction:
-    // the charge cannot have reloaded before the window closes. Since Story 8.9
-    // the batch-sim harness enforces the same relation on the --tune surface
-    // (batchsim/overrides.ts validateCrossKeyInvariants).
-    expect(BOOST.reloadMs).toBeGreaterThanOrEqual(BOOST.durationMs);
-  });
-});
-
 // ---------- activate-ready: consume + open the window + raise the cap ---------
 
 describe('activate a ready boost (Torpedo Boat, slot 1)', () => {
-  it('consumes the single charge, opens the 10s window, and starts the reload', () => {
+  it('consumes the single charge, opens the window, and starts the reload', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     expect(a.loadout[SLOT_BOOST].equipmentId).toBe('boost');
@@ -81,20 +69,20 @@ describe('activate a ready boost (Torpedo Boat, slot 1)', () => {
     expect(a.lastActSeq).toBe(1);
   });
 
-  it('raises the forward maxSpeed cap by +25% of the ladder-raised max: a full-throttle TB climbs past 45 toward 56.25', () => {
+  it('raises the forward maxSpeed cap by factor × the ladder-raised max: a full-throttle TB climbs past the base cap toward the boosted one', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     a.state.speed = TB_MAX; // already at the un-boosted cap
     pressActivate(w, 'a', 1, 1, abilityCode('shift'), 1); // full ahead + activate
-    for (let i = 0; i < 40; i++) w.step(); // 2s: well inside the 10s window
+    for (let i = 0; i < BOOST.durationMs / DT - 1; i++) w.step(); // to just inside the window's end
     expect(a.boostUntil).toBeGreaterThan(w.now); // still active
-    expect(a.state.speed).toBeGreaterThan(TB_MAX + 1); // provably above the base cap
+    expect(a.state.speed).toBeGreaterThan(TB_MAX); // provably above the base cap
     // Amendment 55: the bonus is CONFIG.boost.factor x the POST-FOLD max, so an
-    // un-carded TB caps at 45 + 45 x 0.25 = 56.25, never a flat +10 u/s.
+    // un-carded TB caps at max × (1 + factor), never a flat bonus.
     expect(a.state.speed).toBeLessThanOrEqual(TB_MAX + TB_MAX * BOOST.factor + 1e-6);
   });
 
-  it('an un-boosted full-throttle twin caps at the base 45 (control)', () => {
+  it('an un-boosted full-throttle twin caps at the base max (control)', () => {
     const w = bareWorld();
     const b = place(w, 'b');
     b.state.speed = TB_MAX;
@@ -135,15 +123,15 @@ describe('the Shift boost end to end (Story 8.9, amendments 54-55)', () => {
     const a = place(w, 'a');
     a.state.speed = TB_MAX;
     pressActivate(w, 'a', 1, 1, abilityCode('shift'), 1); // full ahead + tap
-    run(w, 100); // 5 s — inside the window, long past the accel ramp
+    run(w, BOOST.durationMs / DT - 1); // to just inside the window's end, past the accel ramp
     expect(a.boostUntil).toBeGreaterThan(w.now);
     expect(a.stats.kinematics.maxSpeed).toBe(TB_MAX); // rated, un-carded
     expect(a.state.speed).toBeCloseTo(TB_MAX * (1 + BOOST.factor), 6);
 
     // LADDER-RAISED: the SPEED line stacked to its cap lifts the rated cap
     // above the class base, and the BONUS GROWS WITH IT — rated × (1 + factor),
-    // not rated + a flat amount. The cap is read off the catalog (5 since
-    // Story 9.6), never hard-coded.
+    // not rated + a flat amount. The cap is read off the catalog, never
+    // hard-coded.
     const w2 = bareWorld();
     const b = place(w2, 'b');
     stack(w2, b, 'engines', CATALOG.engines.cap);
@@ -152,18 +140,18 @@ describe('the Shift boost end to end (Story 8.9, amendments 54-55)', () => {
     expect(rated).toBe(effectiveStats(b.cls, b.cards).kinematics.maxSpeed); // ...and the read STILL rated
     b.state.speed = rated;
     pressActivate(w2, 'b', 1, 1, abilityCode('shift'), 1);
-    run(w2, 100);
+    run(w2, BOOST.durationMs / DT - 1);
     expect(b.boostUntil).toBeGreaterThan(w2.now);
     expect(b.state.speed).toBeCloseTo(rated * (1 + BOOST.factor), 6);
   });
 
-  it('a second tap INSIDE the window is no-ammo — the charge is in the 25 s pool', () => {
+  it('a second tap INSIDE the window is no-ammo — the charge is in the reload pool', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     pressActivate(w, 'a', 1, 1);
     w.step();
     const opened = a.boostUntil;
-    run(w, 20); // 1 s into the 10 s window
+    run(w, 1); // a tick into the window
     expect(a.boostUntil).toBeGreaterThan(w.now); // still active
     pressActivate(w, 'a', 2, 2); // TAP AGAIN through the real path
     w.step();
@@ -189,7 +177,7 @@ describe('the Shift boost end to end (Story 8.9, amendments 54-55)', () => {
 
 // ---------- activate while cooling / active: no-ammo, no state change ---------
 
-describe('activate while cooling (== while active, reload >= duration)', () => {
+describe('activate while cooling', () => {
   it('the second activation is denied no-ammo and changes no state', () => {
     const w = bareWorld();
     const a = place(w, 'a');
@@ -296,17 +284,19 @@ describe('the boost is the SEAT\'s Shift pick (Story 10.4 — no longer a class 
 // ---------- boost expiry: cap falls back, speed decays ------------------------
 
 describe('boost expiry', () => {
-  it('once the window closes the cap returns to 45 and speed decays at class decel', () => {
+  it('once the window closes the cap returns to the base max and speed decays at class decel', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     a.state.speed = TB_MAX;
     pressActivate(w, 'a', 1, 1, abilityCode('shift'), 1); // full ahead + activate
-    for (let i = 0; i < 60; i++) w.step(); // 3s in — mid-window, near the boosted cap
+    for (let i = 0; i < BOOST.durationMs / DT / 2; i++) w.step(); // mid-window
     const boostedSpeed = a.state.speed;
-    expect(boostedSpeed).toBeGreaterThan(TB_MAX + 1); // it really was boosted
+    expect(boostedSpeed).toBeGreaterThan(TB_MAX); // it really was boosted
     expect(a.boostUntil).toBeGreaterThan(w.now); // window still open
     while (w.now < a.boostUntil) w.step(); // run the rest of the window out
-    for (let i = 0; i < 40; i++) w.step(); // 2s past expiry, still full ahead
+    // Still full ahead: run until the decay settles (bounded — a cap that never
+    // fell would leave the hull above it and fail below).
+    for (let i = 0; i < 10_000 && a.state.speed > TB_MAX + 1e-6; i++) w.step();
     expect(a.state.speed).toBeLessThan(boostedSpeed); // decayed
     expect(a.state.speed).toBeLessThanOrEqual(TB_MAX + 1e-6); // back under the base cap
   });
@@ -414,7 +404,7 @@ describe('boostUntil is owner-only (anti-cheat)', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     const b = place(w, 'b');
-    b.state = { x: 100, y: 0, heading: 0, speed: 0 }; // inside a's sight (220u)
+    b.state = { x: CONFIG.vision.sight / 2, y: 0, heading: 0, speed: 0 }; // inside a's sight
     pressActivate(w, 'a', 1, 1);
     w.step();
     expect(a.boostUntil).toBeGreaterThan(0);

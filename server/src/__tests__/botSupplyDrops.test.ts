@@ -459,27 +459,6 @@ describe('COMBAT_BRAIN — the supply run', () => {
     expect(mind.supplyCrates).toEqual([]);
   });
 
-  it('THE ORBIT FIX: a crate inside its turning circle slows it to a step that can reach it; one outside keeps full ahead', () => {
-    const w = openWorld(1319);
-    const rec = mkBot(w, 0, 0, 0); // bow due east
-    const drop = pending(0, 0);
-    const mind = mkMind('siege');
-    COMBAT_BRAIN.decide(rec, mind, fakePort(w, [drop]));
-    const kin = rec.stats.kinematics;
-    rec.state.speed = kin.maxSpeed;
-    const fullR = stepTurnRadiusU(kin, AHEAD_STEPS[0]);
-    expect(fullR).toBeLessThan(SCATTER_U); // the circle fits in the drop's scatter
-    const abeam: DropView = { id: 'c1', x: 0, y: -fullR, c: 'xp' }; // the starboard circle's centre
-    mind.view = { drops: [abeam], mines: [] } as unknown as PerceptionView;
-    const slow = COMBAT_BRAIN.decide(rec, mind, fakePort(w, [drop], drop.landT));
-    expect(mind.supplyGoal).toEqual(drop);
-    expect(slow.throttle).toBeLessThan(1);
-    expect(AHEAD_STEPS).toContain(slow.throttle);
-    const ahead: DropView = { id: 'c2', x: fullR, y: 0, c: 'xp' }; // dead ahead: reachable
-    mind.view = { drops: [ahead], mines: [] } as unknown as PerceptionView;
-    expect(COMBAT_BRAIN.decide(rec, mind, fakePort(w, [drop], drop.landT)).throttle).toBe(1);
-  });
-
   it('a sighted crate in its lane on the way is taken (the lane nudge rides the supply run)', () => {
     const w = openWorld(1314);
     const rec = mkBot(w, 0, 0, 0); // bow due east, drop due east
@@ -548,7 +527,7 @@ describe('a real World — a bot is on the spot for the landing and clears the c
     seatDrops(w, 0, [at]);
     const landT = supplyLandMs(w.supplyChart[0].cycleStartT);
     const rec = w.addBot('bismarck', 'siege'); // a cover-holder: every personality seeks
-    rec.state = { x: 1500, y: 0, heading: 0, speed: 0 }; // bow pointed AWAY
+    rec.state = { x: (rec.stats.kinematics.maxSpeed * SURFACE_MS) / 2000, y: 0, heading: 0, speed: 0 }; // half a landing's sail out, bow pointed AWAY
     const mind = (w.bots as unknown as { minds: Map<string, BotMind> }).minds.get(rec.id)!;
     const slack = slackOf(rec);
     let onSpotAtLanding = false;

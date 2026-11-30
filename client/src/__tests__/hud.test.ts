@@ -4,7 +4,7 @@
 // the victim tells, the SUNK overlay and the spectate banner.
 //
 // The cluster's own pins did NOT disappear with it — they moved:
-//   hpGlobe.test.ts    the bands, the header value, the pulse + its 1.1 Hz cap,
+//   hpGlobe.test.ts    the bands, the header value, the pulse + its shared cap,
 //                      the phase integrator, railSig, repairFraction, the amber
 //                      corollary's HP input and the eased hold
 //   helmGlobe.test.ts  the detents, the arc angles, the speed-ladder fraction,
@@ -32,7 +32,7 @@ import {
 } from '../render/hud.js';
 import { consoleLayout } from '../render/console/layout.js';
 import { monoTextWidth } from '../util/monoMeasure.js';
-import { CHROME_BAR_SEGMENTS, RING_LIT_ALPHA, chromeBarSegments, ringReadout, type ChromeBarView } from '../ui/chromeBar.js';
+import { CHROME_BAR_SEGMENTS, RING_LIT_ALPHA, RING_PULSE_HZ, chromeBarSegments, ringReadout, type ChromeBarView } from '../ui/chromeBar.js';
 import { abilityPressDenied } from '../sim/inputSampler.js';
 import { DeniedPulse, PULSE_DURATION_MS } from '../render/deniedFire.js';
 import { settings } from '../settings/store.js';
@@ -281,12 +281,12 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
 
   it('breathes the ring ONLY in the urgency window — starting at the LIT keyframe', () => {
     const hud = new Hud(new Container());
-    const urgent = bar({ ring: ringReadout('reveal', 9_400) });
+    const urgent = bar({ ring: ringReadout('reveal', V.urgentMs - 600) });
     drive(hud, bar(), 0); // steady violet segment first
     expect(hud.chromeBarAlpha(RING)).toBe(1);
     drive(hud, urgent, 0); // onset: phase 0 = lit, never a mid-breath snap
     expect(hud.chromeBarAlpha(RING)).toBeCloseTo(RING_LIT_ALPHA, 9);
-    drive(hud, urgent, 0.5); // half a 1 Hz cycle later: the trough
+    drive(hud, urgent, 0.5 / RING_PULSE_HZ); // half a cycle later: the trough
     expect(hud.chromeBarAlpha(RING)).toBeCloseTo(CLIENT_CONFIG.chromeBar.pulseFloorAlpha, 6);
     drive(hud, bar(), 1); // window shut: steady again, and the phase DISARMS
     expect(hud.chromeBarAlpha(RING)).toBe(1);
@@ -296,12 +296,12 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
 
   it('HOLDS the amber segment lit while a Tier-1 threat channel owns the eye', () => {
     const hud = new Hud(new Container());
-    const urgent = bar({ ring: ringReadout('reveal', 9_400) });
+    const urgent = bar({ ring: ringReadout('reveal', V.urgentMs - 600) });
     drive(hud, urgent, 0);
-    drive(hud, urgent, 0.5); // at the trough
+    drive(hud, urgent, 0.5 / RING_PULSE_HZ); // at the trough
     const breathing = hud.chromeBarAlpha(RING);
     expect(breathing).toBeLessThan(RING_LIT_ALPHA);
-    let t = 0.5;
+    let t = 0.5 / RING_PULSE_HZ;
     const held = { ...urgent, tier1: true };
     drive(hud, held, (t += 0.016));
     expect(hud.chromeBarAlpha(RING)).toBeGreaterThan(breathing);
@@ -313,7 +313,7 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
   it('at motion=off the amber segment is STATIC AND LIT — the information survives', () => {
     settings.set({ motion: 'off' });
     const hud = new Hud(new Container());
-    const urgent = bar({ ring: ringReadout('reveal', 4_000) });
+    const urgent = bar({ ring: ringReadout('reveal', V.urgentMs / 2) });
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       drive(hud, urgent, t);
       expect(hud.chromeBarAlpha(RING)).toBe(RING_LIT_ALPHA);
@@ -324,7 +324,7 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
   it('carries the breath ACROSS the alive→spectate seam — no reset, no dt spike', () => {
     // Dying mid-urgency-window swaps which update path draws the bar. The pulse
     // integrator is the SAME one either side, so the breath must simply continue.
-    const urgent = bar({ ring: ringReadout('reveal', 9_400) });
+    const urgent = bar({ ring: ringReadout('reveal', V.urgentMs - 600) });
     const seam = new Hud(new Container());
     const control = new Hud(new Container()); // the same breath, never interrupted
     let t = 0;
@@ -348,7 +348,7 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
       expect(prev - a).toBeLessThan(0.05); // one frame's worth, not a jump
       prev = a;
     }
-    seam.updateSpectate(urgent, MATCH, FLOOR.w, FLOOR.h, 'SUNK — SPECTATING', 0.5);
+    seam.updateSpectate(urgent, MATCH, FLOOR.w, FLOOR.h, 'SUNK — SPECTATING', 0.5 / RING_PULSE_HZ);
     expect(seam.chromeBarAlpha(RING)).toBeCloseTo(CLIENT_CONFIG.chromeBar.pulseFloorAlpha, 6);
   });
 
@@ -357,7 +357,7 @@ describe('Hud — the BR chrome bar survives the hull (Story 3.3)', () => {
   // hull at all) must reach the same verdict.
   it('an amber hull never outranks the ring, alive or spectating', () => {
     const hud = new Hud(new Container());
-    const urgent = bar({ ring: ringReadout('reveal', 9_400) });
+    const urgent = bar({ ring: ringReadout('reveal', V.urgentMs - 600) });
     const wounded = ownStatus({ hp: stats.maxHp * 0.4 });
     const seen = new Set<string>();
     let t = 0;

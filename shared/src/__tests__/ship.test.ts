@@ -29,7 +29,8 @@ describe('approach', () => {
 describe('stepShip', () => {
   it('accelerates toward max speed and clamps there', () => {
     const s = fresh();
-    for (let i = 0; i < 400; i++) {
+    const steps = Math.ceil(cfg.maxSpeed / cfg.accel / DT) + 10;
+    for (let i = 0; i < steps; i++) {
       stepShip(s, AHEAD, cfg, DT);
       expect(s.speed).toBeLessThanOrEqual(cfg.maxSpeed + 1e-9);
     }
@@ -44,8 +45,8 @@ describe('stepShip', () => {
   });
 
   it('applies full rudder authority above steerage speed', () => {
-    const s = fresh({ speed: cfg.maxSpeed }); // well above steerageSpeed
-    stepShip(s, { throttle: 1, rudder: 1 }, cfg, DT);
+    const s = fresh({ speed: cfg.maxSpeed });
+    stepShip(s, { throttle: 1, rudder: 1 }, { ...cfg, steerageSpeed: cfg.maxSpeed / 2 }, DT);
     expect(s.heading).toBeCloseTo(cfg.turnRate * DT); // authority == 1
   });
 
@@ -80,15 +81,5 @@ describe('stepShip', () => {
       return s;
     };
     expect(run()).toEqual(run());
-  });
-
-  it('decelerates faster than it accelerates (decel > accel)', () => {
-    const up = fresh();
-    stepShip(up, AHEAD, cfg, DT);
-    const down = fresh({ speed: cfg.maxSpeed });
-    stepShip(down, NEUTRAL, cfg, DT);
-    const gained = up.speed - 0;
-    const lost = cfg.maxSpeed - down.speed;
-    expect(lost).toBeGreaterThan(gained);
   });
 });

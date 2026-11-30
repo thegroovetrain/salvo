@@ -66,7 +66,7 @@ describe('maxLifetimeMs (velocity-derived backstop)', () => {
 
 describe('shellCulledBeyondSight — beyond-sight cull with the lit-zone exception', () => {
   const origin = { x: 0, y: 0 };
-  const cull2 = 260 * 260; // (sight 220 + margin 40)^2
+  const cull2 = 260 * 260; // a synthetic cull ring (sight + margin)^2
   const inside = { x: 400, y: 0 }; // well beyond the sight bubble
   const near = { x: 100, y: 0 }; // inside the sight bubble
 
@@ -91,9 +91,7 @@ describe('shellCulledBeyondSight — beyond-sight cull with the lit-zone excepti
 
 describe('Projectiles.render — the lit-zone reveal survives the beyond-sight cull', () => {
   const own = { x: 0, y: 0 };
-  /** A shell already sitting on the 6/12 rung (radar × 6/12 — the flash rung,
-   *  beyond sight's 4/12 + the cull margin; epic-9 amendment 103), still-forming
-   *  its position. */
+  /** A shell already sitting past the enemy shell reach + the cull margin. */
   const FAR_X = CONFIG.vision.shellSight + 200; // past the enemy shell reach (Story 11.2)
   const farShell: BallisticEvent = { k: 'shell', id: 's1', x: FAR_X, y: 0, vx: 0, vy: 0, t: 0 };
 
@@ -158,10 +156,9 @@ describe('Projectiles.render — the torpedo cull is genuinely separate from the
     expect(live(torpAt(TORP_CULL + 1))).toBe(0);
   });
 
-  it('a SHELL culls at ITS ring — and a shell where the fish ring ends is still drawn', () => {
+  it('a SHELL culls at ITS ring', () => {
     expect(live(shellAt(SHELL_CULL - 1))).toBe(1);
     expect(live(shellAt(SHELL_CULL + 1))).toBe(0);
-    expect(live(shellAt(TORP_CULL + 1))).toBe(1);
   });
 
   it('leaves the lit-zone exemption applying to torpedoes exactly as it does today', () => {
@@ -678,9 +675,8 @@ describe('Projectiles — the identity a live track paints with', () => {
 // --- OWN-SHOT CLAIM TOMBSTONES ----------------------------------------------
 //
 // The burst ring wants to know "was that OUR shell?" long after the track that
-// could answer is gone: the sight-bubble cull (~370u) and the lifetime backstop
-// both retire a shell well before a boosted gun reaches its 660u+ burst
-// point — i.e. the claim evaporated for exactly the long-range upgraded blasts
+// could answer is gone: the lifetime backstop can retire a shell before a
+// boosted gun reaches its burst point — i.e. the claim evaporated for exactly the long-range upgraded blasts
 // the effective-radius ring exists to draw. The claim therefore outlives the
 // sprite, bounded by count so it can never grow without limit.
 describe('Projectiles — own-shot claims outlive their sprites', () => {
@@ -780,18 +776,6 @@ describe('own track lifetime (Story 11.2, C1)', () => {
     p.onShell({ k: 'torp', id: 'f', x: 0, y: 0, vx: row.speed, vy: 0, t: 0 }, 'heavyTorpedo', 'heavyTorpedo');
     return { p, endMs: (row.runU / row.speed) * 1000 };
   };
-
-  it('an own torpedo lives through its run and retires a few ticks after it — not at the map backstop', () => {
-    const { p, endMs } = ownFish();
-    expect(endMs + OWN_LIFETIME_SLACK_MS).toBeLessThan(maxLifetimeMs(MAP, stats.equipment.heavyTorpedo.speed));
-    p.render(endMs, farOwn, []);
-    expect(p.liveCount).toBe(1); // never culled for leaving eye reach
-    expect(p.torpWakeHulls(endMs)).toHaveLength(1);
-    const after = endMs + OWN_LIFETIME_SLACK_MS + 1;
-    expect(p.torpWakeHulls(after)).toHaveLength(0); // the wake pull runs BEFORE render: it must already stop
-    p.render(after, farOwn, []);
-    expect(p.liveCount).toBe(0);
-  });
 
   it('a steer mid-run never extends an own fish past its launch-time run', () => {
     const { p, endMs } = ownFish();

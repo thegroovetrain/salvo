@@ -1,12 +1,11 @@
 // THE ASSIST SPLIT (CONFIG.xp.assistWindowMs / killerShare) — Eric's assist
-// economy, 2026-08-22/23: "The killer gets 1/10 of a level, and the remaining
-// 9/10 are split proportionally between everyone who dealt damage to that ship
-// that contributed to the kill", read through his rolling-counter model:
-//
-//   "as long as i continue putting damage on the ship within 60s, it tracks all
-//   the damage i have done. If that 60s window expires, then it stops tracking
-//   my damage. When the ship is sunk, the xp reward is split proportionally to
-//   everyone who still had an active counter at that time."
+// economy, 2026-08-22/23: the killer gets a guaranteed share (killerShare) of
+// the level, and the remainder is split proportionally between everyone who
+// dealt damage to that ship that contributed to the kill, read through his
+// rolling-counter model: as long as an attacker keeps putting damage on the
+// ship within the window (assistWindowMs), all of it is tracked; if the window
+// expires, tracking stops; when the ship is sunk, the reward is split
+// proportionally to everyone who still had an active counter at that time.
 //
 // ONE DIAL DOES ALL THREE JOBS — the per-attacker restart gap, the eligibility
 // window at the sink, and the on-switch. The tests below exercise the same
@@ -135,7 +134,7 @@ describe('assist split: the on-switch', () => {
 });
 
 describe('assist split: the payout', () => {
-  it('still pays a SOLO killer the full value — 1/10 guaranteed plus all of the rest', () => {
+  it('still pays a SOLO killer the full value — the guaranteed share plus all of the rest', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0);
     const b = place(w, 'b', 300);
@@ -193,7 +192,7 @@ describe('assist split: the payout', () => {
     const a = place(w, 'a', 0);
     const b = place(w, 'b', 300);
     const c = place(w, 'c', 600);
-    b.hp = 7; // an awkward ratio: 3/7 and 4/7 of the 0.9 remainder, non-terminating in ms
+    b.hp = 7; // an awkward ratio: 3/7 and 4/7 of the remainder, non-terminating in ms
     hit(w, 'c', b, 3, 'c-part');
     hit(w, 'a', b, 4, 'kill'); // a: 4 damage AND the kill
     const expectedTotalMs = CONFIG.xp.killLevels * XP.levelMs;
@@ -368,10 +367,10 @@ describe('assist split: the edges', () => {
     b.hp = 100;
     hit(w, 'c', b, 60, 'soften');
     w.sinkShip('b'); // by === undefined: the storm has no killer
-    // The guaranteed tenth is payment for the RISK OF CLOSING, and nobody took
+    // The guaranteed share is payment for the RISK OF CLOSING, and nobody took
     // it, so it is burned. NEW VALUE against the shipped game, flagged rather
     // than absorbed: an unattributed sink used to credit nobody at all.
-    // Dial-relative rather than a hardcoded 0.9, so a retune of killerShare
+    // Dial-relative rather than a hardcoded remainder, so a retune of killerShare
     // moves this expectation with it.
     expect(levels(c)).toBeCloseTo((1 - CONFIG.xp.killerShare) * CONFIG.xp.killLevels, 6);
   });
@@ -436,8 +435,10 @@ describe('assist split: the edges', () => {
     const a = place(w, 'a', 0);
     const b = place(w, 'b', 300);
     const c = place(w, 'c', 600);
-    place(w, 'v', 900);
-    w.sinkShip('v', 'b'); // b takes the throne with one captain kill
+    for (let i = 0; i < CONFIG.bounty.minCaptainKills; i++) {
+      place(w, `v${i}`, 900);
+      w.sinkShip(`v${i}`, 'b'); // b takes the throne at minCaptainKills
+    }
     const cBefore = levels(c);
     b.hp = 200;
     hit(w, 'c', b, 100, 'assist');
@@ -469,6 +470,6 @@ describe('assist split: the edges', () => {
     const a = place(w, 'a', 0);
     const b = place(w, 'b', 300);
     w.sinkShip('b', 'a');
-    expect(levels(a)).toBeCloseTo(XP.killLevels, 6); // not the bare 0.1
+    expect(levels(a)).toBeCloseTo(XP.killLevels, 6); // not the bare killer share
   });
 });

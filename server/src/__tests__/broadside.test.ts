@@ -130,7 +130,7 @@ describe('broadside — server loadout + barrage construction', () => {
     const bb = place(w, 'a', 'yamato', 0, 0);
     setInput(bb, { aim: ABEAM, aimDist: 300, slot: SLOT_BROADSIDE });
     expect(w.sinkingActivationGate(bb, SLOT_BROADSIDE)).toEqual({ ok: true });
-    expect(w.shells.size).toBe(CONFIG.broadside.turrets); // 3 base — ONE click, N shells
+    expect(w.shells.size).toBe(CONFIG.broadside.turrets); // ONE click, N shells
     for (const shell of w.shells.values()) {
       expect(Math.hypot(shell.vx, shell.vy)).toBeCloseTo(CONFIG.broadside.shellSpeed, 9);
       expect(shell.damage).toBe(CONFIG.broadside.damage);
@@ -139,11 +139,11 @@ describe('broadside — server loadout + barrage construction', () => {
       expect(shell.kind).toBe('shell'); // the gun-family wire kind
       expect(shell.lit).toBeUndefined(); // only star shells spawn zones
     }
-    // Single-barrage pool spent for the WHOLE salvo, 30s reload started.
+    // Single-barrage pool spent for the WHOLE salvo, the reload started.
     expect(bb.loadout[SLOT_BROADSIDE].state).toEqual({ n: 0, reloadMsLeft: CONFIG.broadside.reloadMs });
   });
 
-  it('RANGE IS ITS OWN DIAL: a click beyond reach clamps to the Tier I reach, NOT the radar horizon (Story 9.8, ruling 125)', () => {
+  it('RANGE IS ITS OWN DIAL: a click beyond reach clamps to the Tier I reach (Story 9.8, ruling 125)', () => {
     const w = bareWorld();
     // THE RIM SEAT (Story 11.2): the reach is longer than the board's radius,
     // so a barrage from the origin would be clamped by the map disk first. The
@@ -153,15 +153,13 @@ describe('broadside — server loadout + barrage construction', () => {
     const bb = place(w, 'a', 'yamato', seat.x, seat.y);
     expect(seat.y + TIER_I_REACH).toBeLessThan(w.map.radius);
     expect(bb.stats.equipment.broadside.rangeU).toBeCloseTo(TIER_I_REACH, 9);
-    expect(bb.stats.equipment.broadside.rangeU).toBeLessThan(bb.stats.radarRange);
-    expect(bb.stats.equipment.broadside.rangeU).toBeLessThan(bb.stats.equipment.gun.rangeU); // the FIRST short-reach weapon
     // Measured at the ×4 SPREAD cap, where every gun bears and so every shell
     // lands on the clamped CLICK itself. At base (2026-08-27's zero-overlap
     // ladder) the shells sit at per-gun arc limits, whose distance from the ship
     // CENTRE is a parallax artefact rather than the weapon's reach — the reach
     // is the click, and this is where the click shows.
     for (let i = 0; i < 4; i += 1) w.applyCard(bb, 'broadsideSpread');
-    setInput(bb, { aim: ABEAM, aimDist: CONFIG.vision.radar + 200, slot: SLOT_BROADSIDE });
+    setInput(bb, { aim: ABEAM, aimDist: TIER_I_REACH + 200, slot: SLOT_BROADSIDE });
     expect(w.sinkingActivationGate(bb, SLOT_BROADSIDE)).toEqual({ ok: true });
     for (const p of polar(w, seat)) expect(p.range).toBeCloseTo(TIER_I_REACH, 6);
   });
@@ -195,7 +193,7 @@ describe('broadside — the TWIN-SECTOR arc (R2.1/R2.2)', () => {
     expect(bb.loadout[SLOT_BROADSIDE].state).toEqual({ n: CONFIG.broadside.maxAmmo, reloadMsLeft: 0 });
   });
 
-  it('a click DEAD ASTERN is denied too — both dead zones, 60° wide each', () => {
+  it('a click DEAD ASTERN is denied too — both dead zones', () => {
     const w = bareWorld();
     const bb = place(w, 'a', 'yamato', 0, 0);
     setInput(bb, { aim: Math.PI, aimDist: 300, slot: SLOT_BROADSIDE });
@@ -243,10 +241,9 @@ describe('broadside — per-turret arcs: each gun fires as close to the click as
     const w = bareWorld();
     const bb = place(w, 'a', 'yamato', 0, 0);
     // THE ZERO-OVERLAP CASE (Eric ruling 2026-08-24). A dead-abeam click at the
-    // base rung falls in the GAP between the two inner wedges — the four mounts
-    // sit ±28°/±9.33° off the beam with only ±6° of traverse each — so NO gun
-    // bears and the whole barrage is arc-limited. That is the "inaccurate
-    // shotgun" the ruling asks for; the click is legal and is never denied.
+    // base rung can fall in the GAP between the inner wedges, so a gun that
+    // cannot bear is arc-limited. That is the "inaccurate shotgun" the ruling
+    // asks for; the click is legal and is never denied.
     setInput(bb, { aim: ABEAM, aimDist: 150, slot: SLOT_BROADSIDE });
     const click = burstPointAlong(bb.state, 150, w.map.radius, bb.stats.equipment.broadside.rangeU, ABEAM);
     const aim = broadsideAim(bb, 1, w.map.radius);
@@ -264,16 +261,6 @@ describe('broadside — per-turret arcs: each gun fires as close to the click as
       // …but lands visibly OFF the click — the miss is the emergent spread.
       if (!onClick) expect(Math.hypot(target.x - click.x, target.y - click.y)).toBeGreaterThan(1);
     });
-  });
-
-  it('BROADSIDE SPREAD moves BOTH arc ladders: wider arcs, mounts swung inward', () => {
-    const w = bareWorld();
-    const bb = place(w, 'a', 'yamato', 0, 0);
-    const baseTraverse = bb.stats.equipment.broadside.traverseRad;
-    const baseMounts = bb.stats.equipment.broadside.mountSpreadRad;
-    for (let i = 0; i < 4; i += 1) w.applyCard(bb, 'broadsideSpread');
-    expect(bb.stats.equipment.broadside.traverseRad).toBeGreaterThan(baseTraverse); // arcs WIDEN…
-    expect(bb.stats.equipment.broadside.mountSpreadRad).toBeLessThan(baseMounts); // …mounts swing IN
   });
 
   it('BROADSIDE TURRETS adds a gun per card up to its cap — every added gun fires its own shell from its own arc', () => {

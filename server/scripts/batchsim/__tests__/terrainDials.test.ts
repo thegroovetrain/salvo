@@ -31,7 +31,7 @@ describe('--set terrain.* (TERRAIN_PARAMS on the --set surface)', () => {
 
   it('refuses a cover band the generator could never validate, leaving the panel untouched', () => {
     const before = { ...TERRAIN_PARAMS };
-    expect(() => applyOverrides({ 'terrain.coverTarget': 0.2 })).toThrow(/coverMin <= coverTarget <= coverMax/);
+    expect(() => applyOverrides({ 'terrain.coverTarget': (TERRAIN_PARAMS.coverMax + 1) / 2 })).toThrow(/coverMin <= coverTarget <= coverMax/);
     expect(TERRAIN_PARAMS).toEqual(before);
   });
 

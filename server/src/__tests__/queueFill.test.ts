@@ -173,15 +173,14 @@ describe('StandardQueueRoom — the switch drives arm and form', () => {
     expect(alice.send).toHaveBeenCalledWith(MSG.seat, { sessionId: 'alice' });
   });
 
-  it('OFF: a lone captain never arms; two form after CONFIG’s hold with NO botFill', async () => {
+  it('OFF: CONFIG’s arm minimum forms after CONFIG’s hold with NO botFill', async () => {
     const { join, runTo } = queueRoom(undefined);
     const alice = join('alice');
-    expect(lastStatus(alice)).toMatchObject({ n: 1, min: CONFIG.match.minHumans, startsInMs: null });
-    await runTo(CONFIG.match.queueTimerMs * 3);
-    expect(created).toHaveLength(0);
-
+    expect(lastStatus(alice)).toMatchObject({ n: 1, min: CONFIG.match.minHumans });
     for (let i = 1; i < CONFIG.match.minHumans; i += 1) join(`c${i}`);
-    await runTo(CONFIG.match.queueTimerMs * 3 + CONFIG.match.queueTimerMs);
+    await runTo(0);
+    expect(created).toHaveLength(0);
+    await runTo(CONFIG.match.queueTimerMs);
     expect(created).toEqual([{ expectedCaptains: CONFIG.match.minHumans }]);
   });
 });

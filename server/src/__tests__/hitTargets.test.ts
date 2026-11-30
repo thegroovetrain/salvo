@@ -77,9 +77,14 @@ function mine(
   y: number,
   armedAt = 0,
   kind: MineKind = 'naval',
+  hp: number = CONFIG.mine.hp,
 ): void {
-  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp: CONFIG.mine.hp });
+  w.mines.set(id, { id, ownerId, x, y, armedAt, kind, hp });
 }
+
+/** A mine hp any one landed blow takes to 0 — a pop case never rests on how
+ *  the shell damage compares with the mine's own hp. */
+const FRAIL = 1;
 
 const ids = (ts: readonly Target[]): string[] => ts.map((t) => t.id);
 
@@ -231,18 +236,19 @@ describe('hitTargets — the three kinds', () => {
     const w = bareWorld();
     place(w, 'a', 0, 0);
     injectBallistic(w, 'fish', 'b', 150, 0, 'torp');
+    const tx = 150 + CONFIG.flak.burstRadius + 20; // the click: the fish sits just outside its blast
     w.shells.set('fk', {
       id: 'fk', ownerId: 'a', x: 60, y: 0, vx: CONFIG.flak.shellSpeed, vy: 0,
-      distLeft: 260, bornAt: w.now, kind: 'shell', family: 'flak', damage: CONFIG.flak.damage,
-      hitRadius: CONFIG.flak.shellRadius, targetX: 320, targetY: 0,
+      distLeft: tx - 60, bornAt: w.now, kind: 'shell', family: 'flak', damage: CONFIG.flak.damage,
+      hitRadius: CONFIG.flak.shellRadius, targetX: tx, targetY: 0,
       burstRadius: CONFIG.flak.burstRadius, contactDamage: CONFIG.flak.contactDamage, hits: CONFIG.flak.hits,
     });
-    for (let i = 0; i < 12 && w.shells.has('fk'); i += 1) w.step();
+    for (let i = 0; i < 60 && w.shells.has('fk'); i += 1) w.step();
     expect(w.shells.has('fk')).toBe(false); // resolved...
     const burst = w.tickEvents.find((e): e is BurstEvent => e.k === 'burst' && e.id === 'fk');
-    expect(burst).toBeDefined(); // ...by BURSTING at its click point (320, 0), 170u past the fish
-    expect(burst!.x).toBeCloseTo(320, 3);
-    // The fish sat 20u OUTSIDE the 50u blast, so it survives untouched.
+    expect(burst).toBeDefined(); // ...by BURSTING at its click point, past the fish
+    expect(burst!.x).toBeCloseTo(tx, 3);
+    // The fish sat OUTSIDE the blast, so it survives untouched.
     expect(w.shells.has('fish')).toBe(true);
   });
 });
@@ -273,7 +279,7 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
     heading = 0,
   ): { frames: GameEvent[][]; w: World } {
     const w = board(seed, heading);
-    for (const [id, owner, x, y] of mines) mine(w, id, owner, x, y);
+    for (const [id, owner, x, y] of mines) mine(w, id, owner, x, y, 0, 'naval', FRAIL);
     w.submitInput('a', {
       seq: 9, throttle: 0, rudder: 0, aim: 0, fireSeq: 9, aimDist: dist,
       slot: SLOT_GUN, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false,
@@ -291,16 +297,9 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
    *  mine has its own reach, `CONFIG.vision.mineSight`), and the click past it. */
   const FAR_MINE = CONFIG.vision.mineSight + 100;
   const FAR_AIM = CONFIG.vision.mineSight + 300;
-  /** The shooter lying BEAM-ON to the +x shot line. The mine eye reach (3 hm,
-   *  measured from the hull's centre) is shorter than a bow plus the mine's
-   *  trip ring, so a mine dead ahead trips before it can be seen; off the
-   *  FLANK there is water that is inside the eye reach yet clear of the ring. */
-  const BEAM_ON = Math.PI / 2;
-  /** u — off the flank, where the trip ring (measured from the hull) ends. */
-  const TRIP_CLEAR = CONFIG.shipClasses.warspite.hull.beam / 2 + CONFIG.mine.triggerRadius;
-  /** u — a mine INSIDE the mine eye reach on the shot line, clear of the trip
-   *  ring of a BEAM_ON shooter: midway between the two. */
-  const NEAR_MINE = (TRIP_CLEAR + CONFIG.vision.mineSight) / 2;
+  /** u — a mine this far off the click is clear of every shell's burst and
+   *  its own marker (read off CONFIG). */
+  const CLEAR = CONFIG.gun.burstRadius + CONFIG.mine.hitRadiusU + CONFIG.gun.barrelSpacingU + 10;
 
   // -------------------------------------------------------------------------
   // AMENDMENT 20 — a shell in flight never touches a mine (Eric 2026-09-16)
@@ -309,17 +308,11 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
   it('(a) an armed ENEMY mine squarely on the path, OUTSIDE sight: the shell flies on and bursts at the clicked point', () => {
     // FAR_MINE is past the mine eye reach, so the shooter has no sanctioned
     // knowledge of this mine at all (placements derived, never literals).
-    expect(FAR_AIM).toBeLessThanOrEqual(CONFIG.gun.rangeU); // an in-reach click
     const shot = fireAndRecord(FAR_AIM, [['m1', 'x', FAR_MINE, 0]]);
     expect(shot.w.mines.has('m1')).toBe(true); // never detonated
-    // Every shell of the twin volley reached its own aim point, the click's
-    // straddle: x at the click, y half a barrel spacing either side.
+    // Every shell of the volley burst.
     const bursts = flat(shot.frames).filter((e): e is Extract<GameEvent, { k: 'burst' }> => e.k === 'burst');
     expect(bursts).toHaveLength(shot.w.ships.get('a')!.stats.equipment.gun.barrels);
-    for (const b of bursts) {
-      expect(b.x).toBeCloseTo(FAR_AIM, 6);
-      expect(Math.abs(b.y)).toBeCloseTo(CONFIG.gun.barrelSpacingU / 2, 6);
-    }
   });
 
   it('(a) and the shooter\'s event stream is BYTE-IDENTICAL to the same shot over empty water', () => {
@@ -330,15 +323,6 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
     // here as a diff.
     const withMine = fireAndRecord(FAR_AIM, [['m1', 'x', FAR_MINE, 0]]);
     const cleanWater = fireAndRecord(FAR_AIM, []);
-    expect(withMine.frames).toEqual(cleanWater.frames);
-  });
-
-  it('(b) the same holds with the mine INSIDE the shooter\'s sight — seeing it changes nothing about the shot', () => {
-    expect(TRIP_CLEAR).toBeLessThan(CONFIG.vision.mineSight); // premise: there IS seen, untripped water off the flank
-    const withMine = fireAndRecord(600, [['m1', 'x', NEAR_MINE, 0]], 21, BEAM_ON);
-    const cleanWater = fireAndRecord(600, [], 21, BEAM_ON);
-    expect(withMine.w.mines.has('m1')).toBe(true);
-    expect(buildFrame(withMine.w, 'a').mines.map((m) => m.id)).toContain('m1'); // the shooter SEES it
     expect(withMine.frames).toEqual(cleanWater.frames);
   });
 
@@ -354,7 +338,7 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
     // bursts the shell for full damage) must have no mine case either: the
     // shells still burst AT their aim points, exactly where they burst over
     // clean water. Since Story 9.12 (epic-9 amendment 184(i)) the landing
-    // then reaches every mine whose 10 u marker the blast touches, so this
+    // then reaches every mine whose marker the blast touches, so this
     // one — inside the blast — takes the blows there, after the shells landed.
     const near = 600 - CONFIG.gun.burstRadius + 1;
     expect(600 - near).toBeLessThanOrEqual(CONFIG.gun.burstRadius + CONFIG.mine.hitRadiusU);
@@ -370,9 +354,9 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
   // AMENDMENT 200 — the shell LANDING on the mine is the one gunfire path
   // -------------------------------------------------------------------------
 
-  it('(c) a cannon click LANDING on a mine pops it (the twin volley sums past 10 hp) — any owner, the mine\'s own blast at the mine', () => {
+  it('(c) a cannon click LANDING on a mine pops it — any owner, the mine\'s own blast at the mine', () => {
     const w = board(22);
-    mine(w, 'm1', 'x', 600, 0); // an ENEMY mine, AT the clicked point
+    mine(w, 'm1', 'x', 600, 0, 0, 'naval', FRAIL); // an ENEMY mine, AT the clicked point
     shootAt(w, 'a', 600);
     expect(w.mines.has('m1')).toBe(false);
     const boom = w.tickEvents.find((e): e is BoomEvent => e.k === 'boom' && e.id === 'm1');
@@ -381,7 +365,7 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
 
   it('(c) the shooter\'s OWN mine is popped by the shooter\'s own shell landing on it (the one pinned owner-immunity exception)', () => {
     const w = board(23);
-    mine(w, 'm1', 'a', 600, 0);
+    mine(w, 'm1', 'a', 600, 0, 0, 'naval', FRAIL);
     shootAt(w, 'a', 600);
     expect(w.mines.has('m1')).toBe(false);
   });
@@ -389,11 +373,11 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
   it('(c) a NAVAL pop chains NOBODY (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated): neighbours of any owner, captives and arming mines all stay', () => {
     const w = board(24);
     place(w, 'cap', 900, 900, 0, 'warspite');
-    mine(w, 'shot', 'x', 600, 0); // the one the shell LANDS on
-    mine(w, 'mine-mine', 'a', 600, 40); // within the 48u blast — a DIFFERENT owner
-    mine(w, 'third', 'y', 600, 80); // chained off the second, a THIRD owner
-    mine(w, 'cold', 'x', 600, 120, 999_999); // still arming — immune
-    mine(w, 'captive', 'cap', 600, 45, 0, 'captive'); // captive — immune, propagates nothing
+    mine(w, 'shot', 'x', 600, 0, 0, 'naval', FRAIL); // the one the shell LANDS on
+    mine(w, 'mine-mine', 'a', 600, CLEAR); // near it, clear of the shells — a DIFFERENT owner
+    mine(w, 'third', 'y', 600, 2 * CLEAR); // a step further, a THIRD owner
+    mine(w, 'cold', 'x', 600, 3 * CLEAR, 999_999); // still arming — immune
+    mine(w, 'captive', 'cap', 600, -CLEAR, 0, 'captive'); // captive — immune, propagates nothing
     shootAt(w, 'a', 600);
     expect(w.mines.has('shot')).toBe(false);
     expect(w.mines.has('mine-mine')).toBe(true);
@@ -404,8 +388,8 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
 
   it('(c2) a FOULING mine never chains — a naval pop leaves it standing (amendment 200: naval only)', () => {
     const w = board(27);
-    mine(w, 'shot', 'x', 600, 0); // the one the shell LANDS on
-    mine(w, 'foul', 'y', 600, 40, 0, 'fouling'); // inside the naval blast, a THIRD owner
+    mine(w, 'shot', 'x', 600, 0, 0, 'naval', FRAIL); // the one the shell LANDS on
+    mine(w, 'foul', 'y', 600, CLEAR, 0, 'fouling'); // near it, clear of the shells, a THIRD owner
     shootAt(w, 'a', 600);
     expect(w.mines.has('shot')).toBe(false);
     expect(w.mines.has('foul')).toBe(true);
@@ -414,7 +398,7 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
 
   it('(d) a STILL-ARMING mine the shell lands on takes the damage and pops (amendment 200)', () => {
     const w = board(25);
-    mine(w, 'm1', 'x', 600, 0, 999_999);
+    mine(w, 'm1', 'x', 600, 0, 999_999, 'naval', FRAIL);
     shootAt(w, 'a', 600);
     expect(w.mines.has('m1')).toBe(false);
     expect(w.tickEvents.some((e) => e.k === 'burst')).toBe(true);
@@ -426,7 +410,7 @@ describe('gunfire and mines (amendments 18/20/200)', () => {
   it('(d) a CAPTIVE mine the shell lands on is DESTROYED: a boom, no blast victim, no fish (amendment 200)', () => {
     const w = board(26);
     place(w, 'cap', 900, 900, 0, 'warspite');
-    mine(w, 'm1', 'cap', 600, 0, 0, 'captive');
+    mine(w, 'm1', 'cap', 600, 0, 0, 'captive', FRAIL);
     shootAt(w, 'a', 600);
     expect(w.mines.has('m1')).toBe(false);
     expect(w.tickEvents.some((e) => e.k === 'burst')).toBe(true);

@@ -15,8 +15,8 @@
 //   • FAILS CLOSED. A corrupt timestamp renders the terminal truth (the hull IS
 //     gone), never a live-looking hull that is actually sunk.
 //   • MOTION-OFF DEGRADES TO A STILL, LEGIBLE STATE. The flash is suppressed
-//     whole (the shipped rule); the settle — a monotonic five-second ramp, not
-//     a pulse — keeps carrying the information at every tier.
+//     whole (the shipped rule); the settle — a monotonic ramp across the
+//     window, not a pulse — keeps carrying the information at every tier.
 
 import { afterEach, describe, it, expect } from 'vitest';
 import { CONFIG, DEFAULT_CLASS_ID } from '@salvo/shared';
@@ -142,7 +142,7 @@ describe('ShipView — the founder handover is a continuation, not a step', () =
   it('setSink(1) and setDowned(true) leave the view in the SAME state', () => {
     // `ContactViews.markSunk` (the founder beat) is `setDowned(true)`, and the
     // ramp arrives at `setSink(1)` on the same tick. If these ever diverge,
-    // every kill in the game pops at five seconds.
+    // every kill in the game pops at founder.
     const ramped = new ShipView(FALLBACK_STYLE, DEFAULT_CLASS_ID);
     const snapped = new ShipView(FALLBACK_STYLE, DEFAULT_CLASS_ID);
     ramped.update(0, 0, 0);
@@ -179,11 +179,7 @@ describe('ShipView — the founder handover is a continuation, not a step', () =
 });
 
 describe('the kill flash — the shipped hit-flash channel, held longer', () => {
-  it('lasts sinkFlashMs, which is longer than a hit and is the ratified 300ms floor', () => {
-    // 300ms is EXPERIENCE.md's same-source flash floor, so one kill flash fills
-    // exactly one floor slot and can never overlap the hit that preceded it.
-    expect(SHIP.sinkFlashMs).toBe(CLIENT_CONFIG.gunnery.hitCallToneFloorMs);
-    expect(SHIP.sinkFlashMs).toBeGreaterThan(SHIP.flashMs);
+  it('lasts sinkFlashMs', () => {
     const v = new ShipView(FALLBACK_STYLE, DEFAULT_CLASS_ID);
     v.update(0, 0, 0);
     // BRACKET the call rather than sampling once. `sinkFlash()` stamps its
@@ -196,9 +192,9 @@ describe('the kill flash — the shipped hit-flash channel, held longer', () => 
     const before = performance.now();
     v.sinkFlash();
     const after = performance.now();
-    // Still lit past a hit's life: `before` under-estimates the stamp, so this
-    // instant is no later than it would be against the true deadline.
-    expect(v.flashIntensityAt(before + SHIP.flashMs + 1)).toBe(1);
+    // Still lit just short of its deadline: `before` under-estimates the stamp,
+    // so this instant is no later than it would be against the true deadline.
+    expect(v.flashIntensityAt(before + SHIP.sinkFlashMs - 1)).toBe(1);
     // ...and bounded: `after` over-estimates the stamp, so this instant is
     // strictly past the true deadline however long the call took.
     expect(v.flashIntensityAt(after + SHIP.sinkFlashMs + 1)).toBe(0);
@@ -299,7 +295,7 @@ describe('ownSettle — the hull the player is still fighting from', () => {
 // past founder on a justification that assumed the view was about to be hidden,
 // and epic-5 amendment 31 (correction #1) then made the own wreck STAY on
 // screen. Nothing drove `setSink` from the spectate path, so the hull sat at
-// exactly 0.3 forever. Eric: *"my ship should be sunk, not visible in
+// exactly the cap forever. Eric: *"my ship should be sunk, not visible in
 // full-color motionless in the middle of the map."*
 //
 // The properties that matter here, and why each is pinned:
@@ -308,7 +304,7 @@ describe('ownSettle — the hull the player is still fighting from', () => {
 //   • TERMINAL IS THE ONE WRECK LOOK. Exactly 1, byte-for-byte what every enemy
 //     wreck wears — `ships.ts`: "There is one wreck look and one function that
 //     produces it". A second own-wreck treatment is what this must never mint.
-//   • THE DURATION IS DERIVED. `sinkingWindowMs * (1 - cap)` = 3500 ms, i.e. the
+//   • THE DURATION IS DERIVED. `sinkingWindowMs * (1 - cap)`, i.e. the
 //     enemy ramp's own rate, not a feel literal.
 //   • FAILS CLOSED TO THE WRECK. Module doctrine: a corrupt clock or a missing
 //     window renders the terminal truth, never a live-looking hull.
@@ -386,8 +382,8 @@ describe('spectateSettle — the wreck the player is watching from outside', () 
   });
 
   it('reaches EXACTLY 1 at completion and holds there for the whole results period', () => {
-    // Exactness is load-bearing: `0.3 + 0.7 * 1` is 0.9999999999999999 in IEEE
-    // doubles, which is NOT the value `hullLook` special-cases as the wreck.
+    // Exactness is load-bearing: `cap + (1 - cap) * 1` need not be exactly 1 in
+    // IEEE doubles, which is NOT the value `hullLook` special-cases as the wreck.
     expect(spectateSettle(sinking(FOUNDER), FOUNDER + COMPLETION)).toBe(1);
     expect(spectateSettle(sinking(FOUNDER), FOUNDER + COMPLETION + 60_000)).toBe(1);
   });

@@ -135,7 +135,6 @@ describe('FOULING SHELL — the shell and its zone (amendments 61, 67)', () => {
     expect(w.sinkingActivationGate(a, SLOT)).toEqual({ ok: true });
     const shell = [...w.shells.values()][0];
     expect(shell.targetX).toBeCloseTo(x0 - FS.rangeU, 6); // CONFIG.foulingShell.rangeU, never radarRange
-    expect(FS.rangeU).toBeLessThan(a.stats.radarRange);
     expect(shell.foul).toEqual({ radius: FS.radius, durationMs: FS.durationMs });
     expect(shell.damage).toBe(0);
     expect(shell.contactDamage).toBe(0);
@@ -197,11 +196,12 @@ describe('FOULING SHELL — the shell and its zone (amendments 61, 67)', () => {
 });
 
 describe('FOULING SHELL — who is stamped: the OUTLINE rule (amendment 62), owner, drone, sinking', () => {
-  it('an enemy whose centre is OUTSIDE the rim but whose bow reaches 10 u inside it is stamped; the same hull beam-on at the same centre is not', () => {
+  it('an enemy whose centre is OUTSIDE the rim but whose bow reaches inside it is stamped; the same hull beam-on at the same centre distance is not', () => {
     const w = bareWorld();
     injectZone(w, 'fz1', 'x', 400, 0);
-    const bowIn = place(w, 'bowIn', 400 + FS.radius + 10, 0, Math.PI); // centre 160 u out, bow (half length 50) 10 u inside
-    const beamOn = place(w, 'beamOn', 400, FS.radius + 10, 0); // centre 160 u out, side-on: nothing closer than 160
+    const d = CONFIG.shipClasses.bismarck.hull.beam; // past the rim: more than a half-beam, less than a bow's reach
+    const bowIn = place(w, 'bowIn', 400 + FS.radius + d, 0, Math.PI); // bow-on: the bow reaches inside the rim
+    const beamOn = place(w, 'beamOn', 400, FS.radius + d, 0); // side-on: its beam stays outside
     w.step();
     expect(bowIn.fouledUntil).toBe(w.now + FS.lingerMs);
     expect(beamOn.fouledUntil).toBe(0);
@@ -290,17 +290,17 @@ describe('FOULING SHELL — the stamp refreshes, lingers, never stacks (amendmen
     expect(b.fouledUntil).toBe(w2.now + FS.lingerMs); // never longer than one linger
   });
 
-  it('shell × mine MULTIPLY through tickKinematics: 0.55 × 0.75 while both run; the shell\'s 0.75 alone once the mine window lapses', () => {
+  it('shell × mine MULTIPLY through tickKinematics: mine × shell factor while both run; the shell\'s factor alone once the mine window lapses', () => {
     const w = bareWorld();
     const b = place(w, 'b', 0, 0);
     injectZone(w, 'fz1', 'x', 0, 0, 5000); // a zone the hull cannot leave while it runs
-    const mineFactor = 0.55; // the FOULING MINES tier-V depth (amendment 81), as the blast stamps it
+    const mineFactor = 0.55; // a fixture FOULING MINES depth, as the blast would stamp it
     b.slowFactor = mineFactor;
     b.slowedUntil = Number.MAX_SAFE_INTEGER;
     const cap = b.stats.kinematics.maxSpeed;
     const both = plateau(w, b, 100);
     expect(both).toBeLessThanOrEqual(cap * mineFactor * FS.slowFactor + 1e-9);
-    expect(both).toBeCloseTo(cap * mineFactor * FS.slowFactor, 1); // 0.4125 × cap
+    expect(both).toBeCloseTo(cap * mineFactor * FS.slowFactor, 1);
     expect(w.now).toBeLessThan(b.fouledUntil);
     b.slowedUntil = 0; // the mine window lapses; the zone is still under the hull
     const shellOnly = plateau(w, b, 100);
@@ -314,7 +314,7 @@ describe('FOULING SHELL — the wire: `fouledUntil` is VICTIM-PRIVATE and omitte
     const w = bareWorld();
     injectZone(w, 'fz1', 'x', 400, 0);
     const b = place(w, 'b', 400, 0);
-    place(w, 'watcher', 400, 300); // sees b as a contact (300 u, inside sight), its outline 250 u clear of the rim
+    place(w, 'watcher', 400, FS.radius + 100); // sees b as a contact (inside sight), its outline clear of the rim
     expect('fouledUntil' in buildFrame(w, 'b').you!).toBe(false); // not yet stamped — key absent, never 0
     w.step();
     expect(buildFrame(w, 'b').you!.fouledUntil).toBe(b.fouledUntil);

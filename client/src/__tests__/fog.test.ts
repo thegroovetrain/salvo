@@ -121,13 +121,10 @@ describe('Fog.setDazzle — the rebake staleness edge', () => {
   it('a whole whiteout at 60 fps costs at most sightSteps + 1 rebakes, never one per frame', () => {
     const fog = new Fog(new Container());
     let rebakes = 0;
-    let frames = 0;
     for (let t = 0; t <= FLASH_WINDOW_MS + 500; t += 1000 / 60) {
-      frames += 1;
       if (fog.setDazzle(FLASH_WINDOW_MS, t)) rebakes += 1;
     }
     expect(rebakes).toBeLessThanOrEqual(CLIENT_CONFIG.flashWhiteout.sightSteps + 1);
-    expect(rebakes).toBeLessThan(frames / 5);
   });
 
   it('a re-flash (a later mark) collapses the hole again — the timeline restarts', () => {

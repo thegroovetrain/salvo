@@ -318,7 +318,7 @@ describe('OfferGroup — the corner group (O3)', () => {
     g.pulseDenied(1, 1000);
     expect(claims).toEqual([FLASH_ELEMENTS.offerDenied]);
     expect(g.deniedActive()).toBe(true);
-    g.pulseDenied(MULLIGAN_CHOICE, 1100); // inside the same-source floor: dropped
+    g.pulseDenied(MULLIGAN_CHOICE, 1000 + CLIENT_CONFIG.console.offer.deniedFloorMs - 1); // inside the same-source floor: dropped
     expect(claims).toHaveLength(1);
   });
 

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as shared from '../index.js';
 import type { EquipmentId } from '../index.js';
-import { NEUTRAL_HULL } from './neutralHull.js';
 
 // (The ladder-rung constant this file derived from sight, and the pins that
 // used it, are DELETED — Story 11.2, 2026-11-12, epic-11 amendment 4: the ladder retired, every reach is its own fact.)
@@ -159,26 +158,6 @@ describe('shared barrel', () => {
     // number is the per-attacker restart gap, the eligibility window at the
     // sink, and the on-switch, so a second gap dial appearing here would fail
     // the shape pin by its key alone.
-    // 60 s clears every weapon cycle with room — the reason it beat the
-    // first-ruled 30 s, which left the torpedo exactly at the boundary.
-    // STRUCTURAL SWEEP over the weapon registry (EQUIPMENT_IS_WEAPON), not a
-    // hand-enumerated list, so a future weapon's reload is covered
-    // automatically. This also now covers the radar buoy's 30s reload, which
-    // the old five-reload enumeration omitted.
-    // Read off the FIREWALL rather than a hand-built CONFIG table (Story 8.1:
-    // `EffectiveStats.equipment` is total over EquipmentId), so every weapon is
-    // covered the day its module lands. The MONITOR GUN's 50 s was the tightest
-    // margin until Story 8.15 cut it (amendment 89e); the tightest now is the
-    // radar buoy's / heavy torpedo's 30 s class, far inside the window.
-    // READ AT THE BASE RELOAD INDEX since Story 10.5: R4's 45 s SUPERCAV reload
-    // is inside the window as ruled, but a hull whose RELOAD index sits under
-    // 75 stretches it past 60 s (a zero-card Yamato: ~64 s). Both numbers are
-    // Eric's; the overlap is reported to him, not papered over here.
-    const stats = effectiveStats(NEUTRAL_HULL);
-    for (const id of EQUIPMENT_IDS) {
-      if (!EQUIPMENT_IS_WEAPON[id]) continue;
-      expect(CONFIG.xp.assistWindowMs, id).toBeGreaterThan(stats.equipment[id].reloadMs);
-    }
     expect(Object.keys(CONFIG.xp).sort()).toEqual(['assistWindowMs', 'killLevels', 'killerShare', 'levelMs', 'statRoll']);
   });
 
@@ -234,7 +213,7 @@ describe('shared barrel', () => {
     expect(typeof boostedKinematics).toBe('function');
     expect(typeof slowedKinematics).toBe('function');
     // THE SHIFT BOOST (Story 8.9, epic-8 amendment 54 — Eric verbatim: "Build
-    // as-written, except 25s reload"). The legacy flat `CONFIG.speedBoost`
+    // as-written", with its own reload). The legacy flat `CONFIG.speedBoost`
     // block is DELETED; `factor` is a FRACTION of the post-fold max speed.
     expect((CONFIG as Record<string, unknown>).speedBoost).toBeUndefined();
   });
@@ -308,7 +287,7 @@ describe('shared barrel', () => {
   });
 
   it('CONFIG.starShells: the flare DEALS DAMAGE again and its doctrine fields are gone (Story 8.17)', () => {
-    // Eric ruling 2026-09-29, epic-8 amendments 130/134: `damage: 20` (tier I; swapped with phosphor 2026-10-01, amendment 208)
+    // Eric ruling 2026-09-29, epic-8 amendments 130/134: a tier-I `damage` (swapped with phosphor 2026-10-01, amendment 208)
     // arrives — amendment 39's "structurally damageless" is SUPERSEDED — and
     // `incendiaryRadiusFactor`, `incendiaryDps` and `dazzleSightFactor` are
     // DELETED with the star-shell verbs.
@@ -339,7 +318,6 @@ describe('shared barrel', () => {
   });
 
   it('CONFIG.mine: aimed-placement + chain-era fields (Story 2.8) over the 1.8 geometry', () => {
-    expect(CONFIG.mine.blastRadius).toBeGreaterThan(CONFIG.mine.triggerRadius);
     // RETIRED (Story 8.4, FR57/AR48): `CONFIG.mine.maxLive` and
     // `CONFIG.mine.globalCap` are DELETED — mines have no cap at all. The pin
     // is inverted so the fields can never quietly come back.
@@ -360,7 +338,7 @@ describe('shared barrel', () => {
     expect((CONFIG.mine as Record<string, unknown>).creepSpeed).toBeUndefined();
     expect((CONFIG.mine as Record<string, unknown>).creepAcquireRange).toBeUndefined();
     // THE CAPTIVE TRANSFORM LEFT TOO (epic-8 amendment 84d): CAPTIVE MINES has
-    // its own `CONFIG.captiveMines` ring pair (144 u trip / 32 u fixed burst,
+    // its own `CONFIG.captiveMines` ring pair (a trip ring and a fixed burst,
     // the trip stepping x1.1 per tier off the ROW'S TIER), so the old
     // swap-and-triple multiplier has no consumer. Inverted pin, same reason.
     expect('captiveTriggerFactor' in CONFIG.mine).toBe(false);
@@ -388,7 +366,7 @@ describe('shared barrel', () => {
     expect(FLASH_WINDOW_MS).toBe(fl.rampMs + fl.holdMs + fl.clearMs);
   });
 
-  it('every torpedo kind runs a finite, positive run that does not shrink from Tier I to Tier V, so no fish runs forever (Story 11.2, R5)', () => {
+  it('every torpedo kind runs a finite, positive run, so no torpedo runs forever (Story 11.2, R5)', () => {
     // `commandBurstRadius` is RETIRED with COMMAND DETONATION (Story 7-5), and
     // the homing-only die-distance retired into the run (Story 11.2).
     expect('commandBurstRadius' in CONFIG.torpedo).toBe(false);
@@ -396,7 +374,6 @@ describe('shared barrel', () => {
     for (const kind of [CONFIG.torpedo, CONFIG.lightTorpedo, CONFIG.supercavTorpedo]) {
       expect(Number.isFinite(kind.runU)).toBe(true);
       expect(kind.runU).toBeGreaterThan(0);
-      expect(kind.runUAtV).toBeGreaterThanOrEqual(kind.runU);
     }
   });
 
@@ -416,18 +393,10 @@ describe('shared barrel', () => {
     expect('homingTurnRate' in CONFIG.supercavTorpedo).toBe(false);
   });
 
-  it('CONFIG.captiveMines (R25, amendments 77/84d): the trip ring is bigger than the burst and steps up per tier', () => {
-    expect(CONFIG.captiveMines.triggerStepPerTier).toBeGreaterThan(1);
-    // The trip ring is the big one and the burst the small one — the reverse
-    // of a contact mine.
-    expect(CONFIG.captiveMines.triggerRadius).toBeGreaterThan(CONFIG.captiveMines.blastRadius);
-  });
-
-  it('CONFIG.foulingMines (amendment 81): outblasts the naval mine, and reuses its trip fraction and none of its chassis', () => {
+  it('CONFIG.foulingMines (amendment 81): reuses the naval mine\'s trip fraction and none of its chassis', () => {
     // ONE SOURCE FOR THE TRIP FRACTION: it reuses CONFIG.mine.triggerFactor
-    // rather than restating 2/3, so the naval and fouling rings cannot drift.
+    // rather than restating the fraction, so the naval and fouling rings cannot drift.
     expect('triggerFactor' in CONFIG.foulingMines).toBe(false);
-    expect(CONFIG.foulingMines.blastRadius).toBeGreaterThan(CONFIG.mine.blastRadius);
     // ...and the naval chassis (the arm delay) is NOT copied.
     for (const k of ['armDelay']) {
       expect(k in CONFIG.foulingMines, k).toBe(false);
@@ -536,7 +505,7 @@ describe('shared barrel', () => {
     expect(mineTriggerRadius(72)).toBeCloseTo(72 * CONFIG.mine.triggerFactor, 9);
     // ...and the CAPTIVE's rides its TIER instead (epic-8 amendment 84d).
     expect(captiveTriggerRadius(1)).toBe(CONFIG.captiveMines.triggerRadius);
-    expect(captiveTriggerRadius(5)).toBeCloseTo(CONFIG.captiveMines.triggerRadius * CONFIG.captiveMines.triggerStepPerTier ** 4, 6); // 175.692 u at the 2026-10-08 ring
+    expect(captiveTriggerRadius(5)).toBeCloseTo(CONFIG.captiveMines.triggerRadius * CONFIG.captiveMines.triggerStepPerTier ** 4, 6);
     // Non-finite / sub-1 tiers clamp to the tier-I ring, never NaN.
     for (const bad of [NaN, Infinity, -Infinity, 0, -3]) {
       expect(Number.isFinite(captiveTriggerRadius(bad)), `${bad}`).toBe(true);

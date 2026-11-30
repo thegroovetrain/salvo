@@ -170,15 +170,15 @@ describe('the chart icon handover — mines', () => {
   const rings = { rows: { naval: row(48, 32), captive: row(32, 144), fouling: row(72, 48) }, now: 0 };
   const mine = (id: string, own: boolean): MineView => ({ id, x: 5, y: 7, own, by: 'p', c: 'naval' });
 
-  it('a mine drawing 5 px true shows its 10 px icon in full and hides the true marker; at 20 px only the true marker', () => {
+  it('a mine drawn well under the icon size shows its icon in full and hides the true marker; well over it only the true marker', () => {
     const own = new Container();
     const enemy = new Container();
     const mines = new Mines(own, enemy);
     mines.sync([mine('a', true), mine('b', false)], rings);
-    mines.renderIcons(zoomFor(5));
+    mines.renderIcons(zoomFor(M.iconPx / 2));
     expect(mines.iconAlphaAt('a')).toBeCloseTo(1, 9);
     expect(mines.iconAlphaAt('b')).toBeCloseTo(1, 9);
-    mines.renderIcons(zoomFor(20));
+    mines.renderIcons(zoomFor(M.iconPx * 2));
     expect(mines.iconAlphaAt('a')).toBe(0);
     expect(mines.iconAlphaAt('b')).toBe(0);
   });
@@ -202,18 +202,18 @@ describe('the chart icon handover — mines', () => {
 
 describe('the chart icon handover — airdrops and the salvage wreck', () => {
   const zoomFor = (truePx: number): number => truePx / CRATE_SIDE_U;
-  it('every crate kind hands over to its icon below 10 px and back above', () => {
+  it('every crate kind hands over to its icon below the icon size and back above', () => {
     const layer = new Container();
     const d = new Drops(layer);
     d.sync([{ id: 'w', x: 1, y: 2, c: 'wreck' }, { id: 'a', x: 3, y: 4, c: 'xp' }]);
-    d.renderIcons(zoomFor(4));
+    d.renderIcons(zoomFor(M.iconPx / 2));
     expect(d.iconAlphaAt('w')).toBeCloseTo(1, 9);
     expect(d.iconAlphaAt('a')).toBeCloseTo(1, 9);
     expect(d.spriteOf('w')?.visible).toBe(false);
     d.renderIcons(zoomFor(M.iconPx));
     expect(d.iconAlphaAt('w')).toBeCloseTo(0.5, 9);
     expect(d.spriteOf('w')?.alpha).toBeCloseTo(0.5, 9);
-    d.renderIcons(zoomFor(40));
+    d.renderIcons(zoomFor(M.iconPx * 2));
     expect(d.iconAlphaAt('w')).toBe(0);
     expect(d.spriteOf('w')?.visible).toBe(true);
     expect(d.spriteOf('w')?.alpha).toBe(1);

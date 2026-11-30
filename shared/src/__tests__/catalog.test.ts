@@ -1,78 +1,17 @@
 // THE CATALOG (Story 8.1) — catalog v3's identity, its authoring validator and
 // THE ORDER-INDEPENDENCE PROPERTY.
 //
-// 2026-11-25 (Eric): 26/111 -> 25/110 — SECOND LAUNCHER TUBE is DELETED; each
-// torpedo kind brings its own tubes (sim/mountStats.ts).
+// The catalog's line list and card counts moved many times (Stories 8.13,
+// 8.14, 8.15, 8.17, 9.2, 9.6, 9.7, 10.3, 10.5, 10.6, 11.2 and Eric
+// 2026-11-25: SECOND LAUNCHER TUBE deleted, each torpedo kind brings its own
+// tubes). Those counts are catalog content and are not pinned: the card
+// total is simply the sum of the caps.
 //
-// STORY 10.6 (Eric 2026-11-05, R1–R10): 21/102 -> 27/116 — RUDDER is DELETED;
-// RANGE, HULL REPAIR and SMOKE SCREEN are appended as SHIP ladders; four
-// cap-1 one-off WEAPON add-ons (AFT TORPEDO LAUNCHER, SECOND LAUNCHER TUBE,
-// SECOND MINE RACK, EXPANDED MINE RACKS) own all extra capacity; RELOAD and
-// ENGINES step +10. The new laws are pinned in catalogUnderIndex.test.ts.
-//
-// STORY 10.5 (Eric 2026-11-05, epic-10 amendment 11): 28/137 -> 21/102 — the
-// kit is retired. Seven consumable lines are DELETED (HULL REPAIR, SHIELD
-// BLOCK, the COUNTERMEASURE line, the four buoys), three become EQUIPMENT
-// lines in their seats (SUPERCAV TORPEDO, FOULING SHELL, FLASH SHELLS), the
-// `consumable` kind and the `stock` effect are gone, and DEPTH CHARGE stays
-// the one stub.
-//
-// STORY 10.3 (Eric 2026-11-04, epic-10 amendment 8): 30/147 -> 28/137 —
-// HULL POINTS and PASSIVE HEALING are DELETED (and with them the
-// `healOnGrant` flag), and four universal ladders are RENAMED in their seats:
-// `armorPiercing` -> `power`, `speed` -> `engines`, `turning` -> `rudder`,
-// `radarSweep` -> `intel`.
-//
-// Pinned here: the card total as the sum of the caps; `tiers.length === cap` on every line; the
-// 1-line stub set; the validator's rules, including its refusal of a stat
-// path that takes `add` from one line and `mult` from another; and a seeded
-// permutation property — ≥200 shuffles of random legal multisets over all
-// three classes, deep-equal AND JSON-identical.
-//
-// STORY 9.7 (Eric 2026-10-13, epic-9 amendments 86–88 / 110–117): 24/117 ->
-// 25/122 — the new ARMOR ladder (cap 5, +1 Armor per card) directly after
-// HULL POINTS.
-//
-// STORY 9.6 (Eric 2026-10-11 / 2026-10-13, epic-9 amendments 27–29, 90–91):
-// 23/109 -> 24/117 — `armor` renamed `hullPoints` (+50 ×5), SPEED/TURNING
-// cap 5, and the new PASSIVE HEALING ladder (cap 5) last among the universal
-// ladders.
-//
-// STORY 9.2 RETIRED CHAFF (Eric 2026-10-11, epic-9 amendment 31): 24/114 ->
-// 23/109, so the consumable key row is six keys.
-//
-// 2026-09-30 DELETED THE TWO ONE-OFF GUN CARDS (Eric: "there are NO MORE
-// one-off upgrades; EVERY upgrade is tiered"): 26/117 -> 24/114. −1
-// (`deckGunTurret`) and −2 (`deckGunBarrel`); the turret and the barrel are
-// now CANNON rungs (tier III / tier V) and FLAK gained a turret at III and V
-// (2026-10-02, amendment 232: the flak turrets moved to II and IV).
-//
-// STORY 8.14 DELETED THE DECK PINS (Eric ruling 2026-09-21, epic-8 amendment
-// 89a). `DEFAULT_DECKS`, `DEFAULT_OWNED` and `deckFromCounts` no longer exist:
-// every dealable line is drawable by every captain from the common pool, so
-// there is no authored 40-card list to transcribe and no ownership set to
-// check a deck against. The card TOTAL is simply Σ cap, a count of authored
-// ladder, not a supply.
-//
-// STORY 8.17 RE-CUT THE LAST TWO ADD-ONS' KINDS (Eric 2026-09-29, epic-8
-// amendments 130–133): 109 -> 117 cards, still 26 lines. `phosphorShells` went
-// from a 1-card add-on to a 5-card EQUIPMENT line (+4) and `dazzleShells`
-// (FLASH SHELLS) to a 5-card CONSUMABLE (+4). No add-on line remains. Story
-// 9.4 replaced FLASH SHELLS with `foulingShell` (FOULING SHELL) in the same
-// slot, same kind and cap — the counts did not move.
-//
-// STORY 8.15 CUT THREE LINES AND RE-CUT TWO (Eric rulings 2026-09-21/28, epic-8
-// amendments 89e and 103–105): 29/122 -> 26/109. −11 (`missile` 5, `monitor`
-// 5, `heatSeeking` 1), and −2 because `machineGun` and `flak` went from
-// 5-copy stub EQUIPMENT lines to 4-copy LADDERS — the guns themselves are the
-// seat's pick and only their ladders are cards.
-//
-// STORY 8.13 RE-CUT FOUR LINES' KINDS (Eric rulings 2026-09-19, epic-8
-// amendments 74/80/81/83), which is why the CARD TOTAL moved 114 -> 122
-// although the LINE count did not move: −1 (`acousticHoming`, a 1-card add-on,
-// deleted), +5 (`depthCharge`, a new 5-card consumable), +4
-// (`foulingMines` add-on 1 -> equipment 5), ±0 (`supercavTorpedo` equipment 5
-// -> consumable 5).
+// Pinned here: the card total as the sum of the caps; `tiers.length === cap`
+// on every line; the stub set; the validator's rules, including its refusal
+// of a stat path that takes `add` from one line and `mult` from another; and
+// a seeded permutation property — random legal multisets shuffled over every
+// class, deep-equal AND JSON-identical.
 
 import { describe, it, expect } from 'vitest';
 import * as shared from '../index.js';
@@ -102,8 +41,7 @@ import { lineForEquipment } from '../sim/catalog.js';
 
 /** THE PER-CARD RANGE STEP a tiered weapon's upgrade card authors (Story 9.8,
  *  Eric 2026-10-13, epic-9 ruling 125): an EVEN split of Tier I → Tier V over
- *  the four cards, derived from the two CONFIG dials (+62.5 u cannon and
- *  phosphor, +31.25 u the others, at the shipped ruler). */
+ *  the four cards, derived from the two CONFIG dials. */
 const rangeStepOf = (w: 'gun' | 'machineGun' | 'flak' | 'broadside' | 'starShells' | 'phosphorShells') => ({
   kind: 'stat',
   path: `equipment.${w}.rangeU`,
@@ -273,7 +211,7 @@ describe('catalog v3 identity', () => {
   });
 
   it('NO equipment tier authors a reload effect — the per-weapon RELOAD bonus is DERIVED', () => {
-    // Story 10.6's R5 (which replaced catalog-v3 §3's −5 %/tier rule) lives in
+    // Story 10.6's R5 (which replaced catalog-v3 §3's per-tier rule) lives in
     // sim/stats.ts applyReloadLaw, not in the sheet: one derivation in the
     // engine, never restated on four tiers of every line.
     for (const id of LINE_IDS) {
@@ -503,8 +441,7 @@ describe('catalog v3 identity', () => {
 // amendment 8, rulings 4–9; re-cut by Story 10.6, R1). Every step is READ from
 // the catalog and compared to the FOLDED delta; a rung total is Tier I + Σ
 // steps. No literal is pinned. (The "one step for every index ladder" pin is
-// RETIRED: R1 rules +20 on ARMOR / POWER / INTEL and +10 on RELOAD / ENGINES /
-// RANGE.)
+// RETIRED: R1 rules a different step per ladder.)
 describe('STORY 10.3 — the index ladders and the re-ruled weapon rungs', () => {
   const TB = CONFIG.shipClasses.iowa;
   const INDEX_LADDERS = ['armor', 'power', 'reload', 'engines', 'intel'] as const;
@@ -545,7 +482,7 @@ describe('STORY 10.3 — the index ladders and the re-ruled weapon rungs', () =>
     }
   });
 
-  it('the ×3 placeholders (ruling 10): CANNON and FLAK still author a whole-number damage step on every rung, and their Tier V is Tier I + Σ steps', () => {
+  it('the placeholders (ruling 10): CANNON and FLAK still author a whole-number damage step on every rung, and their Tier V is Tier I + Σ steps', () => {
     for (const [line, w] of [['deckGun', 'gun'], ['flak', 'flak']] as const) {
       const steps = CATALOG[line].tiers.map((tier) => addOf(tier, `equipment.${w}.damage`) as number);
       for (const st of steps) expect(Number.isInteger(st) && st > 0, line).toBe(true);

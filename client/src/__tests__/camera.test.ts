@@ -114,11 +114,12 @@ describe('Camera alive user-zoom limits (ruling 127; ring fallback before the ma
     expect(lim.max).toBeCloseTo(spanFactor(Z.defaultSpanU, Z.closeSpanU), 12);
   });
 
-  it('ring r = 300 u: the out limit is the default framing, and a captain at zoom 1 stays at 1', () => {
-    expect(ringFitSpanU(300, MARGIN), 'the premise: the fit is under the default span').toBeLessThan(Z.defaultSpanU);
+  it('a ring whose fit is half the default framing: the out limit is the default framing, and a captain at zoom 1 stays at 1', () => {
+    const r = Z.defaultSpanU / (4 * MARGIN);
+    expect(ringFitSpanU(r, MARGIN), 'the premise: the fit is under the default span').toBeLessThan(Z.defaultSpanU);
     const cam = ringed(4000);
     cam.setUserZoom(1);
-    expect(cam.setRing(0, 0, 300), 'the ring did not force the zoom').toBe(false);
+    expect(cam.setRing(0, 0, r), 'the ring did not force the zoom').toBe(false);
     expect(cam.userZoom).toBe(1);
     cam.setUserZoom(0);
     expect(cam.userZoom).toBe(1);
@@ -367,23 +368,6 @@ describe('THE STRATEGIC CAMERA (Story 11.8)', () => {
     c.setUserZoom(Z.defaultSpanU / span);
     return c;
   }
-
-  it('FOLLOW, span ≤ h: the moving ship sits at the exact screen centre every frame (shake aside)', () => {
-    const c = cam(Z.defaultSpanU);
-    expect(c.userSpanU).toBeLessThanOrEqual(ringFitSpanU(RING.r, MARGIN) / 2); // premise: inside h
-    for (let i = 0; i < 120; i++) {
-      const ship = sail(i / 60);
-      c.update(1 / 60, ship);
-      const s = c.worldToScreen(ship);
-      expect(s.x).toBeCloseTo(800, 9);
-      expect(s.y).toBeCloseTo(450, 9);
-    }
-    c.shake.x = 4;
-    c.shake.y = -3;
-    const s = c.worldToScreen(sail(119 / 60));
-    expect(s.x - 800).toBeCloseTo(4, 9);
-    expect(s.y - 450).toBeCloseTo(-3, 9);
-  });
 
   it('between h and R the centre glides ship → ring centre (linear in span); at R it IS the ring centre', () => {
     const R = ringFitSpanU(RING.r, MARGIN);

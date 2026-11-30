@@ -1,6 +1,6 @@
 // arcFor — the single arc-shape source (Story 1.10). These tests pin the
-// RATIFIED geometry byte-for-byte to CONFIG: the gun family 360°, the heavy torpedo
-// bow sector ±30°, the mines (never out of arc since 2026-11-23 — they roll
+// RATIFIED geometry byte-for-byte to CONFIG: the gun family 360°, the torpedoes'
+// launcher arc, the mines (never out of arc since 2026-11-23 — they roll
 // off the stern whatever the aim; the rear sector is deleted), the
 // BROADSIDE's twin beam sectors, and the aimless speed boost. The three weapons
 // that were consumables until Story 10.5 (supercav, flash, fouling shell) keep
@@ -35,8 +35,8 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
 
   it('the FOULING SHELL (`foulingShell`) is a 360° shell (Story 9.4; a slot weapon since Story 10.5)', () => {
     expect(arcFor('foulingShell')).toEqual({ kind: CONFIG.foulingShell.arc });
-    // Its reach is its OWN fixed CONFIG dial since Story 9.8 (ruling 125:
-    // 8/12 of the radar ruler) — never the firer's radarRange.
+    // Its reach is its OWN fixed CONFIG dial since Story 9.8 (ruling 125)
+    // — never the firer's radarRange.
     expect('rangeU' in CONFIG.foulingShell).toBe(true);
   });
 
@@ -67,7 +67,8 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
   });
 
   it('the twin-sector side rule: a click in neither beam is denied (the broadside\'s rule)', () => {
-    const arc = twinSectorArcFor('broadside');
+    // A synthetic twin-sector arc: the rule, not the broadside's dials.
+    const arc = { ...twinSectorArcFor('broadside'), offset: deg(90), halfArc: deg(30) };
     expect(twinSectorSide(0, 0, arc)).toBeNull();
     expect(twinSectorSide(0, deg(90), arc)).toBe(1);
     expect(twinSectorSide(0, deg(-90), arc)).toBe(-1);
@@ -93,7 +94,7 @@ describe('arcFor — descriptor ↔ CONFIG identity (ratified geometry)', () => 
     expect([...none].sort()).toEqual([...SHIFT_IDS].sort());
   });
 
-  it('the broadside is TWO mirrored beam sectors at ±90°, byte-identical to CONFIG', () => {
+  it('the broadside is TWO mirrored beam sectors, byte-identical to CONFIG', () => {
     expect(arcFor('broadside')).toEqual({
       kind: 'twin-sector',
       offset: deg(CONFIG.broadside.arcOffsetDeg),

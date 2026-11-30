@@ -1,14 +1,14 @@
 // THE XP economy (Story 2.6) — the earn side of the point/offer contract that
 // upgrades.test.ts owns the spend side of. Covers the whole I/O & edge-case
-// matrix: the exact 1200-tick passive level, kill credit, fraction carry
+// matrix: the exact levelMs passive level, kill credit, fraction carry
 // across a bank, multiple crossings in one grant, the two gates (match-active
 // / alive),
 // the unattributed-sink cases, the lifecycle (redeploy wipes, respawn
 // preserves), the step-order position, and the wire's self-private lvl/xp.
 //
 // Integer-ms discipline is the through-line: xpMs is milliseconds, never a
-// float fraction, so "1200 × 50ms is exactly one level" is an equality, not an
-// approximation.
+// float fraction, so "levelMs / dt ticks is exactly one level" is an equality,
+// not an approximation.
 
 import { describe, it, expect } from 'vitest';
 import { isAfloat, CONFIG, type GameEvent, type HullId, type LineId, type ShipClassId } from '@salvo/shared';
@@ -17,7 +17,7 @@ import { buildFrame } from '../game/frames.js';
 
 const DT = CONFIG.tick.simDtMs;
 const XP = CONFIG.xp;
-/** Ticks of the fixed 50ms step in exactly one level of passive accrual. */
+/** Ticks of the fixed step in exactly one level of passive accrual. */
 const TICKS_PER_LEVEL = XP.levelMs / DT;
 
 function bareWorld(seed = 3): World {
@@ -39,14 +39,14 @@ const ptsOf = (events: readonly GameEvent[]) => events.filter((e) => e.k === 'pt
 // ---------- passive accrual ----------------------------------------------------
 
 describe('passive XP tick — the anti-snowball floor', () => {
-  it('accrues exactly dtMs per tick and banks ONE level at tick 1200, not 1199', () => {
+  it('accrues exactly dtMs per tick and banks ONE level on the last tick of levelMs, not one before', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     for (let i = 0; i < TICKS_PER_LEVEL - 1; i++) w.step();
     expect(a.xpMs).toBe(XP.levelMs - DT);
     expect(a.level).toBe(0);
     expect(a.bankedLevels).toBe(0);
-    w.step(); // the 1200th tick
+    w.step(); // the TICKS_PER_LEVEL-th tick
     expect(a.level).toBe(1);
     expect(a.xpMs).toBe(0); // exact — integer ms, no float drift
     expect(a.bankedLevels).toBe(1);
@@ -143,8 +143,10 @@ describe('kill XP — value by victim, fraction always carried', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 100, 0);
-    place(w, 'v', 200, 0);
-    w.sinkShip('v', 'b'); // b takes the throne (1 captain kill, strict unique max)
+    for (let i = 0; i < CONFIG.bounty.minCaptainKills; i++) {
+      place(w, `v${i}`, 200, 0);
+      w.sinkShip(`v${i}`, 'b'); // b takes the throne at minCaptainKills (strict unique max)
+    }
     a.xpMs = Math.round(XP.levelMs * 0.4); // the carry must survive the stacked grant
     w.sinkShip('b', 'a'); // a sinks the holder — one grant, both levels
     expect(a.level).toBe(XP.killLevels + CONFIG.bounty.killLevels);
@@ -177,7 +179,11 @@ describe('kill XP — value by victim, fraction always carried', () => {
     const w = bareWorld();
     const a = place(w, 'a');
     place(w, 'b', 100, 0);
-    w.sinkShip('a', 'b'); // a dies first — and this crowns b (Story 4.6: 1 captain kill, unique max)
+    for (let i = 0; i < CONFIG.bounty.minCaptainKills - 1; i++) {
+      place(w, `v${i}`, 200, 0);
+      w.sinkShip(`v${i}`, 'b'); // b one kill short of the throne
+    }
+    w.sinkShip('a', 'b'); // a dies first — and this crowns b (Story 4.6: minCaptainKills, unique max)
     w.sinkShip('b', 'a'); // ...a's shell still lands, now on the BOUNTY HOLDER
     expect(isAfloat(a.lifecycle)).toBe(false);
     // The mutual destruction's second sink stacks the bounty bonus on the

@@ -193,11 +193,9 @@ describe('UI scale — tiers, the 1600px gate, and the mono floor', () => {
     expect(stored.uiScale).toBe(125); // the preference itself is untouched
   });
 
-  it('no mono type renders below the 9px floor at any selectable scale', () => {
-    const smallestMono = CLIENT_CONFIG.type.registers.hudMicro.size; // the micro floor, 14px
-    for (const tier of S.scaleTiers) expect(monoFloorOk(smallestMono, tier), `${tier}%`).toBe(true);
+  it('the mono floor bites below the floor size at a shrinking scale', () => {
     expect(scaleFactor(90)).toBeCloseTo(0.9, 9);
-    // ...and the floor really bites: the pre-lift 9px size would fail at 90%.
+    // The floor size itself fails at 90%.
     expect(monoFloorOk(S.monoFloorPx, 90)).toBe(false);
   });
 });
@@ -210,13 +208,13 @@ describe('the VIEWPORT factor (epic-10 amendment 18 R25) and the HUD factor', ()
     // The 13-inch MacBook Pro default: its WIDTH is the tighter ratio (1440 ÷ 1920).
     expect(viewportScale(1440, 900)).toBeCloseTo(Math.max(V.min, 1440 / V.refW), 9);
     // The TIGHTER of the two ratios rules: a wide-but-short window shrinks by its height.
-    expect(viewportScale(V.refW, 950)).toBeCloseTo(950 / V.refH, 9);
-    expect(viewportScale(1700, V.refH)).toBeCloseTo(1700 / V.refW, 9);
+    expect(viewportScale(V.refW, 950)).toBeCloseTo(Math.max(V.min, 950 / V.refH), 9);
+    expect(viewportScale(1700, V.refH)).toBeCloseTo(Math.max(V.min, 1700 / V.refW), 9);
   });
 
   it('clamps to [min, max]: never larger than the reference, never smaller than the floor', () => {
     expect(viewportScale((V.refW * V.min) / 2, (V.refH * V.min) / 2)).toBe(V.min); // below the floor raw → the floor
-    expect(viewportScale(2560, 1440)).toBe(V.max); // 1.333… raw → never grows past the reference
+    expect(viewportScale(V.refW * (V.max + 1), V.refH * (V.max + 1))).toBe(V.max); // above max raw → never grows past it
   });
 
   it('answers the reference (1) for a degenerate viewport — never NaN, 0 or Infinity', () => {

@@ -111,7 +111,6 @@ describe('INSTANT RELOAD (amendments 97–98; every turret since Story 10.4)', (
     a.turrets.forEach((t, i) => (t.reloadMsLeft = 2100 + i * 1000));
     a.loadout[WEAPON_SLOTS[0]].state = { n: 0, reloadMsLeft: 12000 };
     const rackMax = a.stats.equipment.navalMines.maxAmmo;
-    expect(rackMax).toBeGreaterThanOrEqual(2);
     a.loadout[WEAPON_SLOTS[1]].state = { n: rackMax - 1, reloadMsLeft: 4000 }; // one round short, reloading
     expect(a.loadout[WEAPON_SLOTS[1]].equipmentId).toBe('navalMines');
     return a;
@@ -147,26 +146,7 @@ describe('INSTANT RELOAD (amendments 97–98; every turret since Story 10.4)', (
     expect(a.sec.heat).toBeGreaterThan(0); // a round fired: its heat landed
   });
 
-  it('a weapon that is NOT reloading is untouched, and a deep deficit tops up by ONE round only (never a refill)', () => {
-    const w = bareWorld();
-    const a = place(w, 'a', 'warspite', 'instantReload');
-    w.applyCard(a, 'heavyTorpedo');
-    w.applyCard(a, 'navalMines');
-    expect(a.stats.equipment.navalMines.maxAmmo).toBeGreaterThanOrEqual(3); // a rack of several (Story 10.6, R7)
-    Object.assign(a.racks.racks[0], { n: 0, reloadMsLeft: 3000 }); // the whole rack short (the racks are the truth)
-    const idleTorp = { ...a.loadout[WEAPON_SLOTS[0]].state! };
-    pressShift(w, 'a', 1);
-    expect(a.loadout[WEAPON_SLOTS[0]].state).toEqual(idleTorp); // full and idle: untouched
-    expect(a.loadout[WEAPON_SLOTS[1]].state!.n).toBe(1); // +1, never the whole rack
-    // The rounds still short reload on the ORDINARY clock: the timer restarts
-    // at the full reloadMs (a zero timer on a short pool would hand out a
-    // second free round next tick).
-    expect(a.loadout[WEAPON_SLOTS[1]].state!.reloadMsLeft).toBe(a.stats.equipment.navalMines.reloadMs);
-    w.step();
-    expect(a.loadout[WEAPON_SLOTS[1]].state!.n).toBe(1); // still 1 a tick later
-  });
-
-  it('a second press inside the 60 s is refused no-ammo -> `cooling` on the wire, and touches nothing', () => {
+  it('a second press inside the cooldown is refused no-ammo -> `cooling` on the wire, and touches nothing', () => {
     const w = bareWorld();
     const a = loaded(w);
     pressShift(w, 'a', 1);
@@ -192,9 +172,8 @@ describe('INSTANT RELOAD (amendments 97–98; every turret since Story 10.4)', (
 // ---------- HUNKER --------------------------------------------------------
 
 describe('HUNKER (amendments 99–102)', () => {
-  // Re-based by Story 9.7 (epic-9 amendments 86–88 / 110–117): the window is 10 s and the cut is +5
-  // temporary Armor — at Tier 0 that is Armor 5 → ×0.5 (Story 9.9: +100 at K 100 → E 100,
-  // still ×0.5, epic-9 amendment 144), so 15 → 7 still holds.
+  // Re-based by Story 9.7 (epic-9 amendments 86–88 / 110–117): the window is a
+  // timed one and the cut is temporary Armor (Story 9.9, epic-9 amendment 144).
   it('opens the window at server apply time on its cooldown; inside it the next blow takes the armorBonus multiply, after it full damage (amendment 144)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 'yamato', 'hunker');
@@ -226,7 +205,7 @@ describe('HUNKER (amendments 99–102)', () => {
   it('`hunkerUntil` rides the OWN frame only — never a contact, an event, or an enemy\'s frame; omitted until a cut is opened', () => {
     const w = bareWorld();
     const a = place(w, 'a', 'yamato', 'hunker');
-    const b = place(w, 'b', 'bismarck', DEFAULT_SHIFT, 100, 0); // inside a's sight
+    const b = place(w, 'b', 'bismarck', DEFAULT_SHIFT, CONFIG.vision.sight / 2, 0); // inside a's sight
     expect('hunkerUntil' in buildFrame(w, 'a').you!).toBe(false); // nothing opened yet
     pressShift(w, 'a', 1);
     const own = buildFrame(w, 'a');

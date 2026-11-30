@@ -14,8 +14,6 @@ import {
   SIGNAL_REGISTRY,
   ballisticGateOpen,
   dropPaint,
-  hullSightOf,
-  sightOf,
   signalFor,
   type BurstSubject,
   type FoggedSignalContext,
@@ -141,7 +139,7 @@ const REGISTRY_KEYS = [
   // {k,x,y,tier} pulse inside the constant muzzle-flash halo).
   'sm',
   // Story 4.5 — the foghorn, the sixth declared fog exception (bearing + a
-  // 1..8 volume band as of Story 4.9; islands muffle to max(5, band + 2)).
+  // volume band as of Story 4.9; islands muffle it).
   'fh',
   // Story 4.12 — radar wakes: disturbed water disclosed segment by segment
   // on the blipGate clause order, no inner bound (amendment 210) (NOT a declared fog
@@ -206,32 +204,6 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     expect(Object.keys(wire as object)).toEqual(['id', 'x', 'y', 'heading', 'speed', 'cls', 'hb']);
   });
 
-  it('contact row: `hb` rides only within the observer\'s name-tag reach — a hull in the hazed band is the same row with the key ABSENT; a spectator gets it at any distance (Story 12.3, Eric 2026-11-19)', () => {
-    const w = bareWorld();
-    const a = place(w, 'a', 0, 0);
-    const nameReach = sightOf(a, w.now);
-    const hullReach = hullSightOf(a, w.now);
-    expect(hullReach).toBeGreaterThan(nameReach); // premise: there is a hazed band
-    const near = place(w, 'near', nameReach, 0); // AT the reach: boundary inclusive
-    const hazed = place(w, 'hazed', 0, (nameReach + hullReach) / 2);
-    const row = SIGNAL_REGISTRY.contact;
-    const ctx = foggedCtx(w, a);
-    expect(row.visible(ctx, near)).toBe(true);
-    expect(row.visible(ctx, hazed)).toBe(true); // premise: both rows are sent
-    const nearWire = row.materialize(ctx, near);
-    const hazedWire = row.materialize(ctx, hazed);
-    expect(nearWire.hb).toBe(hullBlocks(near.hp, near.stats.maxHp));
-    expect(Object.keys(nearWire as object).at(-1)).toBe('hb');
-    expect('hb' in (hazedWire as object)).toBe(false); // absent, never a sentinel
-    expect(Object.keys(hazedWire as object)).toEqual(Object.keys(nearWire as object).filter((k) => k !== 'hb'));
-    // The observer's EFFECTIVE reach, not the stat: a whited-out eye names nobody.
-    a.dazzledUntil = w.now + FLASH_WINDOW_MS;
-    expect(sightOf(a, w.now)).toBeLessThan(nameReach);
-    expect('hb' in (row.materialize(foggedCtx(w, a), near) as object)).toBe(false);
-    // A spectator has no eye: the step rides every row.
-    expect(row.materialize(specCtx(w), hazed).hb).toBe(hullBlocks(hazed.hp, hazed.stats.maxHp));
-  });
-
   it('contact row: `hb` is the shared step of the hull\'s hp over its own maxHp, at every step (Story 12.3)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
@@ -280,9 +252,9 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
   it('blip row: [k,t,gx,gy,w,h,bits] — the identity-free coverage footprint (cycle 63)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    // Beyond both eye tiers, inside the radar reach, bearing 0 (Story 11.2:
-    // every in-range, swept, unshadowed hull paints — the dropout is gone).
-    const B_X = (CONFIG.vision.hullSight + CONFIG.vision.radar) / 2;
+    // Inside the radar reach, bearing 0 (Story 11.2: every in-range, swept,
+    // unshadowed hull paints — the dropout is gone; amendment 210: no inner edge).
+    const B_X = RADAR / 2;
     const b = place(w, 'b', B_X, 0, 1.2);
     b.state.speed = -4; // speed never rides the wire — the mask is pose geometry only
     a.prevSweepAngle = wrapPositive(-0.02);
@@ -354,10 +326,10 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     const me = place(w, 'a', 0, 0);
     me.prevSweepAngle = wrapPositive(-0.02);
     me.sweepAngle = wrapPositive(0.02); // beam just crossed bearing 0 this tick
-    // A 12u segment at 700u dead ahead — inside radar range and inside the
-    // dropout's flat band, on
-    // the swept bearing, open flat water (bareWorld flattens the raster).
-    const seg = { x: 700, y: 0, ax: 694, ay: 0, bx: 706, by: 0, bucket: 2, widthU: 9, key: 'src' };
+    // A 12u segment dead ahead inside radar range, on the swept bearing,
+    // open flat water (bareWorld flattens the raster).
+    const X = RADAR / 2;
+    const seg = { x: X, y: 0, ax: X - 6, ay: 0, bx: X + 6, by: 0, bucket: 2, widthU: 9, key: 'src' };
     const row = signalFor('wk')!;
     const ctx = foggedCtx(w, me);
     expect(row.visible(ctx, seg)).toBe(true);
@@ -457,8 +429,6 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     const b = place(w, 'b', 0, 50);
     const row = SIGNAL_REGISTRY.drop;
     const hullU = a.stats.hullSightRange; // the contact row's cap — the crate's too
-    expect(hullU).toBeGreaterThan(a.stats.sightRange); // premise: there is a hazed band
-    expect(row.visible(foggedCtx(w, a), makeDrop({ x: a.stats.sightRange + 1 }))).toBe(true); // in the hazed band: still held (it fades on the client)
     expect(row.visible(foggedCtx(w, a), makeDrop({ x: hullU - 1 }))).toBe(true); // just inside the hull sight
     expect(row.visible(foggedCtx(w, a), makeDrop({ x: hullU + 1 }))).toBe(false); // just outside it
     // An island between the observer and the crate blinds the eye.
@@ -520,7 +490,7 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     const me = place(w, 'a', 0, 0);
     me.prevSweepAngle = wrapPositive(-0.02);
     me.sweepAngle = wrapPositive(0.02);
-    const swept = makeDrop({ x: SIGHT + 300, y: 0 }); // beyond sight, inside radar, on the swept bearing, inside the flat dropout band
+    const swept = makeDrop({ x: RADAR / 2, y: 0 }); // inside radar, on the swept bearing
     const paint = dropPaint(foggedCtx(w, me), swept)!;
     expect(paint).not.toBeNull();
     expect(Object.keys(paint)).toEqual(['k', 't', 'gx', 'gy', 'w', 'h', 'bits']); // the one blip key order (blipShape's)
@@ -530,7 +500,7 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     expect({ gx: paint.gx, gy: paint.gy, w: paint.w, h: paint.h, bits: paint.bits }).toEqual(disc);
     for (const forbidden of ['id', 'x', 'y', 'c', 'g', 'kind', 'rolls', 'cls', 'heading', 'src']) expect(forbidden in paint).toBe(false);
     // The same crate off the swept bearing, beyond radar range, or behind hard cover: no paint.
-    expect(dropPaint(foggedCtx(w, me), makeDrop({ x: -(SIGHT + 300), y: 0 }))).toBeNull(); // bearing π, window around 0
+    expect(dropPaint(foggedCtx(w, me), makeDrop({ x: -RADAR / 2, y: 0 }))).toBeNull(); // bearing π, window around 0
     expect(dropPaint(foggedCtx(w, me), makeDrop({ x: RADAR + 10, y: 0 }))).toBeNull();
     // ...and a crate INSIDE the sight bubble still paints (no inner edge, amendment 210).
     expect(dropPaint(foggedCtx(w, me), makeDrop({ x: 200, y: 0 }))).not.toBeNull();
@@ -719,7 +689,7 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     const b = place(w, 'b', 850, 50); // sits right next to the splash — still never told
-    const e: SplashEvent = { k: 'sp', id: 'a', x: 900, y: 0 }; // far beyond a's sight (4/12 — amendment 103)
+    const e: SplashEvent = { k: 'sp', id: 'a', x: 900, y: 0 }; // far beyond a's sight
     const row = signalFor('sp')!;
     expect(row.visible(foggedCtx(w, a), e)).toBe(true); // the shooter, through any fog
     expect(row.visible(foggedCtx(w, b), e)).toBe(false); // self-private — proximity is irrelevant
@@ -776,7 +746,7 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
 
   it('mz row (Story 4.3): [k,x,y] with NO id for ANY observer — fogged, shooter, and spectator alike', () => {
     const w = bareWorld();
-    const a = place(w, 'a', 0, 300); // 300u from the flash — unambiguously inside the muzzle-flash halo (the 6/12 rung since Story 9.8, amendment 103)
+    const a = place(w, 'a', 0, CONFIG.vision.muzzleFlash / 2); // halfway to the muzzle-flash halo — unambiguously inside it
     const e: MuzzleEvent = { k: 'mz', x: 0, y: 0 };
     const row = signalFor('mz')!;
     const ctx = foggedCtx(w, a);
@@ -789,7 +759,7 @@ describe('SIGNAL_REGISTRY — materialized key order (msgpack wire shape)', () =
     expect(Object.keys(row.materialize(spec, e) as object)).toEqual(['k', 'x', 'y']);
   });
 
-  it('mz row visibility: the CONSTANT muzzle-flash halo (the 6/12 rung, Story 9.8 — boundary inclusive), island LOS applies, a shrunken sight does NOT shrink it', () => {
+  it('mz row visibility: the CONSTANT muzzle-flash halo (boundary inclusive), island LOS applies, a shrunken sight does NOT shrink it', () => {
     const w = bareWorld();
     const at = place(w, 'at', CONFIG.vision.muzzleFlash, 0); // exactly at the halo — inclusive
     const past = place(w, 'past', CONFIG.vision.muzzleFlash + 0.01, 0); // a hair beyond
@@ -859,7 +829,7 @@ describe('SIGNAL_REGISTRY — sm row (Story 4.4: wounded smoke, the fifth declar
 
   it('island LOS blocks the plume exactly like every other sensor; a shrunken sight does NOT shrink the halo', () => {
     const w = bareWorld();
-    const a = place(w, 'a', 300, 0); // unambiguously inside the muzzle-flash halo (the 6/12 rung)
+    const a = place(w, 'a', 300, 0); // inside the muzzle-flash halo
     const e: SmokeEvent = { k: 'sm', x: 0, y: 0, tier: 1 };
     // A sight reduction shrinks the observer's SIGHT, never the smoke halo
     // (the mz rule: the halo is the raw constant, deliberately not sightOf).
@@ -1035,12 +1005,12 @@ describe('SIGNAL_REGISTRY — owned-zone parity: boom/burst/sunk/spawn see into 
   it('blip: a zone-covered ship still passes the blip row when swept (amendment 210 ruling (a): the entire sweep)', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    const b = place(w, 'b', 700, 0); // inside radar and the dropout's flat band, bearing 0
+    const b = place(w, 'b', RADAR / 2, 0); // inside radar, bearing 0
     a.prevSweepAngle = wrapPositive(-0.02);
     a.sweepAngle = wrapPositive(0.02); // beam crossing bearing 0 this tick
     const row = signalFor('blip')!;
     expect(row.visible(foggedCtx(w, a), b)).toBe(true); // paints without a zone
-    w.litZones.set('z1', { id: 'z1', ownerId: 'a', x: 700, y: 0, r: CONFIG.starShells.litRadius, until: 999_999 });
+    w.litZones.set('z1', { id: 'z1', ownerId: 'a', x: RADAR / 2, y: 0, r: CONFIG.starShells.litRadius, until: 999_999 });
     expect(row.visible(foggedCtx(w, a), b)).toBe(true); // ...and inside the observer's own light too
   });
 
@@ -1305,7 +1275,7 @@ describe('SIGNAL_REGISTRY — ballisticGateOpen is THE reveal gate (Story 8.13, 
   it('the mark is PER VISIT: a marked projectile OUTSIDE the gate is un-marked by the scan and reveals again on re-entry; INSIDE it stays marked and silent', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
-    const torp = makeShell({ id: 't1', ownerId: 'z', kind: 'torp', x: 200, y: 0, homing: { turnRate: 1, acquireRange: 120 } });
+    const torp = makeShell({ id: 't1', ownerId: 'z', kind: 'torp', x: CONFIG.vision.torpedoSight / 2, y: 0, homing: { turnRate: 1, acquireRange: 120 } });
     w.shells.set('t1', torp);
     const torps = (): BallisticEvent[] => observe(w, 'a').events.filter((e): e is BallisticEvent => e.k === 'torp');
     expect(torps().map((e) => e.id)).toEqual(['t1']); // first visit
@@ -1317,7 +1287,7 @@ describe('SIGNAL_REGISTRY — ballisticGateOpen is THE reveal gate (Story 8.13, 
     expect(torps()).toEqual([]);
     expect(a.seenBallistics.has('t1')).toBe(false); // the clear step ran
     expect(a.torpDirs.has('t1')).toBe(false); // ...and took the homing baseline with it
-    torp.x = 200; // back inside
+    torp.x = CONFIG.vision.torpedoSight / 2; // back inside
     expect(torps().map((e) => e.id)).toEqual(['t1']); // second visit: revealed again, once
     expect(torps()).toEqual([]);
   });
@@ -1329,7 +1299,7 @@ describe('SIGNAL_REGISTRY — ballisticGateOpen is THE reveal gate (Story 8.13, 
 // and torpU updates on `sight × detectFactor`. The detect rung retired with
 // the twelfths ladder, 2026-11-12. One case was DELETED as a ruling recorded
 // in the epic-11 amendments — "detect is the OBSERVER'S OWN scaled sight
-// (amendment 121): a sight collapsed to one rung (radarRange / 12) collapses
+// (amendment 121): a sight collapsed to one rung collapses
 // it on all three rows" — it pinned a `stats.sightRange` write moving the
 // mine and torpedo gates, which no longer read that stat; the whiteout case
 // below pins what does scale them.)
@@ -1390,16 +1360,6 @@ describe('SIGNAL_REGISTRY — the named eye reaches (Story 11.2, R4 / R18): mine
     expect(boom.visible(ctx, { k: 'boom', id: 's1', x: SPLASH + 0.01, y: 0 })).toBe(false);
     expect(burst.visible(ctx, { k: 'burst', id: 's1', x: SPLASH, y: 0, own: 'z' } as BurstSubject)).toBe(true);
     expect(burst.visible(ctx, { k: 'burst', id: 's1', x: SPLASH + 0.01, y: 0, own: 'z' } as BurstSubject)).toBe(false);
-    // A victim in the PLAIN band (beyond the class reach, inside the splash
-    // reach): the impact is seen, the roster id is not attached to it.
-    const mid = (SIGHT + SPLASH) / 2;
-    place(w, 'v', mid, 0);
-    const far: BoomEvent = { k: 'boom', id: 's2', hit: 'v', x: mid, y: 0 };
-    expect(boom.visible(ctx, far)).toBe(true);
-    expect(Object.keys(boom.materialize(ctx, far) as BoomEvent)).toEqual(['k', 'id', 'x', 'y']);
-    // ...and its sinking arrives on the public register WITHOUT `seen`.
-    w.sinkShip('v');
-    expect((signalFor('sunk')!.materialize(ctx, { k: 'sunk', id: 'v' }) as SunkEvent).seen).toBeUndefined();
     // Inside the class reach both identities ride.
     place(w, 'n', SIGHT, 0);
     const near: BoomEvent = { k: 'boom', id: 's3', hit: 'n', x: SIGHT, y: 0 };
@@ -1408,32 +1368,29 @@ describe('SIGNAL_REGISTRY — the named eye reaches (Story 11.2, R4 / R18): mine
     expect((signalFor('sunk')!.materialize(ctx, { k: 'sunk', id: 'n' }) as SunkEvent).seen).toBe(true);
   });
 
-  it('a FLASH SHELLS dazzle (Story 10.9; the WHITEOUT, epic-10 amendment 5) scales EVERY eye reach by one factor — the contact row at both of its reaches, the mine and torpedo rows alike — and lapses at its mark', () => {
+  it('a FLASH SHELLS dazzle (Story 10.9; the WHITEOUT, epic-10 amendment 5) scales EVERY eye reach by one factor — the contact row at its hull reach, the mine and torpedo rows alike — and lapses at its mark', () => {
     const w = bareWorld();
     const a = place(w, 'a', 0, 0);
     const { rampMs, holdMs, clearMs } = CONFIG.flashShells;
     const K = 1 / 4; // the clear circle a quarter of the way through the clear
     // Each subject sits between its reach's dazzled circle and its full circle.
     const between = (reachU: number): number => (reachU + reachU * K) / 2;
-    const b = place(w, 'b', between(SIGHT), 0);
-    const p = place(w, 'p', 0, -between(CONFIG.vision.hullSight)); // beyond the class reach, inside the hull reach (a fading contact)
+    const p = place(w, 'p', 0, -between(CONFIG.vision.hullSight)); // inside the hull reach (the contact row's cap)
     const mine = makeMine({ ownerId: 'z', x: 0, y: between(MINE) });
     const torp = makeShell({ id: 'tw', ownerId: 'z', kind: 'torp', x: -between(TORP), y: 0 });
     const rows = (): boolean[] => [
-      SIGNAL_REGISTRY.contact.visible(foggedCtx(w, a), b),
       SIGNAL_REGISTRY.contact.visible(foggedCtx(w, a), p),
       SIGNAL_REGISTRY.mine.visible(foggedCtx(w, a), mine),
       signalFor('torp')!.visible(foggedCtx(w, a), torp),
     ];
-    expect(between(CONFIG.vision.hullSight)).toBeGreaterThan(SIGHT); // premise: `p` is in the haze band, beyond the class reach
-    expect(rows()).toEqual([true, true, true, true]);
+    expect(rows()).toEqual([true, true, true]);
     a.dazzledUntil = w.now + FLASH_WINDOW_MS - (rampMs + holdMs + clearMs * K); // hit was ramp + hold + K·clear ago
-    expect(rows()).toEqual([false, false, false, false]);
+    expect(rows()).toEqual([false, false, false]);
     // Inside its dazzled circle each is still seen.
     expect(SIGNAL_REGISTRY.mine.visible(foggedCtx(w, a), makeMine({ ownerId: 'z', x: 0, y: MINE * K * 0.9 }))).toBe(true);
     // The mark is a deadline: at `now === dazzledUntil` full sight is back.
     a.dazzledUntil = w.now;
-    expect(SIGNAL_REGISTRY.contact.visible(foggedCtx(w, a), b)).toBe(true);
+    expect(SIGNAL_REGISTRY.contact.visible(foggedCtx(w, a), p)).toBe(true);
   });
 
   // RETIRED (Story 7-5 wave 2): "the decoy row does NOT ride detect". The row

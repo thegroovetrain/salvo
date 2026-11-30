@@ -10,7 +10,7 @@
 // of `at` — no cursor term, no rim term, and since Story 11.1 (2026-11-12) no
 // range term either: the "attenuate the mine landings" half of 184(i) retired
 // with range attenuation.
-// The machine gun (no blast) keeps "within 10 u of where it arrived".
+// The machine gun (no blast) keeps "within the marker of where it arrived".
 // Every number is derived from CONFIG and the shared functions.
 
 import { describe, it, expect } from 'vitest';
@@ -70,14 +70,14 @@ function fire(w: World, id: string, dist: number): { log: GameEvent[]; shells: S
 }
 
 describe('the flak burst clears a cluster', () => {
-  it('hurts two mines 40 u apart, each 20 u off the burst point — neither is under the click', () => {
+  it('hurts two mines either side of the burst point, each off its marker — neither is under the click', () => {
     const w = bareWorld();
     captain(w, 'a', 'flak');
-    expect(20).toBeGreaterThan(CONFIG.mine.hitRadiusU); // off the 10 u marker: the old "on the mine" test would miss both
-    expect(20).toBeLessThanOrEqual(CONFIG.flak.burstRadius + CONFIG.mine.hitRadiusU);
-    const tough = 100; // mines that survive, so the blow each took can be read
-    lay(w, 'm1', 280, 0, tough);
-    lay(w, 'm2', 320, 0, tough);
+    // Past the marker (the old "on the mine" test would miss both), inside the blast.
+    const d = CONFIG.mine.hitRadiusU + CONFIG.flak.burstRadius / 2;
+    const tough = settleBlow(CONFIG.flak.damage) + 1; // mines that survive, so the blow each took can be read
+    lay(w, 'm1', 300 - d, 0, tough);
+    lay(w, 'm2', 300 + d, 0, tough);
     fire(w, 'a', 300);
     expect(w.mines.get('m1')!.hp).toBeLessThan(tough);
     expect(w.mines.get('m2')!.hp).toBeLessThan(tough);
@@ -94,15 +94,14 @@ describe('the flak burst clears a cluster', () => {
 });
 
 describe('the cannon — every barrel, one blow each', () => {
-  // 2026-11-04 (Story 10.3): the cannon's ×3 placeholder damage (24, Eric
-  // ruling 10) pops the 10 hp mine with ONE shell, so "one shell could not"
-  // is no longer a fact of the tables; the contract kept is that a Tier I
-  // click lands every barrel on the mine and the summed blows pop it once.
+  // 2026-11-04 (Story 10.3): whether one shell pops a mine is a fact of the
+  // tables, not the contract; the contract kept is that a Tier I click lands
+  // every barrel on the mine, one whole blow each.
   it('a Tier I click on a mine lands EVERY barrel\'s burst on it: one whole blow per barrel', () => {
     const w = bareWorld();
     const a = captain(w, 'a');
     expect(a.stats.equipment.gun.barrels).toBe(CONFIG.gun.barrels);
-    const tough = 100; // a mine that survives, so the hp spent can be read
+    const tough = CONFIG.gun.barrels * settleBlow(CONFIG.gun.damage) + 1; // a mine that survives, so the hp spent can be read
     lay(w, 'm1', 300, 0, tough);
     const { shells } = fire(w, 'a', 300);
     expect(shells).toHaveLength(CONFIG.gun.barrels);
@@ -115,21 +114,21 @@ describe('the cannon — every barrel, one blow each', () => {
     const a = captain(w, 'a', 'gun', x0);
     const R = a.stats.equipment.gun.rangeU;
     expect(x0 + R).toBeLessThan(w.map.radius); // the max-range landing is on the water
-    const tough = 100; // a mine that survives, so the hp spent can be read
+    const tough = a.stats.equipment.gun.barrels * settleBlow(CONFIG.gun.damage) + 1; // a mine that survives, so the hp spent can be read
     lay(w, 'm1', x0 + R, 0, tough);
     const { shells } = fire(w, 'a', R);
     expect(tough - w.mines.get('m1')!.hp).toBe(shells.length * settleBlow(CONFIG.gun.damage));
   });
 });
 
-describe('the machine gun — no blast, within 10 u of where it arrived', () => {
-  it('hurts a mine 9 u off its arrival point and leaves one 12 u off', () => {
-    // Two worlds, one mine each (Story 10.3): the ×3 placeholder MG now POPS
-    // the near mine, and its naval blast would chain the off mine — which
-    // measures the chain, not the shell's 10 u reach.
+describe('the machine gun — no blast, within the marker of where it arrived', () => {
+  it('hurts a mine just inside the marker off its arrival point and leaves one just outside it', () => {
+    // Two worlds, one mine each (Story 10.3): the MG may POP the near mine,
+    // and its naval blast would chain the off mine — which measures the
+    // chain, not the shell's reach.
     const w = bareWorld();
     captain(w, 'a', 'machineGun');
-    lay(w, 'near', 300, 9);
+    lay(w, 'near', 300, CONFIG.mine.hitRadiusU - 1);
     const { shells } = fire(w, 'a', 300);
     expect(shells).toHaveLength(1);
     // The near mine takes ONE whole blow: popped if the blow reaches its hp,
@@ -139,7 +138,7 @@ describe('the machine gun — no blast, within 10 u of where it arrived', () => 
     expect(w.mines.has('near')).toBe(left > 0);
     const w2 = bareWorld();
     captain(w2, 'a', 'machineGun');
-    lay(w2, 'off', 300, -12);
+    lay(w2, 'off', 300, -(CONFIG.mine.hitRadiusU + 2));
     fire(w2, 'a', 300);
     expect(w2.mines.get('off')!.hp).toBe(CONFIG.mine.hp);
   });
@@ -150,7 +149,7 @@ describe('the machine gun — no blast, within 10 u of where it arrived', () => 
     const a = captain(w, 'a', 'machineGun', x0);
     const R = a.stats.equipment.machineGun.rangeU;
     expect(x0 + R).toBeLessThan(w.map.radius); // the max-range landing is on the water
-    const tough = 100; // a mine that survives, so the hp spent can be read
+    const tough = settleBlow(CONFIG.machineGun.damage) + 1; // a mine that survives, so the hp spent can be read
     lay(w, 'm1', x0 + R, 0, tough);
     fire(w, 'a', R);
     expect(w.mines.get('m1')!.hp).toBe(tough - settleBlow(CONFIG.machineGun.damage));

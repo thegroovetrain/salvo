@@ -44,7 +44,7 @@ describe('P10 (Edge Case Hunter): --tune bots.* floors', () => {
       accept(key, 0.25);
       refuse(key, 0);
     }
-    // The NEAR edge may still be 0 (the MG / flak bands ship [0, 0.5]).
+    // The NEAR edge may still be 0.
     accept('bots.gunBand.machineGun.0', 0);
   });
 

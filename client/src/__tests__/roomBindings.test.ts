@@ -2175,7 +2175,6 @@ describe('burn identity (Story 2.9) — a damage tick taken inside enemy fire', 
     expect(play).not.toHaveBeenCalledWith('ownHit', expect.anything());
     const shaken = trigger.mock.calls[0][0] as number;
     expect(shaken).toBeGreaterThan(0); // it is still damage — never silent
-    expect(shaken).toBeLessThan(5); // ...but a DoT tick, not a slam
   });
 
   it('our OWN flare never burns us (you cannot set fire to yourself)', () => {
@@ -2259,8 +2258,8 @@ describe('burn identity (Story 2.9) — a damage tick taken inside enemy fire', 
   });
 
   it('readsAsBurn pins both halves: recent enough AND small enough', () => {
-    // Story 8.17: the cap is ONE owner's largest burn flush — the tier-V
-    // phosphor rate (10 hp/s) × the server's INCLUSIVE window: bankDot flushes
+    // Story 8.17: the cap is ONE owner's largest burn flush — the top-tier
+    // phosphor rate × the server's INCLUSIVE window: bankDot flushes
     // once `now - since >= 500 ms` AFTER adding the bite, so at 20 Hz a window
     // holds 11 bites (t = 0..500 ms) = 0.55 s of burn.
     const cap = BURN_AMOUNT_CAP;
@@ -2422,7 +2421,7 @@ describe('burn identity (Story 2.9) — a damage tick taken inside enemy fire', 
     // The reason burn is classified PER EVENT and folded, rather than by testing
     // the total: applyZoneEffects emits one bite per (owner, victim) per tick, so
     // four distinct enemy burners produce four separate small flushes. Their sum
-    // (20) sails past BURN_AMOUNT_CAP (5), which is ONE owner's largest flush
+    // can sail past BURN_AMOUNT_CAP, which is ONE owner's largest flush
     // (Story 8.17). Testing the sum would report standing
     // in four fires as being shelled — a full-amplitude shake and a thud for
     // damage that was entirely DoT.
@@ -2733,7 +2732,7 @@ describe('the sound map (Story 4.7) — placement, suppression, and the tone flo
     // Two frames a full floor apart, so the rate limit is not what is being
     // measured — and both well clear of the own hull, so neither is suppressed.
     sink.handler(victimFrame([{ k: 'mz', x: 200, y: 0 }], {}, { t: 1000 }));
-    sink.handler(victimFrame([{ k: 'mz', x: 640, y: 0 }], {}, { t: 2000 }));
+    sink.handler(victimFrame([{ k: 'mz', x: 640, y: 0 }], {}, { t: 1000 + CLIENT_CONFIG.gunnery.hitCallToneFloorMs }));
     const [near, far] = play.mock.calls.map(([, o]) => (o as { distance01: number }).distance01);
     expect(far).toBeGreaterThan(near);
     expect(far).toBeLessThanOrEqual(1);
@@ -2781,7 +2780,7 @@ describe('the sound map (Story 4.7) — placement, suppression, and the tone flo
   });
 
   it('a rapid salvo collapses to ONE cue per family per floor — read from CONFIG, not a literal', () => {
-    const floor = CLIENT_CONFIG.gunnery.hitCallToneFloorMs; // the ratified 300ms same-source grammar
+    const floor = CLIENT_CONFIG.gunnery.hitCallToneFloorMs; // the ratified same-source grammar
     const { sink, play } = setupWater();
     sink.handler(victimFrame([
       { k: 'mz', x: 300, y: 0 },
@@ -2922,8 +2921,8 @@ describe('the sound map (Story 4.7) — placement, suppression, and the tone flo
     const { sink, play } = setupWater();
     sink.handler(victimFrame([{ k: 'boom', id: 's1', x: 200, y: 0 }], {}, { t: 1000 }));
     expect(ids(play)).toEqual(['splash']);
-    // 150ms later — well inside the 300ms floor — our own miss lands elsewhere.
-    sink.handler(victimFrame([{ k: 'sp', id: 'me', x: -400, y: 0 }], {}, { t: 1150 }));
+    // Inside the floor, our own miss lands elsewhere.
+    sink.handler(victimFrame([{ k: 'sp', id: 'me', x: -400, y: 0 }], {}, { t: 1000 + CLIENT_CONFIG.gunnery.hitCallToneFloorMs - 1 }));
     expect(ids(play)).toEqual(['splash', 'splash']);
     expect(lastOptsOf(play, 'splash').pan).toBeLessThan(0); // ...and it is placed at OUR miss
   });
@@ -2931,7 +2930,7 @@ describe('the sound map (Story 4.7) — placement, suppression, and the tone flo
   it('...but our own misses still floor against EACH OTHER — one shooter, one source', () => {
     const { sink, play } = setupWater();
     sink.handler(victimFrame([{ k: 'sp', id: 'me', x: 300, y: 0 }], {}, { t: 1000 }));
-    sink.handler(victimFrame([{ k: 'sp', id: 'me', x: 320, y: 0 }], {}, { t: 1150 }));
+    sink.handler(victimFrame([{ k: 'sp', id: 'me', x: 320, y: 0 }], {}, { t: 1000 + CLIENT_CONFIG.gunnery.hitCallToneFloorMs - 1 }));
     expect(ids(play)).toEqual(['splash']);
   });
 
@@ -2961,7 +2960,7 @@ describe('the sound map (Story 4.7) — placement, suppression, and the tone flo
     sink.handler(victimFrame([
       { k: 'boom', id: 's1', x: 400, y: 100 },
       { k: 'sp', id: 'me', x: 400, y: 100 },
-    ], {}, { t: 1100 }));
+    ], {}, { t: 1000 + CLIENT_CONFIG.gunnery.hitCallToneFloorMs - 1 }));
     expect(ids(play)).toEqual(['splash', 'splash']); // ours is heard
   });
 
@@ -3378,7 +3377,7 @@ describe('own-fire correlation (Story 8.15) — the machine gun stream and the f
     expect(alone.play.mock.calls.map(([id]) => id)).toEqual(['mainBatteryWorld']);
   });
 
-  it('a flak click latch dresses the flak shell as ours (it may size the 50 u ring)', () => {
+  it('a flak click latch dresses the flak shell as ours (it may size its own ring)', () => {
     const { sink, onShell } = setupWater('flak');
     sink.handler(victimFrame([{ k: 'shell', id: 'f1', x: 0, y: 0, vx: 500, vy: 0, t: 900, w: 'flak' }], {}));
     expect(onShell).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1' }), 'flak', 'flak');

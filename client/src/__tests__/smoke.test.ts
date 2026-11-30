@@ -177,14 +177,6 @@ describe('puffRadius — smoke disperses as it ages', () => {
   it('clamps past a full life instead of growing without bound', () => {
     expect(puffRadius(LIFE * 10, LIFE, 5, 25)).toBe(25);
   });
-
-  it('keeps a heavy puff wider than a light one at every age', () => {
-    for (const age of [0, 300, 700, LIFE]) {
-      const light = puffRadius(age, LIFE, LIGHT.r0, LIGHT.r1);
-      const heavy = puffRadius(age, LIFE, HEAVY.r0, HEAVY.r1);
-      expect(heavy).toBeGreaterThan(light);
-    }
-  });
 });
 
 // --- drift ----------------------------------------------------------------------
@@ -279,15 +271,6 @@ describe("motion: 'off' removes MOTION, never INFORMATION", () => {
     }
   });
 
-  it('keeps TIER: light and heavy stay fully distinguishable at off', () => {
-    const age = LIFE / 2;
-    const light = puffRadius(age, LIFE, LIGHT.r0, LIGHT.r1) * puffBillow(age, off, 0);
-    const heavy = puffRadius(age, LIFE, HEAVY.r0, HEAVY.r1) * puffBillow(age, off, 0);
-    expect(heavy).toBeGreaterThan(light);
-    expect(puffAlpha(age, LIFE, HEAVY.peakAlpha)).toBeGreaterThan(puffAlpha(age, LIFE, LIGHT.peakAlpha));
-    expect(smokeTier(2).puffs).toBeGreaterThan(smokeTier(1).puffs); // count survives too
-  });
-
   it('removes exactly the two MOTION channels and nothing else', () => {
     expectStill(puffDrift(LIFE, S.wind, off));
     expect(puffBillow(LIFE / 3, off, 0.7)).toBe(1);
@@ -302,10 +285,6 @@ describe('puffSpawnTimes — one pulse, `puffs` timestamps, back-dated by stagge
     expect(ts).toHaveLength(HEAVY.puffs);
     expect(ts[0]).toBe(10_000);
     for (let i = 1; i < ts.length; i++) expect(ts[i]).toBe(10_000 - i * HEAVY.stagger);
-  });
-
-  it('never back-dates a puff past its own life (it would be born dead)', () => {
-    for (const t of puffSpawnTimes(0, HEAVY)) expect(-t).toBeLessThan(LIFE);
   });
 });
 

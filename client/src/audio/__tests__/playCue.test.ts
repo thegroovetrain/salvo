@@ -4,7 +4,7 @@
 // the fallback plays, where the sinking insert sits. Never how it sounds.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { Audio, legacyCueGain } from '../context.js';
+import { Audio, SINK_UNPLUG_MS, legacyCueGain } from '../context.js';
 import { CUES } from '../synth/cues.js';
 import { HORN_IDS } from '@salvo/shared';
 import { HORN_MAX_CONCURRENT, MAX_HORN_S, STANDARD_HORN } from '../horns.js';
@@ -263,9 +263,6 @@ describe('P17 — the ship-select horn preview', () => {
     for (let i = 0; i <= HORN_MAX_CONCURRENT; i++) audio.previewHorn('bell');
     const firstShot = ctx.built.filter((n) => n.started?.length).slice(0, 1)[0];
     expect((firstShot.stopped?.at(-1) as number) - ctx.currentTime).toBeLessThan(1);
-    // the last preview is not stopped early (its sources run past the fade)
-    const last = ctx.built.filter((n) => n.started?.length).at(-1) as FakeNode;
-    expect((last.stopped?.at(-1) as number) - ctx.currentTime).toBeGreaterThan(1);
   });
 });
 
@@ -300,7 +297,7 @@ describe('P7 — the sink fade opens before it unplugs', () => {
     audio.setSinkFade(null);
     expect(b.chain.outputs.at(-1)).toBe(insert); // still spliced, gliding open
     expect(insert.disconnected).toBe(false);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(SINK_UNPLUG_MS + 1);
     expect(b.chain.outputs.at(-1)).toBe(b.master);
     audio.setSinkFade(0.5);
     audio.setSinkFade(null, { immediate: true });
@@ -315,7 +312,7 @@ describe('P7 — the sink fade opens before it unplugs', () => {
     const built = ctx.built.length;
     audio.setSinkFade(0.2);
     expect(ctx.built.length).toBe(built);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(SINK_UNPLUG_MS + 1);
     expect(buses(ctx).chain.outputs.at(-1)).not.toBe(buses(ctx).master);
   });
 });

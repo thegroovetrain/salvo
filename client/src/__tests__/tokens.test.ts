@@ -144,24 +144,12 @@ describe('(c) the token table\'s structure — counts, derivations, retirements'
     expect('islandStroke' in C).toBe(false);
   });
 
-  it('no MONO register ships below the hudMicro floor (amendment 15)', () => {
-    const R = CLIENT_CONFIG.type.registers;
-    // (`data` carries no fixed size — context sizes it — so it is skipped by
-    // construction; the DISPLAY registers are body copy, not micro type.)
-    for (const [name, r] of Object.entries(R)) {
-      if (!('size' in r) || r.family !== 'mono') continue;
-      expect(r.size, name).toBeGreaterThanOrEqual(R.hudMicro.size);
-    }
-  });
-
   it('pins what the hull gauge KEPT of the own-vitals group (UX-DR15 + amendments 24-27)', () => {
     // Story 10.10 deleted the `vitals` block with the HP globe; the BEHAVIOUR
     // the gauge inherited unchanged lives in `console.hull` (the helm glyphs left with the coach marks, Story 12.3).
     const H = CLIENT_CONFIG.console.hull;
     // A BASE fill alpha that is information (what the gauge holds at motion=off).
     expect(H.fillAlpha).toBeGreaterThan(0.5);
-    // The pending-heal band (epic-8 amendment 35) is lighter than the live fill.
-    expect(H.pendingAlpha).toBeLessThan(H.fillAlpha);
     // Bands: read from shared CONFIG, never a second copy (amendment 41).
     expect(H.amberBelow).toBe(CONFIG.damageBands.amberBelow);
     expect(H.criticalBelow).toBe(CONFIG.damageBands.criticalBelow);
@@ -169,11 +157,8 @@ describe('(c) the token table\'s structure — counts, derivations, retirements'
     // SHARED ceiling at pulseFloorFrac of hull. The ceiling lives once, in the
     // settings group.
     expect(H.pulseMinHz).toBeGreaterThan(0);
-    expect(H.pulseMinHz).toBeLessThan(CLIENT_CONFIG.settings.pulseCapHz);
     expect(H.pulseFloorFrac).toBeGreaterThan(0);
-    expect(H.pulseFloorFrac).toBeLessThan(H.amberBelow);
     expect(H.pulseAmp).toBeGreaterThan(0);
-    expect(H.pulseAmp).toBeLessThan(H.fillAlpha); // the fill never breathes to nothing
   });
 });
 

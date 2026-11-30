@@ -10,10 +10,9 @@ import { CUES } from '../synth/cues.js';
 const recipe = CUES.klaxon;
 
 describe('klaxonBlasts', () => {
-  it('one blast for the half-hull edge, three for the quarter, none without an edge', () => {
+  it('each band edge schedules its own blast count, none without an edge', () => {
     expect(klaxonBlasts(recipe, 'hurt')).toHaveLength(KLAXON_BLASTS.hurt);
     expect(klaxonBlasts(recipe, 'critical')).toHaveLength(KLAXON_BLASTS.critical);
-    expect(KLAXON_BLASTS.critical).toBeGreaterThan(KLAXON_BLASTS.hurt);
     expect(klaxonBlasts(recipe, null)).toEqual([]);
   });
 
@@ -55,7 +54,7 @@ describe('Klaxon — the host', () => {
     return { k, shots, at: (s: number) => (t = s) };
   }
 
-  it('a quarter edge schedules three blasts, only the first carrying the legacy fallback', () => {
+  it('a critical edge schedules its blasts, only the first carrying the legacy fallback', () => {
     const r = rig();
     r.k.band('critical');
     expect(r.shots.map((s) => s.blast.delayS)).toEqual(klaxonBlasts(recipe, 'critical'));

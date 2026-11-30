@@ -1,8 +1,8 @@
 // Pins draftLift (Story 8.19, Eric rulings 2026-09-30, epic-8 amendments
 // 151–155) — the wake-draft lift read off the ONE wake model (sim/wake.ts).
 // The pure rows of the spec's I/O matrix: dead astern fresh, half-aged water,
-// end of life, the lane edge at the wake-maker's own hull width (battleship
-// 32, torpedo boat 9), crossing / opposed / oblique headings, two overlapping
+// end of life, the lane edge at the wake-maker's own hull width (a wide and
+// a narrow ribbon), crossing / opposed / oblique headings, two overlapping
 // wakes (MAX, never a sum), own- and torpedo-water exclusion, leftover water,
 // garbage inputs, and a seeded fuzz holding the result inside [0, lift]. THE
 // STERN RULE (Eric 2026-09-30, amendment 159): the freshest `hullAheadU +
@@ -119,7 +119,7 @@ describe('draftLift — segments are capped at the NEWER end only (orchestrator 
 });
 
 describe('draftLift — the lane is the wake-maker\'s own hull width', () => {
-  it('battleship ribbon (widthU 32): 31 u off the line is lifted, 33 u is not', () => {
+  it('wide ribbon (widthU 32): 31 u off the line is lifted, 33 u is not', () => {
     const r = straightRibbon(32);
     expect(draftLift([r], null, 60, 31, 0, 0, NEWEST_T, CFG)).toBeCloseTo(LIFT / 2, 12);
     expect(draftLift([r], null, 60, -31, 0, 0, NEWEST_T, CFG)).toBeCloseTo(LIFT / 2, 12);
@@ -127,7 +127,7 @@ describe('draftLift — the lane is the wake-maker\'s own hull width', () => {
     expect(draftLift([r], null, 60, -33, 0, 0, NEWEST_T, CFG)).toBe(0);
   });
 
-  it('torpedo-boat ribbon (widthU 9): 8 u off the line is lifted, 10 u is not', () => {
+  it('narrow ribbon (widthU 9): 8 u off the line is lifted, 10 u is not', () => {
     const r = straightRibbon(9);
     expect(draftLift([r], null, 60, 8, 0, 0, NEWEST_T, CFG)).toBeCloseTo(LIFT / 2, 12);
     expect(draftLift([r], null, 60, 10, 0, 0, NEWEST_T, CFG)).toBe(0);

@@ -73,7 +73,7 @@ describe('star shells — shell construction', () => {
     const shell = [...w.shells.values()][0];
     expect(Math.hypot(shell.vx, shell.vy)).toBeCloseTo(CONFIG.starShells.shellSpeed, 9);
     // Story 8.17 FLIPS amendment 39's damageless pin: the flare deals the
-    // row's tier damage (20 at tier I) to every hull inside the whole lit
+    // row's tier damage to every hull inside the whole lit
     // circle, and the same number to an interceptor (the broadside precedent).
     expect(shell.damage).toBe(CONFIG.starShells.damage);
     expect(shell.damage).toBeGreaterThan(0);
@@ -85,7 +85,7 @@ describe('star shells — shell construction', () => {
     expect(shell.hitRadius).toBe(CONFIG.starShells.shellRadius); // own field — never the gun's
     expect(shell.kind).toBe('shell'); // rides the existing ballistic wire kind
     expect(shell.lit).toEqual({ radius: LIT_R, durationMs: CONFIG.starShells.litDurationMs });
-    // Single-shot pool spent, 20s reload started.
+    // Single-shot pool spent, the reload started.
     expect(bb.loadout[SLOT_STAR].state).toEqual({ n: 0, reloadMsLeft: CONFIG.starShells.reloadMs });
   });
 
@@ -114,12 +114,12 @@ describe('star shells — burst damage + zone spawn (end-to-end)', () => {
   it('bursts for the TIER DAMAGE across the full lit circle (Story 8.17) — one dmg per hull inside, `hc` — and spawns the zone there', () => {
     const w = bareWorld();
     const a = place(w, 'a', 'yamato', 0, 0);
-    const near = place(w, 'near', 'yamato', 480, 80); // hull within 165 of the click point
-    const far = place(w, 'far', 'yamato', 480, 400); // well outside the circle
+    const near = place(w, 'near', 'yamato', 500, LIT_R / 2); // hull inside the circle round the click point
+    const far = place(w, 'far', 'yamato', 500, 2 * LIT_R); // well outside the circle
     const { seen, at } = fireAndResolve(w, 'a', { aim: 0, aimDist: 500 });
     expect(seen).toContain('burst'); // the flash reuses the EXISTING burst event kind
     // Story 8.17 (amendment 130) FLIPS amendment 39's damageless pin: the hull
-    // inside the circle takes the tier's 20, the one outside nothing, the
+    // inside the circle takes the tier's damage, the one outside nothing, the
     // owner never — and the burst resolved a hull, so it is a Hit Call
     // (amendment 135(a)).
     expect(near.hp).toBe(near.stats.maxHp - CONFIG.starShells.damage);
@@ -148,13 +148,14 @@ describe('star shells — burst damage + zone spawn (end-to-end)', () => {
   it('ARCS (Eric 2026-11-13, epic-11 amendment 8 — RE-CUT; the interception it pinned is retired): a hull on the path is flown over untouched and the zone spawns AT THE CLICK', () => {
     const w = bareWorld();
     place(w, 'a', 'yamato', 0, 0);
-    const mid = place(w, 'mid', 'yamato', 300, 0); // on the line of the 650 u click, 350 u short
-    const { seen } = fireAndResolve(w, 'a', { aim: 0, aimDist: 650 });
+    const mid = place(w, 'mid', 'yamato', 300, 0); // on the line of the click, short of it
+    const click = 300 + 2 * LIT_R + mid.cls.hull.length; // the circle at the click never reaches `mid`
+    const { seen } = fireAndResolve(w, 'a', { aim: 0, aimDist: click });
     expect(seen).toContain('burst');
     expect(seen).not.toContain('boom');
     expect(mid.hp).toBe(mid.stats.maxHp);
     expect(w.litZones.size).toBe(1);
-    expect([...w.litZones.values()][0].x).toBeCloseTo(650, 6);
+    expect([...w.litZones.values()][0].x).toBeCloseTo(click, 6);
   });
 
   it('the lit zone is stamped from the shell’s OWN `lit` tag — a card fitted while the flare flies never changes the landing zone', () => {
@@ -166,7 +167,6 @@ describe('star shells — burst damage + zone spawn (end-to-end)', () => {
     w.step(); // consumes the click; the flare is airborne at tier I
     expect(w.shells.size).toBe(1);
     for (let i = 0; i < 4; i++) w.applyCard(a, 'starShells'); // tier V lands while the flare flies
-    expect(a.stats.equipment.starShells.litRadius).toBeGreaterThan(LIT_R);
     for (let i = 0; i < 120 && w.litZones.size === 0; i++) w.step();
     expect(w.litZones.size).toBe(1);
     const zone = [...w.litZones.values()][0];

@@ -13,7 +13,7 @@ import {
 } from '@salvo/shared';
 import { World } from '../game/world.js';
 
-// A collapsed timeline (1ms beats — fully closed inside the first 50ms step)
+// A collapsed timeline (1ms beats — fully closed inside the first step)
 // so the terminal ring's storm effects are observable in one tick. offsetCap 0
 // keeps it concentric where a test positions ships by distance-from-origin.
 const instant = (terminalSightFactor: number, offsetCap = 0): ZoneTimeline => ({
@@ -23,8 +23,8 @@ const instant = (terminalSightFactor: number, offsetCap = 0): ZoneTimeline => ({
   terminalSightFactor,
 });
 
-// A tick-aligned rhythm for boundary pins: 1000ms beats = 20 ticks per beat,
-// 80 ticks per group; every beat boundary lands exactly on a step.
+// A tick-aligned rhythm for boundary pins: 1000ms beats = TICKS_PER_BEAT ticks
+// per beat, four beats per group; every beat boundary lands exactly on a step.
 const BEAT_MS = 1000;
 const paced = (offsetCap = 1): ZoneTimeline => ({
   beatMs: BEAT_MS,
@@ -34,7 +34,7 @@ const paced = (offsetCap = 1): ZoneTimeline => ({
 });
 
 // The SUDDEN-DEATH timeline on the same tick-aligned rhythm: three geometric
-// groups plus the appended collapse group (16 beats, 320 ticks). Concentric
+// groups plus the appended collapse group (16 beats). Concentric
 // (offsetCap 0) so a test can position hulls by distance from the origin and
 // know exactly which side of every ring they are on.
 const collapsing = (): ZoneTimeline => ({
@@ -90,15 +90,15 @@ describe('zone lifecycle — starts ONLY via startZone', () => {
   it('startZone anchors the timeline and is idempotent (rings roll once)', () => {
     const w = new World(2, CONFIG.match.fillTo, instant(1, 1));
     w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
-    w.step(); // now = 50
-    w.startZone(); // anchors at now = 50, rolls the ring set
-    expect(w.zoneStartMs).toBe(50);
+    w.step(); // now = one tick
+    w.startZone(); // anchors at now = one tick, rolls the ring set
+    expect(w.zoneStartMs).toBe(CONFIG.tick.simDtMs);
     w.step(); // 1ms beats => the whole timeline is closed by now
     expect(w.zonePhase).toBe('closed');
     const ring = w.zoneLiveRing; // the rolled (offset) terminal ring
     w.startZone(); // second call must NOT re-anchor nor re-roll
     w.step();
-    expect(w.zoneStartMs).toBe(50);
+    expect(w.zoneStartMs).toBe(CONFIG.tick.simDtMs);
     expect(w.zonePhase).toBe('closed');
     expect(w.zoneLiveRing).toEqual(ring);
   });
@@ -276,8 +276,8 @@ describe('the collapse group — the whole map is storm at closure', () => {
 
   it('the endgame-reached fact fires at the COLLAPSE GROUP’s start, not at full closure', () => {
     // The batch-sim endgame pilot hangs off this: the terminal ring is
-    // reached when the collapse group opens (12:00 at production CONFIG), four
-    // beats before the timeline is closed.
+    // reached when the collapse group opens, four beats before the timeline is
+    // closed.
     const w = started();
     stepTo(w, 3 * GROUP - 1);
     expect(w.zoneEndgameReached).toBe(false); // still in the third geometric group
@@ -409,7 +409,8 @@ describe('storm damage', () => {
     expect(live.r).toBeLessThan(w.map.radius);
     expect(live.r).toBeGreaterThan(w.zoneRevealedNextRing!.r);
     placeClear(w, 'a', live.r + 100); // outside live, inside ring 0
-    placeClear(w, 'b', live.r - 150); // inside live (margin: it shrinks ~21u/tick)
+    // inside live, with a margin of two ticks of shrink (half a close spans live.r -> next.r)
+    placeClear(w, 'b', live.r - (2 * (live.r - w.zoneRevealedNextRing!.r)) / (TICKS_PER_BEAT / 2));
     const hpOut = outside.hp;
     const hpIn = inside.hp;
     w.step();

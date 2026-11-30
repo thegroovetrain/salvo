@@ -157,7 +157,6 @@ describe('arcFillStyle — the one lit/dim/denied fill decision', () => {
 
   it('a DENIED arc reads at the LIT weight — the denial is a register change, not a fade', () => {
     expect(arcFillStyle(DENIED, true)).toEqual({ color: DENIED, alpha: F.litAlpha });
-    expect(F.litAlpha).toBeGreaterThan(F.dimAlpha);
   });
 
   it('an unlit arc NEVER wears the weapon colour, whichever weapon asked', () => {

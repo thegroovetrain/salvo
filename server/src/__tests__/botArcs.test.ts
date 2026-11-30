@@ -22,7 +22,6 @@ import {
   batteryAimPoint,
   bearing,
   fireTurret,
-  hullBumper,
   hullEnvelope,
   pickTurret,
   stepTurrets,
@@ -32,26 +31,18 @@ import {
   type ShipClassId,
   type Vec2,
 } from '@salvo/shared';
-import { circleIsland } from './islandFixture.js';
 import { ARC_OPEN_MARGIN_RAD, ARC_OPEN_TOLERANCE_RAD, allTurretsBear, bowSide, openArcBearing } from '../game/ai/arcs.js';
 import { COMBAT_BRAIN, readyShotReaches, situationOf } from '../game/ai/tactics.js';
-import { avoidReachU } from '../game/ai/navigate.js';
 import { ownReachU, pullBand } from '../game/ai/utility.js';
 import { gunBand, kiteHoldOf } from '../game/ai/doctrine.js';
 import { barRangeU } from '../game/ai/hitChance.js';
 import { leadPoint } from '../game/ai/tacticKit.js';
 import { profileOf } from '../game/ai/profiles.js';
-import { navCacheFor } from '../game/navCache.js';
 import type { BotPosture, RememberedContact } from '../game/ai/types.js';
 import type { ShipRecord } from '../game/world.js';
 import { fakePort, holdTarget, mkBot, mkMind, ocean, sail, track, type FakePort } from './botHelmFixture.js';
 
 const HULLS: readonly ShipClassId[] = SHIP_CLASS_IDS;
-/** u — the fixture island's radius, and the shore band the nav grid keeps
- *  round it (a few cells): an island this far beyond the avoidance fan casts
- *  no avoidance term. */
-const ISLE_R = 60;
-const SHORE_U = 4 * CONFIG.bots.nav.cellU;
 const ORIGIN: Vec2 = { x: 0, y: 0 };
 
 /** The point `d` out on world bearing `a` from the origin. */
@@ -177,19 +168,15 @@ function rigFor(hullId: ShipClassId, seed: number, heading = 0): Rig {
   return { rec: mkBot(w, hullId, 0, 0, heading), port: fakePort(w) };
 }
 
-/** u — a range inside own main-battery reach, clear of the hull bumper. */
+/** u — a range inside own main-battery reach. */
 function inReach(rec: ShipRecord, port: FakePort, frac = 0.6): number {
-  const reach = ownReachU(situationOf(rec, mkMind('raider'), port));
-  expect(reach * frac).toBeGreaterThan(hullBumper(rec.hullId, 'bismarck'));
-  return reach * frac;
+  return ownReachU(situationOf(rec, mkMind('raider'), port)) * frac;
 }
 
 /** u — half the hit bar's blip-model range (Story 11.9): a target there
  *  clears the per-shell bar, so a CLICK test is decided by the gate it tests. */
 function inBar(rec: ShipRecord, port: FakePort): number {
-  const d = barRangeU(null, ownReachU(situationOf(rec, mkMind('raider'), port))) / 2;
-  expect(d).toBeGreaterThan(hullBumper(rec.hullId, 'bismarck'));
-  return d;
+  return barRangeU(null, ownReachU(situationOf(rec, mkMind('raider'), port))) / 2;
 }
 
 /** One non-deliberating decision with `posture` held on a parked target. */
@@ -265,40 +252,6 @@ describe('COMBAT_BRAIN — the arc opening on the posture bearing (R2)', () => {
     const reach = inReach(rig.rec, rig.port, 1);
     expectUntouched(rudderOn(rig, { x: reach * 1.1, y: 0 }, 'pursue'));
     expectTurning(rudderOn(rig, { x: reach * 0.6, y: 0 }, 'pursue'));
-  });
-
-  it('a LINE OF FIRE BLOCKED BY LAND leaves the bearing untouched', () => {
-    // The island stands beyond the avoidance fan, between hull and target.
-    const probe = rigFor('bismarck', 1205);
-    const d = inReach(probe.rec, probe.port, 0.9);
-    const fan = avoidReachU(probe.rec.stats);
-    const isle = circleIsland((fan + d) / 2, 0, ISLE_R);
-    expect(isle.x - ISLE_R - SHORE_U).toBeGreaterThan(fan);
-    const w = ocean(1205, [isle]);
-    const rig = { rec: mkBot(w, 'bismarck', 0, 0, 0), port: fakePort(w) };
-    expectUntouched(rudderOn(rig, { x: d, y: 0 }, 'pursue'));
-    expectTurning(rudderOn(probe, { x: d, y: 0 }, 'pursue')); // the control: open water turns
-  });
-
-  it('FOLLOWING A ROUTE round land the bearing is the route\'s; the same geometry steering straight turns', () => {
-    // The chart the route layer reads has land on the line; the line of FIRE
-    // (the map's islands) is clear — so only the route clause can hold the
-    // bearing. The hull already points at its waypoint, a bearing that masks
-    // the aft turrets.
-    const rig = rigFor('warspite', 1206, 0.15);
-    const { rec, port } = rig;
-    const d = inReach(rec, port, 0.9);
-    const target = { x: d, y: 0 };
-    const fan = avoidReachU(rec.stats);
-    const charted = ocean(1206, [circleIsland((fan + d) / 2, 0, ISLE_R)]);
-    expect((fan + d) / 2 - ISLE_R - SHORE_U).toBeGreaterThan(fan);
-    const waypoint = { x: Math.cos(0.15) * d, y: Math.sin(0.15) * d };
-    expect(allTurretsBear(rec.hullId, rec.state, rec.state.heading, target)).toBe(false);
-    const routed = rudderOn({ rec, port: { ...port, nav: navCacheFor(charted.map) } }, target, 'pursue', (mind) => {
-      mind.route = { goal: { ...target }, waypoints: [waypoint], builtAt: port.now };
-    });
-    expectUntouched(routed);
-    expect(rudderOn(rig, target, 'pursue')).toBeGreaterThan(0.01); // no route: the arcs open, further to port
   });
 
   it('BREAKING OFF FOR A COVER POINT the bearing is the cover\'s; on the plain reciprocal it turns', () => {

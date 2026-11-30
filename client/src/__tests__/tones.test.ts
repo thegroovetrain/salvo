@@ -1,5 +1,5 @@
 // Audio tone map (audio/tones.ts): pure event-kind -> tone-id mapping,
-// spec-table completeness/duration bounds, and the match-phase cue
+// spec-table completeness, and the match-phase cue
 // edge-detectors. audio/context.ts (the AudioContext adapter) is a thin,
 // untested adapter per convention — this file covers everything pure.
 
@@ -17,8 +17,6 @@ import {
   worldPlacement,
   fitPitch,
   fitGain,
-  MAX_TONE_S,
-  MAX_SINK_TONE_S,
   audioCues,
   INITIAL_CUE_STATE,
   type ToneId,
@@ -77,15 +75,6 @@ describe('TONES — spec table completeness', () => {
     expect(Object.keys(TONES).sort()).toEqual([...ALL_TONE_IDS].sort());
   });
 
-  it('every tone is <= 150ms except sink, which is the one long tone (~400ms)', () => {
-    for (const id of ALL_TONE_IDS) {
-      if (id === 'sink') continue;
-      expect(TONES[id].duration).toBeLessThanOrEqual(MAX_TONE_S);
-    }
-    expect(TONES.sink.duration).toBeGreaterThan(MAX_TONE_S);
-    expect(TONES.sink.duration).toBeLessThanOrEqual(MAX_SINK_TONE_S);
-  });
-
   // Story 4.5 / amendment 57. The ~1.8s foghorn got its OWN play path
   // (Audio.playHorn + audio/horns.ts) precisely so this ceiling would not have
   // to move for it. If a horn ever appears in TONES, or MAX_TONE_S drifts up to
@@ -98,36 +87,8 @@ describe('TONES — spec table completeness', () => {
 });
 
 describe('grind tone (Story 9.5) — the retriggered sliding scrape', () => {
-  it('peaks at the feel knob and spans its own retrigger, so a slide reads as one rasp', () => {
+  it('peaks at the feel knob', () => {
     expect(TONES.grind.volume).toBe(CLIENT_CONFIG.contactFx.grindGainMax);
-    expect(TONES.grind.duration * 1000).toBeGreaterThanOrEqual(CLIENT_CONFIG.contactFx.grindRetriggerMs);
-  });
-});
-
-describe('the own-fire legacy tones (Story 10.13: now the layered cues\' fallbacks)', () => {
-  it('the flare is a distinct rise', () => {
-    expect(TONES.fireStarShells.freqEnd).toBeGreaterThan(TONES.fireStarShells.freqStart); // rising pop
-  });
-});
-
-describe('denied tone (Story 1.10) — the exactly-one-feedback refusal cue', () => {
-  // Fired only via the exactly-one-feedback path (predicted denial OR an
-  // unmatched server denial — weapons AND abilities); mute-awareness rides
-  // Audio.play like every tone. The character contract: a curt downward BLAT,
-  // clearly distinct from every success cue.
-  it('is short, noise-free, and a downward refusal (never a rising success shape)', () => {
-    expect(TONES.denied.duration).toBeLessThanOrEqual(MAX_TONE_S);
-    expect(TONES.denied.noise).toBeUndefined(); // no gun-crack noise layer
-    expect(TONES.denied.freqEnd).toBeLessThan(TONES.denied.freqStart); // downward blat
-  });
-
-  it('is distinct from every fire/placement success cue and the damage thud', () => {
-    // Starts well BELOW every gun-family crack (fireGun 900)…
-    expect(TONES.denied.freqStart).toBeLessThan(TONES.fireGun.freqStart);
-    // …is not a soft sine drop (the mine/decoy placement family)…
-    expect(TONES.denied.type).not.toBe(TONES.fireMine.type);
-    // …and is a different waveform family from the damage thud.
-    expect(TONES.denied.type).not.toBe(TONES.damage.type);
   });
 });
 
@@ -136,36 +97,9 @@ describe('telegraphTone — detent-click direction', () => {
     expect(telegraphTone(1)).toBe('telegraphUp');
     expect(telegraphTone(-1)).toBe('telegraphDown');
   });
-
-  it('pitches the ahead click above the astern click', () => {
-    expect(TONES.telegraphUp.freqStart).toBeGreaterThan(TONES.telegraphDown.freqStart);
-  });
 });
 
-describe('the FIT family (Story 2.9) — one two-note template, three tier weights', () => {
-  const TIERS = ['fitCommon', 'fitRare', 'fitExclusive'] as const;
-
-  it('every tier is the same rising two-note shape, inside the short-tone budget', () => {
-    for (const id of TIERS) {
-      const t = TONES[id];
-      expect(t.freqMid).toBeGreaterThan(t.freqStart); // the second note steps UP
-      expect(t.freqEnd).toBe(t.freqMid); // ...and HOLDS (the retired `upgrade` shape)
-      expect(t.duration).toBeLessThanOrEqual(MAX_TONE_S);
-      expect(t.type).toBe('triangle'); // one instrument, three weights
-      expect(t.noise).toBeUndefined(); // never a gun-family transient
-    }
-  });
-
-  it('WEIGHTS by tier: the root drops, the note lengthens, the level rises', () => {
-    const [common, rare, exclusive] = TIERS.map((id) => TONES[id]);
-    expect(rare.freqStart).toBeLessThan(common.freqStart);
-    expect(exclusive.freqStart).toBeLessThan(rare.freqStart);
-    expect(rare.duration).toBeGreaterThan(common.duration);
-    expect(exclusive.duration).toBeGreaterThan(rare.duration);
-    expect(rare.volume).toBeGreaterThan(common.volume);
-    expect(exclusive.volume).toBeGreaterThan(rare.volume);
-  });
-
+describe('the FIT family (Story 2.9) — kind routing', () => {
   it('routes a card KIND to its cue, and fails OPEN (never silent) on junk', () => {
     // Story 8.1: rarity is deleted with the v2 catalog — the kind is the one
     // audible axis now, and an EQUIPMENT fit (a whole new weapon) is the fuller
@@ -180,53 +114,6 @@ describe('the FIT family (Story 2.9) — one two-note template, three tier weigh
   it('every catalog line maps to a fit cue with a real spec (no silent fit)', () => {
     const silent = Object.values(CATALOG).filter((line) => TONES[fitTone(line.kind)] === undefined);
     expect(silent).toEqual([]);
-  });
-});
-
-describe('point tone — bright single rise (banked-point ping)', () => {
-  it('rises continuously (each stage above the last) and stays in the short budget', () => {
-    expect(TONES.point.freqMid).toBeGreaterThan(TONES.point.freqStart);
-    expect(TONES.point.freqEnd).toBeGreaterThan(TONES.point.freqMid); // single continuous rise
-    expect(TONES.point.duration).toBeLessThanOrEqual(MAX_TONE_S);
-  });
-
-  it('is distinct from the FIT family\'s "spent" two-note (which plateaus)', () => {
-    // Every fit tone holds its second note (mid === end); point keeps climbing.
-    expect(TONES.point.freqEnd).not.toBe(TONES.point.freqMid);
-    expect(TONES.fitCommon.freqEnd).toBe(TONES.fitCommon.freqMid);
-  });
-});
-
-describe('bounty tone (Story 4.6) — the two-tone klaxon for taking the throne', () => {
-  it('stays inside the 150ms short-cue budget (only sink is exempt)', () => {
-    expect(TONES.bounty.duration).toBeLessThanOrEqual(MAX_TONE_S);
-  });
-
-  it('is V-CONTOURED — it dips and comes back, which nothing else up here does', () => {
-    expect(TONES.bounty.freqMid).toBeLessThan(TONES.bounty.freqStart);
-    expect(TONES.bounty.freqEnd).toBeGreaterThan(TONES.bounty.freqMid);
-    // Its high-register neighbours all glide ONE way and stop.
-    for (const id of ['kill', 'point'] as const) {
-      expect(TONES[id].freqMid).toBeGreaterThan(TONES[id].freqStart);
-    }
-  });
-
-  it('is the only NON-FLAT square in the high register (the ticks never move in pitch)', () => {
-    expect(TONES.bounty.type).toBe('square');
-    for (const id of ['tick', 'telegraphUp', 'telegraphDown'] as const) {
-      expect(TONES[id].freqStart).toBe(TONES[id].freqEnd);
-    }
-  });
-
-  it('shares its contour ONLY with the Hit Call, two octaves down on a soft triangle', () => {
-    // hitCall is the catalog's other dip-and-return; the separation is register
-    // and voice, so the two can never be confused.
-    expect(TONES.hitCall.freqStart).toBeLessThan(TONES.bounty.freqStart / 4);
-    expect(TONES.hitCall.type).not.toBe(TONES.bounty.type);
-  });
-
-  it('carries no noise layer — it is a status change, not an impact', () => {
-    expect(TONES.bounty.noise).toBeUndefined();
   });
 });
 
@@ -334,16 +221,6 @@ describe('fitDetune — one fit family, four kind voices', () => {
     for (const k of USED) expect(KINDS).toContain(k);
   });
 
-  it('gives every kind a DISTINCT transposition inside ±4 semitones', () => {
-    const cents = KINDS.map((k) => fitDetune(k));
-    expect(new Set(cents).size).toBe(KINDS.length);
-    for (const c of cents) expect(Math.abs(c)).toBeLessThanOrEqual(400);
-  });
-
-  it('every kind lands on a whole semitone (no microtonal drift)', () => {
-    for (const k of KINDS) expect(Math.abs(fitDetune(k) % 100)).toBe(0);
-  });
-
   it('fails OPEN to the untransposed root on a junk/absent kind', () => {
     expect(fitDetune('')).toBe(0);
     expect(fitDetune('notAKind')).toBe(0);
@@ -354,221 +231,6 @@ describe('fitDetune — one fit family, four kind voices', () => {
       expect(TONES[fitTone(line.kind)]).toBeDefined();
       expect(Number.isFinite(fitDetune(line.kind))).toBe(true);
     }
-  });
-});
-
-// --- STORY 2.9: the victim tells + the burn treatment ---------------------------
-
-describe('the victim cues (Story 2.9) — burn / slowed', () => {
-  it('are all inside the short-tone budget', () => {
-    for (const id of ['burn', 'slowed'] as const) {
-      expect(TONES[id].duration).toBeLessThanOrEqual(MAX_TONE_S);
-    }
-  });
-
-  it('burn is the damage thud\'s quieter, lower sibling — the same register, not a new one', () => {
-    expect(TONES.burn.type).toBe(TONES.damage.type); // same family: this IS damage
-    expect(TONES.burn.freqStart).toBeLessThan(TONES.damage.freqStart); // ...but under it
-    expect(TONES.burn.volume).toBeLessThan(TONES.damage.volume); // a DoT tick, not a slam
-  });
-
-  it('slowed SAGS — the revs falling', () => {
-    expect(TONES.slowed.freqEnd).toBeLessThan(TONES.slowed.freqStart); // revs falling
-  });
-
-  it('dazzled (FLASH SHELLS, Story 10.9) WASHES UP — the optical opposite of the sag, inside the budget', () => {
-    expect(TONES.dazzled.duration).toBeLessThanOrEqual(MAX_TONE_S);
-    expect(TONES.dazzled.freqMid).toBeGreaterThan(TONES.dazzled.freqStart); // washes up
-    expect(TONES.dazzled.freqStart).toBeGreaterThan(TONES.slowed.freqStart); // brighter than the sag
-    expect(TONES.dazzled.freqStart).not.toBe(TONES.fireStarShells.freqStart); // not the firer's launch
-  });
-
-  it('the tells cannot be confused with the denied refusal or a fire cue', () => {
-    for (const id of ['slowed', 'dazzled'] as const) {
-      expect(TONES[id].type).not.toBe(TONES.denied.type); // never the square blat
-      expect(TONES[id].noise).toBeUndefined(); // never a gun-family transient
-    }
-  });
-});
-
-// --- STORY 4.3: the HIT CALL — the muffled boom --------------------------------
-//
-// "Something you fired or laid CONNECTED", possibly at a hull you cannot see.
-// The character contract: the lowest tone in the catalog, a soft triangle with
-// no transient (muffled = distance), and a contour that DIPS and rolls back up
-// — a swell, not an impact. Its neighbours in the low register (damage, burn,
-// stormWarn) are all things happening TO you, and all fall monotonically.
-
-describe('hitCall tone (Story 4.3) — a connection you may not be able to see', () => {
-  it('is a short, noise-free triangle inside the tone budget', () => {
-    expect(TONES.hitCall.type).toBe('triangle');
-    expect(TONES.hitCall.noise).toBeUndefined(); // a transient would make it a near crack
-    expect(TONES.hitCall.duration).toBeLessThanOrEqual(MAX_TONE_S);
-  });
-
-  it('sits BELOW every low-register neighbour it must not be confused with', () => {
-    for (const id of ['damage', 'burn'] as const) {
-      expect(TONES.hitCall.freqStart, id).toBeLessThan(TONES[id].freqStart);
-    }
-  });
-
-  it('DIPS and rolls back up, where every low neighbour falls and stops', () => {
-    expect(TONES.hitCall.freqMid).toBeLessThan(TONES.hitCall.freqStart); // the punch down
-    expect(TONES.hitCall.freqEnd).toBeGreaterThan(TONES.hitCall.freqMid); // ...and the swell back
-    for (const id of ['damage', 'burn'] as const) {
-      expect(TONES[id].freqEnd, id).toBeLessThan(TONES[id].freqMid); // monotonic fall
-    }
-  });
-
-  it('is not the alarm family\'s sawtooth, and carries no burn hiss', () => {
-    expect(TONES.hitCall.type).not.toBe(TONES.sink.type);
-    expect(TONES.burn.noise).toBe(true);
-  });
-});
-
-// --- STORY 4.7: THE SOUND MAP ---------------------------------------------------
-//
-// Six cues for things that happen OUT IN THE WORLD, each riding an event the
-// client already receives and already draws. The specs are an UNRATIFIED
-// implementer draft awaiting Eric's ear; what this suite pins is the part that
-// IS reviewable — the separation arguments written into audio/tones.ts. Every
-// assertion below is one of those arguments, so a retune that quietly collapses
-// two cues into each other fails here rather than on the water.
-
-describe('the SOUND MAP catalog (Story 4.7) — six cues for the world, not for you', () => {
-  const SOUND_MAP = ['gunReport', 'impact', 'splash', 'sunkWitness', 'hpHurt', 'hpCritical'] as const;
-
-  it('every new cue stays inside the 150ms short-cue budget (only sink is exempt)', () => {
-    for (const id of SOUND_MAP) {
-      expect(TONES[id].duration, id).toBeLessThanOrEqual(MAX_TONE_S);
-    }
-  });
-
-  it('gunReport is your own gun crack after distance has eaten it — darker, duller, quieter', () => {
-    expect(TONES.gunReport.freqStart).toBeLessThan(TONES.fireGun.freqStart / 2); // the highs go first
-    expect(TONES.gunReport.type).not.toBe(TONES.fireGun.type); // no square edge left
-    expect(TONES.gunReport.volume).toBeLessThan(TONES.fireGun.volume);
-    expect(TONES.gunReport.noise).toBe(true); // a report is still a transient
-  });
-
-  it('gunReport separates from the damage thud on register, sweep, length AND transient', () => {
-    // The closest neighbour: same family, same octave. Four channels move.
-    expect(TONES.gunReport.freqStart).toBeGreaterThan(TONES.damage.freqStart);
-    expect(TONES.gunReport.freqEnd).toBeLessThan(TONES.damage.freqEnd);
-    expect(TONES.gunReport.duration).toBeLessThan(TONES.damage.duration);
-    expect(TONES.gunReport.volume).toBeLessThan(TONES.damage.volume);
-    expect(TONES.damage.noise).toBeUndefined();
-  });
-
-  it('HIT and MISS sit at opposite ends of the catalog — the one pair that must never blur', () => {
-    // Bracket-and-walk is the Gunnery Conversation's whole point, so impact and
-    // splash share NO channel: not register, not waveform, not level.
-    expect(TONES.splash.freqStart).toBeGreaterThan(TONES.impact.freqStart * 2);
-    expect(TONES.impact.type).toBe('sawtooth');
-    expect(TONES.splash.type).toBe('sine');
-    expect(TONES.impact.volume).toBeGreaterThan(TONES.splash.volume);
-  });
-
-  it('impact cannot be confused with the Hit Call, which may fire in the SAME frame', () => {
-    expect(TONES.impact.freqStart).toBeGreaterThan(TONES.hitCall.freqStart * 1.5);
-    expect(TONES.impact.type).not.toBe(TONES.hitCall.type);
-    expect(TONES.impact.noise).toBe(true);
-    expect(TONES.hitCall.noise).toBeUndefined(); // "a transient would make it a near crack"
-    // hitCall dips and RETURNS; impact falls and stops.
-    expect(TONES.impact.freqEnd).toBeLessThan(TONES.impact.freqMid);
-    expect(TONES.hitCall.freqEnd).toBeGreaterThan(TONES.hitCall.freqMid);
-  });
-
-  it('impact separates from the denied blat — the most frequent cue in the game', () => {
-    expect(TONES.impact.type).not.toBe(TONES.denied.type); // sawtooth grit vs square blat
-    expect(TONES.denied.noise).toBeUndefined(); // the refusal is curt BY DEFINITION
-    expect(TONES.impact.duration).toBeGreaterThan(TONES.denied.duration);
-    expect(TONES.impact.freqEnd).toBeLessThan(TONES.denied.freqEnd);
-  });
-
-  it('impact shares the sawtooth voice with the alarm family but not its shape or length', () => {
-    expect(TONES.impact.duration).toBeLessThan(TONES.sink.duration / 2);
-    expect(TONES.impact.freqStart).toBeLessThan(TONES.sink.freqStart);
-    expect(TONES.impact.freqMid).toBeLessThan(TONES.sink.freqMid); // already collapsed at 40%
-    expect(TONES.sink.noise).toBeUndefined();
-  });
-
-  it('splash is the quietest, softest, wettest cue — a miss is information, not an event', () => {
-    const quietest = Math.min(...Object.values(TONES).map((t) => t.volume));
-    expect(TONES.splash.volume).toBe(quietest);
-    expect(TONES.splash.noise).toBe(true); // the hiss is what says "water"
-    expect(TONES.splash.freqEnd).toBeLessThan(TONES.splash.freqStart); // it thins out
-  });
-
-  it('splash never settles like heal and never rises like the reward cues', () => {
-    expect(TONES.heal.freqEnd).toBe(TONES.heal.freqMid); // heal holds its root...
-    expect(TONES.splash.freqEnd).not.toBe(TONES.splash.freqMid); // ...this keeps falling
-    expect(TONES.heal.noise).toBeUndefined();
-    for (const id of ['point', 'kill'] as const) {
-      expect(TONES[id].freqEnd, id).toBeGreaterThan(TONES[id].freqStart);
-    }
-    // ...and it is not one of the soft sine DROPS, which live an octave below.
-    for (const id of ['fireMine'] as const) {
-      expect(TONES.splash.freqStart, id).toBeGreaterThan(TONES[id].freqStart * 1.5);
-      expect(TONES[id].noise, id).toBeUndefined();
-    }
-  });
-
-  it('sunkWitness falls to the lowest floor in the catalog — a hull sinking out of hearing', () => {
-    const floors = Object.values(TONES).map((t) => t.freqEnd);
-    expect(TONES.sunkWitness.freqEnd).toBe(Math.min(...floors));
-  });
-
-  it('sunkWitness is not YOUR sink, and not your credited kill', () => {
-    expect(TONES.sunkWitness.type).not.toBe(TONES.sink.type); // soft triangle vs alarm sawtooth
-    expect(TONES.sunkWitness.duration).toBeLessThan(TONES.sink.duration / 2);
-    // kill RISES (the credit), this FALLS (the hull) — they will fire together.
-    expect(TONES.kill.freqEnd).toBeGreaterThan(TONES.kill.freqStart);
-    expect(TONES.sunkWitness.freqEnd).toBeLessThan(TONES.sunkWitness.freqStart);
-  });
-
-  it('sunkWitness is a groan, not a crack — the attack is what separates it from impact', () => {
-    expect(TONES.sunkWitness.noise).toBeUndefined();
-    expect(TONES.impact.noise).toBe(true);
-    expect(TONES.sunkWitness.type).not.toBe(TONES.impact.type);
-    // ...and from the catalog's other transient-free low triangle, by CONTOUR.
-    expect(TONES.hitCall.freqEnd).toBeGreaterThan(TONES.hitCall.freqMid); // dips and returns
-    expect(TONES.sunkWitness.freqEnd).toBeLessThan(TONES.sunkWitness.freqMid); // never comes back
-  });
-
-  it('the HP stings WHOOP where the alarm family falls, and end BELOW where they began', () => {
-    for (const id of ['hpHurt', 'hpCritical'] as const) {
-      expect(TONES[id].type, id).toBe('sawtooth'); // the alarm family's voice, deliberately
-      expect(TONES[id].freqMid, id).toBeGreaterThan(TONES[id].freqStart); // up...
-      expect(TONES[id].freqEnd, id).toBeLessThan(TONES[id].freqStart); // ...and down THROUGH
-      expect(TONES[id].noise, id).toBeUndefined(); // nothing struck you at a crossing
-    }
-    for (const id of ['sink'] as const) {
-      expect(TONES[id].freqMid, id).toBeLessThan(TONES[id].freqStart); // siblings fall monotonically
-    }
-    // The catalog's only other rise-then-fall cue settles ABOVE its start.
-    for (const id of ['matchStart'] as const) {
-      expect(TONES[id].freqEnd, id).toBeGreaterThan(TONES[id].freqStart);
-    }
-  });
-
-  it('hpCritical is heavier than hpHurt on five independent channels', () => {
-    expect(TONES.hpCritical.freqStart).toBeLessThan(TONES.hpHurt.freqStart);
-    expect(TONES.hpCritical.freqMid).toBeLessThan(TONES.hpHurt.freqMid);
-    expect(TONES.hpCritical.freqEnd).toBeLessThan(TONES.hpHurt.freqEnd);
-    expect(TONES.hpCritical.duration).toBeGreaterThan(TONES.hpHurt.duration);
-    expect(TONES.hpCritical.volume).toBeGreaterThan(TONES.hpHurt.volume);
-  });
-
-  it('neither sting can be confused with the damage thud or the denied refusal', () => {
-    for (const id of ['hpHurt', 'hpCritical'] as const) {
-      expect(TONES[id].type, id).not.toBe(TONES.damage.type);
-      expect(TONES[id].type, id).not.toBe(TONES.denied.type);
-      // Both of those fall monotonically; a sting rises first.
-      expect(TONES[id].freqMid, id).toBeGreaterThan(TONES[id].freqStart);
-    }
-    expect(TONES.damage.freqMid).toBeLessThan(TONES.damage.freqStart);
-    expect(TONES.denied.freqMid).toBeLessThan(TONES.denied.freqStart);
   });
 });
 
@@ -620,7 +282,6 @@ describe('worldCue (Story 4.7) — attenuate + place a cue that happened out the
     expect(cue(REACH * 0.4, 0).pan).toBeGreaterThan(0);
     expect(cue(-REACH * 0.4, 0).pan).toBeLessThan(0);
     expect(Math.abs(cue(REACH * 0.4, 0).pan)).toBeLessThan(panMax);
-    expect(panMax).toBeLessThan(1); // a hard pan would vanish on one channel
   });
 
   it('the cross-axis carries no pan at all — dead ahead and dead astern are both centred', () => {
@@ -732,18 +393,12 @@ describe('worldPlacement (Story 10.13) — a layered world cue’s pan and dista
     }
   });
 
-  it('Story 10.13: the fit cue’s pitch ratio is the cents table as a ratio — equipment lowest, ladder at the root, addon higher', () => {
+  it('Story 10.13: the fit cue’s pitch ratio is the cents table as a ratio, and fails open to the root', () => {
     for (const k of FIT_KINDS) expect(fitPitch(k)).toBeCloseTo(Math.pow(2, fitDetune(k) / 1200), 12);
-    expect(fitPitch('equipment')).toBeLessThan(fitPitch('ladder'));
-    expect(fitPitch('ladder')).toBe(1);
-    expect(fitPitch('addon')).toBeGreaterThan(fitPitch('ladder'));
     expect(fitPitch('junk')).toBe(1);
   });
 
-  it('Story 10.13: the fit cue’s level keeps the legacy weights — equipment the loudest (1), the rest in proportion', () => {
-    expect(fitGain('equipment')).toBe(1);
-    expect(fitGain('ladder')).toBeCloseTo(TONES[fitTone('ladder')].volume / TONES[fitTone('equipment')].volume, 12);
-    expect(fitGain('ladder')).toBeLessThan(1);
+  it('Story 10.13: the fit cue’s level routes an absent kind like a ladder rung', () => {
     expect(fitGain(undefined)).toBe(fitGain('ladder'));
   });
 

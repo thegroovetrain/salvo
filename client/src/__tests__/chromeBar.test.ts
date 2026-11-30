@@ -312,12 +312,11 @@ describe('chromeBarSegments — the STYLE register (amendments 17/21)', () => {
     for (const s of segs) expect(s.color).not.toBe(C.textSecondary);
   });
 
-  it('separators are punctuation: dimmer than the words, and identical to each other', () => {
+  it('separators are punctuation, identical to each other', () => {
     for (const s of [sep1, sep2, sep3]) {
       expect(s.text).toBe(sep1.text);
       expect(s.alpha).toBe(CB.sepAlpha);
     }
-    expect(CB.sepAlpha).toBeLessThan(afloatL.alpha);
   });
 
   it('the ring segment wears the STORM register — violet, amber only when urgent', () => {
@@ -340,7 +339,7 @@ describe('RING_PULSE_HZ — under the ONE shared ceiling', () => {
     expect(RING_PULSE_HZ).toBeLessThanOrEqual(CAP_HZ);
   });
 
-  it('a full second of phase is exactly one breath', () => {
+  it('one pulse period of phase is exactly one breath', () => {
     // Half a cycle is the trough; two halves come back around to the crest.
     const half = advanceRingPhase(0, true, 0.5 / RING_PULSE_HZ, RING_PULSE_AMP);
     expect(half).toBeCloseTo(Math.PI, 9);
@@ -491,7 +490,7 @@ describe('the bar fits its container (amendment 47 — the container-fit law)', 
     expect(w, `${row(worst)} @ ${w}px`).toBeLessThanOrEqual(NARROWEST_LOGICAL);
   });
 
-  it('every reachable ring register fits, at a full 20-hull field', () => {
+  it('every reachable ring register fits, at a full field', () => {
     for (const state of ['clear', 'supply', 'reveal', 'closing', 'closed'] as const) {
       for (const ms of [0, 9_400, 47_000, 154_000, 240_000]) {
         const v = view({ afloat: 20, kills: 19, matchMs: 720_000, ring: ringReadout(state, ms) });

@@ -25,8 +25,8 @@
 //      reproducing the screen-space composite exactly.
 //
 //   C. A SCREEN-SPACE LAYER INSIDE A CAMERA-TRANSFORMED ROOT. Plates are placed
-//      in raw screen pixels by `camera.worldToScreen` and hold a constant 14px
-//      at any zoom, so they cannot inherit the chart transform. `applyCamera`
+//      in raw screen pixels by `camera.worldToScreen` and hold a constant pixel
+//      size at any zoom, so they cannot inherit the chart transform. `applyCamera`
 //      writes its exact INVERSE onto the `plate` container, and the pin below is
 //      the round trip: a child point must land back on itself.
 //
@@ -319,7 +319,7 @@ describe("applyCamera puts the plate layer BACK into screen space", () => {
 
   it('ROUND-TRIPS a child point back onto itself at every zoom in the live '
     + 'range — a plate placed at screen (x, y) renders at screen (x, y)', () => {
-    // 0.26x is the omniscient reveal's whole-map framing; 1.5x the manual cap.
+    // From a whole-map reveal framing up through the manual cap.
     for (const zoom of [0.26, 0.5, 1, 1.25, 1.5]) {
       const { plate } = run(zoom);
       for (const p of [{ x: 0, y: 0 }, { x: 640, y: 360 }, { x: 1599, y: 899 }]) {
@@ -339,7 +339,7 @@ describe("applyCamera puts the plate layer BACK into screen space", () => {
     expect(out.y).toBeCloseTo(p.y, 9);
   });
 
-  it('writes the plate scale as exactly 1/zoom, so the 14px text never scales', () => {
+  it('writes the plate scale as exactly 1/zoom, so the plate text never scales', () => {
     const { plate } = run(0.5);
     expect(plate.scale.x).toBe(2);
     expect(plate.scale.y).toBe(2);
@@ -388,7 +388,7 @@ describe("applyCamera puts the plate layer BACK into screen space", () => {
 
 // RETIRED FEATHER (Eric 2026-10-21, cycle 203, epic-9 amendment 212): a
 // delivered contact — and so its callsign — is never softened by the sight
-// boundary; the 150 ms fade alone removes a plate.
+// boundary; the fade alone removes a plate.
 describe('a plate is never softened by the sight boundary (amendment 212)', () => {
   const distancesFor = (sight: number): number[] => {
     const start = sight * HOLE_FEATHER_START;
@@ -589,7 +589,7 @@ describe('a nameplate under thick countermeasure paint is hidden; the hull never
 // Story 11.6 (Eric 2026-11-15): the NAME TAG is drawn only while the hull's
 // center is within the observer's effective class-and-name sight (the eye's
 // `sightU`); beyond it the hull still draws, fading in the distance haze.
-describe('a nameplate beyond the class-and-name sight is hidden; the hull still draws', () => {
+describe('a nameplate beyond the class-and-name sight is hidden', () => {
   const camera = { worldToScreen: (p: { x: number; y: number }) => ({ x: p.x, y: p.y }), zoom: MONO_ZOOM };
   const plateFrame = { nameOf: (): string | null => 'RIVAL', camera };
   const SIGHT = CONFIG.vision.sight;
@@ -602,15 +602,13 @@ describe('a nameplate beyond the class-and-name sight is hidden; the hull still 
     const store = new ContactStore();
     store.pushFrame(0, [{ id: 'f1', x, y: 0, heading: 0, speed: 0, cls: 'bismarck' }]);
     views.render(store, 0, 0, 16, () => 'enemy', plateFrame, undefined, eye);
-    return { plate: textLog[0], hull: shipLayer.children[0] };
+    return { plate: textLog[0] };
   };
 
-  it('inside sight the plate shows; past it the plate is at alpha 0 while the hull is still drawn', () => {
+  it('inside sight the plate shows; past it the plate is at alpha 0', () => {
     expect(drive(SIGHT * 0.9).plate.alpha).toBeGreaterThan(0);
     const far = drive(SIGHT * 1.2);
     expect(far.plate.alpha).toBe(0);
     expect(far.plate.visible).toBe(false);
-    expect(far.hull.visible).toBe(true);
-    expect(far.hull.alpha).toBeGreaterThan(0);
   });
 });

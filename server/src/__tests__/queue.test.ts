@@ -1,7 +1,7 @@
 // Story 6.1 — the queue's arm/form policy, tested against the spec's I/O
 // matrix row by row. This is deliberately unit-level against the PURE
 // queueStep(): the whole reason the policy lives outside StandardQueueRoom is
-// that "min 2 captains, one hard deadline, cap forms early" is the rule this
+// that "min captains, one hard deadline, cap forms early" is the rule this
 // story can silently break, and it must be provable without a transport, a
 // matchmaker, or a wall clock.
 //
@@ -143,9 +143,9 @@ describe('arm', () => {
   });
 
   it('does not re-arm on a later step — armedAtMs is carried, not recomputed', () => {
-    const d = step(7000 + 30000, MIN + 3, 7000);
+    const d = step(7000 + TIMER / 2, MIN, 7000);
     expect(d.armedAtMs).toBe(7000);
-    expect(d.startsInMs).toBe(TIMER - 30000);
+    expect(d.startsInMs).toBe(TIMER - TIMER / 2);
   });
 });
 
@@ -159,9 +159,9 @@ describe('timer expiry', () => {
   });
 
   it('forms exactly at the deadline with everyone pooled', () => {
-    const d = step(1000 + TIMER, 5, 1000);
+    const d = step(1000 + TIMER, MIN, 1000);
     expect(d.form).toBe(true);
-    expect(d.formCount).toBe(5);
+    expect(d.formCount).toBe(MIN);
     expect(d.startsInMs).toBe(0);
   });
 
@@ -270,23 +270,23 @@ describe('overflow past cap', () => {
 
   it('clears the arm when it forms, so the surplus serves its OWN full timer', () => {
     // Forming is a cohort boundary: the seated captains have left for the
-    // arena, so the 5 left behind must not inherit the expired remains of the
+    // arena, so the surplus left behind must not inherit the expired remains of the
     // departed cohort's deadline. Without this, a queue room that had once
     // expired would form every later pair INSTANTLY for the rest of its life
     // and the queue's wait would silently evaporate after the first match.
-    const formed = step(1000, CAP + 5, 1000);
+    const formed = step(1000, CAP + MIN, 1000);
     expect(formed.form).toBe(true);
     expect(formed.armedAtMs).toBeNull();
 
     // The surplus re-arms fresh on the next step...
-    const rearmed = step(2000, 5, formed.armedAtMs);
+    const rearmed = step(2000, MIN, formed.armedAtMs);
     expect(rearmed.form).toBe(false);
     expect(rearmed.armedAtMs).toBe(2000);
     expect(rearmed.startsInMs).toBe(TIMER);
 
     // ...and only forms once its own full timer has run.
-    expect(step(2000 + TIMER - 1, 5, rearmed.armedAtMs).form).toBe(false);
-    expect(step(2000 + TIMER, 5, rearmed.armedAtMs).form).toBe(true);
+    expect(step(2000 + TIMER - 1, MIN, rearmed.armedAtMs).form).toBe(false);
+    expect(step(2000 + TIMER, MIN, rearmed.armedAtMs).form).toBe(true);
   });
 
   it('a surplus below min waits, exactly like a fresh lone captain', () => {
@@ -305,9 +305,9 @@ describe('startsInMs', () => {
 
   it('counts down monotonically from the arm stamp', () => {
     const a = step(1000, MIN, 1000).startsInMs;
-    const b = step(31_000, MIN, 1000).startsInMs;
+    const b = step(1000 + TIMER / 2, MIN, 1000).startsInMs;
     expect(a).toBe(TIMER);
-    expect(b).toBe(TIMER - 30_000);
+    expect(b).toBe(TIMER - TIMER / 2);
     expect(Number(b)).toBeLessThan(Number(a));
   });
 });
@@ -406,11 +406,11 @@ describe('sanitizeExpectedCaptains', () => {
   });
 
   it('survives sanitizeRoomOptions WITHOUT the dev gate — the queue always sets it', () => {
-    const prod = sanitizeRoomOptions({ expectedCaptains: 7 }, false);
-    expect(prod.sanitized.expectedCaptains).toBe(7);
+    const prod = sanitizeRoomOptions({ expectedCaptains: CAP }, false);
+    expect(prod.sanitized.expectedCaptains).toBe(CAP);
     expect(prod.rejectedKeys).toEqual([]);
-    const dev = sanitizeRoomOptions({ expectedCaptains: 7 }, true);
-    expect(dev.sanitized.expectedCaptains).toBe(7);
+    const dev = sanitizeRoomOptions({ expectedCaptains: CAP }, true);
+    expect(dev.sanitized.expectedCaptains).toBe(CAP);
   });
 
   it('is absent for a directly-created arena that never passed one', () => {

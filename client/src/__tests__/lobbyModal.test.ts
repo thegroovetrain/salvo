@@ -28,10 +28,10 @@ import {
 } from '../ui/lobbyModal.js';
 
 const NOW = 1_000_000;
-/** The arena cap — the slot count (ruling 4; 16 since Story 9.8, Eric
- *  2026-10-13 — was 20). Every count below is read off it, never typed. */
+/** The arena cap — the slot count (ruling 4). Every count below is read off
+ *  it, never typed. */
 const CAP = CONFIG.map.playerCap;
-/** Two columns, so the slots fill CAP / 2 rows of 20 px inside the ruled box. */
+/** Two columns, so the slots fill CAP / 2 rows inside the ruled box. */
 const ROWS = Math.ceil(CAP / 2);
 
 function view(over: Partial<LobbyView> = {}): LobbyView {

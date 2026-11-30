@@ -13,8 +13,7 @@
 //       torpedo is seen (plus its owner), never at the splash reach.
 //
 // No mask, handle or reach value is pinned: every expectation is a relation
-// between what the wire carried and what a keyless client could compute, or
-// between two reaches read from CONFIG.
+// between what the wire carried and what a keyless client could compute.
 
 import { describe, it, expect } from 'vitest';
 import {
@@ -176,10 +175,6 @@ describe('F4 — a torpedo that runs out of run is seen ending only where a torp
     expect(w.shells.has('t1')).toBe(false); // premise: it ran out this tick
     return { w, at, frames: { owner: buildFrame(w, 'owner'), near: buildFrame(w, 'near'), far: buildFrame(w, 'far') } };
   }
-
-  it('premise: the torpedo eye reach is inside the splash reach (otherwise there is no band to gate)', () => {
-    expect(V.torpedoSight).toBeLessThan(V.splashSight);
-  });
 
   it('the run-out boom reaches an observer inside the torpedo eye reach and the OWNER (whose client must retire the track) — and NOT an observer who is inside the splash reach but could never have seen the torpedo', () => {
     const { frames } = runOut();

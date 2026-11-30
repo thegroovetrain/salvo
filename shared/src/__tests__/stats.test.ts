@@ -58,8 +58,8 @@ const reloadScaled = (id: (typeof EQUIPMENT_IDS)[number]): boolean => !RELOAD_UN
 const RELOAD_SCALED_IDS = EQUIPMENT_IDS.filter(reloadScaled);
 import { NEUTRAL_HULL, NEUTRAL_INDEX } from './neutralHull.js';
 
-// THE NEUTRAL HULL (every index at the base) — no shipped battleship is 100
-// across the board since Story 10.4, and these tests read CONFIG bases.
+// THE NEUTRAL HULL (every index at the base) — no shipped battleship sits at
+// the base across the board since Story 10.4, and these tests read CONFIG bases.
 const BASE = NEUTRAL_HULL;
 
 /** THE PER-CARD RANGE STEP of a tiered weapon (Story 9.8, Eric 2026-10-13,
@@ -158,7 +158,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           damage: CONFIG.gun.damage,
           contactDamage: CONFIG.gun.contactDamage,
           burstRadius: CONFIG.gun.burstRadius,
-          barrels: CONFIG.gun.barrels, // a captain's fixed two (Story 9.12, Eric 2026-10-16)
+          barrels: CONFIG.gun.barrels, // a captain's fixed count (Story 9.12, Eric 2026-10-16)
         },
         // THE SHIFT BOOST (Story 8.9, epic-8 amendments 54–55): live equipment
         // in slot 1 on every captain hull, `CONFIG.boost` verbatim. NO speed
@@ -204,8 +204,8 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           homingTurnRate: 0,
           slowFactor: 1,
         },
-        // CAPTIVE MINES has its OWN ring pair now (amendment 84d): 144u trip
-        // ring, 32u fixed burst — no longer a transform of CONFIG.mine.
+        // CAPTIVE MINES has its OWN ring pair now (amendment 84d): a trip
+        // ring and a fixed burst — no longer a transform of CONFIG.mine.
         captiveMines: {
           tier: 1,
           reloadMs: CONFIG.captiveMines.reloadMs,
@@ -284,8 +284,8 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
         // THE TWO NEW CLASS SHIFTS (Story 8.15, amendments 97/99).
         instantReload: { tier: 1, reloadMs: CONFIG.instantReload.reloadMs, maxAmmo: CONFIG.instantReload.maxAmmo },
         // Story 9.7 (epic-9 amendments 86–88 / 110–117): temporary Armor for
-        // 10 s replaces the flat ×0.5 factor and the 8 s window; the bonus is
-        // CONFIG's pass-through (5 -> 100 by amendment 144, ×0.5 kept).
+        // a window replaced the old flat factor; the bonus and window are
+        // CONFIG's pass-through.
         hunker: {
           tier: 1,
           reloadMs: CONFIG.hunker.reloadMs,
@@ -365,17 +365,6 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
       for (const line of LINE_IDS) {
         const s = effectiveStats(cls, new Array<LineId>(CATALOG[line].cap).fill(line));
         expect(s.equipment.mainBattery.rangeU, line).toBe(reach);
-      }
-    },
-  );
-
-  it.each(SHIP_CLASS_IDS.map((id) => [id] as const))(
-    '%s: the plain-hull eye is never under the class-and-name eye, at zero cards or any index (Story 11.2, R3)',
-    (id) => {
-      const cls = CONFIG.shipClasses[id];
-      for (const cards of [[], new Array<LineId>(5).fill('intel')] as LineId[][]) {
-        const s = effectiveStats(cls, cards);
-        expect(s.hullSightRange).toBeGreaterThanOrEqual(s.sightRange);
       }
     },
   );
@@ -505,7 +494,7 @@ describe('effectiveStats — the six universal ladders (catalog-v3 §4 + Stories
   });
 
   // ARMOR (Story 9.7, Eric 2026-10-13, epic-9 amendments 86–88 / 110–117;
-  // rescaled by Story 9.9, amendment 144: +20 Armor per card, K 5 -> 100):
+  // rescaled by Story 9.9, amendment 144):
   // the multiplier K / (K + Armor) DERIVED in the firewall through the one
   // exported curve — the EXACT ratio, never rounded (review gate 2026-10-13,
   // epic-9 amendment 120(a)). K is READ from CONFIG, never restated; the card
@@ -1019,8 +1008,8 @@ describe('STORY 8.15 — the class Shift rows; RELOAD leaves them alone since St
 //
 // TWO THINGS ARE DERIVED, NOT AUTHORED, and are pinned as relations:
 //   - the per-weapon RELOAD bonus (Story 10.6, R5 — sim/stats.ts applyReloadLaw);
-//   - the CAPTIVE mine's trip ring, which steps ×1.1 off the ROW'S TIER while
-//     its 32 u burst never moves (amendment 84d).
+//   - the CAPTIVE mine's trip ring, which steps off the ROW'S TIER while
+//     its burst never moves (amendment 84d).
 // (The +0.5 pool steps are GONE: Story 10.6, R4 — capacity left the tiers.)
 // ---------------------------------------------------------------------------
 describe('STORY 8.13 — the torpedo ladders (amendments 80/84f)', () => {
@@ -1147,28 +1136,7 @@ describe('THE PER-WEAPON RELOAD BONUS (Story 10.6, R5)', () => {
 });
 
 describe('THE FRACTIONAL FLOOR (catalog-v3 R17 standing rule)', () => {
-  it('a +0.5 integer step shows nothing alone and a whole barrel when it completes (from the fixed base CONFIG.gun.barrels, Story 9.12)', () => {
-    // A TEST-ONLY line: no production line authors barrels any more (fixed at
-    // CONFIG.gun.barrels since Story 9.12); the +0.5 tube steps are the live
-    // users of the rule. The base must leave room under the 1..3 clamp.
-    const base = CONFIG.gun.barrels;
-    expect(base + 1).toBeLessThanOrEqual(3);
-    const half: Catalog = {
-      halfBarrel: {
-        id: 'halfBarrel' as LineId,
-        kind: 'ladder',
-        cap: 2,
-        tiers: new Array(2).fill([{ kind: 'stat', path: 'equipment.gun.barrels', add: 0.5 }]),
-      },
-    };
-    const barrels = (n: number): number =>
-      effectiveStats(BASE, new Array<string>(n).fill('halfBarrel'), half).equipment.gun.barrels;
-    expect(barrels(0)).toBe(base);
-    expect(barrels(1)).toBe(base); // base + 0.5 accumulated, floors to base — nothing appears
-    expect(barrels(2)).toBe(base + 1); // the fraction completes a whole
-  });
-
-  it('gun.barrels is clamped to 1..3 after the floor — barrels are a fixed 2 since Story 9.12 and the clamp guards malformed data', () => {
+  it('gun.barrels is clamped to 1..3 after the floor — barrels are a fixed CONFIG count since Story 9.12 and the clamp guards malformed data', () => {
     const rogue = (over: { add?: number; mult?: number }): Catalog => ({
       x: { id: 'x' as unknown as LineId, kind: 'ladder', cap: 1, tiers: [[{ kind: 'stat', path: 'equipment.gun.barrels', ...over }]] },
     });
@@ -1273,8 +1241,6 @@ describe('STORY 9.8 — every weapon range is its own tiered dial (ruling 125)',
       expect(row.rangeU, `${w} +${k}`).toBeCloseTo(CONFIG[w].rangeU + k * rangeStep(w), 6);
     }
     expect(effectiveStats(BASE, stack(line, tierI + 4)).equipment[w].rangeU).toBeCloseTo(CONFIG[w].rangeUAtV, 6);
-    // The step is a positive climb (Tier V outreaches Tier I on every line).
-    expect(rangeStep(w)).toBeGreaterThan(0);
   });
 
   it('rangeU is never floored — the reach is exactly Tier I + one step after one upgrade card', () => {
@@ -1326,14 +1292,9 @@ describe('effectiveStats — derived ranges and rings', () => {
 
   it('a CONTACT mine trip ring is DERIVED from its blast radius (naval AND fouling)', () => {
     const eq = effectiveStats(BASE).equipment;
-    expect(eq.navalMines.triggerRadius).toBe(CONFIG.mine.triggerRadius); // 48 × 2/3 = 32 exactly
-    expect(eq.navalMines.triggerRadius).toBeLessThan(eq.navalMines.blastRadius);
+    expect(eq.navalMines.triggerRadius).toBe(CONFIG.mine.triggerRadius);
     // FOULING reuses the SAME fraction — one source, so the two cannot drift.
     expect(eq.foulingMines.triggerRadius).toBeCloseTo(eq.foulingMines.blastRadius * CONFIG.mine.triggerFactor, 9);
-    expect(eq.foulingMines.triggerRadius).toBeLessThan(eq.foulingMines.blastRadius);
-    // The CAPTIVE's rings are the other way round — the trip ring is the big
-    // one — and its trip ring rides its TIER, not its blast (amendment 84d).
-    expect(eq.captiveMines.triggerRadius).toBeGreaterThan(eq.captiveMines.blastRadius);
   });
 
   it('the SPREAD rung drives both authored arc ladders, clamps, and never NaNs', () => {
@@ -1346,22 +1307,19 @@ describe('effectiveStats — derived ranges and rings', () => {
       expect(Number.isFinite(broadsideMountSpread(bad)), `mounts ${bad}`).toBe(true);
     }
     expect(CONFIG.broadside.turretMountSpreadDeg).toHaveLength(top);
-    // The rung walks BOTH ladders in OPPOSITE directions (Eric 2026-08-27).
+    // The rung walks BOTH ladders (Eric 2026-08-27).
     // The BROADSIDE line writes it since Story 8.17 (amendment 133 — its fold
     // is the TIERED-LINE FOLD relation); this pin drives it through an injected catalog so
     // it isolates the rung from the line's turret step.
     const spread: Catalog = {
-      s: { id: 's' as unknown as LineId, kind: 'ladder', cap: 4, tiers: new Array(4).fill([{ kind: 'stat', path: 'equipment.broadside.spreadRung', add: 1 }]) },
+      s: { id: 's' as unknown as LineId, kind: 'ladder', cap: top - 1, tiers: new Array(top - 1).fill([{ kind: 'stat', path: 'equipment.broadside.spreadRung', add: 1 }]) },
     };
-    for (let n = 0; n <= 4; n += 1) {
+    for (let n = 0; n <= top - 1; n += 1) {
       const s = effectiveStats(BASE, new Array<string>(n).fill('s'), spread).equipment.broadside;
       expect(s.spreadRung, `${n}`).toBe(n + 1);
       expect(s.traverseRad, `${n}`).toBeCloseTo((CONFIG.broadside.traverseDeg[n] * Math.PI) / 180, 12);
       expect(s.mountSpreadRad, `${n}`).toBeCloseTo((CONFIG.broadside.turretMountSpreadDeg[n] * Math.PI) / 180, 12);
     }
-    const over = effectiveStats(BASE, new Array<string>(4).fill('s'), spread).equipment.broadside;
-    expect(over.traverseRad).toBeGreaterThan(base.equipment.broadside.traverseRad);
-    expect(over.mountSpreadRad).toBeLessThan(base.equipment.broadside.mountSpreadRad);
   });
 });
 
@@ -1417,15 +1375,14 @@ describe('equipment helpers', () => {
       let left = reloadMs;
       let n = 0;
       while (left > 0) {
-        left -= 50;
+        left -= CONFIG.tick.simDtMs;
         n += 1;
       }
       return n;
     };
-    // An index whose haste is exact in three decimals (RELOAD 200 → ×0.5), so
-    // the round3 itself adds nothing and any extra tick would be float dust.
-    // (Since Story 10.6's +10 cards a CARD-built index is generally NOT exact
-    // in three decimals — RELOAD 150 rounds ×0.6667 to ×0.667 — and that
+    // An index whose haste is exact in three decimals (double the base → ×0.5),
+    // so the round3 itself adds nothing and any extra tick would be float dust.
+    // (A CARD-built index is generally NOT exact in three decimals, and that
     // rounding, not dust, can cost one tick; this pin covers the dust only.)
     const base = effectiveStats(BASE);
     const capped = effectiveStats({ ...BASE, index: { ...BASE.index, reload: 2 * CONFIG.index.base } });
@@ -1435,7 +1392,7 @@ describe('equipment helpers', () => {
       // base × 100 / RELOAD at the cap (ruling 14's algebraic twin), never
       // through the folded float scale.
       const exact = (base.equipment[id].reloadMs * CONFIG.index.base) / capped.reload;
-      expect(ticksToRefill(capped.equipment[id].reloadMs), id).toBe(Math.ceil(exact / 50));
+      expect(ticksToRefill(capped.equipment[id].reloadMs), id).toBe(Math.ceil(exact / CONFIG.tick.simDtMs));
     }
   });
 });

@@ -66,8 +66,8 @@ describe('parallelOffsets — BARREL fires parallel now (R2.16)', () => {
   });
 
   it('the band width is CONSTANT with range — the property that makes it parallel, not a fan', () => {
-    // The whole point of R2.16: the volley covers the same 24u band at 100u as
-    // at 600u, where an angular fan would widen without bound.
+    // The whole point of R2.16: the volley covers the same band near and far,
+    // where an angular fan would widen without bound.
     const out = parallelOffsets(0, 3, CONFIG.gun.barrelSpacingU);
     const width = Math.hypot(out[2].x - out[0].x, out[2].y - out[0].y);
     expect(width).toBeCloseTo(2 * CONFIG.gun.barrelSpacingU, 9);

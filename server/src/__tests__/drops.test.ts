@@ -518,7 +518,7 @@ describe('the quitter wreck (Eric 2026-11-09: a scuttle leaves a wreck only IN C
     const w = new World(1008);
     w.map.islands.length = 0;
     const hooks = { lock: () => {}, unlock: () => {}, broadcastResults: () => {}, requeue: () => {}, disconnect: () => {} };
-    const m = new Match(w, { countdownMs: 100, resultsMs: 200, joinWindowMs: 0 }, hooks);
+    const m = new Match(w, { countdownMs: 100, resultsMs: 200, joinWindowMs: 0, minHumans: 2 }, hooks);
     for (const id of ['a', 'b', 'c', 'd']) {
       w.addShip(id, id.toUpperCase(), 'captain', undefined, undefined, undefined);
       m.notifyRosterChanged();

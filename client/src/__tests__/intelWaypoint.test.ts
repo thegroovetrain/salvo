@@ -20,9 +20,9 @@ import { CLIENT_CONFIG } from '../config.js';
 const Z = CLIENT_CONFIG.zoom;
 const M = CLIENT_CONFIG.reveal.mapFitMargin;
 /** THE INTEL RADIUS UNDER TEST — a synthetic disc well inside the board, so the
- *  waypoint MECHANISM is exercised (amendment 208). Since Story 11.2 the game's
- *  own radar reach (400 hm) is wider than the board, which makes the stop
- *  vanish by rule — that case has its own describe at the foot of this file. */
+ *  waypoint MECHANISM is exercised (amendment 208). An intel disc at or past the
+ *  board's fit makes the stop vanish by rule — that case has its own describe
+ *  at the foot of this file. */
 const R = mapRadius(CONFIG.map.playerCap) * 0.3;
 const MAP_R = mapRadius(CONFIG.map.playerCap);
 const MAP_SPAN = ringFitSpanU(MAP_R, M);
@@ -64,17 +64,10 @@ function settle(c: Camera, span: number, ship: { x: number; y: number }): void {
   c.update(0.05, ship);
 }
 
-const RING_R = MAP_R * 0.6; // a ring fit wider than the intel span (premise below)
+const RING_R = MAP_R * 0.6; // a ring fit wider than the intel span
 const SMALL_R = MAP_R / 20; // a ring fit inside it
 
 describe('intelFitSpanU: the radar disc above the bar (amendment 208)', () => {
-  it('premises: intel sits between the default framing and a mid-match ring, and a late ring fits inside it', () => {
-    const intel = expectedIntelSpan(VW, VH, INSET);
-    expect(intel).toBeGreaterThan(Z.defaultSpanU);
-    expect(ringFitSpanU(RING_R, M)).toBeGreaterThan(intel);
-    expect(ringFitSpanU(SMALL_R, M)).toBeLessThan(intel);
-  });
-
   it('landscape: the height above the bar governs; portrait: the half width does', () => {
     expect(intelFitSpanU(VW, VH, INSET, R, M)).toBeCloseTo(expectedIntelSpan(VW, VH, INSET), 9);
     // Portrait 900×1600: W/2 < H/2 − inset, so the disc spans the width exactly.
@@ -152,17 +145,6 @@ describe('the Camera intel waypoint', () => {
     }
   });
 
-  it('spectating, the slide reads the SPECTATE ring waypoint (floored at the default framing)', () => {
-    const c = cam(SMALL_R);
-    c.setSpectating(true);
-    const Rw = c.detentSpanU;
-    expect(Rw).toBeLessThan(c.aliveDetentSpanU); // premise: the two differ here
-    const h = Math.max(Rw / 2, Z.defaultSpanU); // the spectate floor
-    expect(Rw).toBeLessThanOrEqual(h); // the late ring: no ring leg
-    c.setZoomFactor(Z.defaultSpanU / ((h + MAP_SPAN) / 2));
-    expect(c.slideT).toBeCloseTo(0.5, 9);
-    expect(c.mapSlideT).toBe(0);
-  });
   it('the alive ring detent is never tighter than intel; the spectate detent is unchanged', () => {
     for (const r of [MAP_R, RING_R, MAP_R / 4, SMALL_R, 0]) {
       const c = cam(r);
@@ -313,9 +295,7 @@ describe('resize and UI scale re-fit the intel waypoint (amendment 208)', () => 
 
 // STORY 11.2 (R11): an intel fit AT OR PAST the whole-map fit is no stop at all
 // (it was capped onto the out limit, which left both centre slides no room, so
-// the fully-zoomed-out camera stayed on the ship). With the game's own 400 hm
-// radar reach the intel disc is always wider than the board, so this is the
-// shipped camera: zoomed fully out it frames the BOARD, centred on the board.
+// the fully-zoomed-out camera stayed on the ship).
 describe('an intel fit at or past the whole-map fit is no stop (Story 11.2)', () => {
   it('a tiny map under the synthetic disc: the intel span falls back to the default framing, one detent', () => {
     const tinyR = expectedIntelSpan(VW, VH, INSET) / (2 * M) / 2; // map fit = half the intel fit
@@ -327,38 +307,6 @@ describe('an intel fit at or past the whole-map fit is no stop (Story 11.2)', ()
     expect(intelFitSpanU(VW, VH, INSET, R, M)).toBeGreaterThan(c.mapSpanU); // premise
     expect(c.intelSpanU).toBe(Z.defaultSpanU);
     expect(c.aliveZoomDetents).toHaveLength(1);
-  });
-
-  it("the GAME's camera (intel = the radar reach): zoomed fully out, a MOVING rim ship sees the board centred", () => {
-    const game: CameraOptions = { ...BASE, intelRadiusU: CONFIG.vision.radar };
-    const ringC = { x: MAP_R * 0.25, y: -MAP_R * 0.15 };
-    for (const ring of [MAP_R, MAP_R * 0.4]) {
-      const c = new Camera({ ...game });
-      c.setViewport(VW, VH);
-      c.setMapRadius(MAP_R);
-      c.setRing(ring === MAP_R ? 0 : ringC.x, ring === MAP_R ? 0 : ringC.y, ring);
-      expect(intelFitSpanU(VW, VH, 0, CONFIG.vision.radar, M)).toBeGreaterThanOrEqual(c.mapSpanU); // premise
-      c.setUserZoom(c.userZoomLimits.min); // fully out: the whole-map fit
-      expect(c.userSpanU).toBeCloseTo(c.mapSpanU, 6);
-      // A ship under way near the rim, heading across the board.
-      const ship = { x: -MAP_R * 0.8, y: MAP_R * 0.3 };
-      c.snapTo(ship);
-      for (let i = 0; i < 120; i++) {
-        ship.x += Math.cos(0.4) * 30 * 0.05;
-        ship.y += Math.sin(0.4) * 30 * 0.05;
-        c.update(0.05, ship);
-      }
-      expect(c.center.x, `ring ${ring}`).toBeCloseTo(0, 6);
-      expect(c.center.y, `ring ${ring}`).toBeCloseTo(0, 6);
-      // ...and the whole board is on screen: the rim at every compass point.
-      for (const [x, y] of [[MAP_R, 0], [-MAP_R, 0], [0, MAP_R], [0, -MAP_R]] as const) {
-        const p = c.worldToScreen({ x, y });
-        expect(p.x).toBeGreaterThanOrEqual(-1e-6);
-        expect(p.x).toBeLessThanOrEqual(VW + 1e-6);
-        expect(p.y).toBeGreaterThanOrEqual(-1e-6);
-        expect(p.y).toBeLessThanOrEqual(VH + 1e-6);
-      }
-    }
   });
 });
 

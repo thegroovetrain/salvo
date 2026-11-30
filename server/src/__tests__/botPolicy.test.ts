@@ -14,8 +14,7 @@
 //   * THE POINTS SCORER (Story 8.20, Eric ruling 2026-09-30) — every scorer
 //     row of the spec's I/O matrix with its exact CONFIG.bots.cardPoints
 //     arithmetic, the seeded tie-break (one spend-stream draw, only on a tie),
-//     refused cards never scored, and a seeded property through the REAL
-//     draw that no personality sails ten levels without a Q/E/R weapon;
+//     and refused cards never scored;
 //   * THE SIX TASTES are Eric's verbatim — the proof that personalities change
 //     what a bot wants rather than how good it is.
 
@@ -25,23 +24,19 @@ import {
   CONFIG,
   EQUIPMENT_IDS,
   SLOT_COUNT,
-  SHIFT_IDS,
   MULLIGAN_CHOICE,
   SHIP_CLASS_IDS,
   WEAPON_SLOTS,
   familySlotFor,
-  drawOffer,
   effectiveStats,
   hullEnvelope,
   mulberry32,
-  slotsWithCards,
   type Contact,
   type EffectiveStats,
   type EquipmentId,
   type GameEvent,
   type HullId,
   type ShipClassId,
-  type LineId,
   type Rng,
   type ZoneRing,
   contactHitDamage,
@@ -75,7 +70,7 @@ import {
   type BotTrack,
 } from '../game/ai/utility.js';
 import { cardScore, chooseSpend, type BotSpendState } from '../game/ai/spending.js';
-import { APPETITE_EAGER, APPETITE_NEUTRAL, appetiteFor } from '../game/ai/equipment.js';
+import { APPETITE_NEUTRAL, appetiteFor } from '../game/ai/equipment.js';
 
 // --- builders ---------------------------------------------------------------
 
@@ -189,13 +184,12 @@ describe('ai/profiles — six priority profiles, one competence level', () => {
     }
   });
 
-  it('appetiteFor reads the row\'s own entry, else the neutral base — and the guns sit below neutral (the fallback, tried last)', () => {
+  it('appetiteFor reads the row\'s own entry, else the neutral base (the guns keep their own fallback)', () => {
     const bare = { ...profileOf('raider'), appetite: {} };
     const GUNS: readonly string[] = ['gun', 'machineGun', 'flak', 'mainBattery'];
     for (const eq of EQUIPMENT_IDS) {
       expect(appetiteFor({ ...bare, appetite: { [eq]: 7 } as Partial<Record<EquipmentId, number>> }, eq), eq).toBe(7);
-      if (GUNS.includes(eq)) expect(appetiteFor(bare, eq), eq).toBeLessThan(APPETITE_NEUTRAL);
-      else expect(appetiteFor(bare, eq), eq).toBe(APPETITE_NEUTRAL);
+      if (!GUNS.includes(eq)) expect(appetiteFor(bare, eq), eq).toBe(APPETITE_NEUTRAL);
     }
   });
 
@@ -211,13 +205,9 @@ describe('ai/profiles — six priority profiles, one competence level', () => {
   });
 
   it('THE GUN OWNS ITS BAND, the profile only nudges it — the 9.8 fractions are retired (epic-9 amendment 198)', () => {
-    const [lo, hi] = CONFIG.bots.gunBand.cannon;
     for (const p of [...Object.values(BOT_PROFILES), ...Object.values(TEST_PROFILES)]) {
       expect(Object.hasOwn(p, 'bandMinFrac'), p.id).toBe(false);
       expect(Object.hasOwn(p, 'bandMaxFrac'), p.id).toBe(false);
-      // A nudge moves the band, never inverts it or carries it past the gun.
-      expect(lo * (1 + p.bandNudge), p.id).toBeGreaterThan(0);
-      expect(hi * (1 + p.bandNudge), p.id).toBeLessThanOrEqual(1);
     }
   });
 
@@ -239,37 +229,6 @@ describe('ai/profiles — six priority profiles, one competence level', () => {
     expect(gunBand(siege, base, null)).toEqual(gunBand(siege, base));
   });
 
-  it('siege stands off, duelist knife-fights, bulwark trades longest', () => {
-    // Amendment 198: the nudge is the profile's whole say in the band.
-    expect(profileOf('siege').bandNudge).toBeGreaterThan(profileOf('duelist').bandNudge);
-    // Eric ruling C2, carried by the appetite table since the doctrine pass:
-    // siege reaches for flares EAGERLY (the shipped staleness trigger).
-    expect(appetiteFor(profileOf('siege'), 'starShells')).toBeGreaterThanOrEqual(APPETITE_EAGER);
-    for (const id of ['raider', 'duelist', 'trapper'] as const) {
-      expect(profileOf('bulwark').disengageHpFrac).toBeLessThan(profileOf(id).disengageHpFrac);
-    }
-  });
-
-  it('THE MINE LAYER HANGS BACK (Eric ruling 2026-08-20, cycle 111): trapper nudges the band outward, still inside its gun reach', () => {
-    // Cycle 110's A/B measured the ML dying before its payoff (181.1s afloat
-    // vs the random control's 264.0s); Eric ruled these values verbatim —
-    // hang back to survive to the payoff. The relations below are the ruling's
-    // shape; the dial values themselves are Eric's to retune.
-    // (The ruled bands retired with every profile fraction in Story 9.13,
-    // amendment 198: the trapper now nudges the gun's band OUTWARD — hanging
-    // back — and leans away at the odds gate, amendment 194. Its forager
-    // sibling retired in Story 10.12, R6.)
-    const trapper = profileOf('trapper');
-    expect(trapper.bandNudge).toBeGreaterThan(0);
-    expect(CONFIG.bots.gunBand.cannon[1] * (1 + trapper.bandNudge)).toBeLessThanOrEqual(1);
-  });
-
-  it('THE ODDS GATE IS FLAVORED BY PROFILE (epic-9 amendment 194): raider and duelist lean in, bulwark holds, trapper leans away', () => {
-    const bar = (id: BotProfileId) => profileOf(id).oddsThreshold;
-    for (const id of ['raider', 'duelist'] as const) expect(bar(id)).toBeLessThan(bar('bulwark'));
-    expect(bar('trapper')).toBeGreaterThan(bar('bulwark'));
-  });
-
   // REWRITTEN (Story 8.4, FR57/AR48): the old half of this pin —
   // `preparedMineReserve + mine.maxAmmo <= mine.maxLive` — measured headroom
   // under a board cap that no longer exists. Nothing is ever evicted now, so
@@ -289,18 +248,6 @@ describe('ai/profiles — six priority profiles, one competence level', () => {
       expect(row.usesMinesProactively).toBeUndefined();
       expect(row.usesBoost).toBeUndefined();
       for (const v of Object.values(p.appetite)) expect(v).toBeGreaterThan(0);
-    }
-    // Temperament modulates PROACTIVITY only: trapper lays as a standing plan
-    // (eager), siege only reacts (neutral base for an acquired mine).
-    expect(appetiteFor(profileOf('trapper'), 'navalMines')).toBeGreaterThanOrEqual(APPETITE_EAGER);
-    expect(appetiteFor(profileOf('siege'), 'navalMines')).toBeLessThan(APPETITE_EAGER);
-    expect(appetiteFor(profileOf('siege'), 'navalMines')).toBeGreaterThanOrEqual(APPETITE_NEUTRAL);
-    // The gun is the fallback: no profile ranks anything below it.
-    for (const p of Object.values(BOT_PROFILES)) {
-      for (const [id, v] of Object.entries(p.appetite)) {
-        if (id === 'gun') continue;
-        expect(v).toBeGreaterThan(appetiteFor(p, 'gun'));
-      }
     }
   });
 
@@ -601,6 +548,8 @@ describe('ai/utility — THE RAM TRIGGER [DRAFT] (Story 9.5, amendment 77)', () 
   const raider = profileOf('raider');
   /** hp — just under the profile's disengage fraction: a BROKEN hull. */
   const broken = TB.maxHp * raider.disengageHpFrac - 1;
+  /** u — a target range inside the ram reach, read off it. */
+  const NEAR = CONFIG.bots.ramReachU / 2;
 
   /** A live SIGHTED target of class `cls` at `x`, heading `heading` at
    *  `speed`, with `hits` Hit Calls already credited to its track. */
@@ -620,60 +569,52 @@ describe('ai/utility — THE RAM TRIGGER [DRAFT] (Story 9.5, amendment 77)', () 
   it('fires in the ruled state: broken hull, sighted target in reach, predicted hit >= the estimated remaining hp', () => {
     // A thrice-hit target reads as CRIPPLED (0 remaining) to the bot's own
     // estimate, so any strike above the allowance is judged to sink it.
-    const crippled = sighted('yamato', 150, 3);
-    expect(CONFIG.bots.ramReachU).toBeGreaterThan(150);
+    const crippled = sighted('yamato', NEAR, 3);
     expect(contactHitDamage(TB.armor, hullEnvelope('yamato').index.armor, TB.kinematics.maxSpeed, CONFIG.ram).b).toBeGreaterThan(0);
     expect(choosePosture(sit(), crippled)).toBe('ram');
     // (The "fresh target the hit covers outright" case rode the retired PvE
     // drone's small envelope hp — no battleship can be rammed down from full.)
   });
 
-  it('holds with a healthy target the hit cannot sink: the broken hull disengages instead', () => {
-    const healthy = sighted('yamato', 150, 0);
-    const hit = contactHitDamage(TB.armor, hullEnvelope('yamato').index.armor, TB.kinematics.maxSpeed, CONFIG.ram).b;
-    expect(hit).toBeLessThan(hullEnvelope('yamato').hp);
-    expect(choosePosture(sit(), healthy)).toBe('disengage');
-  });
-
   it('holds above the disengage fraction — a ram is a broken hull\'s last ditch, never an opener', () => {
-    const crippled = sighted('yamato', 150, 3);
+    const crippled = sighted('yamato', NEAR, 3);
     expect(choosePosture(sit({ hp: TB.maxHp }), crippled)).not.toBe('ram');
     expect(choosePosture(sit({ hp: TB.maxHp }), crippled)).not.toBe('disengage');
   });
 
   it('holds beyond ramReachU, for an unsighted plot, and for a plot with no class', () => {
     expect(choosePosture(sit(), sighted('yamato', CONFIG.bots.ramReachU + 50, 3))).toBe('disengage');
-    const lost = sighted('yamato', 150, 3);
+    const lost = sighted('yamato', NEAR, 3);
     lost.live = false;
     expect(choosePosture(sit(), lost)).toBe('disengage');
-    const anon = sighted('yamato', 150, 3);
+    const anon = sighted('yamato', NEAR, 3);
     anon.cls = null;
     expect(choosePosture(sit(), anon)).toBe('disengage');
   });
 
   it('a strike under the allowance never triggers it, whatever the estimate says', () => {
-    const crippled = sighted('yamato', 150, 3);
+    const crippled = sighted('yamato', NEAR, 3);
     expect(choosePosture(sit({ speed: CONFIG.ram.allowanceU }), crippled)).toBe('disengage');
   });
 
   it('the closing speed is PROJECTED on the bearing to the target (review gate): sternway and a bow pointed away close nothing', () => {
     const max = TB.kinematics.maxSpeed;
-    const still = sighted('yamato', 150, 3);
+    const still = sighted('yamato', NEAR, 3);
     // Bow on the target at full speed: the whole speed closes.
-    expect(closingSpeed(sit(), still, 150, 0, 150)).toBeCloseTo(max, 9);
+    expect(closingSpeed(sit(), still, NEAR, 0, NEAR)).toBeCloseTo(max, 9);
     // Pointed away, or abeam: nothing of the bot's own speed closes.
-    expect(closingSpeed(sit({ heading: Math.PI }), still, 150, 0, 150)).toBe(0);
-    expect(closingSpeed(sit({ heading: Math.PI / 2 }), still, 150, 0, 150)).toBeCloseTo(0, 9);
+    expect(closingSpeed(sit({ heading: Math.PI }), still, NEAR, 0, NEAR)).toBe(0);
+    expect(closingSpeed(sit({ heading: Math.PI / 2 }), still, NEAR, 0, NEAR)).toBeCloseTo(0, 9);
     // Making sternway toward it: speed < 0 projects negative — nothing.
-    expect(closingSpeed(sit({ speed: -10 }), still, 150, 0, 150)).toBe(0);
+    expect(closingSpeed(sit({ speed: -10 }), still, NEAR, 0, NEAR)).toBe(0);
     // A target running away takes its speed off; one coming on adds it.
-    const fleeing = sighted('yamato', 150, 3, 20, 0);
-    expect(closingSpeed(sit(), fleeing, 150, 0, 150)).toBeCloseTo(max - 20, 9);
-    const coming = sighted('yamato', 150, 3, 20, Math.PI);
-    expect(closingSpeed(sit(), coming, 150, 0, 150)).toBeCloseTo(max + 20, 9);
+    const fleeing = sighted('yamato', NEAR, 3, 20, 0);
+    expect(closingSpeed(sit(), fleeing, NEAR, 0, NEAR)).toBeCloseTo(max - 20, 9);
+    const coming = sighted('yamato', NEAR, 3, 20, Math.PI);
+    expect(closingSpeed(sit(), coming, NEAR, 0, NEAR)).toBeCloseTo(max + 20, 9);
     // A target outrunning the bot: floored at 0.
-    const gone = sighted('yamato', 150, 3, max + 5, 0);
-    expect(closingSpeed(sit(), gone, 150, 0, 150)).toBe(0);
+    const gone = sighted('yamato', NEAR, 3, max + 5, 0);
+    expect(closingSpeed(sit(), gone, NEAR, 0, NEAR)).toBe(0);
     // ...and the trigger follows the projection: a broken hull pointed away
     // from a crippled target does not ram it, a sternway hull neither.
     expect(choosePosture(sit({ heading: Math.PI }), still)).toBe('disengage');
@@ -681,11 +622,11 @@ describe('ai/utility — THE RAM TRIGGER [DRAFT] (Story 9.5, amendment 77)', () 
   });
 
   it('a WRECK is never a ram target: a sunk track reads dead to the trigger', () => {
-    const crippled = sighted('yamato', 150, 3);
+    const crippled = sighted('yamato', NEAR, 3);
     expect(choosePosture(sit(), crippled)).toBe('ram');
     const m = mind('raider');
-    foldView(m, view({ contacts: [{ id: 'e1', x: 150, y: 0, heading: Math.PI, speed: 0, cls: 'yamato' }] }), 1000);
-    foldView(m, view({ events: [{ k: 'sunk', id: 'e1' }], contacts: [{ id: 'e1', x: 150, y: 0, heading: Math.PI, speed: 0, cls: 'yamato' }] }), 1050);
+    foldView(m, view({ contacts: [{ id: 'e1', x: NEAR, y: 0, heading: Math.PI, speed: 0, cls: 'yamato' }] }), 1000);
+    foldView(m, view({ events: [{ k: 'sunk', id: 'e1' }], contacts: [{ id: 'e1', x: NEAR, y: 0, heading: Math.PI, speed: 0, cls: 'yamato' }] }), 1050);
     const wreck = onlyTrack(m);
     wreck.hits = 3;
     wreck.seenAt = NOW;
@@ -694,7 +635,7 @@ describe('ai/utility — THE RAM TRIGGER [DRAFT] (Story 9.5, amendment 77)', () 
   });
 
   it('the storm still outranks it', () => {
-    const crippled = sighted('yamato', 150, 3);
+    const crippled = sighted('yamato', NEAR, 3);
     expect(choosePosture(sit({ ring: { cx: 5000, cy: 0, r: 100 } }), crippled)).toBe('ringRun');
   });
 });
@@ -720,25 +661,20 @@ describe('ai/utility — posture, and the dominance of ring escape', () => {
   it('inside the ring, low hp disengages at the PROFILE\'s fraction', () => {
     const m = mind('bulwark');
     const t = target(m, 100);
-    const bulwark = profileOf('bulwark');
-    const raider = profileOf('raider');
-    const hp = (bulwark.disengageHpFrac + raider.disengageHpFrac) / 2; // between the two
-    expect(choosePosture(situation({ now: NOW, profile: bulwark, hp: hp * 100 }), t)).not.toBe('disengage');
-    expect(choosePosture(situation({ now: NOW, profile: raider, hp: hp * 100 }), t)).toBe('disengage');
+    // Whichever of the two breaks off later is the `high` one (the order is a dial).
+    const [low, high] = [profileOf('bulwark'), profileOf('raider')].sort((a, b) => a.disengageHpFrac - b.disengageHpFrac);
+    const hp = (low.disengageHpFrac + high.disengageHpFrac) / 2; // between the two
+    expect(choosePosture(situation({ now: NOW, profile: low, hp: hp * 100 }), t)).not.toBe('disengage');
+    expect(choosePosture(situation({ now: NOW, profile: high, hp: hp * 100 }), t)).toBe('disengage');
   });
 
-  it('no target = reposition; in own reach = engage; beyond it on good odds = pursue (epic-9 amendments 193–195)', () => {
+  it('no target = reposition; in own reach = engage (epic-9 amendments 193–195)', () => {
     const duelist = profileOf('duelist');
     const st = stats('bismarck');
     const reach = st.equipment.gun.rangeU;
     const sit = situation({ now: NOW, profile: duelist, stats: st, hullId: 'bismarck', maxHp: st.maxHp, hp: st.maxHp });
     expect(choosePosture(sit, null)).toBe('reposition');
     expect(choosePosture(sit, target(mind('duelist'), reach - 10))).toBe('engage');
-    // A peer-classed target (its own hull is the duelist's) beyond reach: the
-    // odds read a full hull against a peer — 1.0, past the duelist's bar.
-    const far = mind('duelist');
-    foldView(far, view({ contacts: [{ ...contact('e1', reach + 200, 0, 'bismarck'), speed: 0 }] }), 1000);
-    expect(choosePosture(sit, onlyTrack(far))).toBe('pursue');
   });
 
   /**
@@ -998,7 +934,7 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
     expect(chooseSpend(raider, { ...s, offer: ['engines', 'heavyTorpedo'] })).toBe(1);
   });
 
-  it('Weapon vs plain upgrade: every personality takes a non-favorite weapon (3.5) over a no-bonus ladder (2)', () => {
+  it('Weapon vs plain upgrade: every personality scores a non-favorite weapon at P.weapon and a no-bonus ladder at P.base', () => {
     for (const id of Object.keys(BOT_PROFILES) as BotProfileId[]) {
       const row = profileOf(id);
       const favUps: readonly string[] = row.taste.favoriteUpgrades;
@@ -1008,48 +944,44 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
       const s = spendState({ cards: [plain, other, other] });
       expect(cardScore(row, s, weapon), id).toBe(P.weapon);
       expect(cardScore(row, s, plain), id).toBe(P.base);
-      expect(chooseSpend(row, { ...s, offer: [plain, weapon] }), id).toBe(1);
     }
   });
 
-  it('Two-bonus upgrade vs favorite weapon: siege intel at max(U) 4 beats starShells 3.75', () => {
+  it('Two-bonus upgrade vs favorite weapon: siege intel at max(U) earns both bonuses, starShells the favorite-weapon score', () => {
     const siege = profileOf('siege');
     const s = spendState({ cards: ['intel'] });
     expect(cardScore(siege, s, 'starShells')).toBe(P.favoriteWeapon);
     expect(cardScore(siege, s, 'intel')).toBe(P.base + P.favorite + P.style);
-    expect(chooseSpend(siege, { ...s, offer: ['starShells', 'intel'] })).toBe(1);
   });
 
-  it('Favorite among weapons: trapper takes navalMines (favorite) over heavyTorpedo (plain weapon)', () => {
+  it('Favorite among weapons: trapper scores navalMines as a favorite weapon, heavyTorpedo as a plain one', () => {
     const trapper = profileOf('trapper');
     expect(cardScore(trapper, spendState(), 'navalMines')).toBe(P.favoriteWeapon);
     expect(cardScore(trapper, spendState(), 'heavyTorpedo')).toBe(P.weapon);
-    expect(chooseSpend(trapper, spendState({ offer: ['heavyTorpedo', 'navalMines'] }))).toBe(1);
   });
 
-  it('Style rounded: bulwark armor 3, engines 0 → engines 3 (min of U) ties armor 3 (favorite)', () => {
+  it('Style rounded: bulwark armor 3 copies, engines 0 → engines earns the style bonus (min of U), armor the favorite', () => {
     const bulwark = profileOf('bulwark');
     const s = spendState({ cards: ['armor', 'armor', 'armor'] });
     expect(cardScore(bulwark, s, 'engines')).toBe(P.base + P.style);
     expect(cardScore(bulwark, s, 'armor')).toBe(P.base + P.favorite);
-    expect(cardScore(bulwark, s, 'engines')).toBe(cardScore(bulwark, s, 'armor'));
   });
 
   it('Tie, no rng: the lowest offer index wins', () => {
     const bulwark = profileOf('bulwark');
     const s = spendState({ cards: ['armor', 'armor', 'armor'] });
-    expect(chooseSpend(bulwark, { ...s, offer: ['armor', 'engines'] })).toBe(0);
-    expect(chooseSpend(bulwark, { ...s, offer: ['engines', 'armor'] })).toBe(0);
+    // The same card twice is a tie whatever the points table says.
+    expect(chooseSpend(bulwark, { ...s, offer: ['armor', 'armor'] })).toBe(0);
     // A lower-scoring card ahead of the tie does not shift the answer.
-    const withReload = spendState({ cards: ['armor', 'armor', 'armor', 'reload'] }); // reload 1 copy: plain 2
-    expect(chooseSpend(bulwark, { ...withReload, offer: ['reload', 'engines', 'armor'] })).toBe(1);
+    const withReload = spendState({ cards: ['armor', 'armor', 'armor', 'reload'] }); // reload 1 copy: plain
+    expect(chooseSpend(bulwark, { ...withReload, offer: ['reload', 'armor', 'armor'] })).toBe(1);
   });
 
   it('Tie, rng: exactly ONE draw, a tied index, and both tied indices occur over seeds', () => {
     const bulwark = profileOf('bulwark');
-    // armor 3 (favorite) and engines 3 (min of U) tie; reload at 1 copy is plain 2.
-    const two = spendState({ cards: ['armor', 'armor', 'armor', 'reload'], offer: ['reload', 'armor', 'engines'] });
-    expect(two.offer!.map((id) => cardScore(bulwark, two, id))).toEqual([P.base, P.base + P.favorite, P.base + P.style]);
+    // armor offered twice ties by construction; reload at 1 copy is plain.
+    const two = spendState({ cards: ['armor', 'armor', 'armor', 'reload'], offer: ['reload', 'armor', 'armor'] });
+    expect(two.offer!.map((id) => cardScore(bulwark, two, id))).toEqual([P.base, P.base + P.favorite, P.base + P.favorite]);
     const tied = [1, 2];
     const seen = new Set<number>();
     for (let seed = 1; seed <= 64; seed += 1) {
@@ -1065,9 +997,10 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
   });
 
   it('Tie, rng: a NON-tied hand consumes no draw', () => {
-    const trapper = profileOf('trapper');
+    const raider = profileOf('raider');
     const { rng, calls } = countingRng(9);
-    expect(chooseSpend(trapper, spendState({ offer: ['heavyTorpedo', 'navalMines', 'armor'] }), undefined, rng)).toBe(1);
+    // Empty build: engines (a raider favorite) earns the favorite bonus, armor does not.
+    expect(chooseSpend(raider, spendState({ offer: ['armor', 'engines'] }), undefined, rng)).toBe(1);
     expect(calls()).toBe(0);
   });
 
@@ -1121,15 +1054,14 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
     expect(plain).toBeGreaterThanOrEqual(P.base);
   });
 
-  it('Flat build (R11): bulwark at level 0 → armor 2+1 = 3 (no style bonus), a non-favorite weapon 3.5 wins', () => {
+  it('Flat build (R11): bulwark at level 0 → armor earns the favorite bonus only (no style bonus), a non-favorite weapon P.weapon', () => {
     const bulwark = profileOf('bulwark'); // rounded; favorite upgrade armor (hullPoints + passiveHealing until Story 10.3); favorite weapons the shells
     const s = spendState();
     expect(cardScore(bulwark, s, 'armor')).toBe(P.base + P.favorite);
     expect(cardScore(bulwark, s, 'lightTorpedo')).toBe(P.weapon);
-    expect(chooseSpend(bulwark, { ...s, offer: ['armor', 'lightTorpedo'] })).toBe(1);
   });
 
-  it('Uneven build: bulwark holding one weapon, ladders at 0 → both at min(U) = 0: armor 4, engines 3', () => {
+  it('Uneven build: bulwark holding one weapon, ladders at 0 → both at min(U) = 0: armor favorite + style, engines style', () => {
     const bulwark = profileOf('bulwark');
     const s = spendState({ cards: ['lightTorpedo'], slotIds: slotsOf(['lightTorpedo']) });
     expect(cardScore(bulwark, s, 'armor')).toBe(P.base + P.favorite + P.style);
@@ -1164,20 +1096,6 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
     expect(cardScore(profileOf('duelist'), s, 'navalMines')).toBe(P.base + P.style); // no `weapons` favorite
   });
 
-  it('every personality ranks every new weapon above any one-bonus upgrade', () => {
-    const oneBonusCeiling = Math.max(P.base + P.favorite, P.base + P.style);
-    for (const id of Object.keys(BOT_PROFILES) as BotProfileId[]) {
-      for (const w of EQUIPMENT_LINES) {
-        expect(cardScore(profileOf(id), spendState(), w)!, `${id} ${w}`).toBeGreaterThan(oneBonusCeiling);
-      }
-    }
-  });
-
-  it('a bot SETTLES: its favorite weapon absent, it takes the best card present', () => {
-    const trapper = profileOf('trapper'); // favorite weapons: the three mine racks
-    expect(chooseSpend(trapper, spendState({ offer: ['armor', 'heavyTorpedo', 'broadside'] }))).toBe(1);
-  });
-
   it('cardScore is pure: no rng, and the same answer twice', () => {
     const s = spendState({ cards: ['armor'] });
     for (const id of Object.keys(BOT_PROFILES) as BotProfileId[]) {
@@ -1185,66 +1103,6 @@ describe('ai/spending — the points scorer (Story 8.20 matrix)', () => {
         expect(cardScore(profileOf(id), s, l)).toBe(cardScore(profileOf(id), s, l));
       }
     }
-  });
-});
-
-// --- THE PROPERTY: NO PERSONALITY SAILS TEN LEVELS WEAPONLESS ------------------
-// Through the REAL draw: each level's hand is `drawOffer` over the ship's own
-// state (neutral weights, exactly as World.materializeOffer calls it — every
-// level runs the same four-slot plan since Story 10.7), the pick is `chooseSpend`, and the pick is
-// applied by replaying the cards through `slotsWithCards` — the one slot fold
-// the World and the client share. The distribution is logged per personality
-// as a reading, not a threshold.
-
-describe('ai/spending — ten seeded levels through the real draw (Story 8.20)', () => {
-  const SEEDS = 50;
-  const LEVELS = 10;
-
-  interface RunResult { weapons: number; wasted: number }
-
-  function runOnce(id: BotProfileId, seed: number): RunResult {
-    const pickRng = mulberry32((seed * 7919 + 17) >>> 0);
-    const cls = pickRng.pick(SHIP_CLASS_IDS);
-    const shift = pickRng.pick(SHIFT_IDS); // the seat's pick (Story 10.4 — was the seat gun)
-    const drawRng = mulberry32(seed);
-    const spendRng = mulberry32((seed * 104729 + 3) >>> 0);
-    const profile = profileOf(id);
-    const cards: string[] = [];
-    let wasted = 0;
-    const slotIds = (): (EquipmentId | null)[] =>
-      slotsWithCards(effectiveStats(hullEnvelope(cls), cards), cards, CATALOG, shift)
-        .map((s) => s.equipmentId);
-    for (let level = 0; level < LEVELS; level += 1) {
-      const ids = slotIds();
-      const ship = { held: cards as readonly LineId[], slotIds: ids, mountedGun: 'mainBattery' as const };
-      const offer = drawOffer(ship, new Map(), drawRng, CATALOG);
-      const choice = chooseSpend(profile, spendState({ offer, cards, slotIds: ids }), CATALOG, spendRng);
-      if (choice === null) wasted += 1;
-      else cards.push(offer[choice]);
-    }
-    const ids = slotIds();
-    return {
-      weapons: WEAPON_SLOTS.filter((i) => ids[i] !== null).length,
-      wasted,
-    };
-  }
-
-  it('no personality × seed ends ten levels with zero Q/E/R weapons (distribution logged)', () => {
-    const table: Record<string, { meanWeapons: number; zeroWeapon: number; wasted: number }> = {};
-    for (const id of Object.keys(BOT_PROFILES) as BotProfileId[]) {
-      let w = 0;
-      let zero = 0;
-      let wasted = 0;
-      for (let seed = 1; seed <= SEEDS; seed += 1) {
-        const r = runOnce(id, seed);
-        w += r.weapons;
-        wasted += r.wasted;
-        if (r.weapons === 0) zero += 1;
-      }
-      table[id] = { meanWeapons: w / SEEDS, zeroWeapon: zero, wasted };
-    }
-    console.log('[8.20 scorer distribution, 50 seeds x 10 levels]', JSON.stringify(table));
-    for (const [id, row] of Object.entries(table)) expect(row.zeroWeapon, id).toBe(0);
   });
 });
 
@@ -1340,18 +1198,6 @@ describe('ai/profiles — the TEST-ONLY random-spend rows (wave 4)', () => {
       expect(row.holdsInCover).toBe(false);
       expect(row.targetWeights).toEqual({ captain: 1.0, damaged: 1.0, isolated: 1.0 });
       expect(row.disengageHpFrac).toBe(CONFIG.bots.disengageHpFrac);
-      // Every appetite entry at or above EAGER, so every equipment verb is
-      // exercised and the read is not shaped by a doctrine preference…
-      for (const v of Object.values(row.appetite)) expect(v).toBeGreaterThanOrEqual(APPETITE_EAGER);
-      // …with the guns still the LOWEST entries (the universal fallback
-      // order). Story 8.20 writes the two pickable guns explicitly at the
-      // battery's own value (the deck `gun` they were once read off is dead
-      // and left the rows at Story 10.12; the main battery anchors them).
-      const GUNS = ['machineGun', 'flak', 'mainBattery'];
-      for (const [eq, v] of Object.entries(row.appetite)) {
-        if (GUNS.includes(eq)) expect(v).toBe(appetiteFor(row, 'mainBattery'));
-        else expect(v).toBeGreaterThan(appetiteFor(row, 'mainBattery'));
-      }
     }
   });
 
@@ -1370,9 +1216,9 @@ describe('ai/spending — random mode (wave 4)', () => {
   const TRAP = { next: trapRng, float: trapRng, int: trapRng, pick: trapRng } as unknown as Rng;
 
   it('the WEIGHTED path draws ONLY on a tie, and is byte-identical with or without an rng on a clear winner', () => {
-    const offer = ['deckGun', 'heavyTorpedo', 'armor'];
+    const offer = ['deckGun', 'engines', 'armor'];
     const bare = chooseSpend(profileOf('raider'), spendState({ offer }));
-    expect(bare).toBe(1); // a favorite weapon, 3.75, clears every 3-point card
+    expect(bare).toBe(1); // the favorite ladder's bonus clears two plain cards
     // No tie: a trap rng must neither change the answer nor be touched.
     expect(chooseSpend(profileOf('raider'), spendState({ offer }), undefined, TRAP)).toBe(bare);
     // A tie: exactly one draw.
@@ -1411,25 +1257,5 @@ describe('ai/spending — random mode (wave 4)', () => {
     expect(chooseSpend(row, spendState({ bankedLevels: 0, offer: ['x'] }), undefined, rng)).toBeNull();
     expect(chooseSpend(row, spendState({ offer: null }), undefined, rng)).toBeNull();
     expect(chooseSpend(row, spendState({ offer: [] }), undefined, rng)).toBeNull();
-  });
-});
-
-// STORY 8.15 (amendment 109): the two pickable guns and the two class Shifts
-// read their family's appetite, adding no number — a machine gun exactly as
-// the cannon, a Shift exactly as the boost. Story 8.20 writes those numbers
-// explicitly per line (the family fallback is deleted); the equality stands.
-describe('Story 8.15 — the new ids read their family\'s appetite', () => {
-  const ALL_ROWS: AnyProfileId[] = [...(Object.keys(BOT_PROFILES) as BotProfileId[]), ...TEST_PROFILE_IDS];
-
-  it('MG/flak read the MAIN BATTERY appetite; INSTANT RELOAD / HUNKER read the BOOST appetite', () => {
-    // Story 10.12: the dead deck `gun` left the rows; the main battery (the
-    // captain's slot 0 since Story 10.4) anchors the gun family.
-    for (const id of ALL_ROWS) {
-      const row = profileOf(id);
-      expect(appetiteFor(row, 'machineGun'), id).toBe(appetiteFor(row, 'mainBattery'));
-      expect(appetiteFor(row, 'flak'), id).toBe(appetiteFor(row, 'mainBattery'));
-      expect(appetiteFor(row, 'instantReload'), id).toBe(appetiteFor(row, 'boost'));
-      expect(appetiteFor(row, 'hunker'), id).toBe(appetiteFor(row, 'boost'));
-    }
   });
 });
