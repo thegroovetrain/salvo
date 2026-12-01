@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-11-30 (2026-11-30 MERGED PR #396 home status notice + server icon + dial-pin test purge (cycle 258, 0.20.16, PV 117 unchanged, epic-13 amendment 7, spec-home-status-notice-server-icon.md))
+# last_updated: 2026-12-01 (2026-12-01 MERGED PR #397 correct-course: Epic 13 -> The Website, three services, two environments (sprint-change-proposal-2026-11-30.md, epic-13 amendment 9; no build cycle))
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -187,7 +187,7 @@
 # A32/A33 headers still read "cycle 110"/"cycle 111" and are stale.
 
 generated: 2026-07-17
-last_updated: 2026-11-24
+last_updated: 2026-12-01
 project: Hullcracker.io
 project_key: NOKEY
 tracking_system: file-system
@@ -384,14 +384,21 @@ development_status:
   12-3-the-in-game-ui-pass: done  # 2026-11-19 MERGED PR #367 (Eric: "merge and ff"); was: review — 2026-11-19 built (cycle 243, 0.20.1, PV 110 -> 111, epic-12 amendment 7; spec-12-3-the-in-game-ui-pass.md); 2026-11-19 dev started; 2026-11-19 one tier mark (epic-12 amendment 4); 2026-11-19 Part B HUD bar added (epic-12 amendment 3); 2026-11-18 create-story Part A (12-3-the-in-game-ui-pass.md, epic-12 amendment 2); was backlog: 2026-11-18 correct-course (sprint-change-proposal-2026-11-18.md, epic-12 amendment 1): SIDE STORY, built first; design sitting first
   12-4-airdrops-and-radio-beacons: done  # 2026-11-19 MERGED PR #368; built (cycle 244, 0.20.2, PV 112, epic-12 amendment 8); 2026-11-19 create-story (12-4-airdrops-and-radio-beacons.md, epic-12 amendment 5: XP crates, level stat roll, wreck +1 per victim level, beacons -> supply drops); was backlog: 2026-11-18 correct-course (epic-12 amendment 1): split from 12.3 by Eric; built second; design sitting first
   epic-12-retrospective: done  # 2026-11-20: epic-12-retro-2026-11-20.md (with Eric; accepted at 0.20.3; no significant-discovery alert)
-  epic-13: in-progress  # 2026-11-24 13-1 story created; 2026-11-24 correct-course: Epic 13 re-cut — no landing redesign; 13-1 crawlable, 13-2 ship select, 13-3 settings, 13-4 approval (sprint-change-proposal-2026-11-24.md, epic-13 amendment 1); 2026-11-08 correct-course: was epic-12, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): THE FRONT DOOR — AdSense site review "can't crawl / no content"; H5 approved
+  epic-13: in-progress  # 2026-12-01 correct-course (sprint-change-proposal-2026-11-30.md, epic-13 amendment 9): renamed The Website; three services; 13-2..13-8 re-cut, 14-13 added; 2026-11-24 13-1 story created; 2026-11-24 correct-course: Epic 13 re-cut — no landing redesign; 13-1 crawlable, 13-2 ship select, 13-3 settings, 13-4 approval (sprint-change-proposal-2026-11-24.md, epic-13 amendment 1); 2026-11-08 correct-course: was epic-12, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): THE FRONT DOOR — AdSense site review "can't crawl / no content"; H5 approved
   13-1-the-landing-page-redesigned: cancelled  # 2026-11-24 Eric: the home looks great, only needs to be crawlable
   13-1-crawlable-pages: done  # 2026-11-25 MERGED PR #390 Story 13.1 Crawlable Pages + home redesign (cycle 255, 0.20.13, PV 115, epic-13 amendments 2-4; spec-13-1-crawlable-pages.md)
-  13-2-ship-select-redesigned: backlog  # agent-rendered candidates, Eric picks
-  13-3-settings-redesigned: backlog  # agent-rendered candidates, Eric picks
-  13-4-publisher-approval: backlog  # was 13-3; resubmit; About/Contact only if named; production CMP + interstitial smoke (Epic 7 debt)
+  13-2-ship-select-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-5-the-play-flow
+  13-3-settings-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-6-settings
+  13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8-publisher-approval
+  13-2-the-site-designed: backlog  # design pass over the whole site + the game's entry/exit; rendered options; no code
+  13-3-three-services: backlog  # Portal slot, Meta API, game servers per region, Key Value; prod + dev; runs with 13-2
+  13-4-the-site-shell: backlog  # static Portal, one frame, versioned game client
+  13-5-the-play-flow: backlog  # queue/lobby as picked; game on the seat; return where you queued
+  13-6-settings: backlog  # one component, site page + in-match overlay
+  13-7-the-content-pages: backlog  # News (Markdown) + Latest News, About, Contact, Terms, Leaderboard scaffold unlinked
+  13-8-publisher-approval: backlog  # was 13-4; resubmit; production CMP + interstitial smoke (Epic 7 debt)
   epic-13-retrospective: optional
-  epic-14: backlog  # 2026-11-20: +14-12 reading the match data (was 12-2), store built whole by 14-1; 2026-11-08 correct-course: was epic-13, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): was epic-10 from 2026-10-06; shifted right, text kept whole; 14-1 inherits the Epic 12 store
+  epic-14: backlog  # 2026-12-01: re-pointed at the Meta API (14-1/14-2/14-6/14-7), +14-13 the leaderboard; 2026-11-20: +14-12 reading the match data (was 12-2), store built whole by 14-1; 2026-11-08 correct-course: was epic-13, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): was epic-10 from 2026-10-06; shifted right, text kept whole; 14-1 inherits the Epic 12 store
   14-1-the-account-store-foundation: backlog  # floor story
   14-2-sign-in-with-google-or-discord: backlog
   14-3-two-state-settings-and-profile: backlog
@@ -400,6 +407,7 @@ development_status:
   14-6-tokens-xp-and-unlocks: backlog  # was 9-6-tokens-xp-and-per-copy-unlocks (lines whole + guns + hulls, 2026-09-21)
   14-7-match-history-and-the-admin-console: backlog
   14-12-reading-the-match-data: backlog  # was 12-2 (2026-11-20); built after 14-7, before 14-8
+  14-13-the-leaderboard: backlog  # 2026-12-01; accounts only; after 14-7; fills 13-7's scaffold
   14-8-delete-my-account: backlog
   14-9-key-rebinding: backlog
   14-10-the-privacy-paragraph: backlog
