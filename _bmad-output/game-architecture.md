@@ -354,6 +354,8 @@ the stabilized 0.17 room/adapter layer; doing E1 first would mean redoing the ad
 
 ### Hosting Posture — SUPERSEDED IN PART (Eric, 2026-08-18), THEN DEFERRED (Eric, 2026-08-21)
 
+> **SUPERSEDED 2026-12-01 — `sprint-change-proposal-2026-11-30.md` (Epic 13, Story 13.3):** the split is revived as THREE services in two environments, and two claims below are corrected: Render CAN host Colyseus scale-out as separate services, each with its own `publicAddress`, sharing one Redis; and matchmaking IS separable (Colyseus 0.18 matchmaker-only mode). Still true: a game service never runs more than one instance and is never autoscaled. See § Amendment 2026-12-01 below. Text kept as history.
+
 **The Track-2 trigger fired — open beta IS the first public link — but the destination
 changed.** Rescoped by `sprint-change-proposal-2026-08-18.md`; assigned to Story 7.7, which was
 deliberately the LAST build story of Epic 7 so beta cut clean at `0.1.0` / `0.1.0`.
@@ -540,6 +542,8 @@ section below.)*
   mitigation at launch population.
 
 ### D7 / D8 — Persistence & Scale Plumbing (detail)
+
+*(Superseded in part 2026-12-01 — `sprint-change-proposal-2026-11-30.md`: Redis presence / driver are engaged on Render, not at a Colyseus Cloud move; persistence lives in the Meta API and game servers never touch the database. § Amendment 2026-12-01.)*
 
 - Client: localStorage (name, mute, future keybinds). Server: no player persistence at beta;
   match results are ephemeral (telemetry is Step 8's concern, not a player DB).
@@ -1160,6 +1164,48 @@ private applyDamage(victim: ShipRecord, amount: number, src: DamageSource, byId:
   `decoys` rows, the reveal's `w`) — never for the harness or the bots.
 
 ---
+
+## Amendment 2026-12-01 — The Website and Three Services (E13)
+
+Source: `sprint-change-proposal-2026-11-30.md` (Eric-approved 2026-12-01; epic-13 amendment 9). Built by Stories 13.3 (services), 13.4 (Portal) and 13.5 (play flow); Epic 14's account layer lands on the Meta API.
+
+### Topology (per environment: production from `main`, dev from `development`)
+
+| Service | Render | Holds |
+|---|---|---|
+| **Portal** | Static Site (CDN) | every page, account UI, leaderboards, news; the game client as versioned builds (by commit), the previous production build kept beside the current one |
+| **Meta API** | Web Service, stateless HTTP; may autoscale | play entry + region access, live counts (`/liveness`), lobby resolve, `/internal/match-result`; from Epic 14 sign-in, profiles, history, leaderboard and the one Postgres of the environment |
+| **Game servers** | Web Service each, 1 CPU / 2 GB, `numInstances: 1`, own subdomain = Colyseus `publicAddress`; never autoscaled | a region's (`HC_REGION`, today `us`) queue, private lobbies and arenas; the 20 Hz tick; bot fill |
+| **Redis** | Key Value | Colyseus presence + driver: rooms, counts, cross-server messages |
+
+Start: one game server per environment. Capacity grows by adding a game service ($25 each) — a `render.yaml` block + subdomain.
+
+### Rules
+
+1. **Lobby traffic never touches the tick.** Nothing slow (database, payments, sign-in) runs on a game server. A game server verifies a player's signed login token itself and keeps the match in memory.
+2. **Matchmaking.** The client asks the Meta API to play; the Meta API checks what this captain may join and returns where to connect. Each region's queue and private lobbies are rooms on that region's game servers (live numbers over their WebSocket); matches form as before (`formArena` → `createRoom('arena')` → seats) on the least-loaded server of the region; nothing is placed on the Meta API (`selectProcessIdToCreateRoom`). The seat names the server; the browser connects straight to it.
+3. **Settlement.** At match end the game server sends ONE signed `POST /internal/match-result` (the `MatchRecord`) to the Meta API. Game servers never open a database connection.
+4. **Versioned client.** The seat names the game server's build; the client loads that build from the Portal, so a release cannot hand a player a client that does not match their server.
+5. **One process per 1-CPU game service.** Node runs a process on one core; several matches share it. No in-container router; no multi-process box.
+6. **Two environments; the dev realm is account-only.** Dev has its own Portal, Meta API, game server, Redis and (Epic 14) database and accounts; accounts are required there and a dev account plays only with dev access granted by Eric. Until sign-in exists, a shared key is checked at the dev Meta API's door; the dev Portal sends `noindex`.
+7. **Counts across servers.** `/liveness` and `/metrics` read presence / driver, never one process's local stats.
+
+### Re-check of the 2026-08 hosting claims (research 2026-11-30, Colyseus 0.18.13, Render docs)
+
+| Claim | Now |
+|---|---|
+| Several instances of ONE service break seat reservations; never autoscale | still true for game servers; the stateless Meta API is unaffected |
+| Render cannot host Colyseus scale-out | wrong now: separate services, each its own `publicAddress`, one Redis |
+| Matchmaking is not a separable service | wrong now: matchmaker-only mode (`isStandaloneMatchMaker`) |
+| Presence / Driver injectable | true; `@colyseus/redis-presence` / `redis-driver` already installed |
+
+### Server weight (measured 2026-12-01)
+
+One 16-hull match (1 idle captain + 15 bots, seed 7, 90 s, `tickCost.mjs` under the V8 profiler, M-series Mac, from source): mean 7.6 ms / p99 22.6 ms per 50 ms tick. Split of tick work: per-hull perception (radar shadows, silhouettes, island index, fog, frames) 64%, bot decision-making 18%, simulation 8%, rules 7%, GC 2%. Bots see through the same `observe` a human frame is built from, so a 16-human match costs roughly 80–85% of a bot-filled one plus frame encoding and sending. Matches per 1-CPU Render server: measured in 13.3.
+
+### Evaluated and declined
+
+**Nakama (Heroic Labs), 2026-12-01:** open source is single-node (clustering is Enterprise); the TypeScript runtime is ES5 goja, not Node, so the shared sim is unproven there and a Go rewrite breaks shared-sim prediction; meta-only use needs a Go fleet-manager plugin, a session-trust bridge and two client connections. Revisit if friends / parties / chat / tournaments become goals.
 
 ## Cross-cutting Concerns
 
