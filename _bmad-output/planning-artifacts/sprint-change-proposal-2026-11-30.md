@@ -230,6 +230,8 @@ epic-13: in-progress  # 2026-12-01 correct-course (sprint-change-proposal-2026-1
 | `gds-create-story 13-2` → the design pass | Rendered options for the whole site; Eric picks |
 | `gds-create-story 13-3` → `gds-dev-story` | Spike, then the server split (parallel with 13.2) |
 | `gds-dev-story` 13-4 → 13-7 | Build in order |
-| Eric | Every pick in 13.2; every visible word; the dev-access key until accounts; the AdSense resubmit (13.8); **CLAUDE.md's Deploy section and staging lines go stale when 13.3 lands — CLAUDE.md is frozen, so only Eric can update it** |
+| Eric | Every pick in 13.2; every visible word; the dev-access key until accounts; the AdSense resubmit (13.8); OK on the CLAUDE.md edit 13.3 proposes |
+
+**CLAUDE.md:** 13.3 makes its Deploy section and staging lines wrong. The story proposes the exact minimal edit (the deploy flow, the dev region in place of staging); once Eric OKs it he lifts the protection hook for that change and it is applied in 13.3's PR (Eric 2026-12-01: the lock stops unasked edits, not agreed ones).
 
 **Success criteria:** epics.md, the GDD rows, the architecture amendment, both trackers and amendment 9 name the same eight Epic 13 stories plus 14.13; nothing still says the home's look is unchanged, About/Contact wait on Google, matchmaking can't be separate, Render can't host more than one game server, or that QA happens on a staging host.
