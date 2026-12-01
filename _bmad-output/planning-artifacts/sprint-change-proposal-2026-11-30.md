@@ -23,8 +23,9 @@ Then, same sitting: *"This is also a great time to "separate concerns" a little 
 - (g) **News posts are Markdown files in the repo, for now.** Patch-note format: not decided (*"I don't … know at this time"*) — parked, not re-asked.
 - (h) **Servers:** *"We have no plans to move hosts at this time, colyseus doesn't have autoscaling either, and render is cheaper for the same setup I'll need to do. Just make the … plan."* The plan is §3.
 - (i) **The site splits from the game server in this epic:** *"YES."* (revives the shelved Story 7-7's static-site half).
+- (j) **Staging goes away; a dev REGION replaces it.** Eric 2026-12-01, verbatim: *"Staging will simply go away. Instead we will keep one game server as a "dev" server, and only accounts with "dev server access" will be able to select it. Maybe its a separate "region" like if I ever have enough demand to need dedicated game servers in europe for example."*
 
-**Supersedes:** epic-13 amendment 1(b) "home look unchanged" and 1(d) "no About / Contact up front"; the 2026-08-21 deferral of the site/game split (Story 7-7, NFR18) in its static-site half; `game-architecture.md` § Hosting Posture's "matchmaking is NOT a separable service" and "Render is structurally unable to host Colyseus scale-out" (both corrected by the research — §2); the memory "never propose a visible home change".
+**Supersedes:** the `hullcracker-dev` staging service, its password gate (`stagingGate.ts`, `HC_STAGING_KEY` as a site gate) and its `noindex` middleware, and the deploy flow "PR → staging auto-deploy → QA on staging → merge to main" (ruling j); epic-13 amendment 1(b) "home look unchanged" and 1(d) "no About / Contact up front"; the 2026-08-21 deferral of the site/game split (Story 7-7, NFR18) in its static-site half; `game-architecture.md` § Hosting Posture's "matchmaking is NOT a separable service" and "Render is structurally unable to host Colyseus scale-out" (both corrected by the research — §2); the memory "never propose a visible home change".
 
 **Issue type.** Strategic pivot by the stakeholder. No work lost: 13.1 (shipped, 0.20.13) is the foundation; 13.2 / 13.3 / 13.4 are all `backlog`.
 
@@ -57,7 +58,7 @@ Then, same sitting: *"This is also a great time to "separate concerns" a little 
 | 13.2 Ship Select, Redesigned | — | **cancelled — folded** (13.2 design, 13.5 build) |
 | 13.3 Settings, Redesigned | — | **cancelled — folded** (13.2 design, 13.6 build) |
 | — | **13.2 The Site, Designed** | design pass over the whole site and the game's entry and exit; no code |
-| — | **13.3 Servers Apart** | front service + game servers + shared Redis; runs in parallel with 13.2 |
+| — | **13.3 Servers Apart** | front service + regions of game servers + shared Redis; the dev region replaces staging; runs in parallel with 13.2 |
 | — | **13.4 The Site Shell** | the site as a static site; one frame; the game split out of the page bundle |
 | — | **13.5 The Play Flow** | queue / lobby as designed; the game loaded on the seat; return lands where you queued |
 | — | **13.6 Settings** | one settings component: a site page and the in-match overlay |
@@ -67,11 +68,11 @@ Then, same sitting: *"This is also a great time to "separate concerns" a little 
 
 ### Technical impact
 
-- **Client:** `main.ts` splits so no site page downloads the game; the game is imported on the seat. The ambient scene retires. The client connects to the front service by URL (`VITE_WS_URL`, already supported) and to its game server by the seat.
-- **Server:** two roles from one codebase — front (queue, lobby, `/liveness`, `/lobby/resolve`, later accounts) and game (arenas only) — chosen by env; Redis presence/driver and `publicAddress` from env; arena placement never on the front; `/liveness` / `/metrics` count across all servers; CORS for the site origin.
-- **Deploy:** `render.yaml` grows from one service per environment to a static site + front + game server(s) + Key Value per environment. Render autoscaling stays off; every game service `numInstances: 1`.
+- **Client:** `main.ts` splits so no site page downloads the game; the game is loaded on the seat from the seated server. The ambient scene retires. The client connects to the front service by URL (`VITE_WS_URL`, already supported) and to its game server by the seat; a region picker appears only for captains with more than one region open to them.
+- **Server:** two roles from one codebase — front (region access and routing, `/liveness`, `/lobby/resolve`, later accounts) and game (a region's queue, lobbies and arenas; serves its own game client) — chosen by env, plus `HC_REGION`; Redis presence/driver and `publicAddress` from env; nothing placed on the front; `/liveness` / `/metrics` count across all servers; CORS for the site origin. `stagingGate.ts` and the `noindex` middleware retire.
+- **Deploy:** `render.yaml` goes from two web services (production, staging) to one environment: a static site, the front, the main game server(s), the dev game server (branch `development`) and Key Value. Render autoscaling stays off; every game service `numInstances: 1`. The deploy flow becomes PR → `development` → the dev region auto-deploys → QA there → merge to `main`.
 - **Wire:** none — `PROTOCOL_VERSION` unchanged unless a story finds otherwise.
-- **Cost (rough, Render list prices):** today $85/mo per environment (one 2-CPU service). Plan: static site ~free, front ~$7–25, one game server ~$25–85, Key Value ~$10 — about the same to start; each added game server costs its plan's price.
+- **Cost (rough, Render list prices):** today two environments (production's 2-CPU $85/mo service + the staging service). Plan, one environment: static site ~free, front ~$7–25, one main game server ~$25–85, the dev game server ~$7–25, Key Value ~$10 — about today's production bill, with staging's gone; each added game server costs its plan's price.
 
 ## 3. Recommended Approach — Direct Adjustment, and the server plan
 
@@ -80,18 +81,23 @@ Then, same sitting: *"This is also a great time to "separate concerns" a little 
 **The server plan (the agent's recommendation — Eric 2026-12-01: "Make a suggestion"):**
 
 ```
-hullcracker.io           Render Static Site (CDN)   every page, news, the game bundle (loaded on the seat)
-play.hullcracker.io      Render Web Service         FRONT: queue, private lobbies, /liveness, lobby resolve; later accounts/auth. Never runs a match.
-gs1.hullcracker.io, gs2… Render Web Service each    GAME: arenas only; its own domain is its Colyseus publicAddress
-Render Key Value         Redis                      shared presence + driver: rooms, counts, cross-server messages
+ONE environment (production). No staging service.
+
+hullcracker.io            Render Static Site (CDN), from main   every page, news; no game code
+play.hullcracker.io       Render Web Service, from main         FRONT: who may pick which region, sends players there; /liveness, lobby resolve; later accounts/auth. Never runs a match.
+gs1.hullcracker.io, gs2…  Render Web Service each, from main    REGION "main": that region's queue, lobbies and arenas; serves its own copy of the game client
+gs-dev.hullcracker.io     Render Web Service, from development  REGION "dev": same, running development code; only dev-access captains may pick it
+(later gs-eu1… )          Render Web Service each, from main    REGION "eu" if demand ever calls for it; same mechanism
+Render Key Value          Redis                                 shared presence + driver: rooms, counts, cross-server messages
 ```
 
-1. **Routing is Colyseus's own.** The queue forms a match exactly as today (`formArena` → `createRoom('arena')` → seats). The placement hook puts the arena on the least-loaded game server, never on the front. The seat carries that server's address; the browser connects straight to it. No proxy, no sticky sessions.
-2. **Matchmaking is its own service** — the front. Its job is the queue, lobbies and live numbers; a game server can be restarted without touching the queue, and the front without dropping a match.
+1. **Regions.** Every game server carries a region (env `HC_REGION`: `main`, `dev`, later e.g. `eu`). A captain plays in `main` by default; `dev` is offered only to dev-access captains. Each region has its own queue and lobbies, placed on that region's servers; its matches form exactly as today (`formArena` → `createRoom('arena')` → seats) on the least-loaded server of that region (`selectProcessIdToCreateRoom`). The seat carries that server's address; the browser connects straight to it. No proxy, no sticky sessions.
+2. **Matchmaking is its own service** — the front. It decides who may pick which region (the dev-access check is in its door) and sends each captain to that region's queue; it runs no queue logic of its own and no match. So a queue or match change on `development` is tested on the dev region without touching production, and a game server can be restarted without touching the front.
+2a. **Each region serves its own game client.** A game server serves the game client built from its own code; the Play page loads the game from the server the seat names. A dev match always runs the dev client against the dev server, a production match production against production; a region running other code can never fail the client/server version gate. The site itself carries no game code.
 3. **More cores = more game servers.** Node runs a process on one core; each game service is one process on a small instance, and capacity grows by adding services. Cheaper than one big box, and the same mechanism scales to many machines. (Several processes inside one Render service is unverified on Render and not needed.)
 4. **Adding a game server is a `render.yaml` entry** (a service block + its subdomain) — declared, reviewed and deployed like everything else; the Blueprint stays the live config. Creating servers by API "on the fly" is possible later (minutes, not seconds — DNS and certificates) and is not built now. No autoscaling anywhere.
-5. **Staging mirrors production at the smallest sizes** (static site + front + one game server + Key Value), because the split itself must be QA'd there. A static site cannot run the password-gate middleware, so the staging gate moves to the front service's door (no queue, lobby or arena join without the key) and the staging site sends `X-Robots-Tag: noindex` as a static header. `[Eric's yes needed — this changes the staging gate's shape, not its purpose]`
-6. **Order inside 13.3:** a spike first proves the three unverified pieces on staging (Render Key Value carries Colyseus's pub/sub; a reconnect after a page reload finds its game server; CORS from the site origin to the front), then the split lands.
+5. **Staging goes away; the dev region replaces it** (ruling j). `gs-dev` auto-deploys from `development`; game, queue and lobby changes are QA'd there by dev-access captains on the real site before merging to `main`. **Dev access before accounts exist:** a secret key (today's `HC_STAGING_KEY`, renamed) entered on the site unlocks the dev region in that browser and is checked at the front's door; Story 14.2 replaces it with a per-account "dev server access" flag. **Site-page changes** (the static site builds only from `main`) are checked locally in a worktree and by screenshots before merge; there is no staging copy of the site. The `hullcracker-dev` service, its password gate and its `noindex` middleware retire once the dev region is live.
+6. **Order inside 13.3:** a spike first proves the unverified pieces (Render Key Value carries Colyseus's pub/sub; a reconnect after a page reload finds its game server; CORS from the site origin to the front; loading the game client from the seated server), then the split lands, then the dev region, then staging retires.
 
 **Order:** 13.2 and 13.3 in parallel → 13.4 Site Shell → 13.5 Play Flow → 13.6 Settings → 13.7 Content Pages → 13.8 Approval. The site cannot leave the game server (13.4) before the front exists (13.3); nothing is built from a design Eric has not picked (13.2).
 
@@ -124,24 +130,25 @@ Old 13.2 / 13.3 / 13.4 headings struck through: `~~Story 13.2: Ship Select, Rede
 > **And** the picks are recorded in DESIGN.md (dated v5: site frame, page template, background) and EXPERIENCE.md (the site map; Journey A's first visit); desktop sizes only; no code; no PR while a candidate waits on Eric's yes.
 
 **Story 13.3: Servers Apart** *(no design dependency; runs with 13.2)*
-> As the operator, I want the queue on its own front service and matches on game servers that share one Redis, so that adding capacity is adding a game server.
+> As the operator, I want a front service that sends captains to regions, game servers grouped into regions that share one Redis, and a dev region in place of staging, so that adding capacity is adding a game server and testing happens in a region only dev-access captains can pick.
 >
 > **Given** one Render service per environment and the plan in §3
 > **When** the split lands
-> **Then** a spike on staging first proves Render Key Value carries Colyseus's presence / driver (pub/sub), a reconnect after reload reaches the right game server, and CORS from the site origin to the front — any failure halts and is surfaced before the split
-> **And** one server codebase runs as FRONT (queue, lobby, `/liveness`, `/lobby/resolve`, `/health`) or GAME (arenas only) by env; Redis presence / driver and `publicAddress` come from env (memory and same-origin when unset, so local dev and tests run as today); arenas are never placed on the front (`selectProcessIdToCreateRoom`)
+> **Then** a spike first proves Render Key Value carries Colyseus's presence / driver (pub/sub), a reconnect after reload reaches the right game server, CORS from the site origin to the front, and loading the game client from the seated server — any failure halts and is surfaced before the split
+> **And** one server codebase runs as FRONT (region access and routing, `/liveness`, `/lobby/resolve`, `/health`) or GAME (a region's queue, lobbies and arenas, and its own game client) by env, with `HC_REGION`; Redis presence / driver and `publicAddress` come from env (memory and same-origin when unset, so local dev and tests run as today); nothing is placed on the front (`selectProcessIdToCreateRoom`)
+> **And** the dev region: `gs-dev` from `development`, offered only to dev-access captains — until accounts exist, a secret key entered on the site and checked at the front's door; the staging service, its gate and its `noindex` middleware retire once it is live; `docs/deploy.md` and `project-context.md` carry the new flow
 > **And** `/liveness` and `/metrics` count across every server, not this process
-> **And** `render.yaml` declares, per environment, the front service, one game service (`numInstances: 1`, its own subdomain) and Key Value; adding a game server is a documented service block + subdomain; autoscaling never enabled; `docs/deploy.md` updated; the staging gate moves to the front's door (§3.5, Eric's yes)
-> **And** the site keeps being served as today until 13.4; `matchSmoke` / `weaponsSmoke` pass first-try against the split topology locally (front + two game processes + Redis); `tickCost.mjs` unchanged per arena; `PROTOCOL_VERSION` unchanged.
+> **And** `render.yaml` declares the front, one main game service, the dev game service (`numInstances: 1` each, own subdomains) and Key Value; adding a game server or a region is a documented service block + subdomain + `HC_REGION`; autoscaling never enabled
+> **And** the site keeps being served as today until 13.4; `matchSmoke` / `weaponsSmoke` pass first-try against the split topology locally (front + two game processes in two regions + Redis); `tickCost.mjs` unchanged per arena; `PROTOCOL_VERSION` unchanged.
 
 **Story 13.4: The Site Shell**
 > As a visitor, I want every page on one frame, served fast from a static site, so that hullcracker.io reads as one website and never downloads the game to read a page.
 >
 > **Given** 13.2's picks and 13.3's front service
 > **When** the shell lands
-> **Then** hullcracker.io is a Render Static Site serving every page from one frame written into the served HTML at build time (one version of every page); How to Play and Privacy move onto it; the background still is built from the real map generator and island painter (water and islands only)
-> **And** the client is split: no site page's module graph reaches `pixi.js` or the game; the game is one dynamically imported module; the AdSense loader and consent stay on the apex; GA4 unchanged
-> **And** `robots.txt`, `sitemap.xml`, `ads.txt` are served by the static site; the staging site sends `noindex`
+> **Then** hullcracker.io is a Render Static Site (from `main`) serving every page from one frame written into the served HTML at build time (one version of every page); How to Play and Privacy move onto it; the background still is built from the real map generator and island painter (water and islands only)
+> **And** the client is split: no site page's module graph reaches `pixi.js` or the game; the game is one module each game server builds and serves; the AdSense loader and consent stay on the apex; GA4 unchanged
+> **And** `robots.txt`, `sitemap.xml`, `ads.txt` are served by the static site; the site carries no game code (each region's game server serves its own)
 > **And** flex / grid flow, never `position:absolute`; checked at 1366×768, 1920×1080, ~1366×480; structural tests only.
 
 **Story 13.5: The Play Flow**
@@ -150,7 +157,7 @@ Old 13.2 / 13.3 / 13.4 headings struck through: `~~Story 13.2: Ship Select, Rede
 > **Given** 13.2's picks, 13.3's front, 13.4's shell
 > **When** the play flow lands
 > **Then** the home welcomes and the play / queue / lobby flow is built as picked; the queue shows only real numbers off the payloads (queue-honesty rules, epic-6 amendments 41/42)
-> **And** the game module is imported and the stage created only on the seat (Solo vs AI: on the room create); the seat is consumed in the same page, connecting to the game server it names
+> **And** the game module is loaded from the seated server and the stage created only on the seat (Solo vs AI: on the room create); the seat is consumed in the same page, connecting to the game server it names; a dev-access captain can pick the dev region, nobody else sees it
 > **And** return to port lands wherever the captain joined the queue from (Eric 2026-12-01); resume after reload, private lobbies, the cohort-collapse requeue, the return-to-port interstitial and `HC_QUEUE_BOT_FILL` all still work; the ambient scene retires
 > **And** cold load of `/` measured on a production build before and after, recorded; smokes first-try; `playCheck.mjs` in Chromium and Firefox; structural tests only.
 
@@ -173,7 +180,7 @@ Old 13.2 / 13.3 / 13.4 headings struck through: `~~Story 13.2: Ship Select, Rede
 
 **New Story 14.13: The Leaderboard** *(built after 14.7)* — only matches sailed signed-in count; anonymous captains never appear; rows show the account's current display callsign (changeable any time, signed in or not — Eric 2026-11-30); what is ranked, over what window and how many rows `[unruled — Eric]` at create-story; fills 13.7's scaffold and links it into the menu and sitemap; served by the front service's account API (not `PROTOCOL_VERSION`); the PII rule holds.
 
-One-line dated notes on 14.1 / 14.2 (account API and auth on the front service, cross-origin; CORS on `/api/*` `/auth/*`; `HC_SITE_ORIGIN` is the static site), 14.3, 14.4, 14.7, 14.9 (build on the site as built). Intro: "Eleven stories" → "Twelve stories (14.13 added 2026-12-01, after 14.7)".
+One-line dated notes on 14.1 / 14.2 (account API and auth on the front service, cross-origin; CORS on `/api/*` `/auth/*`; `HC_SITE_ORIGIN` is the static site; there is no staging host any more: 14.2's "dev/staging host is account-only" becomes **the dev region needs an account with "dev server access"**, a per-account flag Eric grants, replacing 13.3's interim key; 14.1's per-environment databases become one database), 14.3, 14.4, 14.7, 14.9 (build on the site as built). Intro: "Eleven stories" → "Twelve stories (14.13 added 2026-12-01, after 14.7)".
 
 ### 4.4 GDD `gdd.md` — E13 / E14 rows
 
@@ -200,7 +207,7 @@ epic-13: in-progress  # 2026-12-01 correct-course (sprint-change-proposal-2026-1
 13-3-settings-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-6
 13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8
 13-2-the-site-designed: backlog  # design pass over the whole site + the game's entry/exit; rendered options; no code
-13-3-servers-apart: backlog  # front + game servers + Key Value; runs with 13-2
+13-3-servers-apart: backlog  # front + regions of game servers + Key Value; dev region replaces staging; runs with 13-2
 13-4-the-site-shell: backlog  # static site, one frame, game split from the page bundle
 13-5-the-play-flow: backlog  # queue/lobby as picked; game on the seat; return where you queued
 13-6-settings: backlog  # one component, site page + in-match overlay
@@ -223,6 +230,6 @@ epic-13: in-progress  # 2026-12-01 correct-course (sprint-change-proposal-2026-1
 | `gds-create-story 13-2` → the design pass | Rendered options for the whole site; Eric picks |
 | `gds-create-story 13-3` → `gds-dev-story` | Spike, then the server split (parallel with 13.2) |
 | `gds-dev-story` 13-4 → 13-7 | Build in order |
-| Eric | Every pick in 13.2; the staging-gate move (§3.5); every visible word; the AdSense resubmit (13.8) |
+| Eric | Every pick in 13.2; every visible word; the dev-access key until accounts; the AdSense resubmit (13.8); **CLAUDE.md's Deploy section and staging lines go stale when 13.3 lands — CLAUDE.md is frozen, so only Eric can update it** |
 
-**Success criteria:** epics.md, the GDD rows, the architecture amendment, both trackers and amendment 9 name the same eight Epic 13 stories plus 14.13; nothing still says the home's look is unchanged, About/Contact wait on Google, matchmaking can't be separate, or Render can't host more than one game server.
+**Success criteria:** epics.md, the GDD rows, the architecture amendment, both trackers and amendment 9 name the same eight Epic 13 stories plus 14.13; nothing still says the home's look is unchanged, About/Contact wait on Google, matchmaking can't be separate, Render can't host more than one game server, or that QA happens on a staging host.
