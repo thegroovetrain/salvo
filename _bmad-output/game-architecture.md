@@ -354,7 +354,7 @@ the stabilized 0.17 room/adapter layer; doing E1 first would mean redoing the ad
 
 ### Hosting Posture — SUPERSEDED IN PART (Eric, 2026-08-18), THEN DEFERRED (Eric, 2026-08-21)
 
-> **SUPERSEDED 2026-12-01 — `sprint-change-proposal-2026-11-30.md` (Epic 13, Story 13.3):** the split is revived as THREE services in two environments, and two claims below are corrected: Render CAN host Colyseus scale-out as separate services, each with its own `publicAddress`, sharing one Redis; and matchmaking IS separable (Colyseus 0.18 matchmaker-only mode). Still true: a game service never runs more than one instance and is never autoscaled. See § Amendment 2026-12-01 below. Text kept as history.
+> **SUPERSEDED 2026-12-01 — `sprint-change-proposal-2026-11-30.md` (Epic 13, Story 13.3):** the split is revived as THREE services in two environments, and two claims below are corrected: Render CAN host Colyseus scale-out as separate services, each with its own `publicAddress`, sharing one Redis; and matchmaking IS separable (Colyseus 0.18 matchmaker-only mode). Still true: a game service never runs more than one instance and is never autoscaled. See § Amendment 2026-12-01 below (amended 2026-12-02: built as one new dev stack; production unchanged until Eric migrates). Text kept as history.
 
 **The Track-2 trigger fired — open beta IS the first public link — but the destination
 changed.** Rescoped by `sprint-change-proposal-2026-08-18.md`; assigned to Story 7.7, which was
@@ -1167,18 +1167,18 @@ private applyDamage(victim: ShipRecord, amount: number, src: DamageSource, byId:
 
 ## Amendment 2026-12-01 — The Website and Three Services (E13)
 
-Source: `sprint-change-proposal-2026-11-30.md` (Eric-approved 2026-12-01; epic-13 amendment 9). Built by Stories 13.3 (services), 13.4 (Portal) and 13.5 (play flow); Epic 14's account layer lands on the Meta API.
+Source: `sprint-change-proposal-2026-11-30.md` (Eric-approved 2026-12-01; epic-13 amendment 9). Built by Stories 13.3 (services), 13.4 (Portal) and 13.5 (play flow); Epic 14's account layer lands on the Meta API. **Amended 2026-12-02 — `sprint-change-proposal-2026-12-02.md` (epic-13 amendment 10):** the three services are built ONCE, as a new dev stack from `development` — `render.yaml`'s dev side, replacing the staging service; production stays as it is until Eric migrates; the Meta API and game servers are Docker images built by Render from the repo's Dockerfiles, on Render Standard; the Meta API's database is a managed Render Postgres.
 
-### Topology (per environment: production from `main`, dev from `development`)
+### Topology (the new dev stack, from `development`; production unchanged until Eric migrates — amended 2026-12-02; was "per environment: production from `main`, dev from `development`")
 
 | Service | Render | Holds |
 |---|---|---|
 | **Portal** | Static Site (CDN) | every page, account UI, leaderboards, news; the game client as versioned builds (by commit), the previous production build kept beside the current one |
-| **Meta API** | Web Service, stateless HTTP; may autoscale | play entry + region access, live counts (`/liveness`), lobby resolve, `/internal/match-result`; from Epic 14 sign-in, profiles, history, leaderboard and the one Postgres of the environment |
-| **Game servers** | Web Service each, 1 CPU / 2 GB, `numInstances: 1`, own subdomain = Colyseus `publicAddress`; never autoscaled | a region's (`HC_REGION`, today `us`) queue, private lobbies and arenas; the 20 Hz tick; bot fill |
+| **Meta API** | Web Service, Docker image (repo Dockerfile, built by Render), Render Standard; stateless HTTP; may autoscale | play entry + region access, live counts (`/liveness`), lobby resolve, `/internal/match-result`; from Epic 14 sign-in, profiles, history, leaderboard and the stack's managed Render Postgres |
+| **Game servers** | Web Service each, Docker image (repo Dockerfile, built by Render), Render Standard 1 CPU / 2 GB, `numInstances: 1`, own subdomain = Colyseus `publicAddress`; never autoscaled | a region's (`HC_REGION`, today `us`) queue, private lobbies and arenas; the 20 Hz tick; bot fill |
 | **Redis** | Key Value | Colyseus presence + driver: rooms, counts, cross-server messages |
 
-Start: one game server per environment. Capacity grows by adding a game service ($25 each) — a `render.yaml` block + subdomain.
+Start: one game server. Capacity grows by adding a game service ($25 each) — a `render.yaml` block + subdomain. The production block of `render.yaml` is not touched by Epic 13.
 
 ### Rules
 
@@ -1187,8 +1187,9 @@ Start: one game server per environment. Capacity grows by adding a game service 
 3. **Settlement.** At match end the game server sends ONE signed `POST /internal/match-result` (the `MatchRecord`) to the Meta API. Game servers never open a database connection.
 4. **Versioned client.** The seat names the game server's build; the client loads that build from the Portal, so a release cannot hand a player a client that does not match their server.
 5. **One process per 1-CPU game service.** Node runs a process on one core; several matches share it. No in-container router; no multi-process box.
-6. **Two environments; the dev realm is account-only.** Dev has its own Portal, Meta API, game server, Redis and (Epic 14) database and accounts; accounts are required there and a dev account plays only with dev access granted by Eric. Until sign-in exists, a shared key is checked at the dev Meta API's door; the dev Portal sends `noindex`.
+6. **One new stack — the dev realm, account-only — beside today's production** *(amended 2026-12-02; was "Two environments")*. The new stack replaces staging in `render.yaml`; production is unchanged by Epic 13; Eric migrates production when he chooses. The dev stack has its own Portal, Meta API, game server, Redis and (Epic 14) database and accounts; accounts are required there and a dev account plays only with dev access granted by Eric. Until sign-in exists, a shared key is checked at the dev Meta API's door; the dev Portal sends `noindex`.
 7. **Counts across servers.** `/liveness` and `/metrics` read presence / driver, never one process's local stats.
+8. **Every role in one process stays a supported mode** *(2026-12-02)*. Production, local dev and the tests run META + GAME + the Portal files in one process (memory presence, same origin) until Eric migrates; every Epic 13 story keeps that mode working, not only the split.
 
 ### Re-check of the 2026-08 hosting claims (research 2026-11-30, Colyseus 0.18.13, Render docs)
 
