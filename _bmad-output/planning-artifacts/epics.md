@@ -668,9 +668,9 @@ The match-data store, now, strictly for Eric's trends, balance and bot tuning fr
 **Standing constraints:** the ledger never takes the game down; nothing in a tick awaits it; `world.ts` / `match.ts` keep zero persistence imports; `databases:` lands with the code that reads it, never ahead; PII rule on every log line.
 
 ### Epic 13: The Website *(renamed 2026-12-01 from The Front Door — `sprint-change-proposal-2026-11-30.md`; was Epic 12 until 2026-11-08 — `sprint-change-proposal-2026-11-08.md`, text whole; inserted 2026-10-25 — `sprint-change-proposal-2026-10-25.md`; GDD E13)*
-H5 Games Ads is approved; the AdSense site review says Google cannot crawl the site and finds no content (every page is an empty document filled by JavaScript; no description on the home, no Open Graph, no robots.txt, no sitemap). *(Re-cut 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; was re-cut 2026-11-24 — `sprint-change-proposal-2026-11-24.md`.)* Every page carries its real text in the HTML (13.1, shipped). The site becomes a website around the game, designed as a whole with the game's entry and exit (the colonist.io model): a static Portal with Home (welcome, Latest News), the queue as a live thing with real numbers, How to Play, News and Updates, About, Contact, Terms, Privacy, Settings and a Leaderboard scaffold; the game client loads only when a match is filled. The servers come apart into three services — Portal, a stateless Meta API, and game servers per region sharing one Redis — in two environments (production; dev, its own account realm). The site is then carried through publisher approval to the first live interstitial on production.
+H5 Games Ads is approved; the AdSense site review says Google cannot crawl the site and finds no content (every page is an empty document filled by JavaScript; no description on the home, no Open Graph, no robots.txt, no sitemap). *(Re-cut 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; was re-cut 2026-11-24 — `sprint-change-proposal-2026-11-24.md`.)* Every page carries its real text in the HTML (13.1, shipped). The site becomes a website around the game, designed as a whole with the game's entry and exit (the colonist.io model): a static Portal with Home (welcome, Latest News), the queue as a live thing with real numbers, How to Play, News and Updates, About, Contact, Terms, Privacy, Settings and a Leaderboard scaffold; the game client loads only when a match is filled. The servers come apart into three services — Portal, a stateless Meta API, and game servers per region sharing one Redis — built as ONE new dev stack (its own account realm) beside today's production, which Eric migrates when he chooses *(amended 2026-12-02 — `sprint-change-proposal-2026-12-02.md`; was "in two environments")*. The site is then carried through publisher approval to the first live interstitial on production.
 **FRs covered:** FR39–FR40 (hardens NFR7–NFR9, NFR18–NFR19) · **Also:** AR11, UX-DR29, UX-DR39
-**Standing constraints:** design choices are made from rendered options in 13.2, never asked abstractly; DESIGN.md stays the token source; site pages never load the game; one version of every page; desktop sizes only; no `position:absolute` layout; Render only; game servers never autoscale (one instance each); game servers never touch the database; no visible copy without Eric's words; `PROTOCOL_VERSION` unchanged unless a story finds otherwise. *(2026-12-01; the 2026-11-24 constraints — home look unchanged, staging's gate untouched — are superseded.)*
+**Standing constraints:** design choices are made from rendered options in 13.2, never asked abstractly; DESIGN.md stays the token source; site pages never load the game; one version of every page; desktop sizes only; no `position:absolute` layout; Render only; game servers never autoscale (one instance each); game servers never touch the database; services are Docker images built by Render from the repo's Dockerfiles (the Portal is a Static Site); this epic does not change the production or staging services *(2026-12-02)*; no visible copy without Eric's words; `PROTOCOL_VERSION` unchanged unless a story finds otherwise. *(2026-12-01; the 2026-11-24 constraints — home look unchanged, staging's gate untouched — are superseded.)*
 
 ### Epic 14: The Account *(was Epic 13 until 2026-11-08 — `sprint-change-proposal-2026-11-08.md`, text whole; GDD E14; was Epic 10 from 2026-10-06 to 2026-10-25 — `sprint-change-proposal-2026-10-25.md`, text kept whole; was Epic 9 until 2026-10-06; re-cut 2026-09-21 — no decks)*
 Sign in with Google or Discord and keep things — lines, guns and hulls unlocked with tokens earned by playing on the Ship screen, a history of your own matches (hull, gun, cards taken), your key bindings, and a delete-my-account button — while an anonymous captain beside you sails the same rules with everything unlocked. Under it: the first persistent store (Render Postgres behind an absence-gated in-process module), OAuth-only auth verified at both doors, the server-only unlock check at the door and the match-record writer, two-state settings, self-serve deletion, Eric's admin console, the privacy paragraph, and key rebinding. **Closes with a design & doc reconciliation story** (the Story 7.6 pattern, Eric 2026-09-11) that writes the v3 corrections back into `gdd.md`, `game-architecture.md`, the deferred-work ledger and both tracker files, so no implementing agent ever again reads a sentence the rulings retired.
@@ -3131,7 +3131,7 @@ Eric, 2026-11-18, verbatim: *"Also a change to airdrops and radio beacons."* / *
 
 ## Epic 13: The Website *(renamed 2026-12-01 from The Front Door — `sprint-change-proposal-2026-11-30.md`; was Epic 12 until 2026-11-08 — `sprint-change-proposal-2026-11-08.md`, text whole; inserted 2026-10-25 — `sprint-change-proposal-2026-10-25.md`; GDD E13)*
 
-Eric has **H5 Games Ads approval**; the **AdSense site review says Google cannot crawl the site and finds no content**, so the publisher site is not approved. Today every page — home, How-to-Play, Privacy — is an empty document filled by JavaScript; the home has no description; no page has Open Graph tags, a canonical or structured data; there is no `robots.txt` or `sitemap.xml`. The interstitial, the certified CMP and GA4 are already built behind the `PortalAdapter` (Epic 7). This epic made every page crawlable (13.1) and now builds the website around the game and splits the servers into three services: the design pass, the services, the site shell, the play flow, settings, the content pages, and approval. *(Re-cut 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; epic-13 amendment 9. Earlier: re-cut 2026-11-24 — `sprint-change-proposal-2026-11-24.md`: the Stitch landing redesign cancelled; ship select and settings added.)* Standing constraints: design choices are made from rendered options in 13.2, never asked abstractly; DESIGN.md stays the token source; site pages never load the game; one version of every page; desktop sizes only; no `position:absolute` layout; Render only, and `render.yaml` stays the live deploy config; game servers never autoscale (one instance each) and never touch the database; no visible copy without Eric's words; `PROTOCOL_VERSION` unchanged unless a story finds otherwise.
+Eric has **H5 Games Ads approval**; the **AdSense site review says Google cannot crawl the site and finds no content**, so the publisher site is not approved. Today every page — home, How-to-Play, Privacy — is an empty document filled by JavaScript; the home has no description; no page has Open Graph tags, a canonical or structured data; there is no `robots.txt` or `sitemap.xml`. The interstitial, the certified CMP and GA4 are already built behind the `PortalAdapter` (Epic 7). This epic made every page crawlable (13.1) and now builds the website around the game and splits the servers into three services: the design pass, the services, the site shell, the play flow, settings, the content pages, and approval. *(Re-cut 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; epic-13 amendment 9. Earlier: re-cut 2026-11-24 — `sprint-change-proposal-2026-11-24.md`: the Stitch landing redesign cancelled; ship select and settings added.)* Standing constraints: design choices are made from rendered options in 13.2, never asked abstractly; DESIGN.md stays the token source; site pages never load the game; one version of every page; desktop sizes only; no `position:absolute` layout; Render only, and `render.yaml` stays the live deploy config; game servers never autoscale (one instance each) and never touch the database; services are Docker images built by Render from the repo's Dockerfiles (the Portal is a Static Site); this epic builds the three services as ONE new dev stack beside today's production and does not change the production or staging services — Eric migrates when he chooses *(amended 2026-12-02 — `sprint-change-proposal-2026-12-02.md`; epic-13 amendment 10)*; no visible copy without Eric's words; `PROTOCOL_VERSION` unchanged unless a story finds otherwise.
 **FRs covered:** FR39–FR40 (hardens NFR7–NFR9, NFR18–NFR19) · **Also:** AR11 (AdSense), UX-DR29, UX-DR39
 
 ### ~~Story 13.1: The Landing Page, Redesigned~~ — CANCELLED 2026-11-24 *(design pass — Google Stitch; team effort)*
@@ -3241,7 +3241,29 @@ So that it is designed once, as one thing, by my pick.
 **And** what ship select and settings offer stays unless Eric rules a change; every new visible word is Eric's
 **And** the picks are recorded in DESIGN.md (dated v5: site frame, page template, background) and EXPERIENCE.md (the site map; Journey A's first visit); desktop sizes only; no code; no PR while a candidate waits on Eric's yes.
 
-### Story 13.3: Three Services *(added 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; no design dependency, runs with 13.2)*
+### Story 13.3: Three Services *(added 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; ACs rewritten 2026-12-02 — `sprint-change-proposal-2026-12-02.md`, epic-13 amendment 10; no design dependency, runs with 13.2)*
+
+As the operator (Eric),
+I want the Portal, the Meta API, the game server and Redis apart, built as a new dev stack beside today's production,
+So that lobby traffic never touches the tick, capacity grows by adding a game server, and I can move production onto it when I choose.
+
+**Eric (2026-12-02):** *"Our current production server is basically going to stay as-is. We're splitting into 3 services in the dev environment. … becomes a docker image that runs on a Render standard server … the database used by the meta API will be a managed Postgres. we'll have render build the images based on Dockerfiles in the repo. When the new everything is ready I will look into migrating. You don't need to worry about it."* — at approval: *"Changed my mind on redis. Lets use render's option."* (epic-13 amendment 10)
+
+**Acceptance Criteria:**
+
+**Given** one Render service each for production and staging today, both left as they are
+**When** the new stack lands
+**Then** an opening test on the new stack proves: Render Key Value carries Colyseus's presence / driver (pub/sub); the matchmaker-only Meta API works across two instances; a reconnect after reload reaches the right game server; CORS from the Portal origin to the Meta API; loading a versioned client from the Portal against the seated server; and how many full 16-hull matches one Standard game server holds (`tickCost.mjs` and a live load run on it; the number recorded in the spec and `docs/deploy.md`) — any failure halts and is surfaced before the split
+**And** two Dockerfiles in the repo, built by Render: the Meta API image and the game server image, from the one server codebase
+**And** one server codebase runs as META (stateless HTTP: play entry + region access, `/liveness`, `/lobby/resolve`, `/health`), GAME (a region's queue, lobbies and arenas), or every role in one process, by env, with `HC_REGION` (today only `us`); Redis presence / driver and `publicAddress` from env (memory and same-origin when unset); the one-process mode is what production, staging, local dev and the tests run, and it keeps working; nothing placed on the Meta API (`selectProcessIdToCreateRoom`); `/liveness` and `/metrics` count across every server
+**And** the game server posts the `MatchRecord` as one signed `POST /internal/match-result` to the Meta API at match end (logged until 14.1 gives it a store); the game server never opens a database connection
+**And** the new stack is declared in its own Blueprint file (not `render.yaml`): Portal (Static Site), Meta API (Docker, Standard), one game server (Docker, Standard, `numInstances: 1`, own subdomain), Key Value, all from `development`; the managed Postgres is added when 14.1 needs it; adding a game server is a documented service block + subdomain; game servers never autoscale
+**And** the live `render.yaml`, the production service and the staging service (`stagingGate.ts` included) are unchanged
+**And** the new stack's door: until 14.2, a shared key checked at its Meta API (no queue, lobby or arena join without it); its Portal sends `noindex`
+**And** `docs/deploy.md` and `project-context.md` describe the new stack beside today's production and staging; CLAUDE.md's Deploy section stays right while production is unchanged — no CLAUDE.md edit is proposed until Eric migrates
+**And** `matchSmoke` / `weaponsSmoke` pass first-try both as one process and split locally (Meta API + two game processes + Redis, from the same Dockerfiles); `tickCost.mjs` unchanged per arena; `PROTOCOL_VERSION` unchanged.
+
+*The 2026-12-01 text, superseded 2026-12-02 (two full environments, production resized, `render.yaml` declaring both), kept as history:*
 
 As the operator (Eric),
 I want the Meta API, the game servers and Redis apart, in a production and a dev environment,
@@ -3263,6 +3285,8 @@ So that lobby traffic never touches the tick, capacity grows by adding a game se
 
 ### Story 13.4: The Site Shell *(added 2026-12-01 — `sprint-change-proposal-2026-11-30.md`)*
 
+*(2026-12-02 — `sprint-change-proposal-2026-12-02.md`: the Static Site is the new dev stack's Portal; production and staging keep serving the same Portal build from their one process until Eric migrates. Reconciled at create-story.)*
+
 As a visitor,
 I want every page on one frame, served fast from a static site,
 So that hullcracker.io reads as one website and never downloads the game to read a page.
@@ -3277,6 +3301,8 @@ So that hullcracker.io reads as one website and never downloads the game to read
 **And** flex / grid flow, never `position:absolute`; checked at 1366×768, 1920×1080, ~1366×480; structural tests only.
 
 ### Story 13.5: The Play Flow *(added 2026-12-01 — `sprint-change-proposal-2026-11-30.md`)*
+
+*(2026-12-02 — `sprint-change-proposal-2026-12-02.md`: the play flow works both split (the new dev stack) and as one process (production, staging, local). Reconciled at create-story.)*
 
 As a captain,
 I want to pick my ship, join the queue or a private lobby, watch it fill with real numbers, and have the game appear the moment my match is filled,
@@ -3327,6 +3353,8 @@ So that the site has real content.
 
 ### Story 13.8: Publisher Approval *(was 13.4 until 2026-12-01 — `sprint-change-proposal-2026-11-30.md`; was 13.3 until 2026-11-24)*
 
+*(2026-12-02 — `sprint-change-proposal-2026-12-02.md`: "on production" is whichever production Eric runs at that time; migrating production onto the new stack is his, not a story's.)*
+
 As the operator (Eric),
 I want the site resubmitted and the first live interstitial seen on production,
 So that the H5 approval turns into revenue.
@@ -3346,6 +3374,8 @@ Sign in with Google or Discord and keep things — lines, guns and hulls unlocke
 ### Story 14.1: The Account Store Foundation (floor story) *(~~2026-10-25 note — `sprint-change-proposal-2026-10-25.md`: Epic 12 The Ledger builds the STORE half of this story first (Render Postgres + `@colyseus/database`, absence-gated, migrations, PGlite, `/metrics`) for anonymous match data; when this story is created it inherits that store and shrinks to the auth-side env table and the account tables — decided at its create-story, text below left as written~~)* *(2026-11-20 — `sprint-change-proposal-2026-11-20.md`: REVERSED — Epic 12 no longer builds the store (Eric); this story builds it WHOLE as written. Also at create-story: confirm `@colyseus/database` is the current module before mounting it (epic-11 retro action, re-homed from 12.1).)*
 
 *(2026-12-01 — `sprint-change-proposal-2026-11-30.md`: the store lives in the **Meta API**, not an in-process module of the game server — supersedes AR22's "zero new deployables"; one Postgres per environment (production and the dev realm); game servers never connect to it. Reconciled at create-story.)*
+
+*(2026-12-02 — `sprint-change-proposal-2026-12-02.md`: the store is a managed Render Postgres in the new dev stack, provisioned with this story; production's database comes with Eric's migration.)*
 
 As the operator (Eric),
 I want a database the game can write to, that is completely inert when it isn't configured,
@@ -3369,6 +3399,8 @@ So that accounts can be built on it without the game ever depending on it to boo
 ### Story 14.2: Sign In with Google or Discord
 
 *(2026-12-01 — `sprint-change-proposal-2026-11-30.md`: sign-in and token issue are Meta API routes, cross-origin from the Portal — CORS on `/api/*` `/auth/*`, `HC_SITE_ORIGIN` = the Portal; game servers verify the signed token themselves at their door; "the dev/staging host is account-only" becomes **the dev realm requires a dev-realm account with dev access, granted by Eric; no anonymous play on dev** (Eric: "Dev environment becomes accessible through a second account on the test realm. Accounts required, this one does not allow anonymous no-account play."), replacing 13.3's interim key. Reconciled at create-story.)*
+
+*(2026-12-02 — `sprint-change-proposal-2026-12-02.md`: the dev realm is the new dev stack built by 13.3.)*
 
 As a captain,
 I want to sign in with Google or Discord and be recognised at the door,
