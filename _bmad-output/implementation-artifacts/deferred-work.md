@@ -3919,3 +3919,10 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - low (pre-existing, reach grew with speed) - 2026-11-22
   summary: A BACK-DATED SHELL'S SPAWN-TICK HULL CONTACT IS RE-TESTED NEXT TICK - `preStepShell` (server/src/game/world.ts ~7747-7770) stops on a terminal outcome but keeps only the position; ships move before `stepShells` re-tests, so a graze found during the latency pre-step can escape if the hull slides clear. The 150 ms pre-step now covers 127.5 u (was 75 u). Wants a focused regression test before any fix.
   evidence: review gate (Codex, PLAUSIBLE, not reproduced).
+
+## 2026-12-02 - The move to Vultr (correct-course; `sprint-change-proposal-2026-12-02.md`, epic-13 amendment 10)
+
+- source_spec: `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-02.md`
+  status: open - Eric's to schedule (not a story) - 2026-12-02
+  summary: MOVE PRODUCTION FROM RENDER TO VULTR on the one Docker image Story 13.3 builds - Eric: *"13.9 is NOT the move to vultr. The move to vultr is probably after epic 14, because that is when all three services will be done and ready. More importantly, its whenever the fuck I say it is, not when YOU say it is."* Likely after Epic 14, when the Portal, the Meta API (with accounts) and the game servers all exist. Becomes a story only on his word.
+  evidence: research 2026-12-02 (Vultr plans API) - game server on a dedicated vCPU (CPU Optimized 1 vCPU / 2 GB $28; $20 per core from 2 vCPU), Meta API + Redis on a shared vCPU 1 vCPU / 2 GB $12, Portal on a free static host; Terraform (Vultr provider) + Kamal + GitHub Actions; game servers drain before restart; DDoS +$10/VM off by default. Unverified then: Vultr VPC / firewall cost, load-balancer WebSocket support, managed Postgres price. `game-architecture.md` § Amendment 2026-12-02.
