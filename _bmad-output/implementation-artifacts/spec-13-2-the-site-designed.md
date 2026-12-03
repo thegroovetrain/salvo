@@ -56,6 +56,13 @@ warnings: []
 - Given Eric's frame pick, when round 2 is rendered, then every page and state listed in the story appears on that frame, each open choice with 2–3 options, ad slots only where Google allows
 - Given all picks, when the PR opens, then DESIGN.md / EXPERIENCE.md / amendments record them and no code file is changed
 
+## Spec Change Log
+
+### 2026-12-03 — Eric rejected the frame-only round 1
+- Trigger, verbatim: *"You are too locked in with the old. Give me new. Rethink the entire experience. We can remove the animated background bit. We dont' have to be married to the button layout. RE THINK IT."*
+- Amended: round 1 is now three whole-experience concepts (1 The Bridge, 2 The Docket, 3 The Chart), each a storyboard of front door / queue live / a text page — https://claude.ai/artifact/VuzKiTBH6ti1pr1mRzFsAh. The frame page (https://claude.ai/artifact/1KLUURxnEU5GowZBcZHxkr) is superseded.
+- Avoids: re-skinning today's home (A3 console, live background) as the only starting point. KEEP: DESIGN.md tokens, real hull art, real-numbers-only queue, every play action (callsign, hulls, SOLO, SOLO VS AI, CREATE, JOIN), the Always / Never lists.
+
 ## Design Notes
 
 The frame is decided before the pages because header, footer and background repeat on every page. Round 1 therefore shows each frame on the two hardest pages: the home (the welcome, no long text) and How to Play (long text, tables) — a frame that reads well on both carries the rest.
