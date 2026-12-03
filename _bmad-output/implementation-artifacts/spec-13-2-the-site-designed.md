@@ -2,7 +2,7 @@
 title: 'Story 13.2 — The Site, Designed (design pass, no code)'
 type: 'feature'
 created: '2026-12-03'
-status: 'in-progress'
+status: 'blocked'
 baseline_revision: '2fdc6f2a'
 review_loop_iteration: 0
 context:
@@ -62,6 +62,11 @@ warnings: []
 - Trigger, verbatim: *"You are too locked in with the old. Give me new. Rethink the entire experience. We can remove the animated background bit. We dont' have to be married to the button layout. RE THINK IT."*
 - Amended: round 1 is now three whole-experience concepts (1 The Bridge, 2 The Docket, 3 The Chart), each a storyboard of front door / queue live / a text page — https://claude.ai/artifact/VuzKiTBH6ti1pr1mRzFsAh. The frame page (https://claude.ai/artifact/1KLUURxnEU5GowZBcZHxkr) is superseded.
 - Avoids: re-skinning today's home (A3 console, live background) as the only starting point. KEEP: DESIGN.md tokens, real hull art, real-numbers-only queue, every play action (callsign, hulls, SOLO, SOLO VS AI, CREATE, JOIN), the Always / Never lists.
+
+## Auto Run Result
+
+Status: blocked. Paused by Eric 2026-12-03 (*"I don't honestly think you and I are going to get anywhere right now"*). No pick made; no PR.
+Pages shown: frame options https://claude.ai/artifact/1KLUURxnEU5GowZBcZHxkr (rejected: "too locked in with the old"); three concepts https://claude.ai/artifact/VuzKiTBH6ti1pr1mRzFsAh (rejected: "None of them"); grey play-flow wireframes https://claude.ai/artifact/MUgKQF5ZjkWwo6FeYfAEPg (unanswered). Eric floated, did not rule: ship select moved to a pre-game pick after the match is found (Apex Legends style).
 
 ## Design Notes
 
