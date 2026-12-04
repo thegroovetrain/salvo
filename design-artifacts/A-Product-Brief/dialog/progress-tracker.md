@@ -21,7 +21,7 @@
 ## Progress Tracker
 
 - [x] [Context](00-context.md) — Step 01 Init
-- [ ] Client Profile — Step 01a
+- [x] [Client Profile](client-profile.md) — Step 01a
 - [ ] Vision — Step 02
 - [ ] Positioning — Step 03
 - [ ] Business Model — Step 05
