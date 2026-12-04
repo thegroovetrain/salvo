@@ -1,0 +1,46 @@
+# Product Brief Dialog: Hullcracker.io website
+
+**Agent:** Saga (Product Brief Analyst)
+**Project:** Hullcracker.io website
+**Started:** 2026-12-04
+**Status:** in_progress
+**Last Updated:** 2026-12-04
+
+---
+
+## Project Context
+
+**Client/Stakeholder:** Eric (owner)
+**Sign-off Authority:** Eric
+**Project Type:** internal
+
+**Working Relationship:** solo indie; Eric decides everything; one question at a time; recommendations with reasons, evidence over taste.
+
+---
+
+## Progress Tracker
+
+- [x] [Context](00-context.md) — Step 01 Init
+- [ ] Client Profile — Step 01a
+- [ ] Vision — Step 02
+- [ ] Positioning — Step 03
+- [ ] Business Model — Step 05
+- [ ] Business Customers — Step 06
+- [ ] Target Users — Step 07
+- [ ] Product Concept — Step 07a
+- [ ] Success Criteria — Step 08
+- [ ] Competitive Landscape — Step 09
+- [ ] Constraints — Step 10
+- [ ] Platform Strategy — Step 10a
+- [ ] Tone of Voice — Step 11
+- [ ] Product Brief document — Step 12
+- [ ] Content & Language — Steps 13–18
+- [ ] Visual Direction — Steps 19–26
+- [ ] Platform Requirements — Steps 27–32
+- [ ] Analysis, summary, design log, activation — Steps 33–36
+
+---
+
+## Key Decisions
+
+See [decisions.md](decisions.md).
