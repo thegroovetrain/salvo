@@ -30,3 +30,6 @@ Append-only. Each entry: date, step, decision, who, why.
 - Discovery: Reddit / Discord posts, search, videos / streamers.
 - Frustrations to avoid: ad overload, sign-up walls, dead lobbies, no way to learn.
 - RULING (Eric): between-match ads rate-capped by a "marble bag" — e.g. 5 marbles, 2 black, draw after each match, refill only when empty. "I want to make money to pay for the servers, but I don't want to annoy users." Numbers are an example.
+
+## 2026-12-04 — Step 07a Product Concept
+- Concept confirmed (from the forge): no play page; Play + ship pinned on every page; pages underneath are for reading; built for the long ranked wait; one press starts the last choice.
