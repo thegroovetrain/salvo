@@ -86,3 +86,7 @@ Append-only. Each entry: date, step, decision, who, why.
 **A:** "The solo dev" — Eric, honest and direct; news and guide read as one person's voice. (Offered: old captain, no character, arcade buddy.)
 **Documented in:** 02-content-language.md (Brand Personality)
 **Status:** Complete — 2026-12-04
+
+### Step 15: Tone Spectrum
+**A:** Casual 4/5, Playful 2/5, Simple 4/5, Enthusiastic 2/5 — casual one-person voice, serious with a light touch, plain, low-key, no hype. (Agent proposed from prior rulings; Eric: "Yes, that's it".)
+**Status:** Complete — 2026-12-04

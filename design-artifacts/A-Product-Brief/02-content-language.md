@@ -1,5 +1,5 @@
 ---
-stepsCompleted: ['step-13-content-init', 'step-14-personality']
+stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone']
 status: in_progress
 ---
 
@@ -30,7 +30,22 @@ status: in_progress
 
 ## Tone of Voice
 
-_pending — step 15_
+**Primary tone:** terse, plain, naval tension with a playful wrapper (brief step 11), in the solo dev's casual one-person voice.
+
+### Tone Spectrum (Eric confirmed 2026-12-04)
+
+| Dimension | Our Position (1–5) | Example |
+|-----------|--------------|---------|
+| Formal ↔ Casual | 4 | "I fixed the rain bug." |
+| Serious ↔ Playful | 2 | a dry aside in a news post, never a joke on a button |
+| Technical ↔ Simple | 4 | "Radar shows ships you can't see yet." |
+| Reserved ↔ Enthusiastic | 2 | "Season 1 is live." |
+
+### We Say / We Don't Say (illustrative, not site copy)
+
+**We say:** "PLAY" · "Searching 1:42" · "Server full. Retrying." · "No matches yet." · "I fixed the rain bug." · "Season 1 is live." · "torpedo"
+
+**We don't say:** "Start your adventure!" · "Hang tight, finding worthy foes!" · "Oops! Something went wrong 😢" · "HUGE NEWS!!! 🚀" · "fish" or any weapon nickname · explanatory tails on labels
 
 ## Language Strategy
 
