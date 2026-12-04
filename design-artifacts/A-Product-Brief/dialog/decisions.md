@@ -23,3 +23,10 @@ Append-only. Each entry: date, step, decision, who, why.
 - **Decision:** B2C. The player is the user and the only payer.
 - **Revenue:** ads (between-match full-screen break + about one unit on most non-game pages; none show before approval); cosmetics-only store with accounts (ships earned by play); a paid **no-ads package** in some form (definite, form open); donations/Patreon possible.
 - **Implications:** the site needs a place to buy no-ads and cosmetics (account-bound, later); ad slots must be designed in but sit empty until approval; nothing for sale may touch power or progression. Next step: 07 (no business customers).
+
+## 2026-12-04 — Step 07 Target Users
+- Primary: browser-game fan who likes battle royales (Eric: "Mix of 1 and 2"). Secondary: casual players; World of Warships players tired of the grind.
+- Situations: quick break, evening session, with friends (all three).
+- Discovery: Reddit / Discord posts, search, videos / streamers.
+- Frustrations to avoid: ad overload, sign-up walls, dead lobbies, no way to learn.
+- RULING (Eric): between-match ads rate-capped by a "marble bag" — e.g. 5 marbles, 2 black, draw after each match, refill only when empty. "I want to make money to pay for the servers, but I don't want to annoy users." Numbers are an example.

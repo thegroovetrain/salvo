@@ -26,7 +26,7 @@
 - [x] [Positioning](07-positioning.md) — Step 03
 - [x] Business Model — Step 05 (B2C; see decisions.md)
 - [x] Business Customers — Step 06 (skipped: B2C only)
-- [ ] Target Users — Step 07
+- [x] [Target Users](03-users.md) — Step 07
 - [ ] Product Concept — Step 07a
 - [ ] Success Criteria — Step 08
 - [ ] Competitive Landscape — Step 09
