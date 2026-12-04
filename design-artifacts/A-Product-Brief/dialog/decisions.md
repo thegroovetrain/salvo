@@ -46,3 +46,10 @@ Append-only. Each entry: date, step, decision, who, why.
 - Alternatives: World of Warships (deep; install, grind, pay-to-win); other battle royales (not naval, not in a tab); .io games like OpenFront (instant, shallower, not naval); doing nothing (wins unless the first match is fast and makes them want a second).
 - Unfair advantage (Eric picked): **the sensor game** (two-tier fog — true-sight bubble + rotating radar sweep with terrain shadows; hunting and hiding are the game) and **naval BR in a tab**. "Fair by design" and "solo and fast" offered, not picked as moats.
 - Reality check: the format can be copied; the sensor game is the moat. Confirmed.
+
+## 2026-12-04 — Step 10 Constraints
+- **Timeline:** no ship date; H5 Games ads reapply risk ~2026-12-11; Casual solo, Vs AI and Ranked with accounts before the traffic push.
+- **Budget:** solo, self-funded; ~$75/mo dev stack + $25 prod server.
+- **Technical:** static HTML + TypeScript via Vite (served HTML is the page; JS only adds); three services (static Portal, Meta API, game servers); Render now, Vultr later via the same Docker images; desktop mouse + keyboard; game page ad-free; Google ad-program rules.
+- **Brand / craft:** game DESIGN.md exists (relation is Eric's call, later in Phase 1); American spelling; terse labels; no tiny text; no absolute positioning.
+- **FLEXIBLE if the design needs it (Eric):** budget; the site's tech approach (three-service split unchanged); desktop-only — reading pages may be phone-friendly. Fixed: everything else.

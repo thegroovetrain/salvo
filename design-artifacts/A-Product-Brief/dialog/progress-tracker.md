@@ -30,7 +30,7 @@
 - [x] [Product Concept](04-concept.md) — Step 07a
 - [x] Success Criteria — Step 08 (see decisions.md)
 - [x] Competitive Landscape — Step 09 (see decisions.md)
-- [ ] Constraints — Step 10
+- [x] Constraints — Step 10 (see decisions.md)
 - [ ] Platform Strategy — Step 10a
 - [ ] Tone of Voice — Step 11
 - [ ] Product Brief document — Step 12
