@@ -74,3 +74,9 @@ Append-only. Each entry: date, step, decision, who, why.
 **User confirmation:** Confirmed ("Yes, write it")
 **Brief generated:** `design-artifacts/A-Product-Brief/01-product-brief.md`
 **Completion:** 2026-12-04
+
+### Step 13: Content & Language — Initialization
+**Q:** Existing brand guidelines or tone of voice?
+**A:** yes — not re-asked: the game DESIGN.md voice ("Silly Is Sanctioned") and the step-11 tone (terse, plain, playful wrapper), plus standing copy rulings.
+**Documented in:** 02-content-language.md (initialized)
+**Status:** Complete — 2026-12-04
