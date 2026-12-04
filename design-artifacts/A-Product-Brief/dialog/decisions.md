@@ -80,3 +80,9 @@ Append-only. Each entry: date, step, decision, who, why.
 **A:** yes — not re-asked: the game DESIGN.md voice ("Silly Is Sanctioned") and the step-11 tone (terse, plain, playful wrapper), plus standing copy rulings.
 **Documented in:** 02-content-language.md (initialized)
 **Status:** Complete — 2026-12-04
+
+### Step 14: Brand Personality
+**Q:** If hullcracker.io were a person talking to the player, who is it?
+**A:** "The solo dev" — Eric, honest and direct; news and guide read as one person's voice. (Offered: old captain, no character, arcade buddy.)
+**Documented in:** 02-content-language.md (Brand Personality)
+**Status:** Complete — 2026-12-04

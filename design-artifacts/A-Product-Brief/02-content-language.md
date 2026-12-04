@@ -1,5 +1,5 @@
 ---
-stepsCompleted: ['step-13-content-init']
+stepsCompleted: ['step-13-content-init', 'step-14-personality']
 status: in_progress
 ---
 
@@ -20,7 +20,13 @@ status: in_progress
 
 ## Brand Personality
 
-_pending — step 14_
+**The solo dev** (Eric, 2026-12-04). The site speaks as the one person who made the game: honest and direct — "I made this, here's how it works, here's what's next." News and guide read as one person's voice.
+
+| Attribute | Description | Expression |
+|-----------|-------------|------------|
+| **Honest** | no hidden catch | says plainly how ads, the no-ads package and the store work; ships are earned, never bought |
+| **Direct** | no padding | terse labels; short sentences; facts first |
+| **Personal** | one person, not a studio | news and guide in Eric's own voice, not a corporate "we" |
 
 ## Tone of Voice
 
