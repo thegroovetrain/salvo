@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-03 MERGED PR #400 brainstorm: the website around the game, write-up for the forge (_bmad-output/brainstorming/brainstorm-website-ux-shape-2026-12-03/brainstorm-intent.md; docs only, no build cycle)'
+last_updated: '2026-12-04 MERGED PR #401 forge: website UX shape hardened (_bmad-output/forge/website-ux-shape/forged-idea.md; docs only, no build cycle)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
