@@ -32,7 +32,7 @@
 - [x] Competitive Landscape — Step 09 (see decisions.md)
 - [x] Constraints — Step 10 (see decisions.md)
 - [x] Platform Strategy — Step 10a (desktop-first; see decisions.md)
-- [ ] Tone of Voice — Step 11
+- [x] Tone of Voice — Step 11 (see decisions.md)
 - [ ] Product Brief document — Step 12
 - [ ] Content & Language — Steps 13–18
 - [ ] Visual Direction — Steps 19–26

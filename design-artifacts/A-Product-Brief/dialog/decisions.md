@@ -59,3 +59,10 @@ Append-only. Each entry: date, step, decision, who, why.
 - **Device priority (Eric, recommended option):** desktop-first. Reading pages (front, guide, news) also work on phones so a phone tap from Reddit / Discord / video lands well; the game stays desktop-only (mouse + keyboard).
 - **Rationale:** discovery channels are phone-heavy; the reader can come back at a desk.
 - **Offline / native features:** none.
+
+## 2026-12-04 — Step 11 Tone of Voice
+- Confirmed (Eric: "Yes, all three"):
+  1. **Terse** — the bare word that names the thing; players are not stupid (Eric ruling 2026-11-16).
+  2. **Plain** — no slang or nicknames ("torpedo", never "fish"); explanations live in the guide, not in labels.
+  3. **Naval tension, playful wrapper** — "Silly Is Sanctioned" (game DESIGN.md): the tension is real, a light touch around it is allowed.
+- Illustrative only (not site copy): "PLAY"; "Searching 1:42"; "Server full. Retrying."; "No matches yet."
