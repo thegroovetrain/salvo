@@ -1,5 +1,5 @@
 ---
-stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone']
+stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone', 'step-16-languages']
 status: in_progress
 ---
 
@@ -49,7 +49,16 @@ status: in_progress
 
 ## Language Strategy
 
-_pending — step 16_
+**English now, more later** (Eric, 2026-12-04).
+
+| Language | Priority | Coverage | Notes |
+|----------|----------|----------|-------|
+| English (US spelling) | primary / source | all pages | content is written in English first |
+| Others | later | — | added when data shows the need |
+
+### Translation Approach
+
+Open until a second language is needed. Design for it now: no text baked into images; layouts take longer words; copy lives in text, not pictures; dates and numbers formatted from locale.
 
 ## SEO Keywords
 

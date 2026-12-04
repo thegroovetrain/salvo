@@ -90,3 +90,7 @@ Append-only. Each entry: date, step, decision, who, why.
 ### Step 15: Tone Spectrum
 **A:** Casual 4/5, Playful 2/5, Simple 4/5, Enthusiastic 2/5 — casual one-person voice, serious with a light touch, plain, low-key, no hype. (Agent proposed from prior rulings; Eric: "Yes, that's it".)
 **Status:** Complete — 2026-12-04
+
+### Step 16: Language Strategy
+**A:** "English now, more later" — English (US) at launch, all pages; pages built so languages can be added when data says so. Translation approach open until then.
+**Status:** Complete — 2026-12-04
