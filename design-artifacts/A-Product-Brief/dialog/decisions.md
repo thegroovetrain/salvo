@@ -115,3 +115,8 @@ Append-only. Each entry: date, step, decision, who, why.
 **Principles confirmed:** Play center; one steady top menu, sign-in right; the game is the art + one line; live counts near Play; never a sign-up wall.
 **Documented in:** 03-inspiration-analysis.md (+ inspiration/ screenshots)
 **Status:** Complete — 2026-12-04
+
+### Steps 20–21: Visual Direction init + Existing Brand
+**Existing identity:** game DESIGN.md — dark-only phosphor tactical display; void/panel surfaces, phosphor #00FF88 (+ #7FFFC4 wordmark glow); Geist / Geist Mono; text wordmark only; no partner badges. (Inventoried from the doc, not re-asked.)
+**Q:** How does the site relate to it? **A:** "Refresh (Recommended)" — same family tuned for reading; exact look as rendered options in step 23.
+**Status:** Complete — 2026-12-04
