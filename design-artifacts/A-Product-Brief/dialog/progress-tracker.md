@@ -31,7 +31,7 @@
 - [x] Success Criteria — Step 08 (see decisions.md)
 - [x] Competitive Landscape — Step 09 (see decisions.md)
 - [x] Constraints — Step 10 (see decisions.md)
-- [ ] Platform Strategy — Step 10a
+- [x] Platform Strategy — Step 10a (desktop-first; see decisions.md)
 - [ ] Tone of Voice — Step 11
 - [ ] Product Brief document — Step 12
 - [ ] Content & Language — Steps 13–18

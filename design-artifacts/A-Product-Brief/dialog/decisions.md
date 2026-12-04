@@ -53,3 +53,9 @@ Append-only. Each entry: date, step, decision, who, why.
 - **Technical:** static HTML + TypeScript via Vite (served HTML is the page; JS only adds); three services (static Portal, Meta API, game servers); Render now, Vultr later via the same Docker images; desktop mouse + keyboard; game page ad-free; Google ad-program rules.
 - **Brand / craft:** game DESIGN.md exists (relation is Eric's call, later in Phase 1); American spelling; terse labels; no tiny text; no absolute positioning.
 - **FLEXIBLE if the design needs it (Eric):** budget; the site's tech approach (three-service split unchanged); desktop-only — reading pages may be phone-friendly. Fixed: everything else.
+
+## 2026-12-04 — Step 10a Platform Strategy
+- **Platform:** responsive web app in the browser; no install, no native app, no PWA asked for.
+- **Device priority (Eric, recommended option):** desktop-first. Reading pages (front, guide, news) also work on phones so a phone tap from Reddit / Discord / video lands well; the game stays desktop-only (mouse + keyboard).
+- **Rationale:** discovery channels are phone-heavy; the reader can come back at a desk.
+- **Offline / native features:** none.
