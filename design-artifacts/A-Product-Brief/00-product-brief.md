@@ -51,7 +51,7 @@ _This section will be updated as documents are created during Phase 1._
 
 | # | Document | Status |
 |---|----------|--------|
-| 01 | Product Brief | Not started |
+| 01 | [Product Brief](01-product-brief.md) | Complete (2026-12-04) |
 | 02 | Platform Requirements | Not started |
 
 ---

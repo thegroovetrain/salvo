@@ -33,7 +33,7 @@
 - [x] Constraints — Step 10 (see decisions.md)
 - [x] Platform Strategy — Step 10a (desktop-first; see decisions.md)
 - [x] Tone of Voice — Step 11 (see decisions.md)
-- [ ] Product Brief document — Step 12
+- [x] [Product Brief document](../01-product-brief.md) — Step 12
 - [ ] Content & Language — Steps 13–18
 - [ ] Visual Direction — Steps 19–26
 - [ ] Platform Requirements — Steps 27–32

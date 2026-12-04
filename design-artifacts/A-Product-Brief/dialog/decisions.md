@@ -66,3 +66,11 @@ Append-only. Each entry: date, step, decision, who, why.
   2. **Plain** — no slang or nicknames ("torpedo", never "fish"); explanations live in the guide, not in labels.
   3. **Naval tension, playful wrapper** — "Silly Is Sanctioned" (game DESIGN.md): the tension is real, a light touch around it is allowed.
 - Illustrative only (not site copy): "PLAY"; "Searching 1:42"; "Server full. Retrying."; "No matches yet."
+
+### Product Brief Synthesis (Step 12)
+
+**Final narrative presented:** yes
+**Adjustments during synthesis:** none
+**User confirmation:** Confirmed ("Yes, write it")
+**Brief generated:** `design-artifacts/A-Product-Brief/01-product-brief.md`
+**Completion:** 2026-12-04
