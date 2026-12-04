@@ -24,8 +24,8 @@
 - [x] [Client Profile](client-profile.md) — Step 01a
 - [x] [Vision](02-vision.md) — Step 02
 - [x] [Positioning](07-positioning.md) — Step 03
-- [ ] Business Model — Step 05
-- [ ] Business Customers — Step 06
+- [x] Business Model — Step 05 (B2C; see decisions.md)
+- [x] Business Customers — Step 06 (skipped: B2C only)
 - [ ] Target Users — Step 07
 - [ ] Product Concept — Step 07a
 - [ ] Success Criteria — Step 08
