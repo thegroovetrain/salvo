@@ -100,3 +100,11 @@ Append-only. Each entry: date, step, decision, who, why.
 **Eric (mid-step):** "the site as it exists today isn't relevant. it *must* be changed." — map ignores current slugs/titles.
 **Result approved ("Yes, take it"):** front = naval / ship battle royale (+ free / browser / no download, games like World of Warships); guide = brand + how to play / ships / tips; news, leaderboard = brand; about/contact/privacy/terms = trust pages. URLs lowercase-hyphen, English at root, language prefix later. Schema VideoGame / FAQPage / Article.
 **Status:** Complete — 2026-12-04
+
+### Step 17a: Content Structure
+**A:** confirmed ("Yes, that's it"): Front, Guide (how to play, controls, all ships one page), News, About, Contact, Privacy, Terms; later leaderboard, profile, match pages, store. Play + ship pinned; pages for reading; queue survives navigation. Out: play page, per-ship pages / Ships menu item, live matches board, guest records, first-visit extras. Clarity: strong.
+
+### Step 18: Content & Language document
+**Ownership (Eric):** "Agents draft, I approve." **News:** "When there's news."
+**Document:** `design-artifacts/A-Product-Brief/02-content-language.md` — complete.
+**Status:** Complete — 2026-12-04

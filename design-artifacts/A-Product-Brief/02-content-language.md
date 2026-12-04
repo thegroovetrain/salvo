@@ -1,6 +1,6 @@
 ---
-stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone', 'step-16-languages', 'step-17-seo-keywords']
-status: in_progress
+stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone', 'step-16-languages', 'step-17-seo-keywords', 'step-17a-content-structure', 'step-18-create-content-document']
+status: complete
 ---
 
 # Content & Language: Hullcracker.io website
@@ -105,6 +105,53 @@ Title = primary term + brand, ≤ 60 chars; description = primary term + benefit
 
 Outreach listings (e.g. alternativeto.net) — a later call.
 
-## Content Structure
+## Content Structure Principles
 
-_pending — step 17a_
+Confirmed by Eric 2026-12-04. Client clarity: **strong** — the forge settled the structure; page design is open.
+
+### Pages
+
+| Page | Purpose |
+|---|---|
+| Front | what the game is, into the quick guide; serves first-timers and regulars alike |
+| Guide | how to play, controls, every ship on one page; the big ship window shows the same content |
+| News | updates in the solo dev's voice |
+| About, Contact, Privacy, Terms | trust pages (ad review) |
+| Later, with accounts | leaderboard, profile, match pages, store (cosmetics, no-ads package) |
+
+### Navigation Principles
+
+- Play and the ship are pinned in the same place on every page.
+- Every page underneath is for reading.
+- The queue place survives moving between pages.
+- Account pages get room in the structure now, though they ship later.
+
+### Explicitly Out
+
+A play page · a page per ship or a Ships menu item · a live matches board (later build) · match pages or records for guests · anything extra for first-timers (no toast, popup or forced Vs AI).
+
+---
+
+## Content Type Guidelines
+
+- **UI labels and system messages:** the bare word; active; say the action ("PLAY", "Searching 1:42").
+- **Front page:** lead with what the game is and the positioning (naval battle royale, in the browser, free, no pay-to-win); primary keyword in title and H1.
+- **Guide:** answers player questions directly; depth lives here, not in labels; ship facts come from the game's real data.
+- **News:** first person, the solo dev; short; facts first, no hype.
+
+## Content Ownership
+
+| Content Type | Owner | Frequency |
+|---|---|---|
+| Front, guide, trust pages | agents draft, Eric approves — nothing goes live without his OK | as the game changes |
+| News | agents draft, Eric approves | when there's news (no schedule) |
+| Translations | — | when a second language is added |
+
+## Writing Checklist
+
+- [ ] Terse, plain, solo-dev voice; no hype, no weapon nicknames
+- [ ] American spelling; no tiny text
+- [ ] Primary keyword in title and H1, natural elsewhere
+- [ ] Facts match the game's real data
+- [ ] No in-game copy added (explanations go to the guide)
+- [ ] Eric approved before it goes live
