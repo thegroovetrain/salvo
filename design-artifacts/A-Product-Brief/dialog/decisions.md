@@ -33,3 +33,11 @@ Append-only. Each entry: date, step, decision, who, why.
 
 ## 2026-12-04 — Step 07a Product Concept
 - Concept confirmed (from the forge): no play page; Play + ship pinned on every page; pages underneath are for reading; built for the long ranked wait; one press starts the last choice.
+
+## 2026-12-04 — Step 08 Success Criteria
+- Eric picked: ads approved, players come back, ranked fills. "Servers paid for" offered, not picked.
+- Agent asked which is primary; Eric: "This question is framed poorly, and I don't have an answer." The three are not rivals (a gate, a rate, a consequence) — left unranked.
+- Confirmed criteria (no targets until there is data):
+  1. **Ads approved** — AdSense / H5 Games approval for hullcracker.io; yes/no; possible reapply ~2026-12-11.
+  2. **Players come back** — share of new players who start a second match after their first; tracked from launch.
+  3. **Ranked fills** — time for an all-human ranked queue to fire, and how often it fires; tracked once Ranked exists.

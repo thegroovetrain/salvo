@@ -28,7 +28,7 @@
 - [x] Business Customers — Step 06 (skipped: B2C only)
 - [x] [Target Users](03-users.md) — Step 07
 - [x] [Product Concept](04-concept.md) — Step 07a
-- [ ] Success Criteria — Step 08
+- [x] Success Criteria — Step 08 (see decisions.md)
 - [ ] Competitive Landscape — Step 09
 - [ ] Constraints — Step 10
 - [ ] Platform Strategy — Step 10a
