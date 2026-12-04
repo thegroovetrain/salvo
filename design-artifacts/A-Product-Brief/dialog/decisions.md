@@ -120,3 +120,7 @@ Append-only. Each entry: date, step, decision, who, why.
 **Existing identity:** game DESIGN.md — dark-only phosphor tactical display; void/panel surfaces, phosphor #00FF88 (+ #7FFFC4 wordmark glow); Geist / Geist Mono; text wordmark only; no partner badges. (Inventoried from the doc, not re-asked.)
 **Q:** How does the site relate to it? **A:** "Refresh (Recommended)" — same family tuned for reading; exact look as rendered options in step 23.
 **Status:** Complete — 2026-12-04
+
+### Step 22: Visual References
+**A:** references from step 19. Don't want: portal clutter, generic SaaS, esports hype. Mood: tactical, focused, alive (confirmed).
+**Status:** Complete — 2026-12-04

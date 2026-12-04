@@ -1,5 +1,5 @@
 ---
-stepsCompleted: ['step-20-visual-init', 'step-21-existing-brand']
+stepsCompleted: ['step-20-visual-init', 'step-21-existing-brand', 'step-22-references']
 status: in_progress
 ---
 
@@ -21,3 +21,11 @@ Source: the game's design source of truth, `_bmad-output/planning-artifacts/ux-d
 | Partners / badges | none | — |
 
 **Decision (Eric, 2026-12-04):** Refresh — keep the family (dark, phosphor accent, Geist, the wordmark), tuned for reading. Exact look shown as rendered options (step 23). Why: the front page shows the real game; a different palette would clash with its own hero picture. The in-game UI is unchanged.
+
+## Visual References
+
+From the inspiration workshop ([03-inspiration-analysis.md](03-inspiration-analysis.md)): Lichess, chess.com (clean = Play at the center, live activity, one steady menu); colonist.io 2022–2025 (top menu, the game as hero art, one line + live counts + Play). Counter-example: GeoGuessr's sign-up wall.
+
+**Don't want (Eric):** portal clutter (CrazyGames / Poki thumbnail walls, ads everywhere, loud colors); generic SaaS (gradients, rounded cards, stock 3D blobs); esports hype (huge glowing type, aggressive angles, autoplay trailers). Retro / pixel offered, not picked.
+
+**Mood keywords (Eric confirmed):** TACTICAL · FOCUSED · ALIVE.
