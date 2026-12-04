@@ -41,3 +41,8 @@ Append-only. Each entry: date, step, decision, who, why.
   1. **Ads approved** — AdSense / H5 Games approval for hullcracker.io; yes/no; possible reapply ~2026-12-11.
   2. **Players come back** — share of new players who start a second match after their first; tracked from launch.
   3. **Ranked fills** — time for an all-human ranked queue to fire, and how often it fires; tracked once Ranked exists.
+
+## 2026-12-04 — Step 09 Competitive Landscape
+- Alternatives: World of Warships (deep; install, grind, pay-to-win); other battle royales (not naval, not in a tab); .io games like OpenFront (instant, shallower, not naval); doing nothing (wins unless the first match is fast and makes them want a second).
+- Unfair advantage (Eric picked): **the sensor game** (two-tier fog — true-sight bubble + rotating radar sweep with terrain shadows; hunting and hiding are the game) and **naval BR in a tab**. "Fair by design" and "solo and fast" offered, not picked as moats.
+- Reality check: the format can be copied; the sensor game is the moat. Confirmed.

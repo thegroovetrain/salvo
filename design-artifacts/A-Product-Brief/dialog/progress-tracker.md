@@ -29,7 +29,7 @@
 - [x] [Target Users](03-users.md) — Step 07
 - [x] [Product Concept](04-concept.md) — Step 07a
 - [x] Success Criteria — Step 08 (see decisions.md)
-- [ ] Competitive Landscape — Step 09
+- [x] Competitive Landscape — Step 09 (see decisions.md)
 - [ ] Constraints — Step 10
 - [ ] Platform Strategy — Step 10a
 - [ ] Tone of Voice — Step 11
