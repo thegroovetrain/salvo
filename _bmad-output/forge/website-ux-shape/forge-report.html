@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge Report: The Website Around Hullcracker</title>
+<style>
+  :root {
+    --bg: #f4efe6; --ink: #1d2733; --soft: #4a5868; --line: #cfc5b3;
+    --card: #fbf8f2; --seal: #8e1f24; --seal-dark: #5e1216; --accent: #1f5c7a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #131a22; --ink: #e8e2d6; --soft: #a9b3bf; --line: #34404d;
+      --card: #1a232d; --seal: #b5343a; --seal-dark: #7a1c21; --accent: #7fbfdc; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 18px/1.6 Georgia, "Times New Roman", serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  header { display: flex; flex-wrap: wrap; gap: 32px; align-items: center;
+    border-bottom: 2px solid var(--line); padding-bottom: 28px; }
+  header .words { flex: 1 1 420px; min-width: 0; }
+  header .seal { flex: 0 0 220px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 12px; }
+  h2 { font-size: 28px; margin: 48px 0 16px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 21px; color: var(--soft); }
+  .meta { font-family: Verdana, Geneva, sans-serif; font-size: 16px; color: var(--soft); }
+  table { width: 100%; border-collapse: collapse; background: var(--card); }
+  th, td { text-align: left; vertical-align: top; padding: 12px 14px;
+    border: 1px solid var(--line); font-size: 18px; }
+  th { font-family: Verdana, Geneva, sans-serif; font-size: 16px; }
+  td:first-child { font-weight: bold; width: 26%; }
+  .scroll { overflow-x: auto; }
+  ul { margin: 0; padding-left: 24px; }
+  li { margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+  .card .who { font-family: Verdana, Geneva, sans-serif; font-size: 17px; font-weight: bold; }
+  .card .role { font-family: Verdana, Geneva, sans-serif; font-size: 16px; color: var(--soft); margin-bottom: 8px; }
+  .card q { font-style: italic; }
+  .note { border-left: 5px solid var(--accent); background: var(--card); padding: 14px 18px; margin: 16px 0; }
+  .tag { font-family: Verdana, Geneva, sans-serif; font-size: 16px; color: var(--accent); font-weight: bold; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="words">
+      <h1>The Website Around Hullcracker</h1>
+      <p class="lede">Yesterday's brainstorm pile, pressure-tested as one idea: a site with no play page, where Play and your ship sit in the same place on every page.</p>
+      <p class="meta">Forged 2026-12-04 · 14 questions put to Eric · 13 decisions · 4 contradictions closed · 4 weak points left open</p>
+    </div>
+    <div class="seal" aria-label="Outcome: hardened">
+      <svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-label="Wax seal stamped HARDENED">
+        <defs>
+          <radialGradient id="wax" cx="38%" cy="32%" r="75%">
+            <stop offset="0" stop-color="#c8454b"/><stop offset="0.6" stop-color="#8e1f24"/><stop offset="1" stop-color="#5e1216"/>
+          </radialGradient>
+          <path id="ring" d="M110,110 m-72,0 a72,72 0 1,1 144,0 a72,72 0 1,1 -144,0"/>
+        </defs>
+        <path fill="url(#wax)" d="M110 8c14 0 20 12 32 15s25-3 34 6 4 22 9 33 18 16 19 29-10 20-12 32 6 25-1 36-21 9-30 17-10 22-22 27-22-5-34-5-23 9-35 4-13-19-22-27-23-6-30-17-1-24-3-36-13-19-12-32 14-18 19-29 0-24 9-33 22-3 34-6 18-14 32-14z"/>
+        <circle cx="110" cy="110" r="84" fill="none" stroke="#f3d9c9" stroke-opacity=".55" stroke-width="2"/>
+        <circle cx="110" cy="110" r="58" fill="none" stroke="#f3d9c9" stroke-opacity=".55" stroke-width="2"/>
+        <text font-family="Verdana, Geneva, sans-serif" font-size="13" letter-spacing="3" fill="#f6e3d6">
+          <textPath href="#ring" startOffset="0">FORGED · PRESSURE-TESTED · 2026-12-04 · HULLCRACKER ·</textPath>
+        </text>
+        <g transform="rotate(-10 110 110)">
+          <text x="110" y="106" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="21" letter-spacing="2" fill="#fff3e8">HARDENED</text>
+          <path d="M72 118h76" stroke="#fff3e8" stroke-width="2"/>
+          <text x="110" y="138" text-anchor="middle" font-family="Verdana, Geneva, sans-serif" font-size="13" letter-spacing="2" fill="#f6e3d6">THE SHAPE HOLDS</text>
+        </g>
+      </svg>
+    </div>
+  </header>
+
+  <h2>Outcome</h2>
+  <p>The shape survived: no play page, a pinned Play and ship on every page, reading pages underneath. What changed under pressure is its size and its order. The first build got smaller (no lasting party, no match pages, no guest record), the Play dialog got a firmer rule (one kind of play at a time), and the long wait the site is shaped for turned out to be one specific thing: the ranked queue.</p>
+  <div class="note"><span class="tag">Nothing is built by this.</span> It is the record the design pass and the plan amendments start from. The short version for other workflows is <code>forged-idea.md</code>, beside this file.</div>
+
+  <h2>What Eric decided</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Branch</th><th>Decision</th></tr>
+    <tr><td>The wait</td><td>Short now, long later. About a minute today because AI fills empty seats; the site is shaped for real waits from day one.</td></tr>
+    <tr><td>Pressing Play</td><td>One press starts your last-used choice (Casual solo the first time). A label beside Play shows the choice and opens the dialog to change it.</td></tr>
+    <tr><td>The Play dialog</td><td>Choose one kind (Ranked, Casual or Vs AI), then tick the sizes (solo, duo, trio) inside it. First match found wins. Mechabellum is the reference. No locked future rows.</td></tr>
+    <tr><td>Queue order</td><td>Casual solo, Vs AI, and Ranked with accounts all exist before the traffic push. Duos and trios come later.</td></tr>
+    <tr><td>Ranked</td><td>All humans, however long it takes. No AI fill, no smaller matches. This is the long wait.</td></tr>
+    <tr><td>The ship</td><td>Committed at the Play press, since it is always in view beside Play. No last-second switch.</td></tr>
+    <tr><td>Ship text</td><td>Lives on one guide page covering all ships, so Google can read it. The big ship window shows that same content over any page.</td></tr>
+    <tr><td>Friends, first build</td><td>An invite link or a join code (both kept) brings friends into a waiting room for one private match. The room is gone when the match ends.</td></tr>
+    <tr><td>The party</td><td>A lasting group arrives with team modes. Until then a group can only start private matches and can never enter the public queue together.</td></tr>
+    <tr><td>First visit</td><td>Nothing extra. The front page serves everyone. Count how many first matches lead to a second, and add a nudge only if that number says so.</td></tr>
+    <tr><td>Ads (plans)</td><td>The full-screen break between matches, plus about one ad unit on most non-game pages.</td></tr>
+    <tr><td>Match pages</td><td>Arrive with accounts, when finished matches are stored.</td></tr>
+    <tr><td>Guests</td><td>No record. The written plan stands; a record is what an account gives.</td></tr>
+  </table>
+  </div>
+
+  <h2>What was rejected, and why</h2>
+  <ul>
+    <li><strong>Ticking every queue across kinds.</strong> Vs AI starts at once, so it would win every time. Ticks live inside one kind.</li>
+    <li><strong>Friends queueing together into a public match.</strong> A match is every ship for itself; friends in it are a team nobody else agreed to.</li>
+    <li><strong>A lasting party in the first build.</strong> Eric chose the per-match waiting room, against the coach's recommendation.</li>
+    <li><strong>A page per ship, or a Ships menu item.</strong> One guide page carries the text.</li>
+    <li><strong>A toast, popup or forced Vs AI for first-timers.</strong> No numbers show a problem yet; measure first.</li>
+    <li><strong>Match pages and guest records at launch.</strong> Both wait for accounts.</li>
+    <li><strong>"It already exists today" as an argument.</strong> Eric threw this out: the whole UX is being rebuilt, so today's screens anchor nothing.</li>
+    <li><strong>"Get the ad placement right for the review."</strong> Eric's correction: no ad units show before approval, so the review is about text.</li>
+  </ul>
+
+  <h2>Cracks found by checking the project</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>The pile said</th><th>What the code and plan showed</th></tr>
+    <tr><td>Tick several queues</td><td>One public queue exists. No teams, no ranked.</td></tr>
+    <tr><td>Queue while you browse</td><td>Every page is a full page load, which drops your place in line.</td></tr>
+    <tr><td>A party that follows you</td><td>Parties exist nowhere in the code or the three-service plan.</td></tr>
+    <tr><td>AI makes up the numbers</td><td>Already live: a match starts 60 seconds after the first player queues.</td></tr>
+    <tr><td>Match pages, records</td><td>Nothing is stored. A match record is built and only written to the log.</td></tr>
+    <tr><td>The game takes over a reading page</td><td>Google lists hiding or covering an ad unit as a thing not to do.</td></tr>
+  </table>
+  </div>
+
+  <h2>Coach plans, not rulings</h2>
+  <p>These came out of the session as the coach's recommended plan. Eric has not ruled on them; they go to the architecture work.</p>
+  <ul>
+    <li>Clicks inside the site swap the served page under the pinned strip, so your queue place survives. Each page is still served whole, so there is one version of every page.</li>
+    <li>The game runs on its own page with no display ads. A match ending is a real load of the page you were reading. One line of the Epic 13 record ("the seat is consumed in the same page") needs amending for this.</li>
+    <li>The live matches board waits for a later build, since it needs a new feed.</li>
+  </ul>
+
+  <h2>Weak points that survived</h2>
+  <ul>
+    <li><strong>Ranked at low numbers.</strong> With about 20 players online, a ranked queue may never fire. Accepted with eyes open, not solved.</li>
+    <li><strong>The split returns with team modes.</strong> Duo and trio queues will divide the player base again. Coach arithmetic, on assumed numbers: 50 online fills a 16-ship match in about 3 minutes from one pool and about 19 minutes from six.</li>
+    <li><strong>The written plan lags.</strong> The Epic 13 record still calls guests on production an open question and a store and ranked unplanned. Eric's inputs of 2026-12-03 and today are newer.</li>
+    <li><strong>No first-match numbers.</strong> Whether a confused first match loses the player is unknown until it is measured.</li>
+    <li><strong>Ad rules read in fragments.</strong> The Google wording must be re-read at the source before anything cites it.</li>
+  </ul>
+
+  <h2>Who pressure-tested it</h2>
+  <div class="grid">
+    <div class="card"><div class="who">📋 John</div><div class="role">Product Manager</div><q>What is the wait? Today it is sixty seconds, by your own switch.</q></div>
+    <div class="card"><div class="who">🏗️ Winston</div><div class="role">System Architect</div><q>Approval is the gate, and you were rejected once. So no grey areas.</q></div>
+    <div class="card"><div class="who">🎲 Samus Shepard</div><div class="role">Game Designer</div><q>Three friends in the same public match are a team nobody else agreed to.</q></div>
+    <div class="card"><div class="who">🎨 Sally</div><div class="role">UX Designer</div><q>Tick both and Vs AI wins every time.</q></div>
+    <div class="card"><div class="who">⚡ Victor</div><div class="role">Innovation Strategist</div><q>The dialog is built for nine combinations. On launch day two exist.</q></div>
+    <div class="card"><div class="who">📊 Mary</div><div class="role">Business Analyst</div><q>Follow the eyes. That is reasoning and not data.</q></div>
+    <div class="card"><div class="who">📚 Paige</div><div class="role">Technical Writer</div><q>Land, press Play, sit in a match knowing no controls.</q></div>
+    <div class="card"><div class="who">🔬 Dr. Quinn</div><div class="role">Problem Solver</div><q>The best text about the game would be the text Google cannot reach.</q></div>
+    <div class="card"><div class="who">📏 Level</div><div class="role">Claim Checker</div><q>Nothing shows players share match pages for a game at launch.</q></div>
+    <div class="card"><div class="who">🕹️ Indie</div><div class="role">Game Solo Dev</div><q>A queue that never fires teaches people the game is dead.</q></div>
+    <div class="card"><div class="who">🧪 Murat</div><div class="role">Test Architect</div><q>Casual fires in a minute whatever the head count. Ranked is the risk.</q></div>
+    <div class="card"><div class="who">Outside voices</div><div class="role">Generated for this session</div>Rook the .io regular, Marrow the anti-teaming moderator, Odile the twenty-second visitor, Tovah the Mechabellum veteran, Priya the ad reviewer, Bram the stream viewer, Crawl the search crawler, Ines the solo developer, Dex the Friday-night friend, Sasha the win sharer, Noor the eternal guest, Halvard the matchmaking engineer, Kestrel the ladder grinder.</div>
+  </div>
+
+  <h2>Where the record lives</h2>
+  <ul>
+    <li><code>_bmad-output/forge/website-ux-shape/forged-idea.md</code>: the short hand-off.</li>
+    <li><code>_bmad-output/forge/website-ux-shape/.memlog.md</code>: every fact, crack and decision in order.</li>
+    <li><code>_bmad-output/brainstorming/brainstorm-website-ux-shape-2026-12-03/</code>: the pile this started from.</li>
+  </ul>
+</main>
+</body>
+</html>
