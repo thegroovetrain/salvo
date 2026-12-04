@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-02 MERGED PR #399 correct-course: three services built as the dev stack in render.yaml replacing staging, production unchanged (sprint-change-proposal-2026-12-02.md, epic-13 amendment 10; no build cycle)'
+last_updated: '2026-12-03 MERGED PR #400 brainstorm: the website around the game, write-up for the forge (_bmad-output/brainstorming/brainstorm-website-ux-shape-2026-12-03/brainstorm-intent.md; docs only, no build cycle)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
