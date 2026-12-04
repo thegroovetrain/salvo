@@ -53,8 +53,9 @@ _This section will be updated as documents are created during Phase 1._
 |---|----------|--------|
 | 01 | [Product Brief](01-product-brief.md) | Complete (2026-12-04) |
 | 02 | [Content & Language](02-content-language.md) | Complete (2026-12-04) |
-| 03 | Visual Direction | Not started |
-| 04 | Platform Requirements | Not started |
+| 03 | [Inspiration Analysis](03-inspiration-analysis.md) | Complete (2026-12-04) |
+| 04 | Visual Direction | Not started |
+| 05 | Platform Requirements | Not started |
 
 ---
 

@@ -108,3 +108,10 @@ Append-only. Each entry: date, step, decision, who, why.
 **Ownership (Eric):** "Agents draft, I approve." **News:** "When there's news."
 **Document:** `design-artifacts/A-Product-Brief/02-content-language.md` — complete.
 **Status:** Complete — 2026-12-04
+
+### Step 19: Inspiration Workshop
+**References:** Lichess, chess.com, colonist.io (Eric); GeoGuessr, TETR.IO (agent; TETR.IO blocked, dropped). Lichess/chess.com block automated browsers — not worked around.
+**Eric:** "They are clean. Idk." → clean = Play is the center, live activity, one steady menu (not flat and quiet). colonist.io: "I like their older layout better actually… I can't really qualify this." → Wayback snapshots shown → picked 2022–2025 hero + top menu.
+**Principles confirmed:** Play center; one steady top menu, sign-in right; the game is the art + one line; live counts near Play; never a sign-up wall.
+**Documented in:** 03-inspiration-analysis.md (+ inspiration/ screenshots)
+**Status:** Complete — 2026-12-04
