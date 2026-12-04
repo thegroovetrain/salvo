@@ -1,5 +1,5 @@
 ---
-stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone', 'step-16-languages']
+stepsCompleted: ['step-13-content-init', 'step-14-personality', 'step-15-tone', 'step-16-languages', 'step-17-seo-keywords']
 status: in_progress
 ---
 
@@ -60,9 +60,50 @@ status: in_progress
 
 Open until a second language is needed. Design for it now: no text baked into images; layouts take longer words; copy lives in text, not pictures; dates and numbers formatted from locale.
 
-## SEO Keywords
+## SEO Strategy
 
-_pending — step 17_
+Approved by Eric 2026-12-04 from research (Google autocomplete + who ranks; no public volume numbers exist, none estimated). The current site's pages, slugs and titles are irrelevant (Eric: "it *must* be changed").
+
+### Evidence
+
+- **"ship battle royale" / "naval battle royale"** are searched (autocomplete) and nearly unoccupied: the only true naval battle royale ranking is a pirate game on itch.io (Ship Royale); mk48.io is an arena, not a battle royale.
+- **Platform terms:** "warship browser game(s)", "ship games online free no download", "naval io games" — ranked by mk48.io and portal category pages.
+- **Comparison:** "games like world of warships" / "world of warships alternative" rank alternativeto.net lists with no browser game; "games like openfront" has many variants, little competition.
+- **Brand → guide:** OpenFront's autocomplete is "openfront wiki / tips" — the guide becomes the brand's informational landing page.
+- **Title formula in the niche:** "Brand – Free Multiplayer [genre] Game" + "in your browser / no download" (mk48.io, Broadside, battleships.io, Krunker). Comparison in copy: survev.io ("Like PUBG, Fortnite…?"), colonist.io ("#1 Free Online Settlers of Catan Alternative").
+- Sources: mk48.io, broadside.fun, battleships.io, krunker.io, survev.io, zombsroyale.io, colonist.io, krew.io, shellshock.io, iogames.space, crazygames.com, poki.com, alternativeto.net, aidiagames.itch.io/ship-royale.
+
+### Page-Keyword Map
+
+| Page | Primary | Also covers |
+|---|---|---|
+| Front | naval / ship battle royale | free, browser, no download; "games like World of Warships" |
+| Guide (ships, controls, how to play) | hullcracker guide / how to play / ships | tips, controls |
+| News | hullcracker updates | brand |
+| Leaderboard, profile (later) | hullcracker leaderboard | brand |
+| About, contact, privacy, terms | — (trust pages for ad review) | — |
+
+Exact page set and names: step 17a.
+
+### URL Structure
+
+Lowercase, hyphens; English at the root (`/guide`); added languages under a prefix later (`/de/guide`).
+
+### Structured Data
+
+| Page | Schema |
+|---|---|
+| Front | VideoGame (+ Organization) |
+| Guide | FAQPage |
+| News posts | Article (inferred; not observed in the niche) |
+
+### Keyword Usage
+
+Title = primary term + brand, ≤ 60 chars; description = primary term + benefit, 150–160 chars; one H1 per page with the primary term; natural mentions, no stuffing. Local SEO: not applicable (no physical business).
+
+### Not decided here
+
+Outreach listings (e.g. alternativeto.net) — a later call.
 
 ## Content Structure
 

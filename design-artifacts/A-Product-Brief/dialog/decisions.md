@@ -94,3 +94,9 @@ Append-only. Each entry: date, step, decision, who, why.
 ### Step 16: Language Strategy
 **A:** "English now, more later" — English (US) at launch, all pages; pages built so languages can be added when data says so. Translation approach open until then.
 **Status:** Complete — 2026-12-04
+
+### Step 17: SEO Strategy
+**Q:** Own keywords, or research? **A:** "Research it."
+**Eric (mid-step):** "the site as it exists today isn't relevant. it *must* be changed." — map ignores current slugs/titles.
+**Result approved ("Yes, take it"):** front = naval / ship battle royale (+ free / browser / no download, games like World of Warships); guide = brand + how to play / ships / tips; news, leaderboard = brand; about/contact/privacy/terms = trust pages. URLs lowercase-hyphen, English at root, language prefix later. Schema VideoGame / FAQPage / Article.
+**Status:** Complete — 2026-12-04
