@@ -22,7 +22,7 @@
 
 - [x] [Context](00-context.md) — Step 01 Init
 - [x] [Client Profile](client-profile.md) — Step 01a
-- [ ] Vision — Step 02
+- [x] [Vision](02-vision.md) — Step 02
 - [ ] Positioning — Step 03
 - [ ] Business Model — Step 05
 - [ ] Business Customers — Step 06

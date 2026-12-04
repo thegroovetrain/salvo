@@ -9,3 +9,6 @@ Append-only. Each entry: date, step, decision, who, why.
 - Organisation: solo indie; Eric is owner, tech lead and sole sign-off; decisions fast and individual.
 - Internal driver: pass ad review; colonist.io-style site; 13.2 reskins and concepts rejected.
 - Pressure: no ship date; H5 Games ads approval pending — may have to reapply if not approved within about a week (~2026-12-11). (Eric)
+
+## 2026-12-04 — Step 02 Vision
+- Vision confirmed by Eric: the site gets people into Hullcracker, the quick browser naval battle royale he wanted to play, in front of those who will want it too and into a match fast; Play one press away, the rest for reading; the test is people coming back for another match.
