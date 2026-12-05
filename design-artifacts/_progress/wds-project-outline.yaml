@@ -51,4 +51,4 @@ working_relationship:
   recommendation_style: recommend_with_rationale   # one recommended plan, never a menu; visual choices as rendered options
   pacing: "one question at a time via AskUserQuestion; plain words"
 
-next_phase: phase_2_trigger_mapping
+next_phase: phase_1_project_brief
