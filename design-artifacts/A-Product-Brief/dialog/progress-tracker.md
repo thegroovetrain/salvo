@@ -35,7 +35,7 @@
 - [x] Tone of Voice — Step 11 (see decisions.md)
 - [x] [Product Brief document](../01-product-brief.md) — Step 12
 - [x] [Content & Language](../02-content-language.md) — Steps 13–18
-- [ ] Visual Direction — Steps 19–26
+- [x] [Visual Direction](../04-visual-direction.md) — Steps 19–26
 - [ ] Platform Requirements — Steps 27–32
 - [ ] Analysis, summary, design log, activation — Steps 33–36
 

@@ -124,3 +124,9 @@ Append-only. Each entry: date, step, decision, who, why.
 ### Step 22: Visual References
 **A:** references from step 19. Don't want: portal clutter, generic SaaS, esports hype. Mood: tactical, focused, alive (confirmed).
 **Status:** Complete — 2026-12-04
+
+### Steps 23–26: Design Style, Layout & Effects, Imagery, Visual Direction document
+**Method:** three front-page styles rendered on one layout (canvas https://claude.ai/artifact/RTaeyTZjbzfa9PGQczV4U9), hero = real Vs AI capture from the 2026-12-04 build (own dev server on :2577/:5183 in this worktree, killed after).
+**Eric picked:** C · Night deck. Confirmed: full-bleed real game art darkened under text; bold white Geist 800; phosphor only on PLAY and live numbers; sentence-case menu; ship · mode · PLAY pinned on every page; no glow/parallax/heavy animation; imagery = only real current-build captures, no stock/illustration/AI art; simple line icons.
+**Document:** 04-visual-direction.md — complete.
+**Status:** Complete — 2026-12-04

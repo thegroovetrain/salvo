@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>C Night deck</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+body{margin:0;background:#000}
+a{color:#FFFFFF}a:hover{color:#7FFFC4}
+.hero{background-image:linear-gradient(90deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.75) 38%, rgba(0,0,0,0.1) 70%), url(/_blob/a2beeaf82199a6afded3d12d78d64cf7);background-size:cover;background-position:center right}
+</style>
+</helmet>
+<div class="hero" style="width:1440px;height:900px;box-sizing:border-box;color:#FFFFFF;font-family:Geist,system-ui,sans-serif;display:flex;flex-direction:column">
+  <header style="display:flex;align-items:center;gap:40px;padding:0 56px;height:84px;background:linear-gradient(180deg, rgba(0,0,0,0.85), rgba(0,0,0,0))">
+    <a href="#" style="text-decoration:none;font-weight:800;font-size:24px;letter-spacing:0.01em">HULLCRACKER<span style="color:#00FF88">.io</span></a>
+    <nav style="display:flex;gap:32px;font-size:16px;font-weight:600">
+      <a href="#" style="text-decoration:none">Home</a>
+      <a href="#" style="text-decoration:none;color:#C9CED6">Guide</a>
+      <a href="#" style="text-decoration:none;color:#C9CED6">News</a>
+      <a href="#" style="text-decoration:none;color:#C9CED6">Leaderboard</a>
+    </nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <button style="height:48px;padding:0 16px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.25);color:#FFFFFF;font-family:Geist,sans-serif;font-size:15px;font-weight:600;border-radius:4px">Bismarck ▾</button>
+      <button style="height:48px;padding:0 16px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.25);color:#C9CED6;font-family:Geist,sans-serif;font-size:15px;border-radius:4px">Casual · Solo ▾</button>
+      <button style="height:48px;padding:0 36px;background:#00FF88;border:0;color:#000000;font-family:Geist,sans-serif;font-weight:800;font-size:18px;letter-spacing:0.08em;border-radius:4px">PLAY</button>
+      <a href="#" style="margin-left:14px;font-size:15px;color:#C9CED6;text-decoration:none">Sign in</a>
+    </div>
+  </header>
+  <main style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:28px;padding:0 56px;max-width:720px">
+    <h1 style="margin:0;font-size:72px;line-height:1.0;font-weight:800;letter-spacing:-0.03em">Naval battle royale in your browser.</h1>
+    <p style="margin:0;font-size:20px;line-height:1.5;color:#C9CED6">Last hull floating wins. Hunt by radar, hide in the fog. Free, no download, no pay-to-win.</p>
+    <div style="display:flex;gap:28px;align-items:center;font-size:17px;color:#C9CED6">
+      <span><strong style="color:#00FF88">412</strong> online</span>
+      <span><strong style="color:#00FF88">3,208</strong> matches today</span>
+      <a href="#" style="font-weight:600;text-decoration:none">How to play →</a>
+    </div>
+  </main>
+  <footer style="display:flex;gap:28px;padding:0 56px;height:56px;align-items:center;font-size:14px;color:#A4ABB6;background:rgba(0,0,0,0.6)">
+    <span>About</span><span>Contact</span><span>Privacy</span><span>Terms</span><span style="flex:1"></span><span>Sample text and numbers</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
