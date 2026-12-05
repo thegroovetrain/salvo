@@ -68,11 +68,11 @@ How the personas connect to the objectives.
 **🔁 Players come back**
 - 🎯 **Rory:** comes back when the match was fast, they got better, and friends were there; leaves over dead lobbies, ad overload, sign-up walls and no way to learn.
 - ☕ **Casey:** comes back after a good moment fast that they understood at a glance; leaves over getting stomped, waiting or too much to learn.
-- ⚓ **Wes:** comes back when skill, not money, decides fights and the hunt has depth; leaves at the first sign of pay-to-win, shallowness or a grind.
+- 🚢 **Wes:** comes back when skill, not money, decides fights and the hunt has depth; leaves at the first sign of pay-to-win, shallowness or a grind.
 - 🎥 **Sasha:** brings whole audiences in, and back, when there are moments to show and something new; leaves over dead air, confusion, or a game that's dying.
 
 **🏆 Ranked fills**
-- 🎯 **Rory** (get better), ⚓ **Wes** (win by skill), 🎥 **Sasha** (look skilled): the three personas for whom skill showing is a want.
+- 🎯 **Rory** (get better), 🚢 **Wes** (win by skill), 🎥 **Sasha** (look skilled): the three personas for whom skill showing is a want.
 - ☕ **Casey** is not a ranked player (getting stomped is Casey's fear). Casey's path is Casual and Vs AI.
 
 **The chain:** remove the waiting, the walls and the confusion → players naturally come back → returning players fill Ranked → Ranked gives a reason to keep coming back.

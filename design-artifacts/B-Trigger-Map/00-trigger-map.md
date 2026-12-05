@@ -24,13 +24,13 @@ flowchart LR
     %% Target Groups (Right)
     TG0["<br/>🎯 RORY THE ROYALE REGULAR<br/>PRIMARY TARGET<br/><br/>Adult gamer or student<br/>Plays big BRs, .io games, naval games<br/>Breaks, evenings, with friends<br/>Finds games on Reddit, Discord, video<br/><br/>"]
     TG1["<br/>☕ CASEY THE COFFEE-BREAK CASUAL<br/>SECONDARY TARGET<br/><br/>Bored, low-commitment or lapsed<br/>Phone games, browser game sites<br/>Plays whatever friends play<br/><br/>"]
-    TG2["<br/>⚓ WES THE WEARY WARSHIPS VET<br/>SECONDARY TARGET<br/><br/>World of Warships veteran or quitter<br/>30s to 50s, evenings at a desk<br/>Tired of grind and pay-to-win<br/><br/>"]
+    TG2["<br/>🚢 WES THE WEARY WARSHIPS VET<br/>SECONDARY TARGET<br/><br/>World of Warships veteran or quitter<br/>30s to 50s, evenings at a desk<br/>Tired of grind and pay-to-win<br/><br/>"]
     TG3["<br/>🎥 SASHA THE STREAMER<br/>SECONDARY TARGET<br/><br/>Small streamer or big creator<br/>Or YouTube video maker<br/>Needs a game to grow on<br/><br/>"]
 
     %% Driving Forces (Far Right)
     DF0["<br/>🎯 RORY'S DRIVERS<br/><br/>WANTS<br/>✅ Into a good match fast<br/>✅ Get better<br/>✅ Play with friends<br/><br/>FEARS<br/>❌ Dead lobbies<br/>❌ Ad overload<br/>❌ No way to learn<br/><br/>"]
     DF1["<br/>☕ CASEY'S DRIVERS<br/><br/>WANTS<br/>✅ A good moment fast<br/>✅ Play with friends<br/>✅ Get it at a glance<br/><br/>FEARS<br/>❌ Getting stomped<br/>❌ Waiting<br/>❌ Too much to learn<br/><br/>"]
-    DF2["<br/>⚓ WES'S DRIVERS<br/><br/>WANTS<br/>✅ Naval combat<br/>✅ Win by skill, not money<br/>✅ The hunt<br/><br/>FEARS<br/>❌ Pay-to-win<br/>❌ Too shallow<br/>❌ Another grind<br/><br/>"]
+    DF2["<br/>🚢 WES'S DRIVERS<br/><br/>WANTS<br/>✅ Naval combat<br/>✅ Win by skill, not money<br/>✅ The hunt<br/><br/>FEARS<br/>❌ Pay-to-win<br/>❌ Too shallow<br/>❌ Another grind<br/><br/>"]
     DF3["<br/>🎥 SASHA'S DRIVERS<br/><br/>WANTS<br/>✅ Moments to show<br/>✅ Something new<br/>✅ Look skilled<br/><br/>FEARS<br/>❌ Dead air<br/>❌ The game dies on them<br/>❌ Confusing to watch<br/><br/>"]
 
     %% Connections
@@ -65,7 +65,7 @@ The diagram shows each persona's **top 3** wants and fears (Eric picked them). T
 
 **Primary target:** 🎯 **Rory the Royale Regular**. Rory goes from walking away from games over ad overload, sign-up walls, dead lobbies and no way to learn, to one press into a good match, getting better and playing with friends.
 
-**Secondary (equal, unranked):** ☕ Casey the Coffee-Break Casual · ⚓ Wes the Weary Warships Vet · 🎥 Sasha the Streamer.
+**Secondary (equal, unranked):** ☕ Casey the Coffee-Break Casual · 🚢 Wes the Weary Warships Vet · 🎥 Sasha the Streamer.
 
 ### The Flywheel
 
@@ -127,7 +127,7 @@ A bored non-gamer, a low-commitment gamer or a busy lapsed gamer. Plays phone ga
 - **Wants:** fun and quick · a good moment fast · play with friends · stop anytime · get it at a glance
 - **Fears:** getting stomped · waiting · too much to learn
 
-**⚓ [04-wes-the-weary-warships-vet.md](04-wes-the-weary-warships-vet.md): secondary**
+**🚢 [04-wes-the-weary-warships-vet.md](04-wes-the-weary-warships-vet.md): secondary**
 A World of Warships veteran in their 30s to 50s, or a burned-out quitter of any age who misses naval combat.
 - **Wants:** naval combat · win by skill, not money · the hunt · ships earned by playing
 - **Fears:** pay-to-win · too shallow · another grind

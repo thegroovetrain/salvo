@@ -100,7 +100,7 @@ These are design targets in each persona's voice, **not site copy**.
 
 - 🎯 **Rory:** "I pressed Play and was in a good match. I'm getting better, and my friends are in the next one."
 - ☕ **Casey:** "I got it in one look, had a good moment in a minute, and nobody stomped me."
-- ⚓ **Wes:** "No catch. Skill decides, the hunt is real, and nobody bought their way ahead."
+- 🚢 **Wes:** "No catch. Skill decides, the hunt is real, and nobody bought their way ahead."
 - 🎥 **Sasha:** "My viewers got in from one code, and every match had something worth clipping."
 
 ---

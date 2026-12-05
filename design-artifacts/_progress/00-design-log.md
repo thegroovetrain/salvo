@@ -58,7 +58,7 @@
 - `B-Trigger-Map/feature-impact-analysis.md`
 - `B-Trigger-Map/dialog/workshop-log.md` — the workshop record
 **Summary:** Waiting is the strongest fear on the map (Rory dead lobbies, Casey waiting, Sasha dead air); the design focus Musts are no waiting, no walls, a way to learn, and play with people you know. The guide is the top-scoring feature (12/14, the only one that answers all four personas); Wes is won or lost on the front page (pay-to-win, shallow, grind). Biggest risk: an all-human ranked queue that never fires at ~20 online turns a top feature into the top fear.
-**Deviations from the WDS templates (Eric's rulings win):** objectives unranked (no "THE ENGINE" tier, no primary-goal highlight); no target numbers; persona documents lean — template sections needing invented detail (background, image prompt, personality) left out; persona docs list full driver sets, the diagram shows Eric's top 3. The diagram was checked by hand; a Mermaid CLI render was not run (a permission check blocked the tool download).
+**Deviations from the WDS templates (Eric's rulings win):** objectives unranked (no "THE ENGINE" tier, no primary-goal highlight); no target numbers; persona documents lean — template sections needing invented detail (background, image prompt, personality) left out; persona docs list full driver sets, the diagram shows Eric's top 3. The diagram renders clean with the Mermaid CLI (11.4.2), checked 2026-12-04.
 **Key decisions (Eric):**
 | Date | Decision | Phase |
 |---|---|---|

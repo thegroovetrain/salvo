@@ -2,7 +2,7 @@
 
 > Secondary target: wants naval combat without the grind or the wallet, and arrives suspicious
 
-**Priority:** SECONDARY ⚓ (equal with Casey and Sasha)
+**Priority:** SECONDARY 🚢 (equal with Casey and Sasha)
 **Role in Flywheel:** stays once convinced skill decides fights; helps Ranked fill
 **Created:** 2026-12-04 · **Source:** Phase 1 brief (positioning) + Workshops 2–3, Eric's answers ([workshop log](dialog/workshop-log.md))
 
