@@ -79,3 +79,30 @@ Wants = toward; fears = away from. All from Eric's answers (Phase 1 or this work
 - **Shared:** waiting is the enemy (Rory dead lobbies, Casey waiting, Sasha dead air) — strongest fear on the map; playing with people you know (Rory, Casey, Sasha → the invite link / code); being able to follow it (Rory no way to learn, Casey too much to learn / at a glance, Sasha confusing to watch); skill shows (Rory get better, Wes win by skill, Sasha look skilled).
 - **Unique:** Wes — pay-to-win / grind suspicion; Sasha — the game dies; Casey — stop anytime.
 - **Tensions:** depth vs simplicity (Wes too shallow ↔ Casey too much to learn); skill vs getting stomped (Rory/Wes/Sasha ↔ Casey); ads vs ad overload (objective 1 ↔ Rory, Casey — the marble bag, after matches only, answers it); accounts vs sign-up walls (Ranked needs accounts ↔ Rory, Sasha's viewers — guests play Casual / Vs AI without one).
+
+---
+
+## Workshop 4 — Prioritization (complete 2026-12-04)
+
+- **Vision:** one only — nothing to rank.
+- **Objectives:** stay unranked (Phase 1 step 08 ruling: a gate, a rate, a consequence). Not re-asked.
+- **Personas (Eric: "Yes, Rory then 3 equal"):** Rory primary (Phase 1 ruling). Casey, Wes, Sasha secondary and unranked. Why: their conflicts (Casey "too much to learn" / "stomped" ↔ Wes "too shallow") are already settled by the Phase 1 positioning — "simple to get into, real depth; a high skill ceiling, but not too high" — and Vs AI / Casual give Casey a softer way in.
+- **Rule for the focus:** a fear shared by 3+ personas including Rory = Must (fears outweigh wants; shared ones reach most people); fewer personas = Should; one persona's want = Could.
+
+### Design focus (Eric: "Yes, that's the focus")
+**Primary:** Rory · **Secondary:** Casey, Wes, Sasha
+
+**Must address**
+1. **No waiting** — into a match fast; the queue wait livable by reading. (Rory dead lobbies, Casey waiting, Sasha dead air)
+2. **No walls** — play without sign-up; never an ad before a match. (Rory sign-up walls + ad overload, Casey ad before playing, Sasha viewers can't get in)
+3. **A way to learn** — the guide; a game you can follow. (Rory no way to learn, Casey too much to learn, Sasha confusing to watch)
+4. **Play with people you know** — invite link / code works first time. (Rory, Casey, Sasha)
+
+**Should address**
+5. **No pay-to-win, no grind, said plainly.** (Wes; ships earned by play)
+6. **Skill shows** — room to get better; later ranked, leaderboard, profile. (Rory, Wes, Sasha)
+7. **A soft way in** — Vs AI and Casual so newcomers aren't stomped. (Casey)
+8. **Looks alive** — live counts near Play; news. (Sasha game dies, Rory dead lobbies)
+
+**Could address**
+9. **Show the hunt** — real sensor-game captures, moments worth showing. (Wes the hunt, Sasha moments / something new)
