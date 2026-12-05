@@ -130,3 +130,10 @@ Append-only. Each entry: date, step, decision, who, why.
 **Eric picked:** C · Night deck. Confirmed: full-bleed real game art darkened under text; bold white Geist 800; phosphor only on PLAY and live numbers; sentence-case menu; ship · mode · PLAY pinned on every page; no glow/parallax/heavy animation; imagery = only real current-build captures, no stock/illustration/AI art; simple line icons.
 **Document:** 04-visual-direction.md — complete.
 **Status:** Complete — 2026-12-04
+
+### Steps 27–32: Platform Requirements
+**Carried in (prior rulings):** static HTML + TS via Vite; three services; Render → Vultr; GA4; AdSense/H5; News as Markdown; Discord/Reddit links; English only. Technical familiarity: very technical.
+**NEW (Eric):** Contact = Discord, Reddit, email address as text (no form). Sign-in = Discord + Google.
+**Open for architecture:** payment provider; queue persistence across page loads; auth flow.
+**Document:** 05-platform-requirements.md — complete.
+**Status:** Complete — 2026-12-04
