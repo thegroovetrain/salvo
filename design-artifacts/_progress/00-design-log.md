@@ -12,7 +12,8 @@
 
 - [x] Complete product brief — Phase 1 (2026-12-04)
 - [x] Define trigger map — Phase 2 (2026-12-04)
-- [ ] Create user scenarios — Phase 3
+- [x] Create user scenarios — Phase 3 (2026-12-05)
+- [ ] UX design — Phase 4
 
 ---
 
@@ -42,6 +43,39 @@
 ---
 
 ## Log
+
+### 2026-12-05 — Phase 3: UX Scenarios Complete
+**Agent:** Saga (Scenario Outline) · **Mode:** Suggest (Eric approved each)
+**Scenarios:** 3 scenarios covering 11 pages; 11 more are plain pages with no scenario (Eric's rule)
+**Quality:** Good — each 6/7 completeness (template has no "trigger" line), 7/7 quality, 6/6 mistakes avoided, 4/4 practices
+**Artifacts created:**
+- `C-UX-Scenarios/00-ux-scenarios.md` — scenario index, coverage matrix, pages without a scenario, open items
+- `C-UX-Scenarios/01-rorys-first-match/01-rorys-first-match.md` — 01 Rory's First Match
+- `C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md`
+- `C-UX-Scenarios/01-rorys-first-match/1.2-game-page/1.2-game-page.md`
+- `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md`
+- `C-UX-Scenarios/02-rory-queues-ranked/02-rory-queues-ranked.md` — 02 Rory Queues Ranked
+- `C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md`
+- `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md`
+- `C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md`
+- `C-UX-Scenarios/02-rory-queues-ranked/2.4-big-ship-window/2.4-big-ship-window.md`
+- `C-UX-Scenarios/03-sasha-opens-a-lobby/03-sasha-opens-a-lobby.md` — 03 Sasha Opens a Lobby
+- `C-UX-Scenarios/03-sasha-opens-a-lobby/3.1-lobbies-home/3.1-lobbies-home.md`
+- `C-UX-Scenarios/03-sasha-opens-a-lobby/3.2-create-lobby/3.2-create-lobby.md`
+- `C-UX-Scenarios/03-sasha-opens-a-lobby/3.3-join-by-code/3.3-join-by-code.md`
+- `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md`
+(each page folder has an empty `Sketches/`)
+**Summary:** Three real journeys: Rory from a Reddit link into a first match and a second; Rory signing in, queuing Ranked and reading the guide until the match fires; Sasha opening a private lobby for viewers. Custom lobbies became their own set of pages (create, join by code, public list), kept out of quick Play. News, trust pages and 404 are plain pages; the four account pages are parked until accounts are designed. Open: results screen after a match; guest view of Ranked; lobby settings; Casey has no scenario of their own.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-05 | Front need not lead into the guide; the guide just has to be easy to reach | Phase 3: Scenarios |
+| 2026-12-05 | Custom lobbies: their own set of pages (create with join code, join by code, list of public matches); create/join by code exist today and are kept; never clutter quick Play | Phase 3: Scenarios |
+| 2026-12-05 | Results after a match: not decided | Phase 3: Scenarios |
+| 2026-12-05 | Sign-in lives in the top menu, not the play dialog | Phase 3: Scenarios |
+| 2026-12-05 | A live player count on the front page answers "is it alive" | Phase 3: Scenarios |
+| 2026-12-05 | No invented journeys: a page without a real story is a plain page; Wes and news scenarios dropped; account pages parked | Phase 3: Scenarios |
+**Next:** Phase 4 — UX Design (`/wds-4-ux-design`)
 
 ### 2026-12-04 — Phase 2: Trigger Mapping Complete
 **Agent:** Saga (Trigger Mapping) · **Mode:** Workshop, all four in one session (Eric)
