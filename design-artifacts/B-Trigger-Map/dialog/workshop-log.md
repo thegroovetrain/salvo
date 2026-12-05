@@ -50,5 +50,32 @@ Confirmed: "Yes, continue."
 - **Who (Eric ticked all):** small streamer (tens–hundreds of viewers) hunting a game to grow on; big .io / battle-royale creator whose one video can bring a wave; YouTube video maker (highlights, guides, "new game" videos).
 - **Wants (Eric ticked all):** play with viewers (link / code fills a match); moments to show (close calls, fog ambushes, last-hull finishes); something new; look skilled.
 
-### Persona 1 narrative (as confirmed)
+### Persona 1 narrative (as confirmed — kept at end of Workshop 2)
 Rory is an adult with a job who grew up on games, or a student. Rory already plays the big battle royales, keeps a tab open for .io games like OpenFront, and has spent time in naval and war games. Rory plays on breaks, on long evenings at the desk, and with friends after a Discord link; hears about games from Reddit, Discord, search and videos; has walked away from games over ad overload, sign-up walls, dead lobbies and no way to learn; wants into a good match fast, to get better, and to play with friends.
+
+---
+
+## Workshop 3 — Driving Forces (complete 2026-12-04)
+
+Wants = toward; fears = away from. All from Eric's answers (Phase 1 or this workshop).
+
+### Rory the Royale Regular — Eric: "That's Rory"
+- **Wants:** into a good match fast; get better; play with friends.
+- **Fears:** ad overload; sign-up walls; dead lobbies; a deep game with no way to learn.
+
+### Casey the Coffee-Break Casual
+- **Wants:** something fun and quick (Phase 1); a good moment fast; play with friends; stop anytime; get it at a glance (Eric ticked all four).
+- **Fears:** getting stomped; waiting (queues, loads, an ad before playing); too much to learn.
+
+### Wes the Weary Warships Vet
+- **Wants:** naval combat (Phase 1); win by skill, not money; the hunt (the sensor game: radar + fog); ships earned by playing. ("Straight to the fight" NOT ticked.)
+- **Fears:** pay-to-win; too shallow; another grind.
+
+### Sasha the Streamer
+- **Wants:** play with viewers; moments to show; something new; look skilled.
+- **Fears (Eric ticked all four):** dead air (queues / loading on stream); viewers can't get in (link / code fails, sign-ups, slow fill); confusing to watch; the game dies on them.
+
+### Patterns (agent analysis, Eric: "Yes, continue")
+- **Shared:** waiting is the enemy (Rory dead lobbies, Casey waiting, Sasha dead air) — strongest fear on the map; playing with people you know (Rory, Casey, Sasha → the invite link / code); being able to follow it (Rory no way to learn, Casey too much to learn / at a glance, Sasha confusing to watch); skill shows (Rory get better, Wes win by skill, Sasha look skilled).
+- **Unique:** Wes — pay-to-win / grind suspicion; Sasha — the game dies; Casey — stop anytime.
+- **Tensions:** depth vs simplicity (Wes too shallow ↔ Casey too much to learn); skill vs getting stomped (Rory/Wes/Sasha ↔ Casey); ads vs ad overload (objective 1 ↔ Rory, Casey — the marble bag, after matches only, answers it); accounts vs sign-up walls (Ranked needs accounts ↔ Rory, Sasha's viewers — guests play Casual / Vs AI without one).
