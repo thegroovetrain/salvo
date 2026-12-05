@@ -11,7 +11,7 @@
 > Business-value items. Add links to detail files if needed.
 
 - [x] Complete product brief — Phase 1 (2026-12-04)
-- [ ] Define trigger map — Phase 2
+- [x] Define trigger map — Phase 2 (2026-12-04)
 - [ ] Create user scenarios — Phase 3
 
 ---
@@ -42,6 +42,36 @@
 ---
 
 ## Log
+
+### 2026-12-04 — Phase 2: Trigger Mapping Complete
+**Agent:** Saga (Trigger Mapping) · **Mode:** Workshop, all four in one session (Eric)
+**Personas:** 4 (Rory the Royale Regular — primary; Casey the Coffee-Break Casual, Wes the Weary Warships Vet, Sasha the Streamer — secondary, equal)
+**Business Goals:** 1 vision + 3 unranked objectives
+**Artifacts created:**
+- `B-Trigger-Map/00-trigger-map.md` — hub with Mermaid diagram
+- `B-Trigger-Map/01-business-goals.md`
+- `B-Trigger-Map/02-rory-the-royale-regular.md`
+- `B-Trigger-Map/03-casey-the-coffee-break-casual.md`
+- `B-Trigger-Map/04-wes-the-weary-warships-vet.md`
+- `B-Trigger-Map/05-sasha-the-streamer.md`
+- `B-Trigger-Map/06-key-insights.md`
+- `B-Trigger-Map/feature-impact-analysis.md`
+- `B-Trigger-Map/dialog/workshop-log.md` — the workshop record
+**Summary:** Waiting is the strongest fear on the map (Rory dead lobbies, Casey waiting, Sasha dead air); the design focus Musts are no waiting, no walls, a way to learn, and play with people you know. The guide is the top-scoring feature (12/14, the only one that answers all four personas); Wes is won or lost on the front page (pay-to-win, shallow, grind). Biggest risk: an all-human ranked queue that never fires at ~20 online turns a top feature into the top fear.
+**Deviations from the WDS templates (Eric's rulings win):** objectives unranked (no "THE ENGINE" tier, no primary-goal highlight); no target numbers; persona documents lean — template sections needing invented detail (background, image prompt, personality) left out; persona docs list full driver sets, the diagram shows Eric's top 3. The diagram was checked by hand; a Mermaid CLI render was not run (a permission check blocked the tool download).
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-04 | Workshop mode, all four workshops now | Phase 2: Trigger Mapping |
+| 2026-12-04 | Vision = the Phase 1 vision, word for word | Phase 2: Trigger Mapping |
+| 2026-12-04 | Objectives: "Measure, no numbers" — what is measured and from when; targets later from data | Phase 2: Trigger Mapping |
+| 2026-12-04 | Ad reviewer is not a persona — approval is automated | Phase 2: Trigger Mapping |
+| 2026-12-04 | Invited friend is not a persona — the invite link is a way in for all four | Phase 2: Trigger Mapping |
+| 2026-12-04 | Rory primary; Casey, Wes, Sasha secondary and unranked | Phase 2: Trigger Mapping |
+| 2026-12-04 | Design focus: Must = no waiting, no walls, a way to learn, play with people you know | Phase 2: Trigger Mapping |
+| 2026-12-04 | Feature impact scores confirmed; scores steer design attention, rulings decide build and timing | Phase 2: Trigger Mapping |
+| 2026-12-04 | Diagram top-3 drivers picked by Eric | Phase 2: Trigger Mapping |
+**Next:** Phase 3 — UX Scenarios (`/wds-3-scenarios`)
 
 ### 2026-12-04 — Phase 1: Product Brief Complete
 **Agent:** Saga (Product Brief) · **Brief level:** complete

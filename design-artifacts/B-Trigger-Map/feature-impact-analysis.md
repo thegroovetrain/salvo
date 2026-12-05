@@ -112,3 +112,9 @@
 
 _Generated with Whiteport Design Studio framework_
 _Strategic input for Phase 4: UX Design and Phase 6: PRD/Development_
+
+---
+
+**Related:** [00-trigger-map.md](00-trigger-map.md) · [01-business-goals.md](01-business-goals.md) · [06-key-insights.md](06-key-insights.md)
+
+_Back to [Trigger Map](00-trigger-map.md)_

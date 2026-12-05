@@ -106,3 +106,17 @@ Wants = toward; fears = away from. All from Eric's answers (Phase 1 or this work
 
 **Could address**
 9. **Show the hunt** — real sensor-game captures, moments worth showing. (Wes the hunt, Sasha moments / something new)
+
+---
+
+## Feature Impact (complete 2026-12-04)
+Feature list confirmed ("Yes, score them"); scoring confirmed ("Run it"); scores confirmed ("Agree"). Full table: `../feature-impact-analysis.md`.
+
+## Diagram top-3 picks (Eric, 2026-12-04)
+The diagram rule is exactly 3 wants + 3 fears per persona; Eric chose "I pick the top 3".
+- **Rory fears:** dead lobbies, ad overload, no way to learn (sign-up walls off the diagram).
+- **Casey wants:** a good moment fast, play with friends, get it at a glance (fun and quick, stop anytime off).
+- **Wes wants:** naval combat, win by skill not money, the hunt (ships earned by playing off).
+- **Sasha wants:** moments to show, something new, look skilled (play with viewers off).
+- **Sasha fears:** dead air, the game dies on them, confusing to watch (viewers can't get in off).
+These are diagram picks only; the full sets stand in the persona documents and the design focus.
