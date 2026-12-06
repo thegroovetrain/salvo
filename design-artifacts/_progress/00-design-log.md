@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| — | — | — |
+| 1.1 Front: fresh layout, three rendered options ([page](https://claude.ai/artifact/GcF9EvrHympsCRumh33t9S), `1.1-front/prototypes/front-options.html`) | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
