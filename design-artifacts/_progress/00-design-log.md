@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| — | — | — |
+| 2.2 Play dialog: the queue modal + ship pick | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -63,7 +63,9 @@
 | 2026-12-06 | Queued look "Two lines"; X leaves at once, no confirm | Phase 4: 1.1 |
 | 2026-12-06 | Count can't be fetched → "— online" | Phase 4: 1.1 |
 | 2026-12-06 | No device check; PLAY works the same everywhere | Phase 4: 1.1 |
-**Open:** ship pick (→ 2.2); signed-in top bar (→ 2.1); copy drafts for Eric: lead line's second half, `<title>`, "Let's go".
+| 2026-12-06 | Server status icon between the play slot and sign-in; tooltip: every server, status incl. maintenance, your ping | Phase 4: 1.1 |
+| 2026-12-06 | Sign in/out = one fixed person icon (amber out, green in) + gear (always green); nothing in the bar ever resizes or appears | Phase 4: 1.1 |
+**Open:** ship pick (→ 2.2); server icon tint with several servers; copy drafts for Eric: lead line's second half, `<title>`, "Let's go".
 **Next:** 1.2 Game page (way in and out) or 2.2 Play dialog (the queue modal + ship pick)
 
 ### 2026-12-05 — Phase 3: UX Scenarios Complete
