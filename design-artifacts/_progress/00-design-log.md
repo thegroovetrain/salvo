@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| 1.1 Front: fresh layout, three rendered options ([page](https://claude.ai/artifact/GcF9EvrHympsCRumh33t9S), `1.1-front/prototypes/front-options.html`) | 2026-12-06 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -45,6 +45,26 @@
 ---
 
 ## Log
+
+### 2026-12-06 — Phase 4: 1.1 Front specified
+**Agent:** Freya (Suggest → rendered options → Specify) · **Mode:** Eric picked from rendered pages
+**Artifacts:**
+- `C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md` — full page spec
+- `1.1-front/prototypes/front-options.html` — three layouts (https://claude.ai/artifact/GcF9EvrHympsCRumh33t9S)
+- `1.1-front/prototypes/play-button-options.html` — the play slot, clickable (https://claude.ai/artifact/4JuDMGNKE5naW3NhsEVttq)
+- `D-Design-System/00-design-system.md` — spacing and type scale values proposed (8px grid; nothing under 14px)
+**Summary:** Front started fresh (the Phase 1 board was a style sample). Layout A · Top bar, one screen. Mode select and PLAY merged into one play slot: PLAY opens the queue modal; queued, a two-line display ("Searching" + timer, queues) with an X that leaves at once.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Front designed fresh, not from the Phase 1 style board | Phase 4: 1.1 |
+| 2026-12-06 | Layout A · Top bar (over bottom dock and scrolling front) | Phase 4: 1.1 |
+| 2026-12-06 | One play slot: PLAY → queue modal → queued display + X; supersedes "one press starts the last-used choice" | Phase 4: 1.1 |
+| 2026-12-06 | Queued look "Two lines"; X leaves at once, no confirm | Phase 4: 1.1 |
+| 2026-12-06 | Count can't be fetched → "— online" | Phase 4: 1.1 |
+| 2026-12-06 | No device check; PLAY works the same everywhere | Phase 4: 1.1 |
+**Open:** ship pick (→ 2.2); signed-in top bar (→ 2.1); copy drafts for Eric: lead line's second half, `<title>`, "Let's go".
+**Next:** 1.2 Game page (way in and out) or 2.2 Play dialog (the queue modal + ship pick)
 
 ### 2026-12-05 — Phase 3: UX Scenarios Complete
 **Agent:** Saga (Scenario Outline) · **Mode:** Suggest (Eric approved each)
