@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Ship picker (top bar): centered window picked; queued behavior next | 2026-12-06 | Freya |
+| Ship picker specified inside 1.1 Front (`front-ship-picker`) | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -49,6 +49,18 @@
 ---
 
 ## Log
+
+### 2026-12-06 — Phase 4: ship picker
+**Agent:** Freya · **Mode:** Eric picked from rendered options
+**Artifacts:** `1.1-front/prototypes/setup-picker-options.html` (https://claude.ai/artifact/J95fXqs61x8nxDGv3zxaXa); spec in `1.1-front.md` (`front-ship-picker`)
+**Summary:** The top bar's ship button opens the player's whole out-of-game setup in a centered window: name, ship, Special, horn; later each ship's cosmetics. The button is disabled while queued.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Picker holds name (changeable) + ship + Special + horn; cosmetics per ship later | Phase 4: 1.1 |
+| 2026-12-06 | Centered window | Phase 4: 1.1 |
+| 2026-12-06 | Cannot be opened while queued | Phase 4: 1.1 |
+**Open:** saving at once vs a Confirm button (agent default: at once); the window's words; an empty name.
 
 ### 2026-12-06 — Phase 4: 2.3 Guide structure locked; 2.4 removed
 **Agent:** Freya · **Mode:** Eric picked from rendered options
