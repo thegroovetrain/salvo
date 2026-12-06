@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server status placement</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE  occasion: one quiet instrument in the top bar
+   IDEA   layout A's top bar with the home page's server icon carried over
+   PICTURE three real top bars, tooltip open under the icon in each
+   COLOUR black, white ink, phosphor = up, amber #FFB800 = maintenance, red #FF5A5A = down
+   TYPE   Geist for names and words, Geist Mono for ping
+   LAYOUT each bar a 1440-wide strip scaled to the pane; tooltip floats, never pushes layout */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88;--amb:#FFB800;--red:#FF5A5A}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0 0 6px;color:var(--ink2);max-width:74ch}
+.opt{padding:28px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:72ch}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden}
+.scr{--u:calc(100cqw/1440);height:calc(var(--u)*330);background-image:linear-gradient(90deg,rgba(0,0,0,.93),rgba(0,0,0,.6)),url(hero.jpg);background-size:cover;background-position:center 15%;font-size:calc(var(--u)*16)}
+.bar{display:flex;align-items:center;gap:calc(var(--u)*40);padding:0 calc(var(--u)*56);height:calc(var(--u)*96);background:linear-gradient(180deg,rgba(0,0,0,.88),rgba(0,0,0,0))}
+.wm{font-weight:800;font-size:calc(var(--u)*24);letter-spacing:.01em;color:#fff;text-decoration:none;white-space:nowrap}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*18);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.ship{display:flex;align-items:center;height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.3);color:var(--ink3);font:500 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4);white-space:nowrap}
+.play{width:calc(var(--u)*300);height:calc(var(--u)*52);background:var(--ph);border:0;color:#000;font:800 calc(var(--u)*20) Geist,sans-serif;letter-spacing:.06em;border-radius:calc(var(--u)*4)}
+.signin{font-size:calc(var(--u)*16);color:var(--ink2);text-decoration:none;white-space:nowrap}
+.grp{display:flex;align-items:center;gap:calc(var(--u)*16)}
+/* the server icon + tooltip */
+.srv{position:relative;display:inline-flex}
+.ico{display:grid;place-items:center;width:calc(var(--u)*44);height:calc(var(--u)*44);border-radius:calc(var(--u)*4);background:transparent;border:0;color:var(--ph);cursor:default}
+.ico:hover,.ico:focus-visible{background:rgba(255,255,255,.08)}
+.ico svg{width:calc(var(--u)*22);height:calc(var(--u)*22)}
+.tip{position:absolute;top:calc(100% + var(--u)*8);width:calc(var(--u)*340);background:#0d1013;border:1px solid #333a42;border-radius:calc(var(--u)*6);padding:calc(var(--u)*12) calc(var(--u)*16);pointer-events:none;z-index:2}
+.tip.l{left:0}.tip.r{right:0}.tip.c{left:50%;transform:translateX(-50%)}
+.tip h3{margin:0 0 calc(var(--u)*8);font-size:calc(var(--u)*15);font-weight:600;color:var(--ink3)}
+.row{display:grid;grid-template-columns:1fr auto calc(var(--u)*70);gap:calc(var(--u)*14);align-items:center;font-size:calc(var(--u)*16);padding:calc(var(--u)*6) 0;border-top:1px solid #1d2228}
+.row:first-of-type{border-top:0}
+.st{display:flex;align-items:center;gap:calc(var(--u)*8);font-weight:600;white-space:nowrap}
+.st i{width:calc(var(--u)*9);height:calc(var(--u)*9);border-radius:50%;display:block}
+.up{color:var(--ph)}.up i{background:var(--ph)}
+.mt{color:var(--amb)}.mt i{background:var(--amb)}
+.dn{color:var(--red)}.dn i{background:var(--red)}
+.ping{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink2);white-space:nowrap}
+.sample{padding:20px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:80ch}
+a:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>Server status: where it sits</h1>
+<p>The home page's server icon, carried into the site's top bar. Hover or focus it: one row per game server, its status and your ping to it. The tooltip floats over the page and never moves anything.</p>
+</header>
+
+<template id="tipRows">
+<h3>Servers</h3>
+<div class="row"><span>US East</span><span class="st up"><i></i>Online</span><span class="ping">38 ms</span></div>
+<div class="row"><span>US West</span><span class="st up"><i></i>Online</span><span class="ping">81 ms</span></div>
+<div class="row"><span>EU West</span><span class="st mt"><i></i>Maintenance</span><span class="ping">—</span></div>
+<div class="row"><span>Asia</span><span class="st dn"><i></i>Down</span><span class="ping">—</span></div>
+</template>
+
+<section class="opt">
+<h2>1 · Beside PLAY</h2>
+<p>Right before the play slot: you see whether the servers are up where you are about to press.</p>
+<div class="frame"><div class="scr"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<div class="grp"><span class="srv"><button class="ico" type="button" aria-label="Server status" aria-describedby="t1">SVG</button><div class="tip c" id="t1" role="tooltip"></div></span><span class="ship">Ship (open)</span><button class="play" type="button">PLAY</button></div>
+<a class="signin" href="#">Sign in</a></div></div></div>
+</section>
+
+<section class="opt">
+<h2>2 · Far right</h2>
+<p>After Sign in, at the bar's end: out of the way of PLAY, where status lights usually live.</p>
+<div class="frame"><div class="scr"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="play" type="button">PLAY</button>
+<a class="signin" href="#">Sign in</a><span class="srv"><button class="ico" type="button" aria-label="Server status" aria-describedby="t2">SVG</button><div class="tip r" id="t2" role="tooltip"></div></span></div></div></div>
+</section>
+
+<section class="opt">
+<h2>3 · By the wordmark</h2>
+<p>At the far left, where today's home page has it.</p>
+<div class="frame"><div class="scr"><div class="bar">
+<span class="grp"><span class="srv"><button class="ico" type="button" aria-label="Server status" aria-describedby="t3">SVG</button><div class="tip l" id="t3" role="tooltip"></div></span><a class="wm" href="#">HULLCRACKER<span>.io</span></a></span><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="play" type="button">PLAY</button>
+<a class="signin" href="#">Sign in</a></div></div></div>
+</section>
+
+<p class="sample">Sample: the server names, regions, statuses and pings. Today there is one game server; the list grows with the services. The icon is today's (Font Awesome server); its green tint is shown here while the rule for many servers is still open.</p>
+<script>
+{
+  const svg='<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 32zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 288zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></svg>';
+  for(const b of document.querySelectorAll('.ico'))b.innerHTML=svg;
+  const rows=document.getElementById('tipRows').innerHTML;
+  for(const t of document.querySelectorAll('.tip'))t.innerHTML=rows;
+}
+</script>
+</body>
+</html>
