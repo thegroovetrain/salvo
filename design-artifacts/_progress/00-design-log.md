@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| 2.2 Play dialog: the queue modal + ship pick | 2026-12-06 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -36,6 +36,7 @@
 | 01-rorys-first-match | 1.1 | Front | discussed | 2026-12-06 |
 | 01-rorys-first-match | 1.1 | Front | specified | 2026-12-06 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | discussed | 2026-12-06 |
+| 02-rory-queues-ranked | 2.2 | Play dialog | specified | 2026-12-06 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
@@ -46,6 +47,18 @@
 ---
 
 ## Log
+
+### 2026-12-06 — Phase 4: 2.2 Play dialog specified
+**Agent:** Freya · **Mode:** Eric picked from rendered options
+**Artifacts:** `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md`; `2.2-play-dialog/prototypes/queue-modal-options.html` (https://claude.ai/artifact/XKQjjabxv2GKZC5YwcMgXw)
+**Summary:** The queue modal PLAY opens: kind (Ranked · Casual · Vs AI, one picked), size ticks inside it (Solo today), Let's go, close. Fixed 520px. Ship stays in the top bar.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Modal arrangement 1 · Compact; ship stays its own top-bar button | Phase 4: 2.2 |
+| 2026-12-06 | Guests: Ranked greyed out | Phase 4: 2.2 |
+**Open:** Let's go failing; copy ("Let's go", "Kind", "Size"); what the ship button opens (→ 2.4 / guide).
+**Next:** 2.3 Guide, 2.4 Big ship window, or 1.2 Game page
 
 ### 2026-12-06 — Phase 4: 1.1 Front specified
 **Agent:** Freya (Suggest → rendered options → Specify) · **Mode:** Eric picked from rendered pages
