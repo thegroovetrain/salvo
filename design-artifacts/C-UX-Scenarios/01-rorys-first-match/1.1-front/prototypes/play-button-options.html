@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play button looks</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE  occasion: the one control that matters, night at sea
+   IDEA   the top bar of layout A, the play button in each of its states
+   PICTURE three rows of real top bars over the capture, one per state
+   COLOUR black, white ink, #C9CED6 second ink, phosphor #00FF88 for PLAY and live waiting
+   TYPE   Geist 800 for PLAY, Geist 500-600 labels, Geist Mono for the timer digits
+   LAYOUT each bar is a 1440-wide strip scaled to the pane; same button width in every state */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0;color:var(--ink2);max-width:70ch}
+.opt{padding:36px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:72ch}
+.state{margin:0 0 6px;color:var(--ink3);font-size:15px}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden;margin-bottom:16px}
+.bar{--u:calc(100cqw/1440);display:flex;align-items:center;gap:calc(var(--u)*40);padding:0 calc(var(--u)*56);height:calc(var(--u)*96);background-image:linear-gradient(180deg,rgba(0,0,0,.86),rgba(0,0,0,.55)),url(hero.jpg);background-size:cover;background-position:center 20%;font-size:calc(var(--u)*16)}
+.wm{font-weight:800;font-size:calc(var(--u)*24);letter-spacing:.01em;color:#fff;text-decoration:none;white-space:nowrap}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*17);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.ship{display:flex;align-items:center;gap:calc(var(--u)*8);height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.3);color:var(--ink3);font:500 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4);white-space:nowrap}
+.signin{font-size:calc(var(--u)*16);color:var(--ink2);text-decoration:none;white-space:nowrap}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+/* every play button: one fixed box */
+.pb{width:calc(var(--u)*300);height:calc(var(--u)*52);border-radius:calc(var(--u)*4);font-family:Geist,sans-serif;display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*12);padding:0 calc(var(--u)*18);white-space:nowrap;overflow:hidden;cursor:pointer}
+.idle{background:var(--ph);border:0;color:#000;font-weight:800;font-size:calc(var(--u)*20);letter-spacing:.06em}
+/* option 1: swap */
+.s1{background:#000;border:2px solid var(--ph);color:#fff;justify-content:space-between}
+.s1 .q{font-weight:600;font-size:calc(var(--u)*16);overflow:hidden;text-overflow:ellipsis}
+.s1 .t{color:var(--ph);font-size:calc(var(--u)*18)}
+/* option 2: two lines */
+.s2{background:rgba(0,255,136,.14);border:1px solid var(--ph);color:#fff;flex-direction:column;gap:0;align-items:flex-start;justify-content:center;line-height:1.2}
+.s2 .top{display:flex;width:100%;justify-content:space-between;font-weight:700;font-size:calc(var(--u)*17)}
+.s2 .top .t{color:var(--ph)}
+.s2 .bot{font-size:calc(var(--u)*14);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* option 3: timer first */
+.s3{background:var(--ph);border:0;color:#000;justify-content:flex-start}
+.s3 .t{font-size:calc(var(--u)*22);font-weight:500}
+.s3 .div{width:1px;align-self:stretch;margin:calc(var(--u)*12) 0;background:rgba(0,0,0,.35)}
+.s3 .chips{display:flex;gap:calc(var(--u)*6);overflow:hidden}
+.s3 .chip{font-weight:700;font-size:calc(var(--u)*14);padding:calc(var(--u)*3) calc(var(--u)*8);border:1.5px solid #000;border-radius:calc(var(--u)*3);white-space:nowrap}
+.dot{width:calc(var(--u)*10);height:calc(var(--u)*10);border-radius:50%;background:var(--ph);flex:none;animation:p 1.6s ease-in-out infinite}
+@keyframes p{0%,100%{opacity:1}50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.sample{padding:12px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:80ch}
+button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>The play button: three looks</h1>
+<p>Layout A's top bar. One button: idle it says PLAY and opens the queue modal; queued it shows your queues and how long you've waited, and a click opens "leave the queue?". The button is the same size in every state. The dashed ship button is only a stand-in: where the ship is picked is still open.</p>
+</header>
+
+<section class="opt">
+<h2>1 · Swap</h2>
+<p>Queued, the green fill goes dark with a green edge: queue name left, timer right.</p>
+<div class="state">Idle</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb idle" type="button">PLAY</button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, one queue</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s1" type="button"><span class="q">Casual · Solo</span><span class="t mono" data-t="14">0:14</span></button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, two queues</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s1" type="button"><span class="q">Ranked, Casual · Solo</span><span class="t mono" data-t="102">1:42</span></button><a class="signin" href="#">Sign in</a></div></div>
+</section>
+
+<section class="opt">
+<h2>2 · Two lines</h2>
+<p>Queued, the button dims to a green tint: "Searching" and the timer on top, the queues underneath.</p>
+<div class="state">Idle</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb idle" type="button">PLAY</button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, one queue</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s2" type="button"><span class="top"><span>Searching</span><span class="t mono" data-t="14">0:14</span></span><span class="bot">Casual · Solo</span></button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, two queues</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s2" type="button"><span class="top"><span>Searching</span><span class="t mono" data-t="102">1:42</span></span><span class="bot">Ranked Solo, Casual Solo</span></button><a class="signin" href="#">Sign in</a></div></div>
+</section>
+
+<section class="opt">
+<h2>3 · Timer first</h2>
+<p>Queued, the button stays green: a pulsing dot and the timer lead, each queue as a small tag after it.</p>
+<div class="state">Idle</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb idle" type="button">PLAY</button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, one queue</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s3" type="button"><span class="dot" style="background:#000"></span><span class="t mono" data-t="14">0:14</span><span class="div"></span><span class="chips"><span class="chip">Casual Solo</span></span></button><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, two queues</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><button class="pb s3" type="button"><span class="dot" style="background:#000"></span><span class="t mono" data-t="102">1:42</span><span class="div"></span><span class="chips"><span class="chip">Ranked</span><span class="chip">Casual</span></span></button><a class="signin" href="#">Sign in</a></div></div>
+</section>
+
+<p class="sample">The timers tick so you can see them live; the queue names and times are samples. Duo and trio queues come later and would make the queue text longer.</p>
+<script>
+{
+  const ts=[...document.querySelectorAll('[data-t]')];
+  const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  setInterval(()=>{for(const el of ts){const s=+el.dataset.t+1;el.dataset.t=s;el.textContent=fmt(s);}},1000);
+}
+</script>
+</body>
+</html>
