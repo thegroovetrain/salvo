@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| — | — | — |
+| Ship picker (top bar): three arrangements rendered | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -62,7 +62,7 @@
 | 2026-12-06 | Guide menu nested in both the top bar dropdown (double-nested) and a side menu | Phase 4: 2.3 |
 | 2026-12-06 | Ship pages read only; the top bar's ship button opens its own picker | Phase 4: 2.3 |
 | 2026-12-06 | Reach not shown (irrelevant at this scale); Eric plans Warspite as the fastest-firing ship (plan, not a build change) | Phase 4: 2.4 |
-**Open:** the ship picker (top bar); 2.3 full spec; the "Your ship" copy that mentions reach and the home screen.
+**Open:** the ship picker (top bar; holds name + ship + Special + horn, later cosmetics per ship — Eric 2026-12-06); 2.3 full spec; the "Your ship" copy that mentions reach and the home screen.
 **Next:** the ship picker, or 2.3's full spec
 
 ### 2026-12-06 — Phase 4: 2.2 Play dialog specified
