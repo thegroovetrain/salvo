@@ -61,7 +61,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <body>
 <header class="intro">
 <h1>The play button: two lines, with an X</h1>
-<p>Idle it is a real PLAY button. Queued it stops being a button: a display of "Searching", the timer and your queues, with a small X beside it. The X opens "Leave the queue?": Confirm goes back to PLAY, Cancel keeps you queued. PLAY and display-plus-X take the same width, so the bar never shifts.</p>
+<p>Idle it is a real PLAY button. Queued it stops being a button: a display of "Searching", the timer and your queues, with a small X beside it. The X leaves the queue at once and the slot goes back to PLAY. PLAY and display-plus-X take the same width, so the bar never shifts.</p>
 <p>The dashed ship box is a stand-in: where the ship is picked is still open (2.2 Play dialog).</p>
 </header>
 
@@ -73,7 +73,6 @@ button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <span class="ship">Ship (open)</span>
 <div class="slot" id="slot"></div>
 <a class="signin" href="#live">Sign in</a></div>
-<div class="scrim" id="scrim"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="lq"><h3 id="lq">Leave the queue?</h3><button class="b ok" type="button" id="ok">Confirm</button><button class="b no" type="button" id="no">Cancel</button></div></div>
 </div>
 </section>
 
@@ -93,18 +92,15 @@ button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <span class="ship">Ship (open)</span><div class="slot"><div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" data-t="102">1:42</span></span><span class="bot">Ranked Solo, Casual Solo</span></div><button class="x" type="button" aria-label="Leave the queue"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div><a class="signin" href="#">Sign in</a></div></div>
 </section>
 
-<p class="sample">Sample: the queue names, the times, and the modal's words ("Leave the queue?", Confirm, Cancel).</p>
+<p class="sample">Sample: the queue names and the times.</p>
 <script>
 {
   const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
   const xsvg='<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   const slot=document.getElementById('slot');
-  const scrim=document.getElementById('scrim');
   let t=null;
   const idle=()=>{t=null;slot.innerHTML='<button class="play" type="button" id="pl">PLAY</button>';document.getElementById('pl').addEventListener('click',queue);};
-  const queue=()=>{t=0;slot.innerHTML='<div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" id="lt">0:00</span></span><span class="bot">Casual Solo</span></div><button class="x" type="button" id="lx" aria-label="Leave the queue">'+xsvg+'</button>';document.getElementById('lx').addEventListener('click',()=>{scrim.classList.add('on');document.getElementById('no').focus();});};
-  document.getElementById('ok').addEventListener('click',()=>{scrim.classList.remove('on');idle();});
-  document.getElementById('no').addEventListener('click',()=>{scrim.classList.remove('on');document.getElementById('lx')?.focus();});
+  const queue=()=>{t=0;slot.innerHTML='<div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" id="lt">0:00</span></span><span class="bot">Casual Solo</span></div><button class="x" type="button" id="lx" aria-label="Leave the queue">'+xsvg+'</button>';document.getElementById('lx').addEventListener('click',()=>{idle();document.getElementById('pl').focus();});};
   idle();
   const ts=[...document.querySelectorAll('[data-t]')];
   setInterval(()=>{
