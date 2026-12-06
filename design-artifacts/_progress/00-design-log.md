@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Ship picker (top bar): three arrangements rendered | 2026-12-06 | Freya |
+| Ship picker (top bar): centered window picked; queued behavior next | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
