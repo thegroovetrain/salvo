@@ -1,3 +1,8 @@
+---
+design_intent: S
+design_status: not-started
+---
+
 # 02: Rory Queues Ranked
 
 **Project:** Hullcracker.io website

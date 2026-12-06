@@ -1,3 +1,8 @@
+---
+design_intent: S
+design_status: not-started
+---
+
 # 03: Sasha Opens a Lobby
 
 **Project:** Hullcracker.io website

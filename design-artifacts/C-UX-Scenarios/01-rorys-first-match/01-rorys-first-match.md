@@ -1,3 +1,8 @@
+---
+design_intent: S
+design_status: not-started
+---
+
 # 01: Rory's First Match
 
 **Project:** Hullcracker.io website
