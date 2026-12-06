@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide layout options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE  everyday reading: a manual for a game, in the solo dev's words, read while a queue runs
+   IDEA   a ship's handbook: contents, plain sections, the four ships drawn from above
+   PICTURE the four traced hulls with turrets, each beside its five numbers
+   COLOUR black ground, white ink, #C9CED6 body, phosphor for the queued slot, hulls and links
+   TYPE   Geist 800 titles, Geist 400 body at 17px; Geist Mono for keys and numbers
+   LAYOUT each option a 1440-wide desktop screen scaled to the pane, tall enough to show the ships */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88;--amb:#FFB800}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0 0 8px;color:var(--ink2);max-width:78ch}
+.opt{padding:28px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:76ch}
+.cap{margin:12px 0 6px;color:var(--ink3);font-size:15px}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden}
+.scr{--u:calc(100cqw/1440);position:relative;background:#06080a;font-size:calc(var(--u)*16);overflow:hidden}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+/* top bar */
+.bar{display:flex;align-items:center;gap:calc(var(--u)*12);padding:0 calc(var(--u)*56);height:calc(var(--u)*84);background:#000;border-bottom:1px solid #1a1f25}
+.wm{font-weight:800;font-size:calc(var(--u)*24);color:#fff;text-decoration:none;white-space:nowrap;margin-right:calc(var(--u)*28)}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*18);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.shipb{display:flex;align-items:center;justify-content:space-between;width:calc(var(--u)*160);height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;font:600 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4)}
+.shipb svg{width:calc(var(--u)*14);height:calc(var(--u)*14)}
+.pslot{width:calc(var(--u)*300);height:calc(var(--u)*52);display:flex;gap:calc(var(--u)*6);margin-right:calc(var(--u)*8)}
+.disp{flex:1;background:rgba(0,255,136,.14);border:1px solid var(--ph);border-radius:calc(var(--u)*4);display:flex;flex-direction:column;justify-content:center;padding:0 calc(var(--u)*14);line-height:1.2}
+.disp .top{display:flex;justify-content:space-between;font-weight:700;font-size:calc(var(--u)*18)}
+.disp .top .t{color:var(--ph)}
+.disp .bot{font-size:calc(var(--u)*14);color:var(--ink2)}
+.x{width:calc(var(--u)*52);display:grid;place-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.3);border-radius:calc(var(--u)*4);color:#fff}
+.x svg{width:calc(var(--u)*16);height:calc(var(--u)*16)}
+.slot{flex:none;display:grid;place-items:center;width:calc(var(--u)*44);height:calc(var(--u)*44);color:var(--ph)}
+.slot svg{width:calc(var(--u)*22);height:calc(var(--u)*22)}
+.sep{flex:none;width:1px;height:calc(var(--u)*28);background:rgba(255,255,255,.2)}
+/* reading */
+.h1{margin:0 0 calc(var(--u)*8);font-size:calc(var(--u)*48);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+.h2{margin:0 0 calc(var(--u)*14);font-size:calc(var(--u)*30);font-weight:800;letter-spacing:-.01em;line-height:1.1}
+.body p{margin:0 0 calc(var(--u)*14);font-size:calc(var(--u)*17);line-height:1.6;color:var(--ink2);max-width:calc(var(--u)*720)}
+.sec{padding-bottom:calc(var(--u)*40);margin-bottom:calc(var(--u)*40);border-bottom:1px solid #161b20}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:calc(var(--u)*10) calc(var(--u)*20);align-items:center;max-width:calc(var(--u)*760)}
+.kc{display:flex;gap:calc(var(--u)*6);flex-wrap:wrap}
+.k{display:inline-grid;place-items:center;min-width:calc(var(--u)*34);height:calc(var(--u)*32);padding:0 calc(var(--u)*8);border:1px solid #3a434d;border-bottom-width:3px;border-radius:calc(var(--u)*5);font-family:"Geist Mono",monospace;font-size:calc(var(--u)*14);color:#fff;white-space:nowrap}
+.ka{font-size:calc(var(--u)*16);color:var(--ink2)}
+.fade{position:relative}
+.fade::after{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(var(--u)*120);background:linear-gradient(transparent,#06080a)}
+/* ship blocks */
+.ships{display:grid;gap:calc(var(--u)*16)}
+.sh{border:1px solid #232a31;border-radius:calc(var(--u)*8);padding:calc(var(--u)*18) calc(var(--u)*20);display:grid;gap:calc(var(--u)*12)}
+.sh h4{margin:0;font-size:calc(var(--u)*22);font-weight:800}
+.plan{color:var(--ph)}
+.plan svg{display:block;width:100%;height:100%}
+.idx{display:grid;gap:calc(var(--u)*7)}
+.ir{display:grid;grid-template-columns:calc(var(--u)*72) calc(var(--u)*36) 1fr;align-items:center;gap:calc(var(--u)*10);font-size:calc(var(--u)*15)}
+.ir .w{color:var(--ink2);font-weight:600}
+.ir .n{text-align:right}
+.track{position:relative;height:calc(var(--u)*8);background:#161b20;border-radius:2px}
+.track .mid{position:absolute;left:50%;top:calc(var(--u)*-3);bottom:calc(var(--u)*-3);width:2px;background:#5a636e}
+.track .fill{position:absolute;top:0;bottom:0;background:var(--ph);border-radius:2px}
+.track .fill.neg{background:#8a939e}
+.bat{margin:0;font-size:calc(var(--u)*15);color:var(--ink2)}
+.bat b{color:#fff}
+.prose{border:1px dashed #3a434d;border-radius:calc(var(--u)*6);padding:calc(var(--u)*10) calc(var(--u)*12);color:var(--ink3);font-size:calc(var(--u)*14)}
+/* option 1: manual with contents */
+.o1{display:grid;grid-template-columns:calc(var(--u)*260) 1fr;gap:calc(var(--u)*56);padding:calc(var(--u)*44) calc(var(--u)*56)}
+.toc{position:sticky;top:0;display:flex;flex-direction:column;gap:calc(var(--u)*10);font-size:calc(var(--u)*17);align-self:start}
+.toc a{color:var(--ink3);text-decoration:none;padding-left:calc(var(--u)*12);border-left:2px solid transparent}
+.toc a.on{color:#fff;border-left-color:var(--ph)}
+.o1 .ships{grid-template-columns:repeat(2,minmax(0,1fr))}
+.o1 .plan{height:calc(var(--u)*56)}
+/* option 2: hub + pages */
+.hub{padding:calc(var(--u)*44) calc(var(--u)*56)}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:calc(var(--u)*14);margin-top:calc(var(--u)*24)}
+.card{border:1px solid #232a31;border-radius:calc(var(--u)*8);padding:calc(var(--u)*18);display:flex;flex-direction:column;gap:calc(var(--u)*8);min-height:calc(var(--u)*150)}
+.card b{font-size:calc(var(--u)*20)}
+.card span{color:var(--ink3);font-size:calc(var(--u)*15)}
+.card.on{border-color:var(--ph)}
+.crumb{font-size:calc(var(--u)*15);color:var(--ink3);margin-bottom:calc(var(--u)*10)}
+.crumb a{color:var(--ph);text-decoration:none}
+.o2 .ships{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:calc(var(--u)*20)}
+.o2 .plan{height:calc(var(--u)*64)}
+/* option 3: section links + reading column + ship band */
+.sub{display:flex;gap:calc(var(--u)*26);padding:0 calc(var(--u)*56);height:calc(var(--u)*52);align-items:center;border-bottom:1px solid #161b20;font-size:calc(var(--u)*16);background:#080a0d}
+.sub a{color:var(--ink3);text-decoration:none;white-space:nowrap}
+.sub a.on{color:#fff;font-weight:600}
+.col{max-width:calc(var(--u)*780);margin:0 auto;padding:calc(var(--u)*44) 0 0}
+.band{background:#0a0d10;border-top:1px solid #161b20;padding:calc(var(--u)*40) calc(var(--u)*56) calc(var(--u)*48)}
+.band .ships{grid-template-columns:repeat(4,minmax(0,1fr))}
+.band .plan{height:calc(var(--u)*46)}
+.sample{padding:20px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:84ch}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>The guide: three layouts</h1>
+<p>Your How to Play copy, as the site's guide, read while Rory waits for Ranked (top bar queued). Every ship block uses the game's own data: traced hull and turrets, the five numbers (100 = the average ship), the main battery. The dashed box is each ship's own text, yours to write. Headings drop the game's [ BRACKET ] caps for the site's sentence case.</p>
+</header>
+
+<section class="opt"><h2>1 · Manual with contents</h2><p>One long page. A contents list on the left stays put while you scroll and marks where you are. Ships sit two by two.</p>
+<div class="cap">Top of the page</div><div class="frame"><div class="scr" data-v="1a"></div></div>
+<div class="cap">Scrolled to Ships</div><div class="frame"><div class="scr" data-v="1b"></div></div></section>
+
+<section class="opt"><h2>2 · Guide home, a page per topic</h2><p>/guide is a row of topic cards; each topic is its own page (/guide/ships …), with a link back. Shorter pages, and each one can be found by search on its own.</p>
+<div class="cap">/guide</div><div class="frame"><div class="scr" data-v="2a"></div></div>
+<div class="cap">/guide/ships</div><div class="frame"><div class="scr" data-v="2b"></div></div></section>
+
+<section class="opt"><h2>3 · One column, section links on top</h2><p>One long page. A row of section links under the top bar; text in one centered reading column; Ships is a full-width band with all four side by side.</p>
+<div class="cap">Top of the page</div><div class="frame"><div class="scr" data-v="3a"></div></div>
+<div class="cap">Scrolled to Ships</div><div class="frame"><div class="scr" data-v="3b"></div></div></section>
+
+<p class="sample">All prose is your current How to Play copy (client/src/how-to-play/copy.ts), unedited; the "Your ship" paragraph still says "open YOUR SHIP on the home screen" because that is what it says today. The queue time is a sample. Weapons, upgrades and the other sections exist and are listed; they are not drawn out here.</p>
+
+<script>
+{
+  const S=[{"id":"yamato","L":120.58550000000001,"B":17.83565,"pts":"120.59,-0.22 119.99,-1.82 118.51,-2.64 110.95,-3.48 109.41,-3.81 106.92,-4.01 90.79,-6.76 84.45,-7.57 80.56,-7.82 76.84,-8.30 71.80,-8.66 58.40,-8.72 58.18,-8.92 49.21,-8.92 49.09,-8.83 46.59,-8.92 46.24,-8.72 33.50,-8.72 31.92,-8.47 26.32,-8.47 24.58,-7.63 14.31,-7.71 13.82,-7.21 12.12,-6.98 10.91,-5.38 6.99,-4.99 6.67,-4.54 2.25,-4.54 2.16,-2.36 1.22,-2.02 0.00,-0.42 0.00,0.42 1.22,2.02 2.16,2.36 2.25,4.54 6.67,4.54 6.99,4.99 10.91,5.38 12.12,6.98 13.82,7.21 14.31,7.71 24.58,7.63 26.32,8.47 31.92,8.47 33.50,8.72 46.24,8.72 46.59,8.92 49.09,8.83 49.21,8.92 58.18,8.92 58.40,8.72 71.80,8.66 76.84,8.30 80.56,7.82 84.45,7.57 90.79,6.76 106.92,4.01 109.41,3.81 110.95,3.48 118.51,2.64 119.99,1.82 120.59,0.22","index":{"armor":130,"power":140,"reload":70,"engines":85,"intel":90},"turrets":[{"x":83.203995,"guns":3,"facing":"fwd"},{"x":73.55715500000001,"guns":3,"facing":"fwd"},{"x":31.352230000000002,"guns":3,"facing":"aft"}],"shellDamage":24,"reachFrac":1},{"id":"bismarck","L":115.0835,"B":16.506,"pts":"115.08,0.00 114.53,-0.41 103.75,-2.88 92.20,-5.11 89.91,-5.38 82.26,-6.73 76.98,-7.34 70.79,-7.85 63.42,-8.19 56.46,-8.25 49.09,-8.15 41.72,-7.88 30.81,-7.07 25.03,-6.39 16.27,-4.97 15.16,-4.74 15.09,-4.50 13.42,-4.29 6.33,-2.67 1.12,-1.15 0.00,-0.20 0.00,0.20 1.12,1.15 6.33,2.67 13.42,4.29 15.09,4.50 15.16,4.74 16.27,4.97 25.03,6.39 30.81,7.07 41.72,7.88 49.09,8.15 56.46,8.25 63.42,8.19 70.79,7.85 76.98,7.34 82.26,6.73 89.91,5.38 92.20,5.11 103.75,2.88 114.53,0.41 115.08,0.00","index":{"armor":120,"power":95,"reload":105,"engines":95,"intel":100},"turrets":[{"x":90.3405475,"guns":2,"facing":"fwd"},{"x":81.709285,"guns":2,"facing":"fwd"},{"x":32.223380000000006,"guns":2,"facing":"aft"},{"x":23.592117499999997,"guns":2,"facing":"aft"}],"shellDamage":27,"reachFrac":0.95},{"id":"warspite","L":89.9577,"B":14.53445,"pts":"89.96,-0.14 86.73,-1.71 83.36,-2.92 80.13,-3.70 78.73,-3.85 77.89,-4.13 77.18,-4.13 77.05,-4.27 72.42,-4.42 72.27,-4.56 70.73,-4.70 68.63,-5.20 68.06,-5.20 64.70,-5.77 63.15,-5.84 62.87,-5.99 61.61,-5.99 61.32,-6.13 60.77,-6.06 59.64,-6.13 59.51,-6.27 58.38,-6.20 57.68,-6.48 56.84,-6.56 56.13,-6.41 56.00,-6.63 55.58,-6.63 55.43,-6.41 54.17,-6.48 54.03,-6.77 53.89,-6.48 53.05,-6.63 50.66,-6.63 50.24,-7.05 48.28,-7.05 48.14,-6.77 47.16,-6.77 47.01,-6.63 46.18,-6.63 45.61,-7.20 44.63,-7.27 35.65,-7.20 35.51,-6.98 34.53,-6.98 34.38,-7.20 33.26,-7.20 32.98,-7.05 31.02,-7.05 30.87,-6.70 30.04,-6.63 29.47,-6.63 29.34,-6.91 27.51,-6.91 26.81,-6.77 25.83,-6.77 24.28,-6.56 23.16,-6.56 22.60,-6.41 21.90,-6.41 21.47,-6.13 20.35,-6.13 20.20,-6.27 18.95,-6.20 18.80,-5.99 17.12,-5.84 16.84,-5.91 16.28,-5.63 15.29,-5.70 13.48,-5.34 12.77,-5.34 5.19,-3.06 2.11,-1.57 0.70,-1.14 0.00,-0.21 0.00,0.21 0.70,1.14 2.11,1.57 5.19,3.06 12.77,5.34 13.48,5.34 15.29,5.70 16.28,5.63 16.84,5.91 17.12,5.84 18.80,5.99 18.95,6.20 20.20,6.27 20.35,6.13 21.47,6.13 21.90,6.41 22.60,6.41 23.16,6.56 24.28,6.56 25.83,6.77 26.81,6.77 27.51,6.91 29.34,6.91 29.47,6.63 30.04,6.63 30.87,6.70 31.02,7.05 32.98,7.05 33.26,7.20 34.38,7.20 34.53,6.98 35.51,6.98 35.65,7.20 44.63,7.27 45.61,7.20 46.18,6.63 47.01,6.63 47.16,6.77 48.14,6.77 48.28,7.05 50.24,7.05 50.66,6.63 53.05,6.63 53.89,6.48 54.03,6.77 54.17,6.48 55.43,6.41 55.58,6.63 56.00,6.63 56.13,6.41 56.84,6.56 57.68,6.48 58.38,6.20 59.51,6.27 59.64,6.13 60.77,6.06 61.32,6.13 61.61,5.99 62.87,5.99 63.15,5.84 64.70,5.77 68.06,5.20 68.63,5.20 70.73,4.70 72.27,4.56 72.42,4.42 77.05,4.27 77.18,4.13 77.89,4.13 78.73,3.85 80.13,3.70 83.36,2.92 86.73,1.71 89.96,0.14","index":{"armor":100,"power":100,"reload":100,"engines":80,"intel":90},"turrets":[{"x":69.267429,"guns":2,"facing":"fwd"},{"x":62.070812999999994,"guns":2,"facing":"fwd"},{"x":23.8387905,"guns":2,"facing":"aft"},{"x":16.642174500000007,"guns":2,"facing":"aft"}],"shellDamage":27,"reachFrac":1.25},{"id":"iowa","L":123.9784,"B":15.130500000000001,"pts":"123.98,-0.19 123.04,-1.36 121.29,-1.39 101.03,-3.36 88.17,-5.57 80.23,-6.58 74.44,-7.06 69.86,-7.28 63.87,-7.44 52.23,-7.57 42.00,-7.53 27.87,-7.34 22.42,-7.06 16.09,-6.39 9.48,-5.16 2.89,-3.10 2.08,-3.23 1.41,-3.13 0.00,-0.38 0.00,0.38 1.41,3.13 2.08,3.23 2.89,3.10 9.48,5.16 16.09,6.39 22.42,7.06 27.87,7.34 42.00,7.53 52.23,7.57 63.87,7.44 69.86,7.28 74.44,7.06 80.23,6.58 88.17,5.57 101.03,3.36 121.29,1.39 123.04,1.36 123.98,0.19","index":{"armor":95,"power":105,"reload":95,"engines":120,"intel":115},"turrets":[{"x":88.7685344,"guns":3,"facing":"fwd"},{"x":78.85026239999999,"guns":3,"facing":"fwd"},{"x":32.1104056,"guns":3,"facing":"aft"}],"shellDamage":24,"reachFrac":1}];
+  const NAME={yamato:'Yamato',bismarck:'Bismarck',warspite:'HMS Warspite',iowa:'USS Iowa'};
+  const IDX=[['armor','Armor'],['power','Power'],['reload','Reload'],['engines','Engines'],['intel','Intel']];
+  const maxL=Math.max(...S.map(s=>s.L)), maxB=Math.max(...S.map(s=>s.B));
+  const hull=s=>{const pad=(maxL-s.L)/2;let t='';for(const tr of s.turrets){const dir=tr.facing==='fwd'?1:-1;const r=s.B*0.17;for(let g=0;g<tr.guns;g++){const y=(g-(tr.guns-1)/2)*r*0.55;t+='<line x1="'+tr.x+'" y1="'+y+'" x2="'+(tr.x+dir*r*2.3)+'" y2="'+y+'" stroke="#06080a" stroke-width="'+(r*0.22)+'" stroke-linecap="round"/>';}t+='<circle cx="'+tr.x+'" cy="0" r="'+r+'" fill="#06080a"/><circle cx="'+tr.x+'" cy="0" r="'+(r*0.62)+'" fill="currentColor"/>';}return '<svg viewBox="'+(-pad-2)+' '+(-maxB/2-1)+' '+(maxL+4)+' '+(maxB+2)+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+NAME[s.id]+' seen from above"><polygon points="'+s.pts+'" fill="currentColor"/>'+t+'</svg>';};
+  const idx=s=>'<div class="idx">'+IDX.map(([k,w])=>{const v=s.index[k];const d=v-100;const half=Math.min(Math.abs(d)/50,1)*50;const st=d>=0?'left:50%;width:'+half+'%':'left:'+(50-half)+'%;width:'+half+'%';return '<div class="ir"><span class="w">'+w+'</span><span class="n mono">'+v+'</span><span class="track"><span class="fill'+(d<0?' neg':'')+'" style="'+st+'"></span><span class="mid"></span></span></div>';}).join('')+'</div>';
+  const bat=s=>'<p class="bat">Main battery: <b>'+s.turrets.length+' turrets</b> of <b>'+s.turrets[0].guns+' guns</b>, <b class="mono">'+s.shellDamage+'</b> per shell</p>';
+  const ship=s=>'<article class="sh"><h4>'+NAME[s.id]+'</h4><div class="plan">'+hull(s)+'</div>'+idx(s)+bat(s)+'<div class="prose">Ship text (to write)</div></article>';
+  const ships='<div class="ships">'+S.map(ship).join('')+'</div>';
+  const P={
+    how:['Many ships, one ocean, one winner. Last hull floating wins.','A nasty storm is closing in. Stay inside the ring or it will drown you.','If you run out of HP, you sink. You have 5 seconds to try and snag a revenge kill before you go down with the ship.','You slowly regenerate HP as long as you haven\'t taken damage in the last 15 seconds.','Islands block sight, radar, and ships. Gunfire clears low ground but not high ground, and special shells arc over everything.'],
+    ship:['There are four battleships: YAMATO, BISMARCK, HMS WARSPITE, and USS IOWA. Every one has 1000 HP. They differ in their five stats, in how their main guns are laid out, and in how far those guns reach.','Every ship has five stats, each around 100. ARMOR cuts the damage you take, and makes you heavier when ramming. POWER cuts through the other ship\'s ARMOR. RELOAD shortens your gun and weapon reloads. ENGINES is your top speed. INTEL is how fast your radar spins.']
+  };
+  const KEYS=[[['W','S'],'Throttle Up/Down. Tap to go to the next step, engine will accelerate/decelerate.'],[['A','D'],'Rudder Left/Right. Hold to turn.'],[['LEFT CLICK'],'Fire your Main Battery (or your currently selected weapon).'],[['RIGHT CLICK'],'Hold to fire your Secondaries.'],[['Q','E','R'],'Select one of your equipped weapons, then click to fire. Press again to cancel.'],[['SHIFT'],'Use your Special.'],[['C'],'Hull Repair.'],[['V'],'Smoke Screen.']];
+  const ps=a=>a.map(t=>'<p>'+t+'</p>').join('');
+  const keys='<div class="keys">'+KEYS.map(([k,a])=>'<span class="kc">'+k.map(x=>'<span class="k">'+x+'</span>').join('')+'</span><span class="ka">'+a+'</span>').join('')+'</div>';
+  const TOPICS=['How to play','Controls','Your ship','Guns','Upgrades','Weapons','Repair and smoke','Ship upgrades','Supply drops and airdrops','Sight and radar'];
+  const I={server:'<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 32zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 288zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></svg>',user:'<svg viewBox="0 0 640 512" aria-hidden="true"><path fill="currentColor" d="M286 304c98.5 0 178.3 79.8 178.3 178.3 0 16.4-13.3 29.7-29.7 29.7L78 512c-16.4 0-29.7-13.3-29.7-29.7 0-98.5 79.8-178.3 178.3-178.3l59.4 0zM585.7 105.9c7.8-10.7 22.8-13.1 33.5-5.3s13.1 22.8 5.3 33.5L522.1 274.9c-4.2 5.7-10.7 9.4-17.7 9.8s-14-2.2-18.9-7.3l-46.4-48c-9.2-9.5-9-24.7 .6-33.9 9.5-9.2 24.7-8.9 33.9 .6l26.5 27.4 85.6-117.7zM256.3 248a120 120 0 1 1 0-240 120 120 0 1 1 0 240z"/></svg>',gear:'<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M195.1 9.5C198.1-5.3 211.2-16 226.4-16l59.8 0c15.2 0 28.3 10.7 31.3 25.5L332 79.5c14.1 6 27.3 13.7 39.3 22.8l67.8-22.5c14.4-4.8 30.2 1.2 37.8 14.4l29.9 51.8c7.6 13.2 4.9 29.8-6.5 39.9L447 233.3c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l53.4 47.5c11.4 10.1 14 26.8 6.5 39.9l-29.9 51.8c-7.6 13.1-23.4 19.2-37.8 14.4l-67.8-22.5c-12.1 9.1-25.3 16.7-39.3 22.8l-14.4 69.9c-3.1 14.9-16.2 25.5-31.3 25.5l-59.8 0c-15.2 0-28.3-10.7-31.3-25.5l-14.4-69.9c-14.1-6-27.2-13.7-39.3-22.8L73.5 432.3c-14.4 4.8-30.2-1.2-37.8-14.4L5.8 366.1c-7.6-13.2-4.9-29.8 6.5-39.9l53.4-47.5c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7L12.3 185.8c-11.4-10.1-14-26.8-6.5-39.9L35.7 94.1c7.6-13.2 23.4-19.2 37.8-14.4l67.8 22.5c12.1-9.1 25.3-16.7 39.3-22.8L195.1 9.5zM256.3 336a80 80 0 1 0 -.6-160 80 80 0 1 0 .6 160z"/></svg>',x:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',chev:'<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>'};
+  const bar='<div class="bar"><a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#">Home</a><a href="#" aria-current="page">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div><button class="shipb" type="button">Bismarck '+I.chev+'</button><div class="pslot"><div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono">2:47</span></span><span class="bot">Ranked Solo</span></div><button class="x" type="button" aria-label="Leave the queue">'+I.x+'</button></div><span class="slot" role="img" aria-label="Server status">'+I.server+'</span><span class="sep"></span><button class="slot" type="button" aria-label="Signed in. Sign out">'+I.user+'</button><button class="slot" type="button" aria-label="Game settings">'+I.gear+'</button></div>';
+  const toc=on=>'<nav class="toc" aria-label="Contents">'+TOPICS.map(t=>'<a href="#" class="'+(t===on?'on':'')+'">'+t+'</a>').join('')+'</nav>';
+  const sub=on=>'<nav class="sub" aria-label="Sections">'+TOPICS.map(t=>'<a href="#" class="'+(t===on?'on':'')+'">'+t+'</a>').join('')+'</nav>';
+  const V={
+    '1a':bar+'<div class="o1">'+toc('How to play')+'<div class="body fade" style="height:calc(var(--u)*900)"><h3 class="h1">Guide</h3><div class="sec" style="margin-top:calc(var(--u)*28)"><h3 class="h2">How to play</h3>'+ps(P.how)+'</div><div class="sec"><h3 class="h2">Controls</h3>'+keys+'</div></div></div>',
+    '1b':bar+'<div class="o1">'+toc('Your ship')+'<div class="body"><div class="sec" style="border:0"><h3 class="h2">Your ship</h3>'+ps(P.ship)+ships+'</div></div></div>',
+    '2a':bar+'<div class="hub" style="height:calc(var(--u)*560)"><h3 class="h1">Guide</h3><div class="body"><p>'+P.how[0]+'</p></div><div class="cards">'+[['How to play','The storm, sinking, islands'],['Controls','Every key'],['Ships','The four battleships'],['Weapons','Guns, torpedoes, mines, shells'],['Upgrades','Levels, cards, stats']].map(([b,s],i)=>'<a class="card'+(i===2?' on':'')+'" href="#"><b>'+b+'</b><span>'+s+'</span></a>').join('')+'</div></div>',
+    '2b':bar+'<div class="hub"><div class="crumb"><a href="#">Guide</a> / Ships</div><h3 class="h1">Ships</h3><div class="body">'+ps(P.ship)+'</div>'+ships+'</div>',
+    '3a':bar+sub('How to play')+'<div class="col body fade" style="height:calc(var(--u)*860)"><h3 class="h1">Guide</h3><div class="sec" style="margin-top:calc(var(--u)*28)"><h3 class="h2">How to play</h3>'+ps(P.how)+'</div><div class="sec"><h3 class="h2">Controls</h3>'+keys+'</div></div>',
+    '3b':bar+sub('Your ship')+'<div class="col body"><h3 class="h2">Your ship</h3>'+ps(P.ship)+'</div><div class="band">'+ships+'</div>'
+  };
+  for(const el of document.querySelectorAll('.scr'))el.innerHTML=V[el.dataset.v];
+}
+</script>
+</body>
+</html>
