@@ -34,6 +34,7 @@
 | Scenario | Step | Page | Status | Updated |
 |----------|------|------|--------|---------|
 | 01-rorys-first-match | 1.1 | Front | discussed | 2026-12-06 |
+| 01-rorys-first-match | 1.1 | Front | specified | 2026-12-06 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 

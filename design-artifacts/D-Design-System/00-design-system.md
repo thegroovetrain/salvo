@@ -103,15 +103,17 @@ Nine tokens, symmetric around `space-md` (the baseline). Freya will propose pixe
 
 | Token | Value | Use |
 |-------|-------|-----|
-| space-3xs | — | Hairline gaps (icon-to-label, inline elements) |
-| space-2xs | — | Minimal spacing (badge padding, tight lists) |
-| space-xs | — | Tight spacing (within compact groups) |
-| space-sm | — | Small gaps (between related elements) |
-| **space-md** | — | **Default element spacing (the baseline)** |
-| space-lg | — | Comfortable spacing (card padding, form fields) |
-| space-xl | — | Section padding |
-| space-2xl | — | Section gaps |
-| space-3xl | — | Page-level breathing room |
+| space-3xs | 2px | Hairline gaps (icon-to-label, inline elements) |
+| space-2xs | 4px | Minimal spacing (badge padding, tight lists) |
+| space-xs | 8px | Tight spacing (within compact groups) |
+| space-sm | 12px | Small gaps (between related elements) |
+| **space-md** | 16px | **Default element spacing (the baseline)** |
+| space-lg | 24px | Comfortable spacing (card padding, form fields) |
+| space-xl | 32px | Section padding |
+| space-2xl | 48px | Section gaps |
+| space-3xl | 64px | Page-level breathing room |
+
+**Proposed by Freya 2026-12-06 (first design session, 1.1 Front):** 8px grid; values match the rendered Front mocks Eric picked from.
 
 ### Optical adjustments
 
@@ -162,15 +164,17 @@ Nine tokens, symmetric around `text-md` (body text). Freya will propose sizes du
 
 | Token | Value | Use |
 |-------|-------|-----|
-| text-3xs | — | Fine print, legal text |
-| text-2xs | — | Metadata, timestamps |
-| text-xs | — | Captions, helper text |
-| text-sm | — | Labels, secondary text |
-| text-md | — | Body text (the baseline) |
-| text-lg | — | Emphasis, lead paragraphs |
-| text-xl | — | Subheadings |
-| text-2xl | — | Section titles, display text |
-| text-3xl | — | Hero headings, page titles |
+| text-3xs | — | not used: no tiny text on this site (Eric) |
+| text-2xs | — | not used: no tiny text on this site (Eric) |
+| text-xs | 14px | Captions, helper text — the smallest size anywhere |
+| text-sm | 15px | Labels, secondary text, footer |
+| text-md | 16px | Body text (the baseline) |
+| text-lg | 18px | Emphasis, menu, live numbers |
+| text-xl | 20px | Lead paragraphs, PLAY |
+| text-2xl | 24px | Section titles, wordmark |
+| text-3xl | 76px | The front headline (poster size); other page titles pick from text-2xl up when their pages are designed |
+
+**Proposed by Freya 2026-12-06 (first design session, 1.1 Front):** Geist throughout, Geist Mono for timers; values match the rendered Front mocks Eric picked from.
 
 <!--
   text-md (body text) is typically 16px or 14px — the most common baseline on the web.
