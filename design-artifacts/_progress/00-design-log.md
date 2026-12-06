@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| 2.3 Guide: three layouts rendered (2.4 parked until the guide is designed) | 2026-12-06 | Freya |
+| 2.3 Guide: structure picked (page per topic, page per ship, nested menus); structure mock up | 2026-12-06 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -37,6 +37,7 @@
 | 01-rorys-first-match | 1.1 | Front | specified | 2026-12-06 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | discussed | 2026-12-06 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | specified | 2026-12-06 |
+| 02-rory-queues-ranked | 2.3 | Guide | discussed | 2026-12-06 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
