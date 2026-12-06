@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| 2.3 Guide: structure picked (page per topic, page per ship, nested menus); structure mock up | 2026-12-06 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -38,6 +38,7 @@
 | 02-rory-queues-ranked | 2.2 | Play dialog | discussed | 2026-12-06 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | specified | 2026-12-06 |
 | 02-rory-queues-ranked | 2.3 | Guide | discussed | 2026-12-06 |
+| 02-rory-queues-ranked | 2.4 | Big ship window | removed | 2026-12-06 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
@@ -48,6 +49,21 @@
 ---
 
 ## Log
+
+### 2026-12-06 — Phase 4: 2.3 Guide structure locked; 2.4 removed
+**Agent:** Freya · **Mode:** Eric picked from rendered options
+**Artifacts:** `2.3-guide/prototypes/guide-options.html` (https://claude.ai/artifact/5WMdM9KP8SnizCYBpv1t4n), `2.3-guide/prototypes/guide-structure.html` (https://claude.ai/artifact/VaMxuuv8KH8MsKZXqNrJEs), `2.4-big-ship-window/prototypes/ship-window-options.html` (rejected, https://claude.ai/artifact/5vczp26BmwKwwHU6xwTvPD)
+**Summary:** The guide is a page per topic and a page per ship (your How to Play sections; "Your ship" → Ships). Nested menu in two places: the top bar's Guide dropdown, double-nested (topics › ships), and a side menu inside the guide showing the whole tree. Ship pages are read only; the big ship window is gone. Ship select is the top bar's ship button with its own picker, not designed yet.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Big ship window options: none; design the guide first | Phase 4: 2.4 |
+| 2026-12-06 | Guide: a page per topic; each ship gets its own page (supersedes the forge rejection of ship pages) | Phase 4: 2.3 |
+| 2026-12-06 | Guide menu nested in both the top bar dropdown (double-nested) and a side menu | Phase 4: 2.3 |
+| 2026-12-06 | Ship pages read only; the top bar's ship button opens its own picker | Phase 4: 2.3 |
+| 2026-12-06 | Reach not shown (irrelevant at this scale); Eric plans Warspite as the fastest-firing ship (plan, not a build change) | Phase 4: 2.4 |
+**Open:** the ship picker (top bar); 2.3 full spec; the "Your ship" copy that mentions reach and the home screen.
+**Next:** the ship picker, or 2.3's full spec
 
 ### 2026-12-06 — Phase 4: 2.2 Play dialog specified
 **Agent:** Freya · **Mode:** Eric picked from rendered options
