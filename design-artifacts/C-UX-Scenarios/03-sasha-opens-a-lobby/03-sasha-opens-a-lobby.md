@@ -69,6 +69,8 @@ A wave of new players in one match, each a counted first match.
 
 ---
 
+**Eric 2026-12-07:** the path is now two steps: the Play dialog's Private lobby tab (Create, or Join by code) → the lobby page. 3.1 Lobbies home, 3.2 Create lobby and 3.3 Join by code fold into that tab (2.2); there is no Lobbies menu item.
+
 ## Trigger Map Connections
 
 **Persona:** Sasha the Streamer (Secondary); viewers arrive as Rory or Casey

@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Lobbies: lobby page two columns; Create / Join by code inside the Play dialog, split from matchmaking (three splits rendered) | 2026-12-07 | Freya |
+| Lobbies: Play dialog tabs Matchmaking \| Private lobby (picked); 3.1–3.3 folded in; lobby page two columns, to specify | 2026-12-07 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
