@@ -13,7 +13,7 @@
 - [x] Complete product brief — Phase 1 (2026-12-04)
 - [x] Define trigger map — Phase 2 (2026-12-04)
 - [x] Create user scenarios — Phase 3 (2026-12-05)
-- [ ] UX design — Phase 4
+- [x] UX design — Phase 4, launch pages (2026-12-07); account pages (match history, results page, leaderboard, profile, store) parked until accounts; words settled at build time
 
 ---
 
