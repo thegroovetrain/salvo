@@ -27,6 +27,51 @@
 
 ---
 
+## Agent defaults pending Eric (confirm at build)
+
+> Every "**Agent default (not ruled):**" in the specs, in one place. None is an Eric ruling. Confirm, change or drop each at build, then mark the spec line as ruled. Line numbers as of 2026-12-07.
+
+| # | Where (file:line, under `design-artifacts/`) | Default | Why |
+|---|---|---|---|
+| 1 | `C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md:88` | **Popup blocked → full-page redirect** back to the same page | the only way to finish sign-in when a browser blocks popups. **Risk: a redirect would lose a running queue** (a player who signs in while queued loses their place) |
+| 2 | `C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md:86` | Sign-in opens the provider in a popup | keeps the page, so a running queue survives |
+| 3 | `C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md:90` | A guest's saved name, ship, Special and horn carry over on first sign-in | no setup lost at sign-up |
+| 4 | `C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md:234` | Guide dropdown opens on hover/focus; a click on "Guide" goes to `/guide`; arrow keys move, Right opens Ships | 2.3 rules the double-nested dropdown but not how it opens |
+| 5 | `C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md:245, :291, :415; 3.4-lobby.md:58, :106` | Ship button and play slot disabled (40%, same size) while in a lobby | a lobby is a match in waiting, like a queue |
+| 6 | `C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md:259; 2.2-play-dialog.md:109; settings-window.md:42` | Modal height = the fixed height or the window height minus the top bar minus 24px above and below, whichever is smaller; the body scrolls inside; never resizes or moves while open (in a match: window height minus 48px) | Eric's test sizes (1366×768, short ~480) are shorter than the settings window |
+| 7 | `C-UX-Scenarios/01-rorys-first-match/1.2-game-page/1.2-game-page.md:24` | Game page: noindex | a match is not a landing page |
+| 8 | `C-UX-Scenarios/01-rorys-first-match/1.2-game-page/1.2-game-page.md:53` | No site top bar during a match, as today | today's behavior kept |
+| 9 | `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md:55` | Abandon match draws a marble too | both are ways out of a finished match |
+| 10 | `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md:58` | Before ad approval the draw still happens | so the numbers are real from launch |
+| 11 | `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md:61` | Every finished match draws, whatever the kind (custom lobby included) | no rule says otherwise |
+| 12 | `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md:62` | The bag is kept per browser (guests and signed-in alike) | guests have no account to keep it on |
+| 13 | `C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md:63` | The no-ads package, when it exists, skips the draw | what the package is for |
+| 14 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:71` | The Play dialog opens on the Matchmaking tab | most plays are matchmaking |
+| 15 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:72` | Matchmaking opens on the last pick; Casual · Solo the first time | fewest clicks for a returning player |
+| 16 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:197` | Size ticks are equal fixed-width boxes | Eric's equal-siblings, no-resize rule |
+| 17 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:199` | The last ticked size can't be unticked | Let's go always has a queue |
+| 18 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:235` | Code field shows letters uppercase as typed; other characters ignored; Enter = Join at six letters | today's codes are A–Z, case-insensitive |
+| 19 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:246` | Join disabled until six letters | no request for a code that can't exist |
+| 20 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:256` | Editing the code field clears the failure line | the line describes the last try only |
+| 21 | `C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md:270` | Join shows busy in its own box while asking | fixed size; no layout shift |
+| 22 | `C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md:43, :75` | Guide side menu always shows the whole tree, never collapses | nothing in it moves |
+| 23 | `C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md:97` | km precision: two decimals under 1 km, one decimal from 1 km up | a row reads evenly (Eric ruled km; the precision is the agent's) |
+| 24 | `C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md:123` | Guide meta description = the page's lead sentence, cut to ~155 characters | a template; words at build |
+| 25 | `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md:24` | `/lobby/CODE`: noindex | a lobby lives only until its match ends |
+| 26 | `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md:96` | Start now's "dim" = 40% opacity, the site's disabled look | today says only "dim" |
+| 27 | `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md:98, :107` | Leave after arriving by invite link → the front page | there is no site page before |
+| 28 | `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md:105` | An invite link opened while queued leaves the queue and joins the lobby | one place at a time |
+| 29 | `C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md:116` | Invite link to a dead/full lobby: the answer in the left column, berths empty, Leave only | 3.4 Open Q3 until Eric rules |
+| 30 | `C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md:47` | Settings opens on Display and remembers nothing | simplest |
+| 31 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:28` | 404 served with a real HTTP 404 status and noindex | standard for a not-found page |
+| 32 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:29` | `/news` canonical = the newest post's `/news/<slug>` | the same post on two URLs |
+| 33 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:32, :95` | A News post's meta description is its first sentence; posts carry Open Graph title + description; an unknown slug serves the 404 page | templates; words at build |
+| 34 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:58` | Ad gutter not sticky | one impression, one place |
+| 35 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:70` | 404 links to Home and the Guide | Eric ruled "with navigation" only |
+| 36 | `C-UX-Scenarios/00-plain-pages/plain-pages.md:80` | News post column 640px, narrowing to no less than 560px, set once from the window width | three columns fit 1366 wide |
+
+---
+
 ## Design Loop Status
 
 > Per-page design progress. Updated by agents at every design transition.
@@ -60,6 +105,21 @@
 ---
 
 ## Log
+
+- 2026-12-07 · Validation (WDS Phase 4 [V]): 14 specs audited; stale text after the 12-06/12-07 rulings fixed; metadata, navigation, object registries, the Private lobby tab and window-size rules added; every agent default labelled and listed under "Agent defaults pending Eric". Report: `_progress/validation-report.md`. Design-system extraction next.
+- 2026-12-07 · Phosphor rule written down (1.1 Front, "Phosphor rule"), from the picked mocks: PLAY and a surface's one primary action, selection markers, on/ready/live states, the top bar's icons, breadcrumb parent links and Copy invite link; never body-text links or headings. Moves to the design system at extraction.
+### 2026-12-07 — Ruling: lobbies live in the Play dialog
+**Agent:** Freya · **Mode:** Eric picked from rendered options
+**Artifacts:** `2.2-play-dialog/prototypes/play-lobby-split-options.html` (https://claude.ai/artifact/RoXPgzQcryzLX2pxvRQre1), `3.4-lobby/prototypes/lobby-options.html` (https://claude.ai/artifact/Aof5JTFksjgTcPznkdMQ3X); specs `2.2-play-dialog.md`, `3.4-lobby.md`
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-07 | Create and Join by code live in the Play dialog, split clearly from matchmaking; no Lobbies menu item, no `/lobbies` page (supersedes 2026-12-05 "own set of pages, kept out of the play dialog") | Phase 4: 2.2 |
+| 2026-12-07 | The split is **C · Two tabs**, Matchmaking and Private lobby, equal; one part at a time; the dialog stays 520px and one height | Phase 4: 2.2 |
+| 2026-12-07 | Join by code only, as today; no public lobby list | Phase 4: 3.x |
+| 2026-12-07 | The lobby page is `/lobby/CODE`; it is also the invite link and joins straight away | Phase 4: 3.4 |
+| 2026-12-07 | Lobby page: two columns (over code band and one panel); everything else is today's lobby moved onto a page | Phase 4: 3.4 |
+| 2026-12-07 | 3.1 Lobbies home, 3.2 Create lobby, 3.3 Join by code removed (folded into the Private lobby tab) | Phase 4: 3.x |
 
 - 2026-12-07 · News: C · Reader (post list left, open post beside it, ad gutter right); `/news` opens the newest, `/news/<slug>` a post.
 - 2026-12-07 · Settings window redesigned: A · side tabs (Display / Sound / Controls / Privacy), every control one 240×44 box, fixed 900px window, Abandon match in a reserved footer spot. Spec `1.1-front/settings-window.md`.

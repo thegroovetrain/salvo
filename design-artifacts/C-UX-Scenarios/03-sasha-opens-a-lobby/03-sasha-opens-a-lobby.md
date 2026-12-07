@@ -1,6 +1,6 @@
 ---
 design_intent: S
-design_status: not-started
+design_status: specified
 ---
 
 # 03: Sasha Opens a Lobby
@@ -59,17 +59,14 @@ A wave of new players in one match, each a counted first match.
 
 ## Shortest Path (Q8)
 
-1. **Lobbies home** — chooses Create.
-2. **Create lobby** — creates a private lobby; gets the code and link.
-3. **Join by code** — a viewer, on their own screen, types the code from chat as a guest.
-4. **Lobby** — viewers fill in; Sasha starts the match ✓
+1. **Play dialog, Private lobby tab** (2.2) — Sasha presses PLAY, opens the Private lobby tab and presses Create; a new lobby opens with Sasha as host.
+2. **Lobby** (3.4, `/lobby/CODE`) — Sasha shares the code or the invite link on stream. Viewers join from the Private lobby tab (type the code, Join) or straight from the invite link, as guests; the berths fill; Sasha starts the match ✓
 
-**Eric 2026-12-05:** custom lobbies (create with a join code, join by code, a list of public matches) are their own set of pages, kept out of the quick Play button and play dialog. Create-with-code and join-by-code exist on today's site and are kept.
-**Open for Phase 4:** the lobby settings on Create; the public list on Lobbies home (not on this path); how an invite link lands (straight into the lobby).
+**Eric 2026-12-07:** the path is two steps: the Play dialog's Private lobby tab (Create, or Join by code) → the lobby page. 3.1 Lobbies home, 3.2 Create lobby and 3.3 Join by code are folded into that tab; there is no Lobbies menu item, no `/lobbies` page and no public lobby list. The lobby page `/lobby/CODE` is also the invite link.
+This supersedes the 2026-12-05 call (lobbies as their own pages, kept out of the play dialog, with a public list). Create-with-code and join-by-code exist on today's site and are kept.
+**Resolved 2026-12-07:** lobby settings live on the lobby page (as today); no public list; an invite link lands straight in the lobby.
 
 ---
-
-**Eric 2026-12-07:** the path is now two steps: the Play dialog's Private lobby tab (Create, or Join by code) → the lobby page. 3.1 Lobbies home, 3.2 Create lobby and 3.3 Join by code fold into that tab (2.2); there is no Lobbies menu item.
 
 ## Trigger Map Connections
 
@@ -88,9 +85,9 @@ A wave of new players in one match, each a counted first match.
 
 | Step | Folder | Purpose | Exit Action |
 |------|--------|---------|-------------|
-| 03.1 | `3.1-lobbies-home/` | Find where custom matches live | Chooses Create |
-| 03.2 | `3.2-create-lobby/` | Create a private lobby and get a code and link | Shares the code; a viewer takes it to Join by code |
-| 03.3 | `3.3-join-by-code/` | A viewer gets in from the code, as a guest | Enters the code; lands in the lobby |
-| 03.4 | `3.4-lobby/` | Wait together until the match starts | Sasha starts the match ✓ |
+| 03.1 | `../02-rory-queues-ranked/2.2-play-dialog/` (Private lobby tab) | Create a lobby (Sasha) or join one by code (viewers) | Create or Join → the lobby page |
+| 03.2 | `3.4-lobby/` | Wait together until the match starts; viewers may arrive by invite link | Sasha starts the match ✓ |
+
+Folders `3.1-lobbies-home/`, `3.2-create-lobby/`, `3.3-join-by-code/` hold only a "Removed 2026-12-07" note and their mocks (history).
 
 **Storyboard:** the lobby filling (03.4) is documented as on-page states.

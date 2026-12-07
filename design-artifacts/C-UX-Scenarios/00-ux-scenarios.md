@@ -49,10 +49,10 @@ C-UX-Scenarios/
 ### Page Specifications (Freya)
 **Workflow:** `skill:wds-4-ux-design`
 **Agent trigger:** `UX` (Freya)
-**Page template:** `./resources/wds-4-ux-design/templates/page-specification.template.md`
-**Scenario template:** `./resources/wds-4-ux-design/templates/scenario-overview.template.md`
-**Quality guide:** `./resources/agent-guides/freya/specification-quality.md`
-**Object types:** `./resources/wds-4-ux-design/object-types/`
+**Page template:** `.claude/skills/wds-4-ux-design/templates/page-specification.template.md` (main checkout; worktrees lack `.claude/skills`)
+**Scenario template:** `.claude/skills/wds-4-ux-design/templates/scenario-overview.template.md`
+**Quality guide:** `.claude/skills/wds-4-ux-design/data/quality-guide.md`
+**Object types:** `.claude/skills/wds-4-ux-design/data/object-types/`
 
 ### Specification Audit (Freya)
 **Workflow:** `skill:wds-4-ux-design`
@@ -76,9 +76,9 @@ C-UX-Scenarios/
 
 | ID | Scenario | Persona | Pages | Priority | Status |
 |----|----------|---------|-------|----------|--------|
-| 01 | Rory's First Match | Rory (primary) | 3 | ⭐ P1 | ✅ Outlined |
-| 02 | Rory Queues Ranked | Rory (primary) | 4 | ⭐ P1 | ✅ Outlined |
-| 03 | Sasha Opens a Lobby | Sasha (secondary) | 4 | ⭐ P1 | ✅ Outlined |
+| 01 | Rory's First Match | Rory (primary) | 3 | ⭐ P1 | ✅ Specified |
+| 02 | Rory Queues Ranked | Rory (primary) | 3 (2.4 removed 2026-12-06) | ⭐ P1 | ✅ Specified |
+| 03 | Sasha Opens a Lobby | Sasha (secondary) | 1 page + the Play dialog's Private lobby tab (3.1–3.3 removed 2026-12-07) | ⭐ P1 | ✅ Specified |
 
 **Eric's rule (2026-12-05):** a page with no real journey is a plain page. No story is invented to give a page a scenario. Phase 3 has only the three real journeys; the rest are listed under Pages Without a Scenario.
 
@@ -89,14 +89,14 @@ C-UX-Scenarios/
 ### [01: Rory's First Match](01-rorys-first-match/01-rorys-first-match.md)
 **Persona:** Rory — into a good match fast; fears sign-up walls and ad overload
 **Pages:** Front, Game page (way in and out), Ad break
-**User Value:** a live match one press after landing from a Reddit post, no account, no ad first
+**User Value:** a live match from PLAY, then Let's go, after landing from a Reddit post; no account, no ad first
 **Business Value:** a first match followed by a second (the "players come back" measure)
 
 ---
 
 ### [02: Rory Queues Ranked](02-rory-queues-ranked/02-rory-queues-ranked.md)
 **Persona:** Rory — get better; fears dead lobbies
-**Pages:** Sign-in, Play dialog, Guide, Big ship window
+**Pages:** Sign-in, Play dialog, Guide (ends on a guide ship page; the Big ship window was removed 2026-12-06)
 **User Value:** the ranked wait spent reading; the match starts from wherever Rory is
 **Business Value:** an account made, a ranked queue that fires, a time-to-fire recorded
 
@@ -104,7 +104,7 @@ C-UX-Scenarios/
 
 ### [03: Sasha Opens a Lobby](03-sasha-opens-a-lobby/03-sasha-opens-a-lobby.md)
 **Persona:** Sasha — play with viewers; fears viewers can't get in, dead air
-**Pages:** Lobbies home, Create lobby, Join by code, Lobby
+**Pages:** the Play dialog's Private lobby tab (2.2), Lobby (3.4). Lobbies home, Create lobby and Join by code were folded into that tab (Eric 2026-12-07)
 **User Value:** a match of their own viewers from one code, no sign-ups
 **Business Value:** a wave of new players in one match
 
@@ -118,30 +118,28 @@ C-UX-Scenarios/
 | Game page | 01 | play; only the way in and out are site scope |
 | Ad break | 01 | capped break after a match; back on the page left |
 | Sign-in | 02 | Discord or Google, from the top menu (not the play dialog) |
-| Play dialog | 02 | pick Ranked and queue (quick Play only) |
-| Guide | 02 | read while queued |
-| Big ship window | 02 | one ship in full; match found mid-read |
-| Lobbies home | 03 | the home of custom matches |
-| Create lobby | 03 | private lobby with a join code and link |
-| Join by code | 03 | a viewer gets in as a guest |
-| Lobby | 03 | wait together; the host starts |
+| Play dialog | 02, 03 | two tabs: Matchmaking (pick Ranked and queue) and Private lobby (Create, Join by code) |
+| Guide | 02 | read while queued; a ship page (`/guide/ships/<ship>`) is where the match is found |
+| Lobby | 03 | `/lobby/CODE`, also the invite link; wait together; the host starts |
 
-**Coverage:** 11 of 22 pages in scenarios; the other 11 are plain pages (below), by Eric's rule.
+**Removed:** 2.4 Big ship window (2026-12-06, → guide ship pages); 3.1 Lobbies home, 3.2 Create lobby, 3.3 Join by code (2026-12-07, → 2.2 Private lobby tab). Their folders stay as history.
+
+**Coverage:** 7 live pages in scenarios (Front, Game page, Ad break, Sign-in panel, Play dialog, Guide, Lobby); 6 plain pages at launch and 4 parked account pages (below), by Eric's rule. The settings window is a site-wide component (`01-rorys-first-match/1.1-front/settings-window.md`).
 
 ### Pages Without a Scenario
 
 | Page | Why no scenario | When |
 |------|-----------------|------|
-| News list, News post *(template)* | no real journey; plain reading pages | launch |
+| News (one reader: `/news` opens the newest post, `/news/<slug>` a post) | no real journey; plain reading page | launch |
 | About, Contact, Privacy, Terms | trust pages for ad approval; no persona drives them | launch |
 | 404 | custom not-found page with navigation (SEO) | launch |
-| Leaderboard, Profile *(template)*, Match page *(template)*, Store | parked: outlined when accounts are designed | later |
+| Leaderboard, Profile *(template)*, Match page / site results *(template, reached from match history, Eric 2026-12-07)*, Store | parked: outlined when accounts are designed | later |
 
 ### Open
 
-- Results after a match: a game screen (gds-ux) or a site view: not decided (Eric 2026-12-05).
-- What a guest sees for Ranked in the play dialog (Phase 4).
-- Lobby settings on Create; the public list on Lobbies home; how an invite link lands (Phase 4).
+- ✅ Results after a match: both — the in-game card stays, and a site results page is reached from match history, signed-in only (Eric 2026-12-07; see 1.2).
+- ✅ Guest view of Ranked: greyed out, not pickable (Eric 2026-12-06; see 2.2).
+- ✅ Lobbies: settings live on the lobby page as today; no public list; an invite link `/lobby/CODE` lands straight in the lobby (Eric 2026-12-07; see 2.2, 3.4).
 - Casey has no scenario of their own; Casey arrives as a viewer in 03.
 
 ---

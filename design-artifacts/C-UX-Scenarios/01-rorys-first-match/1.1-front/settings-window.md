@@ -1,9 +1,30 @@
 # Settings window (site-wide component)
 
+## Page Metadata
+
+| Property | Value |
+|----------|-------|
+| **Scenario** | none: a site-wide component (opened from every page and in a match) |
+| **Page Type** | Modal window |
+| **Platform** | Desktop |
+| **Viewport** | Desktop-first (test sizes 1366×768, 1920×1080, short ~480 tall) |
+| **Interaction** | Mouse + keyboard |
+| **Visibility** | Public (no account needed) |
+| **URL/Route** | none: a component; the page under it keeps its URL |
+| **Page title / H1 / Index** | none of its own (the window title "Settings" is its dialog label, not an H1) |
+| **Inherits From** | 1.1 Front (the top bar's gear, `front-top-bar-settings`) and the game client (Esc in a match) |
+
 **OBJECT ID:** `settings-window`
 **Opened by:** the top bar's gear on any site page (`front-top-bar-settings`), and Esc in a match. One window, the same in both places (Eric 2026-12-07).
-**Mock:** [Settings options](https://claude.ai/artifact/WQtCcZdHHiNFg2nMCNeHfw) (`prototypes/settings-options.html`), option A.
+**Sketch:** the picked mock is the sketch: [Settings options](https://claude.ai/artifact/WQtCcZdHHiNFg2nMCNeHfw) (`prototypes/settings-options.html`), option A.
 **Replaces the look of** today's overlay (`client/src/ui/settings.ts`; Eric: "it looks kinda like shit right now"). The rows and the stored values (`client/src/settings/store.ts`) stay.
+
+**Entry:** the gear (any page) or Esc (in a match). **Exit:** X or Esc → back to the same page, nothing else changes. In a match, a confirmed Abandon match → the way out of 1.2 (ad break if drawn, then the page before the match).
+
+## Purpose
+
+**Page Purpose:** change how the game looks, sounds and plays, from anywhere, in one window.
+**User Situation:** any player, on any page or mid-match, wanting one setting changed fast and getting back to what they were doing.
 
 ## Decisions (Eric)
 
@@ -15,34 +36,38 @@
 
 ## Window
 
-| Property | Value |
-|----------|-------|
-| Size | 900px wide, fixed height (header, a 600px body, footer); never changes size between tabs or between site and match |
-| Position | centered under the top bar; the page behind dimmed (black 72%). In a match: over the running game, which never pauses (today's rule) |
-| Header | "Settings" (Geist 800 24px) and a 40px X close button; Esc closes too |
-| Body | two columns: a 200px tab list, then the tab's rows |
-| Tabs | Display · Sound · Controls · Privacy, each 48px tall; the open one white with a 3px phosphor bar on its left. Opens on Display (agent default; remembers nothing) |
-| Footer | Reset settings (red outline, 200 × 44) bottom left; a reserved 200 × 44 spot bottom right for **Abandon match**, shown only in a match. Both keep today's two-step confirm |
+| Part | OBJECT ID | Value |
+|------|-----------|-------|
+| Size | `settings-window` | 900px wide; fixed height = header + a 600px body + footer; never changes size between tabs or between site and match |
+| Height on short windows | `settings-window` | **Agent default (not ruled):** the fixed height, or the browser window's height minus the top bar minus 24px above and below, whichever is smaller (in a match, with no top bar: the window's height minus 48px). When shorter, only the tab pane scrolls inside; header, tab list and footer stay put. The window never resizes or moves while open. At 1366×768: 768 − 84 − 48 = 636px tall, the pane scrolls; at 1920×1080 the full height fits; at ~480 tall: 348px, the pane scrolls |
+| Position | `settings-window` | centered under the top bar; the page behind dimmed (black 72%). In a match: over the running game, which never pauses (today's rule) |
+| Header | `settings-header` | "Settings" (Geist 800 24px, draft) |
+| Close | `settings-close` | 40px X button; Esc closes too |
+| Body | — | two columns: a 200px tab list, then the open tab's pane |
+| Tab list | `settings-tabs` | Display · Sound · Controls · Privacy (`settings-tab-display`, `settings-tab-sound`, `settings-tab-controls`, `settings-tab-privacy`), each 48px tall; the open one white with a 3px phosphor bar on its left. **Agent default (not ruled):** opens on Display and remembers nothing |
+| Tab pane | `settings-pane` | the open tab's rows; scrolls inside itself when the window is shorter than its fixed height |
+| Reset | `settings-reset` | Reset settings (red outline, 200 × 44) bottom left |
+| Abandon | `settings-abandon` | a reserved 200 × 44 spot bottom right for **Abandon match**, shown only in a live match (today's `canAbandon`); empty but kept on site pages |
 
 ## Rows
 
 Each row: label left (Geist 600 17px), one control right. **Every control is one box, 240 × 44**: a dropdown for a choice, a switch box (value word + switch) for on/off, a slider box (track + value) for a number, a color box (swatch + hex, opens a picker) for aim color. No chips, no radio rows. Rows 52px, a 1px rule between.
 
-| Tab | Row | Control | Values (today's) |
-|-----|-----|---------|-------------------|
-| Display | Screen motion | dropdown | Full · Reduced · Off |
-| Display | UI scale | dropdown | 90% · 100% · 125% (125% disabled in the list below a 1600px-wide window; no caption) |
-| Display | HUD side | dropdown | Left · Right |
-| Display | Colorblind assist | switch | Off / On |
-| Display | Aim color | color box | today's default amber |
-| Display | Aim size | slider | today's range, value shown as "2×" |
-| Sound | Master volume | slider | 0–100 |
-| Sound | Effects volume | slider | 0–100 |
-| Sound | Mono audio | switch | Off / On |
-| Sound | Mute | switch | Off / On (M toggles it too) |
-| Controls | Weapon select | dropdown | Prime · Toggle |
-| Controls | the key list | read-only: keys as key caps (Geist Mono) in a 200px column, the action beside it | today's 16 bindings (`bindingRows()`) |
-| Privacy | Analytics | switch | Off / On (Google's consent rules as today) |
+| Tab | OBJECT ID | Row | Control | Values (today's) |
+|-----|-----------|-----|---------|-------------------|
+| Display | `settings-row-motion` | Screen motion | dropdown | Full · Reduced · Off |
+| Display | `settings-row-ui-scale` | UI scale | dropdown | 90% · 100% · 125% (125% disabled in the list below a 1600px-wide window; no caption) |
+| Display | `settings-row-hud-side` | HUD side | dropdown | Left · Right |
+| Display | `settings-row-colorblind` | Colorblind assist | switch | Off / On |
+| Display | `settings-row-aim-color` | Aim color | color box | today's default amber |
+| Display | `settings-row-aim-size` | Aim size | slider | today's range, value shown as "2×" |
+| Sound | `settings-row-master-volume` | Master volume | slider | 0–100 |
+| Sound | `settings-row-effects-volume` | Effects volume | slider | 0–100 |
+| Sound | `settings-row-mono` | Mono audio | switch | Off / On |
+| Sound | `settings-row-mute` | Mute | switch | Off / On (M toggles it too) |
+| Controls | `settings-row-weapon-select` | Weapon select | dropdown | Prime · Toggle |
+| Controls | `settings-row-keys` | the key list | read-only: keys as key caps (Geist Mono) in a 200px column, the action beside it | today's 16 bindings (`bindingRows()`) |
+| Privacy | `settings-row-analytics` | Analytics | switch | Off / On (Google's consent rules as today) |
 
 ## Behavior
 
@@ -51,3 +76,50 @@ Each row: label left (Geist 600 17px), one control right. **Every control is one
 | Saving | every change applies and saves at once (today's rule); no Save button |
 | In a match | opens over the game without pausing it; sim keys are held off while it is open (today's focus rule) |
 | Fixed geometry | the body is 600px on every tab; a tab with fewer rows leaves space below, never shrinks the window |
+
+## States
+
+| State | When | Appearance | Actions |
+|-------|------|------------|---------|
+| Default (site) | the gear pressed | Display tab open; Abandon spot empty | tabs, controls, Reset, X |
+| Default (match) | Esc in a live match | as site, plus Abandon match in its spot | as site + Abandon |
+| Reset armed | first press on Reset | the same box relabels to its confirm word (today: "… — CONFIRM?", draft) | a second press on Reset resets every setting; pressing Abandon arms Abandon instead; closing disarms |
+| Abandon armed | first press on Abandon | the same box relabels to its confirm word | a second press leaves the match (→ 1.2's way out); pressing Reset arms Reset instead; closing disarms |
+| Short window | the browser window is shorter than the fixed height | the window at its capped height; the tab pane scrolls | as Default |
+
+Both danger buttons keep today's two-step confirm (`nextArmed`, `dangerLabel` in `client/src/ui/settings.ts`): the confirm happens on the button itself, no second dialog, nothing moves.
+
+## Accessibility
+
+- The window is `role="dialog"`, `aria-modal="true"`, labelled "Settings"; focus moves into it (the open tab) and returns to the gear, or to the game in a match, on close.
+- The tab list is `role="tablist"` with `role="tab"` items (`aria-selected`) and one `role="tabpanel"`; Up/Down arrows move between tabs.
+- Every control has a visible label (the row's label); switches are `role="switch"` with `aria-checked`; sliders show their value.
+
+## Object Registry
+
+| Object ID | Type | Description |
+|-----------|------|-------------|
+| `settings-window` | Modal window | the one settings window, site and match |
+| `settings-header` | Heading | "Settings" |
+| `settings-close` | Icon button | X; Esc too |
+| `settings-tabs` | Tab list | four side tabs |
+| `settings-tab-display` | Tab | Display |
+| `settings-tab-sound` | Tab | Sound |
+| `settings-tab-controls` | Tab | Controls |
+| `settings-tab-privacy` | Tab | Privacy |
+| `settings-pane` | Tab panel | the open tab's rows; scrolls when short |
+| `settings-row-motion` | Dropdown row | Screen motion |
+| `settings-row-ui-scale` | Dropdown row | UI scale |
+| `settings-row-hud-side` | Dropdown row | HUD side |
+| `settings-row-colorblind` | Switch row | Colorblind assist |
+| `settings-row-aim-color` | Color row | Aim color |
+| `settings-row-aim-size` | Slider row | Aim size |
+| `settings-row-master-volume` | Slider row | Master volume |
+| `settings-row-effects-volume` | Slider row | Effects volume |
+| `settings-row-mono` | Switch row | Mono audio |
+| `settings-row-mute` | Switch row | Mute |
+| `settings-row-weapon-select` | Dropdown row | Weapon select |
+| `settings-row-keys` | Read-only list | key bindings |
+| `settings-row-analytics` | Switch row | Analytics |
+| `settings-reset` | Danger button | Reset settings, two-step |
+| `settings-abandon` | Danger button | Abandon match, match only, two-step |

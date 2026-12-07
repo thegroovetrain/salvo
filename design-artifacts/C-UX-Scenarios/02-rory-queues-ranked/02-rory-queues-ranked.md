@@ -1,6 +1,6 @@
 ---
 design_intent: S
-design_status: not-started
+design_status: specified
 ---
 
 # 02: Rory Queues Ranked
@@ -43,7 +43,7 @@ Get into a ranked queue and spend the wait well, without losing the place in it.
 ## Device & Starting Point (Q5 + Q6)
 
 **Device:** Desktop
-**Entry:** types hullcracker.io and lands on the front page; the strip still shows the last choice (Casual solo).
+**Entry:** types hullcracker.io and lands on the front page; the top bar's play slot shows PLAY.
 
 ---
 
@@ -59,13 +59,13 @@ A new account, a ranked queue that fires, and a time-to-fire recorded.
 
 ## Shortest Path (Q8)
 
-1. **Sign-in** — from the top menu (right), signs in with Discord; back on the front page.
-2. **Play dialog** — opens it from the label beside Play, picks Ranked (solo); queued, the strip shows the search time.
-3. **Guide** — opens it from the top menu and reads while waiting.
-4. **Big ship window** — opens one ship to read it in full; the match is found mid-read and Rory goes into it ✓
+1. **Sign-in** — clicks the person icon at the right of the top bar; the sign-in panel drops under it; signs in with Discord; the panel closes and the page never changes.
+2. **Play dialog** — presses PLAY; on the Matchmaking tab picks Ranked (Solo) and presses Let's go; queued, the play slot shows "Searching" + the timer.
+3. **Guide** — opens it from the top bar's Guide menu and reads while waiting; opens one ship's page (`/guide/ships/<ship>`); the match is found mid-read and Rory goes into it ✓
 
 **Eric 2026-12-05:** sign-in is not in the play dialog; it lives in the top menu.
-**Open for Phase 4:** what a guest sees for Ranked in the play dialog (Ranked needs an account).
+**Resolved (Eric 2026-12-06):** a guest sees Ranked greyed out, not pickable (2.2).
+**Removed (Eric 2026-12-06):** the Big ship window (2.4); the guide's read-only ship pages replace it.
 
 ---
 
@@ -87,9 +87,8 @@ A new account, a ranked queue that fires, and a time-to-fire recorded.
 
 | Step | Folder | Purpose | Exit Action |
 |------|--------|---------|-------------|
-| 02.1 | `2.1-sign-in/` | Get an account (Discord or Google) for Ranked | Signed in, back on the front page; opens the label beside Play |
-| 02.2 | `2.2-play-dialog/` | Pick Ranked (solo) and queue | Queued; selects Guide in the top menu |
-| 02.3 | `2.3-guide/` | Read while the queue runs | Opens one ship in the big ship window |
-| 02.4 | `2.4-big-ship-window/` | Read one ship in full | Match found mid-read; into the match ✓ |
+| 02.1 | `2.1-sign-in/` | Get an account (Discord or Google) for Ranked | Signed in; the panel closes, the page is unchanged; presses PLAY |
+| 02.2 | `2.2-play-dialog/` | Pick Ranked (solo) and queue | Queued; selects Guide in the top bar menu |
+| 02.3 | `2.3-guide/` | Read while the queue runs, ending on a ship page | Match found mid-read; into the match ✓ |
 
-**Storyboard:** the queue state (strip shows search time) persists across 02.2 → 02.3 → 02.4.
+**Storyboard:** the queue state (the play slot shows "Searching" + timer) persists across 02.2 → 02.3 and every guide page.
