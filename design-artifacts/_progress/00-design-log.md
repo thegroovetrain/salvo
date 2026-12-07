@@ -52,6 +52,7 @@
 
 ## Log
 
+- 2026-12-07 · Plain pages: frame A, one column (720px text + reserved 300px ad gutter); spec `C-UX-Scenarios/00-plain-pages/plain-pages.md`. Words for About, Contact, Terms, 404 open.
 - 2026-12-07 · 1.3 Ad break: rules only (Google draws the interstitial); bag size decided on data, starting 5 marbles / 2 black, tunable.
 - 2026-12-07 · Site results page is reached from match history (signed-in only); designed with accounts.
 - 2026-12-07 · 1.2 Game page: results are both (in-game card stays + a site results page off the after-match path); Return to Port → ad (if drawn) → the page you were on before the match, front page after a custom lobby. Open: where the site results page is reached from.
