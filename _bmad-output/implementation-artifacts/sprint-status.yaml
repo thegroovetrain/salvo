@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-12-07 (correct-course: 13-4..13-8 and Epic 14 follow the site design; 14-13 deferred; sprint-change-proposal-2026-12-07.md, epic-13 amendment 11; no build cycle)
+# last_updated: 2026-12-07 (create-story: 13-3 Three Services ready-for-dev; 13-3-three-services.md; docs only, no build cycle)
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -391,7 +391,7 @@ development_status:
   13-3-settings-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-6-settings
   13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8-publisher-approval
   13-2-the-site-designed: done  # 2026-12-07 MERGED PR #402 WDS website design Phases 1-4 (design-artifacts/; docs only, no build cycle); Epic 13/14 AC conflicts in design-artifacts/E-Development/deliveries/handoff-log.md
-  13-3-three-services: backlog  # new dev stack: Portal static, Meta API + game server (Docker, Standard), Key Value; replaces staging in render.yaml; production unchanged; runs with 13-2
+  13-3-three-services: ready-for-dev  # 2026-12-07 story created (13-3-three-services.md); new dev stack: Portal static, Meta API + game server (Docker, Standard), Key Value; replaces staging in render.yaml; production unchanged
   13-4-the-site-shell: backlog  # DD-001: static Portal, top bar + footer frame, Front over the real capture, plain frame + 404, versioned game client
   13-5-the-play-flow: backlog  # DD-002: play slot, Play dialog (Casual / Vs AI, no Ranked), lobby page /lobby/CODE, ship picker, game on the seat, marble bag
   13-6-settings: backlog  # DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
