@@ -172,9 +172,12 @@ Nine tokens, symmetric around `text-md` (body text). Freya will propose sizes du
 | text-lg | 18px | Emphasis, menu, live numbers |
 | text-xl | 20px | Lead paragraphs, PLAY |
 | text-2xl | 24px | Section titles, wordmark |
-| text-3xl | 76px | The front headline (poster size); other page titles pick from text-2xl up when their pages are designed |
+| title-post | 40px | The News post title (named variant) |
+| title-page | 48px | The H1 on every page |
+| text-code | 64px | The lobby code |
+| text-hero | 76px | The front headline (poster size); was `text-3xl` until 2026-12-07 |
 
-**Proposed by Freya 2026-12-06 (first design session, 1.1 Front):** Geist throughout, Geist Mono for timers; values match the rendered Front mocks Eric picked from.
+**Proposed by Freya 2026-12-06 (first design session, 1.1 Front):** Geist throughout, Geist Mono for timers; values match the rendered Front mocks Eric picked from. **Extended 2026-12-07** with the display sizes; off-scale sizes in the mocks folded onto this scale (13 → 14, 17 → 18, 22 → 20, 26 → 24). Full type rules: [tokens.md](tokens.md#type).
 
 <!--
   text-md (body text) is typically 16px or 14px — the most common baseline on the web.
@@ -186,7 +189,7 @@ Nine tokens, symmetric around `text-md` (body text). Freya will propose sizes du
 
 ## Tokens
 
-_Additional design tokens (colors, shadows, borders) will be documented here as they emerge from page specifications._
+**All tokens:** [tokens.md](tokens.md): colors, the Phosphor rule, type, spacing and layout constants, radii, the dim, and the fixed control sizes (extracted 2026-12-07 from the picked mocks).
 
 ---
 
@@ -248,7 +251,34 @@ _Patterns will be documented here as spacing objects recur across pages._
 
 ## Components
 
-_Components will be documented here as patterns emerge across scenarios._
+Extracted 2026-12-07 (WDS Phase 4 [M]) from the live page specs and their picked mocks. Normalizations N1–N20 are listed in `../_progress/00-design-log.md` → "Agent defaults pending Eric".
+
+| Component | Category | File | Used by |
+|-----------|----------|------|---------|
+| Top bar | navigation | [components/navigation/top-bar.md](components/navigation/top-bar.md) | every page (`front-top-bar`); 1.1, 2.1, 2.2, 2.3, 3.4, plain pages, News, settings |
+| Main menu (+ Guide dropdown) | navigation | [components/navigation/main-menu.md](components/navigation/main-menu.md) | 1.1 `front-top-bar-menu`, `front-top-bar-guide-menu`; 2.3; News |
+| Side list | navigation | [components/navigation/side-list.md](components/navigation/side-list.md) | settings `settings-tabs`, 2.3 `guide-side-menu`, News `news-list` |
+| Links | navigation | [components/navigation/links.md](components/navigation/links.md) | plain pages, News, 2.3 `guide-crumb`, 1.1 `front-hero-live-howto`, 3.4 `lobby-copy-link`, footer |
+| Footer | layout | [components/layout/footer.md](components/layout/footer.md) | every page except the game (`front-footer`) |
+| Modal window | layout | [components/layout/modal-window.md](components/layout/modal-window.md) | 2.2 `queue-modal`, 1.1 `front-ship-picker`, `settings-window` |
+| Anchored panel | layout | [components/layout/anchored-panel.md](components/layout/anchored-panel.md) | 2.1 `sign-in-panel`, `sign-out-panel`; server tooltip; Guide dropdown |
+| Ad gutter | layout | [components/layout/ad-gutter.md](components/layout/ad-gutter.md) | plain pages, News (`plain-ad-gutter`); guide open |
+| Setup button | interactive | [components/interactive/setup-button.md](components/interactive/setup-button.md) | 1.1 `front-top-bar-ship`; 3.4 |
+| Play slot | interactive | [components/interactive/play-slot.md](components/interactive/play-slot.md) | 1.1 `front-top-bar-play`; 2.2, 2.3, 3.4 |
+| Icon button | interactive | [components/interactive/icon-button.md](components/interactive/icon-button.md) | top-bar account and gear; every window's X |
+| Button | interactive | [components/interactive/button.md](components/interactive/button.md) | 2.1, 2.2, 3.4, ship picker, settings |
+| Tabs | interactive | [components/interactive/tabs.md](components/interactive/tabs.md) | 2.2 `play-tabs`, settings `settings-tabs` |
+| Server status | feedback | [components/feedback/server-status.md](components/feedback/server-status.md) | 1.1 `front-top-bar-server` (every page) |
+| Shared states | feedback | [components/feedback/states.md](components/feedback/states.md) | disabled, picked, reserved line, two-step confirm, busy: 1.1, 2.1, 2.2, 3.4, settings |
+| Control box | form | [components/form/control-box.md](components/form/control-box.md) | settings rows, ship picker fields |
+| Text field | form | [components/form/text-field.md](components/form/text-field.md) | ship picker name, 2.2 join code, 3.4 seed |
+| Switch | form | [components/form/switch.md](components/form/switch.md) | settings switches, 3.4 bot-fill |
+| Tick box | form | [components/form/tick-box.md](components/form/tick-box.md) | 2.2 `queue-modal-size` |
+| Ship stat block | content | [components/content/ship-stat-block.md](components/content/ship-stat-block.md) | 1.1 ship picker, 2.3 ship pages |
+| Headings and text | content | [components/content/headings-and-text.md](components/content/headings-and-text.md) | every page |
+| Key caps | content | [components/content/key-caps.md](components/content/key-caps.md) | settings `settings-row-keys`, 2.3 Controls |
+
+Group C mapping (validation report): C1 top bar · C2 setup button · C3 play slot · C4 server status · C5, C16 icon button · C6 main menu · C7 footer · C8 modal window · C9 anchored panel · C10 control box (+ tick box) · C11 text field · C12 switch · C13 tabs · C14 side list · C15 button · C17 ad gutter · C18 ship stat block · C19 headings and text · C20 key caps · C21 shared states + links.
 
 ---
 

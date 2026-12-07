@@ -47,17 +47,17 @@ Meta description: one per page, written with the page's words at build. **Agent 
 
 | Part | OBJECT ID | Spec |
 |------|-----------|------|
-| Top bar | `front-top-bar` | the site-wide top bar (1.1), the same as on every page |
-| Footer | `front-footer` | the site-wide footer: About · Contact · Privacy · Terms; the current page's link in white |
-| Body | `plain-body` | centered pair: a 720px text column and an 80px gap, then a 300px ad gutter; 56px top padding; the page scrolls under the fixed top bar |
-| Title | `plain-title` | H1, Geist 800 48px, the page's only H1 |
-| Date line | `plain-date` | under the title, 15px #A4ABB6 ("Last updated …", draft) where the page has one |
-| Section heads | — | H2, Geist 700 24px, 28px above, 8px below |
-| Body text | — | Geist 400 18px, line height 1.65, #C9CED6; lists the same; code-like names in Geist Mono |
-| Links in text | — | white, underlined (Phosphor rule, 1.1: never phosphor for body-text links) |
-| Ad gutter | `plain-ad-gutter` | one display unit (300 × 600), top-aligned with the title. The gutter is always reserved, so nothing moves when an ad fills; it shows nothing until Google reports the slot filled (today's rule), and nothing at all before ad approval. **Agent default (not ruled):** not sticky (one impression, one place) |
+| Top bar | `front-top-bar` | the site-wide [Top bar](../../D-Design-System/components/navigation/top-bar.md) (1.1), the same as on every page |
+| Footer | `front-footer` | the site-wide [Footer](../../D-Design-System/components/layout/footer.md): About · Contact · Privacy · Terms; the current page's link `color-ink` 600 |
+| Body | `plain-body` | centered pair: a 720px text column and an 80px gap, then the [Ad gutter](../../D-Design-System/components/layout/ad-gutter.md); `page-margin` (56) top padding; the page scrolls under the fixed top bar |
+| Title | `plain-title` | H1, `h-page` (`title-page` 48; [Headings and text](../../D-Design-System/components/content/headings-and-text.md)), the page's only H1 |
+| Date line | `plain-date` | under the title, `meta` (`text-sm`, `color-ink-3`) ("Last updated …", draft) where the page has one |
+| Section heads | — | H2, `h-section` (`text-2xl` 700), 28px above, 8px below |
+| Body text | — | `body` (`text-lg` 400, line height 1.65, `color-ink-2`); lists the same; code-like names in Geist Mono |
+| Links in text | — | [`link-body`](../../D-Design-System/components/navigation/links.md): `color-ink`, underlined ([Phosphor rule](../../D-Design-System/tokens.md#phosphor-rule-site-wide): never phosphor for body-text links) |
+| Ad gutter | `plain-ad-gutter` | [Ad gutter](../../D-Design-System/components/layout/ad-gutter.md): one display unit (`size-ad` 300 × 600), top-aligned with the title. The gutter is always reserved, so nothing moves when an ad fills; it shows nothing until Google reports the slot filled (today's rule), and nothing at all before ad approval. **Agent default (not ruled):** not sticky (one impression, one place) |
 
-**Window sizes:** 720 + 80 + 300 = 1100px, plus 56px margins each side = 1212px: fits 1366×768 with room to spare and sits centered at 1920×1080. On short windows the page scrolls under the fixed top bar; the gutter stays reserved.
+**Window sizes:** 720 + 80 + 300 = 1100px, plus `page-margin` (56) each side = 1212px: fits 1366×768 with room to spare and sits centered at 1920×1080. On short windows the page scrolls under the fixed top bar; the gutter stays reserved.
 
 ## Pages
 
@@ -76,10 +76,10 @@ Meta description: one per page, written with the page's words at build. **Agent 
 | Part | OBJECT ID | Spec |
 |------|-----------|------|
 | URLs | — | `/news` opens on the newest post; `/news/<slug>` opens that post. Both are the same page, served whole as HTML (one version of every page, 13.1 ruling), so each post is crawlable on its own URL |
-| Layout | `news-reader` | three columns, centered: the post list (300px), the open post, the ad gutter (300px, as in the plain frame); 40px gaps |
+| Layout | `news-reader` | three columns, centered: the post list (300px), the open post, the [Ad gutter](../../D-Design-System/components/layout/ad-gutter.md) (as in the plain frame); 40px gaps |
 | Open post width | `news-post` | **Agent default (not ruled):** the post column is 640px wide where the window allows and narrows to no less than 560px, so the three columns fit 1366 wide (300 + 40 + 560 + 40 + 300 = 1240px, plus 56px margins = 1352px). It is set once from the window width; nothing on the page changes size while reading |
-| Post list | `news-list` | every post (`news-list-item`), newest first: title (Geist 600 16px) over "date · version" (Geist Mono 14px); the open one white with a 3px phosphor bar and a faint fill; a list longer than the window scrolls on its own |
-| Open post | `news-post` | `news-post-meta` "date · version" line (version in phosphor), `news-post-title` the title as H1 (Geist 800 40px), then `news-post-body` in the plain-frame text styles |
+| Post list | `news-list` | every post (`news-list-item`), newest first, a [Side list](../../D-Design-System/components/navigation/side-list.md): title (`text-md` 600) over "date · version" (Geist Mono `text-xs`; N9: the mock's 13px folded); the open one `color-ink` with a 3px `color-phosphor` bar and a `tint-row` fill; a list longer than the window scrolls on its own |
+| Open post | `news-post` | `news-post-meta` "date · version" line (`meta`, version in `color-phosphor`), `news-post-title` the title as H1 (`h-post`, `title-post` 40, a named variant for the 640 column), then `news-post-body` in the plain-frame text styles |
 | Version | `news-post-meta` | each post names the build it shipped in, when it has one (as in the picked mock C); a post without a build shows the date only |
 | Ad gutter | `plain-ad-gutter` | as in the plain frame |
 | Footer / top bar | `front-footer`, `front-top-bar` | site-wide; News lit in the top bar menu |

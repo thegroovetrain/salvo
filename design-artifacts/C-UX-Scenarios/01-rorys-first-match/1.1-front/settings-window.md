@@ -38,20 +38,20 @@
 
 | Part | OBJECT ID | Value |
 |------|-----------|-------|
-| Size | `settings-window` | 900px wide; fixed height = header + a 600px body + footer; never changes size between tabs or between site and match |
-| Height on short windows | `settings-window` | **Agent default (not ruled):** the fixed height, or the browser window's height minus the top bar minus 24px above and below, whichever is smaller (in a match, with no top bar: the window's height minus 48px). When shorter, only the tab pane scrolls inside; header, tab list and footer stay put. The window never resizes or moves while open. At 1366×768: 768 − 84 − 48 = 636px tall, the pane scrolls; at 1920×1080 the full height fits; at ~480 tall: 348px, the pane scrolls |
-| Position | `settings-window` | centered under the top bar; the page behind dimmed (black 72%). In a match: over the running game, which never pauses (today's rule) |
-| Header | `settings-header` | "Settings" (Geist 800 24px, draft) |
-| Close | `settings-close` | 40px X button; Esc closes too |
+| Size | `settings-window` | [Modal window](../../../D-Design-System/components/layout/modal-window.md), `window-w` 900; fixed height = header + a 600px body + footer; never changes size between tabs or between site and match |
+| Height on short windows | `settings-window` | **Agent default (not ruled):** the [modal-height rule](../../../D-Design-System/components/layout/modal-window.md#the-modal-height-rule): the fixed height, or the browser window's height minus `bar-h` minus `window-gap` above and below, whichever is smaller (in a match, with no top bar: the window's height minus 2 × `window-gap`). When shorter, only the tab pane scrolls inside; header, tab list and footer stay put. The window never resizes or moves while open. At 1366×768: 768 − 84 − 48 = 636px tall, the pane scrolls; at 1920×1080 the full height fits; at ~480 tall: 348px, the pane scrolls |
+| Position | `settings-window` | centered under the top bar; the page behind `dim`. In a match: over the running game, which never pauses (today's rule) |
+| Header | `settings-header` | "Settings" (`h-window`, draft) |
+| Close | `settings-close` | [`icon-close`](../../../D-Design-System/components/interactive/icon-button.md) (`size-icon-close`); Esc closes too |
 | Body | — | two columns: a 200px tab list, then the open tab's pane |
-| Tab list | `settings-tabs` | Display · Sound · Controls · Privacy (`settings-tab-display`, `settings-tab-sound`, `settings-tab-controls`, `settings-tab-privacy`), each 48px tall; the open one white with a 3px phosphor bar on its left. **Agent default (not ruled):** opens on Display and remembers nothing |
+| Tab list | `settings-tabs` | Display · Sound · Controls · Privacy (`settings-tab-display`, `settings-tab-sound`, `settings-tab-controls`, `settings-tab-privacy`), [`tabs-side`](../../../D-Design-System/components/interactive/tabs.md), each 48px tall; the open one `color-ink` with a 3px `color-phosphor` bar on its left and a `tint-row` fill (N16). **Agent default (not ruled):** opens on Display and remembers nothing |
 | Tab pane | `settings-pane` | the open tab's rows; scrolls inside itself when the window is shorter than its fixed height |
-| Reset | `settings-reset` | Reset settings (red outline, 200 × 44) bottom left |
-| Abandon | `settings-abandon` | a reserved 200 × 44 spot bottom right for **Abandon match**, shown only in a live match (today's `canAbandon`); empty but kept on site pages |
+| Reset | `settings-reset` | Reset settings ([`btn-danger`](../../../D-Design-System/components/interactive/button.md), `size-btn-dense`, 200 wide) bottom left |
+| Abandon | `settings-abandon` | a reserved spot bottom right for **Abandon match** (`btn-danger`, `size-btn-dense`, 200 wide), shown only in a live match (today's `canAbandon`); empty but kept on site pages |
 
 ## Rows
 
-Each row: label left (Geist 600 17px), one control right. **Every control is one box, 240 × 44**: a dropdown for a choice, a switch box (value word + switch) for on/off, a slider box (track + value) for a number, a color box (swatch + hex, opens a picker) for aim color. No chips, no radio rows. Rows 52px, a 1px rule between.
+Each row: label left (`text-lg` 600, N9: the mock's 17px folded), one control right. **Every control is one [control box](../../../D-Design-System/components/form/control-box.md), `size-control` 240 × 44**: a dropdown for a choice, a switch box (value word + switch) for on/off, a slider box (track + value) for a number, a color box (swatch + hex, opens a picker) for aim color. No chips, no radio rows. Rows `size-row` (52), a 1px `color-line-1` rule between. Switches: [Switch](../../../D-Design-System/components/form/switch.md).
 
 | Tab | OBJECT ID | Row | Control | Values (today's) |
 |-----|-----------|-----|---------|-------------------|
@@ -66,7 +66,7 @@ Each row: label left (Geist 600 17px), one control right. **Every control is one
 | Sound | `settings-row-mono` | Mono audio | switch | Off / On |
 | Sound | `settings-row-mute` | Mute | switch | Off / On (M toggles it too) |
 | Controls | `settings-row-weapon-select` | Weapon select | dropdown | Prime · Toggle |
-| Controls | `settings-row-keys` | the key list | read-only: keys as key caps (Geist Mono) in a 200px column, the action beside it | today's 16 bindings (`bindingRows()`) |
+| Controls | `settings-row-keys` | the key list | read-only: [Key caps](../../../D-Design-System/components/content/key-caps.md) in a 200px column, the action beside it | today's 16 bindings (`bindingRows()`) |
 | Privacy | `settings-row-analytics` | Analytics | switch | Off / On (Google's consent rules as today) |
 
 ## Behavior
@@ -87,7 +87,7 @@ Each row: label left (Geist 600 17px), one control right. **Every control is one
 | Abandon armed | first press on Abandon | the same box relabels to its confirm word | a second press leaves the match (→ 1.2's way out); pressing Reset arms Reset instead; closing disarms |
 | Short window | the browser window is shorter than the fixed height | the window at its capped height; the tab pane scrolls | as Default |
 
-Both danger buttons keep today's two-step confirm (`nextArmed`, `dangerLabel` in `client/src/ui/settings.ts`): the confirm happens on the button itself, no second dialog, nothing moves.
+Both danger buttons keep today's two-step confirm ([Shared states → Armed button](../../../D-Design-System/components/feedback/states.md#two-step-confirm)) (`nextArmed`, `dangerLabel` in `client/src/ui/settings.ts`): the confirm happens on the button itself, no second dialog, nothing moves.
 
 ## Accessibility
 

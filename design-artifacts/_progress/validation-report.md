@@ -14,7 +14,7 @@
 |---|---|---|
 | A | 36 of 36 (A12: no conflict — at Power 100 vs Armor 100 the multiplier is 1; the picker's definition restated to the Guide's rule) | — |
 | B | 22 of 26 (B11 recorded as an Open question, as instructed) | B12 phone layout of reading pages (Open questions 2.3 Q8, plain Q4: no layout picked); B21 game page URL and loading/connection states (still Open; metadata and noindex added); B22–B23 inline hex/px and off-scale type sizes (moved to the design-system extraction) |
-| C | 0 (extraction is the next step); the Phosphor rule is written in 1.1 | all 21 |
+| C | 21 of 21 at the design-system extraction (2026-12-07): `D-Design-System/tokens.md` + 22 component files; B22 and B23 closed there (see Component Usage Report below) | the ship picker width (spec 880 vs locked mock 1040) stays open |
 | D | 16 of 16: every default labelled "**Agent default (not ruled):**", D6 moved out of Eric's table, D1 Log entry added, D16 words marked draft; all 36 defaults listed in `00-design-log.md` → "Agent defaults pending Eric" (sign-in redirect risk first) | — |
 
 The tables below are the audit as found, before the fix pass.
@@ -177,3 +177,39 @@ Link styles also differ: white underlined (plain-pages:28), phosphor crumbs (2.3
 | D14 | `settings-window.md:24` | Opens on Display, remembers nothing (labeled agent default) | Confirm |
 | D15 | `2.1-sign-in.md:70`, `:72`, `:74` | Popup sign-in, redirect fallback (loses the queue), guest setup carries over. In the log as "Agent defaults to confirm" (log:99), still unconfirmed | Get Eric's confirmation; the redirect losing a queue matters for scenario 02 |
 | D16 | `1.1-front.md:240`, `:336`; `plain-pages.md:25` | Draft words written as settled, without a draft mark: "Leave the queue", "How to play →", "Last updated …" | Mark as draft (words settle at build) |
+
+---
+
+## Component Usage Report (WDS Phase 4 [M], 2026-12-07)
+
+Extraction from the live specs and their picked mocks. "Consistent" = every live use now names the component and its tokens with no conflicting inline value. Normalizations N1–N20 and new gaps #57–#61 are in `00-design-log.md` → "Agent defaults pending Eric" (#37–#61).
+
+| Component | Defined | Pages used | Consistent | Issues |
+|---|---|---|---|---|
+| Top bar (C1) | `D-Design-System/components/navigation/top-bar.md` | every page but the game: 1.1, 2.1, 2.2, 2.3, 3.4, plain pages, News | ✓ | N1: solid black everywhere; front A drew a gradient (Eric may want it back on Front) |
+| Setup button (C2) | `components/interactive/setup-button.md` | 1.1 (all pages), 3.4 | ✓ | hover look is an agent default (#58) |
+| Play slot (C3) | `components/interactive/play-slot.md` | 1.1 (all pages), 2.2, 2.3, 3.4 | ✓ | — |
+| Server status (C4) | `components/feedback/server-status.md` | 1.1 (all pages) | ✓ | icon tint with several servers still 🔴 Open (1.1) |
+| Icon button (C5, C16) | `components/interactive/icon-button.md` | top bar; 2.1, 2.2, ship picker, settings (X) | ✓ | N14: queue mock's borderless X folded |
+| Main menu + Guide dropdown (C6) | `components/navigation/main-menu.md` | 1.1, 2.3, News | ✓ | the dropdown is undrawn; its look is an agent default (#57) |
+| Footer (C7) | `components/layout/footer.md` | 1.1, plain pages, News; 2.3 and 3.4 by agent default (#60) | ✓ | N1 (Front's 65% black folded) |
+| Modal window (C8) | `components/layout/modal-window.md` | 2.2 (520), ship picker (880), settings (900) | ⚠ | **ship picker width: spec 880, locked mock v2 1040** (kept 880 as instructed; Eric to confirm). N8 dim 72%, N11 8px corners |
+| Anchored panel (C9) | `components/layout/anchored-panel.md` | 2.1 sign-in / sign-out, server tooltip, Guide dropdown | ✓ | tooltip corners 6 → 8 (N11) |
+| Control box (C10) | `components/form/control-box.md` | settings rows, ship picker fields | ✓ | N17: picker fields 48-tall thirds → 240 × 44 (the locked mock differs) |
+| Tick box (C10) | `components/form/tick-box.md` | 2.2 | ✓ | N18: equal 140 × 44 (mock: text-width) |
+| Text field (C11) | `components/form/text-field.md` | ship picker name, 2.2 join code, 3.4 seed | ✓ | N19: the join code and seed keep the mocks' 52-tall full-width boxes, not 240 × 44 |
+| Switch (C12) | `components/form/switch.md` | settings, 3.4 bot-fill | ✓ | N12 one switch size; N19 the bot-fill box is 52 full-width |
+| Tabs (C13) | `components/interactive/tabs.md` | 2.2 (`tabs-top`), settings (`tabs-side`) | ✓ | — |
+| Side list (C14) | `components/navigation/side-list.md` | settings, 2.3, News | ✓ | N16: guide's 2px no-fill bar → 3px + fill |
+| Button (C15) | `components/interactive/button.md` | 2.1, 2.2, 3.4, ship picker, settings | ✓ | N13 heights 52/44 (provider 56 kept, Eric's pick); N15 choice look; N20 labels 18/700 |
+| Ad gutter (C17) | `components/layout/ad-gutter.md` | plain pages, News | ✓ | guide pages still 🔴 Open (2.3 Q7) |
+| Ship stat block (C18) | `components/content/ship-stat-block.md` | ship picker, 2.3 ship pages | ✓ | sizes per use differ by layout (picker panel vs 360/280 on the guide), by design |
+| Headings and text (C19) | `components/content/headings-and-text.md` | every page | ✓ | N9 folds (13, 17, 22, 26); `title-post` 40 is a named variant |
+| Key caps (C20) | `components/content/key-caps.md` | settings, 2.3 Controls | ✓ | — |
+| Shared states (C21) | `components/feedback/states.md` | 1.1, 2.1, 2.2, 3.4, settings | ✓ | two two-step-confirm patterns kept apart on purpose (both picked); failure-line color is an agent default (#61) |
+| Links (C21) | `components/navigation/links.md` | plain pages, News, 2.3, 1.1, 3.4, footer | ✓ | — |
+
+**B22 (inline hex/px for shared looks):** closed. The live specs (1.1, settings window, 2.1, 2.2, 2.3, 3.4, plain pages) now name tokens and components; the remaining px values are page-specific layout (column widths, gaps, the plain-frame and News grids). 1.2 and 1.3 had no shared values to repoint.
+**B23 (off-scale type):** closed. 40 and 48 are now `title-post` and `title-page`; 17 folds to 18 (N9).
+**Still inconsistent:** none. The ship picker width is 1040, as in the locked mock v2 (the 880 came from a wrong brief; fixed 2026-12-07). Everything else that differed is normalized and listed for Eric.
+
