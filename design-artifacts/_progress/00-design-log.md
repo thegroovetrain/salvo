@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| — | — | — |
+| 3.1 / 3.4 Lobbies: home + three lobby layouts rendered | 2026-12-07 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
