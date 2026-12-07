@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-04 MERGED PR #401 forge: website UX shape hardened (_bmad-output/forge/website-ux-shape/forged-idea.md; docs only, no build cycle)'
+last_updated: '2026-12-07 MERGED PR #402 13-2 The Site, Designed: WDS website design Phases 1-4 (design-artifacts/; docs only, no build cycle)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
@@ -67,4 +67,4 @@ retrospective-epic-10: _bmad-output/implementation-artifacts/epic-10-retro-2026-
 retrospective-epic-11: _bmad-output/implementation-artifacts/epic-11-retro-2026-11-16.md # complete 2026-11-16 (with Eric; 7 built / 2 shelved / 2 deferred, accepted at 0.19.36 on staging; cycles 226-242, PV 102->110; amendments 1-21; no significant discovery)
 retrospective-epic-12: _bmad-output/implementation-artifacts/epic-12-retro-2026-11-20.md # complete 2026-11-20 (with Eric; 2 built / 2 folded into Epic 14, accepted at 0.20.3 in production; cycles 243-245, PV 110->113; amendments 1-12; no significant-discovery alert)
 
-next_expected: '2026-12-01 MERGED PR #397 correct-course: Epic 13 -> The Website, three services, two environments (sprint-change-proposal-2026-11-30.md, epic-13 amendment 9; no build cycle); next: 13-2 The Site, Designed and 13-3 Three Services (create-story each; they run in parallel)'
+next_expected: '2026-12-07 MERGED PR #402 13-2 The Site, Designed (docs only); next: correct-course on the Epic 13/14 ACs the design changes (design-artifacts/E-Development/deliveries/handoff-log.md), then create-story 13-4..13-7; 13-3 Three Services runs in parallel'

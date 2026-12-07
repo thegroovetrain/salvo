@@ -390,7 +390,7 @@ development_status:
   13-2-ship-select-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-5-the-play-flow
   13-3-settings-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-6-settings
   13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8-publisher-approval
-  13-2-the-site-designed: backlog  # design pass over the whole site + the game's entry/exit; rendered options; no code
+  13-2-the-site-designed: done  # 2026-12-07 MERGED PR #402 WDS website design Phases 1-4 (design-artifacts/; docs only, no build cycle); Epic 13/14 AC conflicts in design-artifacts/E-Development/deliveries/handoff-log.md
   13-3-three-services: backlog  # new dev stack: Portal static, Meta API + game server (Docker, Standard), Key Value; replaces staging in render.yaml; production unchanged; runs with 13-2
   13-4-the-site-shell: backlog  # static Portal, one frame, versioned game client
   13-5-the-play-flow: backlog  # queue/lobby as picked; game on the seat; return where you queued
