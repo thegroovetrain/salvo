@@ -1,4 +1,6 @@
 # WDS Design Delivery DD-001: The Site Shell
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md; Eric): Front's hero art is the real game capture.
+# Tokens: tokens.md for the website and the WDS-designed windows; DESIGN.md for the in-match game UI. Story 13.4 in epics.md carries the current ACs.
 # Design source: Story 13.2 The Site, Designed (this WDS pass). Build target: Story 13.4 The Site Shell.
 # Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
 

@@ -1,4 +1,6 @@
 # WDS Design Delivery DD-005: Sign-in
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md): Story 14.2's client clauses in epics.md now follow this delivery.
+# Ranked is not built until there is a player count to support it (Eric).
 # Design source: Story 13.2 The Site, Designed (2.1 Sign-in). Build target: Story 14.2 Sign In with Google or Discord.
 # Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
 

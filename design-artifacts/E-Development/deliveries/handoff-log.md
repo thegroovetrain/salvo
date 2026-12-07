@@ -6,6 +6,14 @@
 
 The design is the specs in `C-UX-Scenarios/`, the design system in `D-Design-System/`, and the design log `_progress/00-design-log.md`. Eric is the requirement. Where this design and the existing Epic 13/14 story text disagree, the later Eric ruling wins. The conflicts below are listed so that a correct-course can update `epics.md` before the stories are created. This handoff does not edit `epics.md`.
 
+> **Correct-course 2026-12-07** (`_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md`, epic-13 amendment 11): the conflicts below are resolved and `epics.md` is updated (13.4–13.8, 14.2, 14.3, 14.4, 14.6–14.9, 14.13). Eric's rulings at that sitting:
+> - **Ranked and leaderboards** "will come when there is a player count to support it": no ranked story, 14.13 deferred, no leaderboard scaffold in 13.7 (conflicts #10, #13), and **the Play dialog has no Ranked button** (Casual · Vs AI).
+> - **Front art** is the real game capture (#4).
+> - **Ad distance from PLAY** (#15) is settled when the ad is switched on, at 13.8; the gutter stays reserved and empty.
+> - **Tokens** split by surface: `D-Design-System/tokens.md` for the website and the WDS-designed windows; DESIGN.md for the in-match game UI (#1).
+> - The Guide is built in 13.7; 13.4 moves today's How to Play onto the frame (#5). The game's own km readouts ride with 13.7.
+> - Still open, asked at each story's create-story: the agent-default rows, and open questions 3, 4, 6, 7, 11–15 below. Open questions 1 and 2 have a plan in `game-architecture.md` § Amendment 2026-12-01, "The site as designed".
+
 ---
 
 ## Deliveries

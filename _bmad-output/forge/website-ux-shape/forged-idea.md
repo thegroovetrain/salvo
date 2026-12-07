@@ -2,6 +2,8 @@
 
 Forged 2026-12-04 from `_bmad-output/brainstorming/brainstorm-website-ux-shape-2026-12-03/`. Outcome: HARDENED. Full record: `.memlog.md` here. Feeds the 13.2 design pass, the Epic 13 amendments, `bmad-spec` / `bmad-prd`.
 
+*Amended 2026-12-07 — `sprint-change-proposal-2026-12-07.md`, epic-13 amendment 11 (Eric): ranked queues and leaderboards come when there is a player count to support them, so "Ranked with accounts before the traffic push" no longer holds and the Play dialog has no Ranked button; Play opens the dialog (design pick 2026-12-06), not "one press starts the last-used choice"; each ship has its own guide page (design pick 2026-12-06).*
+
 ## Decided (Eric)
 
 - **Shape.** No play page. Play and the ship sit in the same place on every page; the pages underneath are for reading.

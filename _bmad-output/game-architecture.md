@@ -1173,7 +1173,7 @@ Source: `sprint-change-proposal-2026-11-30.md` (Eric-approved 2026-12-01; epic-1
 
 | Service | Render | Holds |
 |---|---|---|
-| **Portal** | Static Site (CDN) | every page, account UI, leaderboards, news; the game client as versioned builds (by commit), the previous production build kept beside the current one |
+| **Portal** | Static Site (CDN) | every page, account UI, leaderboards *(deferred 2026-12-07)*, news; the game client as versioned builds (by commit), the previous production build kept beside the current one |
 | **Meta API** | Web Service, Docker image (repo Dockerfile, built by Render), Render Standard; stateless HTTP; may autoscale | play entry + region access, live counts (`/liveness`), lobby resolve, `/internal/match-result`; from Epic 14 sign-in, profiles, history, leaderboard and the stack's managed Render Postgres |
 | **Game servers** | Web Service each, Docker image (repo Dockerfile, built by Render), Render Standard 1 CPU / 2 GB, `numInstances: 1`, own subdomain = Colyseus `publicAddress`; never autoscaled | a region's (`HC_REGION`, today `us`) queue, private lobbies and arenas; the 20 Hz tick; bot fill |
 | **Redis** | Key Value | Colyseus presence + driver: rooms, counts, cross-server messages |
@@ -1190,6 +1190,16 @@ Start: one game server. Capacity grows by adding a game service ($25 each) — a
 6. **One new stack — the dev realm, account-only — beside today's production** *(amended 2026-12-02; was "Two environments")*. The new stack replaces staging in `render.yaml`; production is unchanged by Epic 13; Eric migrates production when he chooses. The dev stack has its own Portal, Meta API, game server, Redis and (Epic 14) database and accounts; accounts are required there and a dev account plays only with dev access granted by Eric. Until sign-in exists, a shared key is checked at the dev Meta API's door; the dev Portal sends `noindex`.
 7. **Counts across servers.** `/liveness` and `/metrics` read presence / driver, never one process's local stats.
 8. **Every role in one process stays a supported mode** *(2026-12-02)*. Production, local dev and the tests run META + GAME + the Portal files in one process (memory presence, same origin) until Eric migrates; every Epic 13 story keeps that mode working, not only the split.
+
+### The site as designed (2026-12-07)
+
+Source: `sprint-change-proposal-2026-12-07.md` (Eric-approved 2026-12-07; epic-13 amendment 11), after Story 13.2's design pass (`design-artifacts/`). The design asks three things of the Portal that no document had decided. Built by Stories 13.4 and 13.5; a create-story may revise the mechanism with Eric.
+
+1. **Moving between pages.** A click on an in-site link fetches the target URL's served HTML and swaps the page region under the top bar (content, title, history entry). The top bar's module, and the queue's WebSocket inside it, is never torn down, so a running queue survives. Every URL still answers with its whole page (one version of every page), so a crawler, a first visit and a reader with scripting off get the same page. A full reload while queued resumes as it does today.
+2. **The game.** On the seat, the same document hides the frame and mounts the versioned game build loaded from the Portal (the seat is consumed in the same page). Return to Port is a real load of the remembered page, which also drops the game's memory. The game page's URL is settled at 13.5's create-story. No site page's module graph reaches `pixi.js` or the game; the settings window (13.6) opens on a reading page without loading either.
+3. **`/lobby/CODE` and not-found.** One lobby page is served for every code: the Portal rewrites `/lobby/*` to it (one rewrite rule in `render.yaml`; the same rule in the one-process server and on any later host), and the page reads the code from the URL. It sends `noindex`. An unknown URL gets the 404 page with a real 404 status.
+4. **Tokens.** The website and the windows designed in the WDS pass (settings, ship picker, Play dialog) take their tokens from `design-artifacts/D-Design-System/tokens.md`; DESIGN.md stays the source for the in-match game UI.
+5. **Not built.** No ranked queue and no leaderboard until there is a player count to support them (Eric 2026-12-07; Story 14.13 deferred).
 
 ### Re-check of the 2026-08 hosting claims (research 2026-11-30, Colyseus 0.18.13, Render docs)
 
