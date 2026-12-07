@@ -48,7 +48,7 @@
 | 01-rorys-first-match | 1.2 | Game page | specified | 2026-12-07 |
 | 01-rorys-first-match | 1.3 | Ad break | specified | 2026-12-07 |
 | — | — | Plain pages (About, Contact, Privacy, Terms, News post, 404) | specified | 2026-12-07 |
-| — | — | Settings (the game's window, opened by the site gear) | discussed (redesign) | 2026-12-07 |
+| — | — | Settings (the game's window, opened by the site gear) | specified (redesign, side tabs) | 2026-12-07 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
@@ -60,6 +60,7 @@
 
 ## Log
 
+- 2026-12-07 · Settings window redesigned: A · side tabs (Display / Sound / Controls / Privacy), every control one 240×44 box, fixed 900px window, Abandon match in a reserved footer spot. Spec `1.1-front/settings-window.md`.
 - 2026-12-07 · Settings: one window everywhere. The site gear opens the game's own settings window over any page; the window itself gets redesigned; no site settings page.
 - 2026-12-07 · Eric: wording is settled at build time; design passes stop chasing copy.
 - 2026-12-07 · Plain pages: frame A, one column (720px text + reserved 300px ad gutter); spec `C-UX-Scenarios/00-plain-pages/plain-pages.md`. Words for About, Contact, Terms, 404 open.
