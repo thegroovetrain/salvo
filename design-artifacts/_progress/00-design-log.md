@@ -52,6 +52,12 @@
 
 ## Log
 
+### 2026-12-07 — Ruling: kilometers
+**Agent:** Freya
+**Ruling (Eric):** "All measurements in KM. I don't care if we refer to HM internally but FFS no one knows what that means." Every distance a player reads, on the site and in the game, is km; hm may stay internal.
+**Applied:** guide mock and 2.3 spec (tables print hm ÷ 10).
+**Not yet applied (game code, outside this design branch):** the game prints hm through `client/src/util/hmText.ts` (cards, tooltips, How to Play tables, console readouts), plus `render/radarDisplay.ts` and the How to Play "Sight and radar" copy. A separate build change.
+
 ### 2026-12-07 — Phase 4: sign-out confirm, 2.3 Guide specified
 **Agent:** Freya · **Mode:** Eric picked from rendered options
 **Artifacts:** `2.3-guide/prototypes/guide-pages.html` (https://claude.ai/artifact/KqZztqSPSQ6C6CUEESZ4a7); specs `2.1-sign-in.md`, `2.3-guide.md`
