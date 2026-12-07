@@ -3919,3 +3919,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - low (pre-existing, reach grew with speed) - 2026-11-22
   summary: A BACK-DATED SHELL'S SPAWN-TICK HULL CONTACT IS RE-TESTED NEXT TICK - `preStepShell` (server/src/game/world.ts ~7747-7770) stops on a terminal outcome but keeps only the position; ships move before `stepShells` re-tests, so a graze found during the latency pre-step can escape if the hull slides clear. The 150 ms pre-step now covers 127.5 u (was 75 u). Wants a focused regression test before any fix.
   evidence: review gate (Codex, PLAUSIBLE, not reproduced).
+- source_spec: `design-artifacts/C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md` (WDS Phase 4, guide damage as %)
+  status: open - Eric decision - 2026-12-07
+  summary: ARMOR AND POWER APPLY TO ALL DAMAGE, EVERY POINT (Eric 2026-12-07) - checked against the code: every source already passes `armorGate` (shells, bursts, torpedoes, mines, ram 'contact', 'grind' bleed, PHOSPHOR 'burn' with its weapon tier POWER) EXCEPT THE STORM: `armorDamage` returns `amount` unchanged for src 'storm' (epic-amendment 87, "storm bites land in full"). Eric to confirm whether the storm joins the gate (a ruling change), and whether phosphor's strength needs its own look, since burn already pays armor/power.
+  evidence: `server/src/game/world.ts` `armorDamage` (~6225, `if (src === 'storm') return amount;`), `armorGate` (~6243), burn call (~7092 `'burn', ownerId, 'phosphorShells'`).

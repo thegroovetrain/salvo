@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play button looks</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE  occasion: the one control that matters, night at sea
+   IDEA   layout A's top bar, the play button working through its states
+   PICTURE the real top bar over the capture; click through PLAY, queued, leave
+   COLOUR black, white ink, #C9CED6 second ink, phosphor #00FF88 for PLAY and waiting
+   TYPE   Geist 800 for PLAY, Geist 600 labels, Geist Mono timer digits
+   LAYOUT each bar a 1440-wide strip scaled to the pane; PLAY and display+X share one width */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0 0 6px;color:var(--ink2);max-width:72ch}
+.opt{padding:28px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:72ch}
+.state{margin:0 0 6px;color:var(--ink3);font-size:15px}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden;margin-bottom:16px;position:relative}
+.bar{--u:calc(100cqw/1440);display:flex;align-items:center;gap:calc(var(--u)*40);padding:0 calc(var(--u)*56);height:calc(var(--u)*96);background-image:linear-gradient(180deg,rgba(0,0,0,.86),rgba(0,0,0,.55)),url(hero.jpg);background-size:cover;background-position:center 20%;font-size:calc(var(--u)*16)}
+.wm{font-weight:800;font-size:calc(var(--u)*24);letter-spacing:.01em;color:#fff;text-decoration:none;white-space:nowrap}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*17);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.ship{display:flex;align-items:center;height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.3);color:var(--ink3);font:500 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4);white-space:nowrap}
+.signin{font-size:calc(var(--u)*16);color:var(--ink2);text-decoration:none;white-space:nowrap}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+/* the slot: one fixed box, whatever the state */
+.slot{width:calc(var(--u)*300);height:calc(var(--u)*52);display:flex;gap:calc(var(--u)*6);flex:none}
+.play{flex:1;height:100%;background:var(--ph);border:0;color:#000;font:800 calc(var(--u)*20) Geist,sans-serif;letter-spacing:.06em;border-radius:calc(var(--u)*4);cursor:pointer}
+.play:hover{background:#7FFFC4}
+.disp{flex:1;height:100%;background:rgba(0,255,136,.14);border:1px solid var(--ph);border-radius:calc(var(--u)*4);display:flex;flex-direction:column;justify-content:center;padding:0 calc(var(--u)*14);line-height:1.2;color:#fff;overflow:hidden}
+.disp .top{display:flex;justify-content:space-between;font-weight:700;font-size:calc(var(--u)*17)}
+.disp .top .t{color:var(--ph)}
+.disp .bot{font-size:calc(var(--u)*14);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x{flex:none;width:calc(var(--u)*52);height:100%;display:grid;place-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.3);border-radius:calc(var(--u)*4);color:#fff;cursor:pointer}
+.x:hover{background:rgba(255,255,255,.18)}
+.x svg{width:calc(var(--u)*18);height:calc(var(--u)*18)}
+/* leave modal, drawn inside the live frame */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center}
+.scrim.on{display:flex}
+.modal{--u:calc(100cqw/1440);background:#0d1013;border:1px solid #333a42;border-radius:calc(var(--u)*6);padding:calc(var(--u)*14) calc(var(--u)*22);display:flex;align-items:center;gap:calc(var(--u)*22)}
+.modal h3{margin:0;font-size:calc(var(--u)*20);font-weight:700;white-space:nowrap}
+.modal .b{height:calc(var(--u)*44);padding:0 calc(var(--u)*20);font:600 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4);cursor:pointer}
+.modal .ok{background:#fff;color:#000;border:0}
+.modal .no{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}
+.tall .bar{height:calc(var(--u)*96)}
+.tall{min-height:0}
+.note{color:var(--ink3);font-size:14px;margin:0 0 10px}
+.sample{padding:12px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:80ch}
+button:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>The play button: two lines, with an X</h1>
+<p>Idle it is a real PLAY button. Queued it stops being a button: a display of "Searching", the timer and your queues, with a small X beside it. The X leaves the queue at once and the slot goes back to PLAY. PLAY and display-plus-X take the same width, so the bar never shifts.</p>
+<p>The dashed ship box is a stand-in: where the ship is picked is still open (2.2 Play dialog).</p>
+</header>
+
+<section class="opt">
+<h2>Try it</h2>
+<p>Press PLAY. The queue modal belongs to 2.2, so here PLAY goes straight to queued (Casual Solo).</p>
+<div class="frame" id="live"><div class="bar">
+<a class="wm" href="#live">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#live" aria-current="page">Home</a><a href="#live">Guide</a><a href="#live">Lobbies</a><a href="#live">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span>
+<div class="slot" id="slot"></div>
+<a class="signin" href="#live">Sign in</a></div>
+</div>
+</section>
+
+<section class="opt">
+<h2>Every state</h2>
+<div class="state">Idle</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><div class="slot"><button class="play" type="button">PLAY</button></div><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, one queue</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><div class="slot"><div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" data-t="14">0:14</span></span><span class="bot">Casual Solo</span></div><button class="x" type="button" aria-label="Leave the queue"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div><a class="signin" href="#">Sign in</a></div></div>
+<div class="state">Queued, two queues</div>
+<div class="frame"><div class="bar">
+<a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>
+<span class="ship">Ship (open)</span><div class="slot"><div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" data-t="102">1:42</span></span><span class="bot">Casual Solo, Duo</span></div><button class="x" type="button" aria-label="Leave the queue"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div><a class="signin" href="#">Sign in</a></div></div>
+</section>
+
+<p class="sample">Sample: the queue names and the times.</p>
+<script>
+{
+  const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  const xsvg='<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  const slot=document.getElementById('slot');
+  let t=null;
+  const idle=()=>{t=null;slot.innerHTML='<button class="play" type="button" id="pl">PLAY</button>';document.getElementById('pl').addEventListener('click',queue);};
+  const queue=()=>{t=0;slot.innerHTML='<div class="disp" role="status"><span class="top"><span>Searching</span><span class="t mono" id="lt">0:00</span></span><span class="bot">Casual Solo</span></div><button class="x" type="button" id="lx" aria-label="Leave the queue">'+xsvg+'</button>';document.getElementById('lx').addEventListener('click',()=>{idle();document.getElementById('pl').focus();});};
+  idle();
+  const ts=[...document.querySelectorAll('[data-t]')];
+  setInterval(()=>{
+    for(const el of ts){const s=+el.dataset.t+1;el.dataset.t=s;el.textContent=fmt(s);}
+    if(t!==null){t++;const lt=document.getElementById('lt');if(lt)lt.textContent=fmt(t);}
+  },1000);
+}
+</script>
+</body>
+</html>
