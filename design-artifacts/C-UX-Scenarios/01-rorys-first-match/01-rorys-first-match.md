@@ -63,7 +63,7 @@ A counted first match followed by a counted second match: the vision's test, pas
 2. **Game page** — plays the match to its end.
 3. **Ad break** — this time the marble bag draws an ad: a full-screen break *after* the match; it ends on the front page, and Rory presses PLAY again ✓
 
-**Open (not decided, Eric 2026-12-05):** whether results after a match are a game screen (gds-ux) or a site view.
+**Eric 2026-12-07:** results are both: the in-game card stays, and a site results page exists outside this path. After the ad break the player returns to wherever they were before the match (front page here; front page always after a custom lobby).
 
 ---
 
