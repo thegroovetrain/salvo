@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Ship picker specified inside 1.1 Front (`front-ship-picker`) | 2026-12-06 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -49,6 +49,20 @@
 ---
 
 ## Log
+
+### 2026-12-06 — Phase 4: ship picker locked
+**Agent:** Freya · **Mode:** Eric reviewed rendered versions
+**Artifacts:** `1.1-front/prototypes/ship-picker-v2.html` (https://claude.ai/artifact/2bLjynvYXw63DL56hEYrEg); spec `front-ship-picker` in `1.1-front.md`
+**Summary:** Centered window; Name / Special / Horn as three equal fields (Special and Horn dropdowns); two columns below: ship list, then the picked ship's hull, five-point stat shape and a right-aligned table (stats; Turrets: Fore, Aft, …; Damage %/shell). Cancel + Confirm.
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Saving needs Confirm | Phase 4: 1.1 |
+| 2026-12-06 | No radio chips; every control the same size | Phase 4: 1.1 |
+| 2026-12-06 | Two-column ship selector; five-point shape; no caption lines; no About link | Phase 4: 1.1 |
+| 2026-12-06 | Turrets by placement group (fore, aft, future side); damage as % of a hull per shell | Phase 4: 1.1 |
+| 2026-12-06 | Locked | Phase 4: 1.1 |
+**Open:** the window's words; an empty name.
 
 ### 2026-12-06 — Phase 4: ship picker
 **Agent:** Freya · **Mode:** Eric picked from rendered options
