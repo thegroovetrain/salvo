@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-## This file is frozen (Eric, 2026-09-14)
+## Keep this file small (Eric)
 
-IMPORTANT: do not edit `CLAUDE.md` — not a line, not a number, not a "sync" — unless Eric explicitly instructs it in the current conversation. A `PreToolUse` hook (`.claude/settings.json` → `.claude/hooks/protect-claude-md.sh`) denies every direct edit — Edit/Write on a `CLAUDE.md`, and any Bash command that names one as a write target. It is a tripwire, not a wall: do not look for a way around it. Only Eric lifts it: launch with `HC_UNLOCK_CLAUDE_MD=1`, or remove the hook. New agent rules go in `_bmad-output/project-context.md` or auto-memory; rulings go in `epic-N-context-amendments.md`. If a line here is stale, say so in your report; do not fix it here.
+IMPORTANT: do not add to `CLAUDE.md` or "sync" it as part of other work. Edit it only when Eric asks, or when a line here has become wrong — then fix that one line and say so. New agent rules go in `_bmad-output/project-context.md` or auto-memory; rulings go in `epic-N-context-amendments.md`.
 
 ## Project
 
@@ -14,7 +14,7 @@ Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `server`
 
 ```
 npm run dev          # Colyseus server (:2567) + Vite client (:5173) — never in Eric's checkout (he manages that one); in your own worktree you may, and must kill it after
-npm run check        # lint + type-check (shared/server/client) + all tests + hook test — the gate before any PR
+npm run check        # lint + type-check (shared/server/client) + all tests — the gate before any PR
 npm run lint         # ESLint (complexity ≤ 10 is an ERROR: fix it immediately, whatever its origin)
 npm test -w shared   # likewise -w server / -w client; run the workspace you touched first
 npm run build        # order matters: shared → client → server
@@ -45,7 +45,7 @@ npm run build        # order matters: shared → client → server
 - **Halt on any error** and surface it; never work around it.
 - **Branch from `development`, never `main`.** PRs target `development`; `main` deploys production. If anything lands on `main` directly, merge `main` back into `development` immediately.
 - **Every landed PR updates both trackers** — `_bmad-output/gds-workflow-status.yaml` and `_bmad-output/implementation-artifacts/sprint-status.yaml` — with ONE-LINE stamps only (date, cycle, version, PV, amendment range, pointer). They are status trackers, not changelogs.
-- **Versioning is frozen at `0.17.X`** until all epics complete; X = the landed build-cycle count, +1 per cycle (`VERSION` + root `package.json`, single-sourced into the client by Vite). This is an Eric ruling; do not resume semver.
+- **Versioning: +1 patch per landed build cycle** (now `0.20.X`); only Eric moves the minor (`VERSION` + root `package.json`, single-sourced into the client by Vite). This is an Eric ruling; do not resume semver.
 - **Durable homes:** rulings and "what will bite the next agent" → `epic-N-context-amendments.md` (append-only); open threads → `deferred-work.md`; per-cycle record → `spec-*.md`. Never in the trackers, never here.
 - Plans are one unit of work: commit and push the branch continuously, open ONE PR at the end. Use plain `git`/`gh` for branches, PRs and merges.
 - Never launch batch sims unprompted; approved quick runs are capped at 99 matches.
@@ -56,7 +56,7 @@ npm run build        # order matters: shared → client → server
 - Key decisions narrative (archived): `docs/key-decisions.md`. Canonical: `_bmad-output/implementation-artifacts/epic-N-context-amendments.md`.
 - Deploy long-form: `docs/deploy.md`.
 - Agent rules for BMAD runs: `_bmad-output/project-context.md`.
-- Design source of truth: `_bmad-output/planning-artifacts/ux-designs/ux-Hullcracker.io-2026-07-16/DESIGN.md` (+ `EXPERIENCE.md`). Read it before any visual/UI decision; do not deviate without Eric. When reviewing UI code, flag anything that doesn't match it. Root `DESIGN.md`/`TODOS.md` were deleted at cycle 126 — there is exactly one `DESIGN.md`.
+- Design source of truth, split by surface (Eric, 2026-12-07). In-match game UI (HUD, radar, cards): `_bmad-output/planning-artifacts/ux-designs/ux-Hullcracker.io-2026-07-16/DESIGN.md` (+ `EXPERIENCE.md`). The website and its windows (settings, ship picker, Play dialog): `design-artifacts/` — tokens in `D-Design-System/tokens.md`, page specs in `C-UX-Scenarios/`, rulings in `_progress/00-design-log.md`. Read the one for the surface before any visual/UI decision; do not deviate without Eric. When reviewing UI code, flag anything that doesn't match it. Root `DESIGN.md`/`TODOS.md` were deleted at cycle 126 — there is exactly one `DESIGN.md`.
 - Gameplay design: the GDD at `_bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/gdd.md`.
 
 ## Skills

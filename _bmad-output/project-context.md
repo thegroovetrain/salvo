@@ -73,7 +73,7 @@ _This file contains critical rules and patterns that AI agents must follow when 
 
 ### Testing Rules
 
-- `npm run check` (lint + tsc for all three workspaces + all tests, the count changes every cycle) is the gate — it must pass before any ship. It now also runs `check:hooks` (the CLAUDE.md protection hook's own test suite).
+- `npm run check` (lint + tsc for all three workspaces + all tests, the count changes every cycle) is the gate — it must pass before any ship.
 - Perception invariant tests are property-style; any change touching `perception.ts`/`frames.ts` must keep them green and extend them for new events.
 - The class and drone envelope tables are NOT pinned by an identity test any more (Eric 2026-10-22, Story 9.14, epic-9 amendment 213: a test that a stat is a certain number is useless; the generating relations are the contract). `shared/src/__tests__/shipClasses.test.ts` asserts structure and relations only (finite positive stats, class ordering, drone size ordering); a table change needs no test edit unless it breaks a relation.
 - Headless smokes (`server/scripts/*.mjs`) prove full flows over real sockets and require `HC_DEV_OPTIONS=1`.
@@ -107,7 +107,7 @@ _This file contains critical rules and patterns that AI agents must follow when 
 - **No PR opens while a rendered candidate is waiting on Eric's yes** (same retro): Stories 10.4 and 10.8 opened with a look he had not picked.
 - **`epic-N-context-amendments.md` is append-only** (Eric, epic-11 retro 2026-11-16, amendment 21): a PR whose diff deletes lines from one does not open. PR #359 replaced the whole Epic 11 file with its one new amendment and deleted 1–19; the retro restored them from git.
 - Plans are one unit of work — never split into multiple PRs without explicit advance approval; halt on ANY error and surface it rather than working around it.
-- **`CLAUDE.md` is FROZEN and hook-enforced** (Eric, 2026-09-14): a `PreToolUse` hook (`.claude/hooks/protect-claude-md.sh`) denies every edit; only Eric lifts it. New agent rules go HERE or to auto-memory; rulings to `epic-N-context-amendments.md`. Long-form context that used to live there is archived (not auto-loaded) in `docs/codebase-map.md`, `docs/key-decisions.md`, `docs/deploy.md`.
+- **Keep `CLAUDE.md` small** (Eric; the protection hook was removed 2026-12-07 on his order): never add to it or "sync" it as part of other work; edit it only when Eric asks, or to fix a line that has become wrong. New agent rules go HERE or to auto-memory; rulings to `epic-N-context-amendments.md`. Long-form context that used to live there is archived (not auto-loaded) in `docs/codebase-map.md`, `docs/key-decisions.md`, `docs/deploy.md`.
 
 ---
 
