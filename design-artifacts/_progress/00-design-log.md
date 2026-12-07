@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| 2.1 Sign-in: three placements rendered | 2026-12-07 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -35,6 +35,7 @@
 |----------|------|------|--------|---------|
 | 01-rorys-first-match | 1.1 | Front | discussed | 2026-12-06 |
 | 01-rorys-first-match | 1.1 | Front | specified | 2026-12-06 |
+| 02-rory-queues-ranked | 2.1 | Sign-in | specified | 2026-12-07 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | discussed | 2026-12-06 |
 | 02-rory-queues-ranked | 2.2 | Play dialog | specified | 2026-12-06 |
 | 02-rory-queues-ranked | 2.3 | Guide | discussed | 2026-12-06 |
@@ -49,6 +50,17 @@
 ---
 
 ## Log
+
+### 2026-12-07 — Phase 4: setup button and 2.1 Sign-in
+**Agent:** Freya · **Mode:** Eric picked from rendered options
+**Artifacts:** `1.1-front/prototypes/setup-button-options.html` (https://claude.ai/artifact/CYTcEtbkSsaAxFBS92pT2a), `2.1-sign-in/prototypes/sign-in-options.html` (https://claude.ai/artifact/Vt6nrz5ZznuMCDxmZB9ath); specs in `1.1-front.md`, `2.1-sign-in.md`
+**Key decisions (Eric):**
+| Date | Decision | Phase |
+|---|---|---|
+| 2026-12-06 | Setup button: hull + callsign over ship name, fixed 240px | Phase 4: 1.1 |
+| 2026-12-07 | Sign-in is a panel under the person icon: two equal buttons, Discord and Google | Phase 4: 2.1 |
+**Agent defaults to confirm:** provider in a popup so a queue survives; guest setup carries over on first sign-in.
+**Open:** sign-in words; the failure state.
 
 ### 2026-12-06 — Phase 4: ship picker locked
 **Agent:** Freya · **Mode:** Eric reviewed rendered versions
