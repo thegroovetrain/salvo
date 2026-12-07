@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play dialog: matchmaking and private lobby</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* VOICE  one dialog, two jobs: find strangers, or open a room for people you know
+   IDEA   a hard line between "the game finds you a match" and "you make your own"
+   PICTURE the Play dialog over the front page, split in two unmistakable parts
+   COLOUR black ground, white ink, phosphor for the go buttons
+   TYPE   Geist 800 section titles; Geist Mono for the code field
+   LAYOUT 1440x810 screens; the dialog is one fixed size in every state */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0 0 8px;color:var(--ink2);max-width:82ch}
+.opt{padding:28px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:78ch}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden;margin-bottom:16px}
+.scr{--u:calc(100cqw/1440);position:relative;height:calc(var(--u)*810);background:radial-gradient(120% 90% at 30% 70%,#11202a 0%,#06080a 70%);font-size:calc(var(--u)*16);overflow:hidden}
+.bar{position:relative;z-index:4;display:flex;align-items:center;gap:calc(var(--u)*12);padding:0 calc(var(--u)*56);height:calc(var(--u)*84);background:#000;border-bottom:1px solid #1a1f25}
+.wm{font-weight:800;font-size:calc(var(--u)*24);white-space:nowrap;margin-right:calc(var(--u)*28)}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*18);font-weight:600;color:var(--ink2)}
+.sp{flex:1}
+.sb{flex:none;display:flex;align-items:center;gap:calc(var(--u)*12);width:calc(var(--u)*240);height:calc(var(--u)*52);padding:0 calc(var(--u)*14);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:calc(var(--u)*4);text-align:left}
+.sb .hull{flex:none;width:calc(var(--u)*56);height:calc(var(--u)*16);color:var(--ph)}
+.sb .hull svg{display:block;width:100%;height:100%}
+.sb .t{display:flex;flex-direction:column;line-height:1.2}
+.sb .a{font:500 calc(var(--u)*17) "Geist Mono",monospace;letter-spacing:.1em}
+.sb .b{font:600 calc(var(--u)*14) Geist,sans-serif;color:var(--ink2)}
+.play{flex:none;width:calc(var(--u)*300);height:calc(var(--u)*52);margin-right:calc(var(--u)*8);border:0;border-radius:calc(var(--u)*4);background:var(--ph);color:#00140a;font:800 calc(var(--u)*22) Geist,sans-serif;letter-spacing:.06em;outline:2px solid #fff;outline-offset:2px}
+.slot{flex:none;display:grid;place-items:center;width:calc(var(--u)*44);height:calc(var(--u)*44);color:var(--ph);background:none;border:0;padding:0}
+.slot svg{width:calc(var(--u)*22);height:calc(var(--u)*22)}
+.sep{flex:none;width:1px;height:calc(var(--u)*28);background:rgba(255,255,255,.2)}
+.hero{position:absolute;left:calc(var(--u)*56);bottom:calc(var(--u)*110)}
+.hero b{display:block;font-size:calc(var(--u)*76);font-weight:800;line-height:1;letter-spacing:-.03em;max-width:calc(var(--u)*760)}
+.hero span{display:block;margin-top:calc(var(--u)*16);font-size:calc(var(--u)*24);color:var(--ink2)}
+.dim{position:absolute;inset:calc(var(--u)*84) 0 0 0;background:rgba(0,0,0,.7);z-index:2}
+.dlg{position:absolute;z-index:5;top:calc(var(--u)*120);left:50%;transform:translateX(-50%);background:#0d1013;border:1px solid #333a42;border-radius:calc(var(--u)*10);padding:calc(var(--u)*24) calc(var(--u)*28);display:grid;gap:calc(var(--u)*16);align-content:start}
+.hd{display:flex;justify-content:space-between;align-items:center}
+.hd b{font-size:calc(var(--u)*24);font-weight:800}
+.close{display:grid;place-items:center;width:calc(var(--u)*40);height:calc(var(--u)*40);border:1px solid rgba(255,255,255,.3);border-radius:calc(var(--u)*4);color:#fff}
+.close svg{width:calc(var(--u)*14);height:calc(var(--u)*14)}
+.lbl{margin:0;font-size:calc(var(--u)*15);font-weight:600;color:var(--ink3)}
+.sec{margin:0;font-size:calc(var(--u)*22);font-weight:800}
+.sub{margin:calc(var(--u)*-8) 0 0;font-size:calc(var(--u)*16);color:var(--ink2)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--u)*6)}
+.seg span{display:grid;place-items:center;height:calc(var(--u)*48);border:1px solid #3a434d;border-radius:calc(var(--u)*4);font-weight:700;font-size:calc(var(--u)*17);color:var(--ink2)}
+.seg span.on{border-color:var(--ph);color:#fff;background:rgba(0,255,136,.1)}
+.tick{display:flex;align-items:center;gap:calc(var(--u)*10);height:calc(var(--u)*44);font-weight:600;font-size:calc(var(--u)*17)}
+.tick i{display:grid;place-items:center;width:calc(var(--u)*22);height:calc(var(--u)*22);border-radius:calc(var(--u)*4);background:var(--ph);color:#00140a;font-style:normal;font-size:calc(var(--u)*14);font-weight:800}
+.btn{display:grid;place-items:center;height:calc(var(--u)*52);border-radius:calc(var(--u)*4);font:700 calc(var(--u)*18) Geist,sans-serif;border:1px solid rgba(255,255,255,.3);background:none;color:#fff}
+.btn.pri{background:var(--ph);border:0;color:#00140a}
+.btn.wht{background:#fff;border:0;color:#000}
+.field{display:flex;align-items:center;height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:#06080a;border:1px solid #3a434d;border-radius:calc(var(--u)*4);font:500 calc(var(--u)*18) "Geist Mono",monospace;letter-spacing:.12em;color:#5d6670}
+.join{display:grid;grid-template-columns:1fr calc(var(--u)*120);gap:calc(var(--u)*10)}
+.grp{display:grid;gap:calc(var(--u)*14);align-content:start}
+/* A boxes */
+.box{border:1px solid #2a323b;border-radius:calc(var(--u)*8);padding:calc(var(--u)*16) calc(var(--u)*20);display:grid;gap:calc(var(--u)*10);align-content:start}
+.box.mm{background:#0f1a15;border-color:rgba(0,255,136,.35)}
+.box.pl{background:#11151a}
+/* B columns */
+.cols{display:grid;grid-template-columns:1fr 1px 1fr;gap:calc(var(--u)*28)}
+.vr{background:#2a323b}
+/* C tabs */
+.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #2a323b}
+.tabs span{display:grid;place-items:center;height:calc(var(--u)*52);font-weight:800;font-size:calc(var(--u)*18);color:var(--ink3);border-bottom:calc(var(--u)*3) solid transparent;margin-bottom:-1px}
+.tabs span.on{color:#fff;border-bottom-color:var(--ph)}
+.pane{height:calc(var(--u)*250);display:grid;gap:calc(var(--u)*14);align-content:start}
+.sample{padding:20px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:88ch}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>Play dialog: matchmaking and private lobby</h1>
+<p>Lobbies move into the Play dialog; the Lobbies menu item and its page go away. The dialog has two parts: matchmaking (the game finds you a match) and private lobby (you make your own, or join one by its code). Three ways to mark them apart. The dialog is one fixed size in every state.</p>
+</header>
+<section class="opt"><h2>A · Two boxes</h2><p>Each part in its own box with its own title; matchmaking tinted green, private lobby grey.</p><div class="frame"><div class="scr" data-v="A"></div></div></section>
+<section class="opt"><h2>B · Side by side</h2><p>A wider dialog: matchmaking on the left, private lobby on the right, a rule between.</p><div class="frame"><div class="scr" data-v="B"></div></div></section>
+<section class="opt"><h2>C · Two tabs</h2><p>Two equal tabs at the top; only one part shows at a time. Both tabs shown.</p><div class="frame"><div class="scr" data-v="C1"></div></div><div class="frame"><div class="scr" data-v="C2"></div></div></section>
+<p class="sample">Draft words: "Matchmaking", "Private lobby", "Create a lobby", "Join by code", "Create", "Join", "Let's go", Kind / Size. B carries one line under each title ("The game finds you a match." / "Play with people you invite."), draft, easy to drop.</p>
+<script>
+{
+  const S=[{"id":"yamato","L":120.58550000000001,"B":17.83565,"pts":"120.59,-0.22 119.99,-1.82 118.51,-2.64 110.95,-3.48 109.41,-3.81 106.92,-4.01 90.79,-6.76 84.45,-7.57 80.56,-7.82 76.84,-8.30 71.80,-8.66 58.40,-8.72 58.18,-8.92 49.21,-8.92 49.09,-8.83 46.59,-8.92 46.24,-8.72 33.50,-8.72 31.92,-8.47 26.32,-8.47 24.58,-7.63 14.31,-7.71 13.82,-7.21 12.12,-6.98 10.91,-5.38 6.99,-4.99 6.67,-4.54 2.25,-4.54 2.16,-2.36 1.22,-2.02 0.00,-0.42 0.00,0.42 1.22,2.02 2.16,2.36 2.25,4.54 6.67,4.54 6.99,4.99 10.91,5.38 12.12,6.98 13.82,7.21 14.31,7.71 24.58,7.63 26.32,8.47 31.92,8.47 33.50,8.72 46.24,8.72 46.59,8.92 49.09,8.83 49.21,8.92 58.18,8.92 58.40,8.72 71.80,8.66 76.84,8.30 80.56,7.82 84.45,7.57 90.79,6.76 106.92,4.01 109.41,3.81 110.95,3.48 118.51,2.64 119.99,1.82 120.59,0.22","index":{"armor":130,"power":140,"reload":70,"engines":85,"intel":90},"turrets":[{"x":83.203995,"guns":3,"facing":"fwd"},{"x":73.55715500000001,"guns":3,"facing":"fwd"},{"x":31.352230000000002,"guns":3,"facing":"aft"}],"shellDamage":24,"reachFrac":1},{"id":"bismarck","L":115.0835,"B":16.506,"pts":"115.08,0.00 114.53,-0.41 103.75,-2.88 92.20,-5.11 89.91,-5.38 82.26,-6.73 76.98,-7.34 70.79,-7.85 63.42,-8.19 56.46,-8.25 49.09,-8.15 41.72,-7.88 30.81,-7.07 25.03,-6.39 16.27,-4.97 15.16,-4.74 15.09,-4.50 13.42,-4.29 6.33,-2.67 1.12,-1.15 0.00,-0.20 0.00,0.20 1.12,1.15 6.33,2.67 13.42,4.29 15.09,4.50 15.16,4.74 16.27,4.97 25.03,6.39 30.81,7.07 41.72,7.88 49.09,8.15 56.46,8.25 63.42,8.19 70.79,7.85 76.98,7.34 82.26,6.73 89.91,5.38 92.20,5.11 103.75,2.88 114.53,0.41 115.08,0.00","index":{"armor":120,"power":95,"reload":105,"engines":95,"intel":100},"turrets":[{"x":90.3405475,"guns":2,"facing":"fwd"},{"x":81.709285,"guns":2,"facing":"fwd"},{"x":32.223380000000006,"guns":2,"facing":"aft"},{"x":23.592117499999997,"guns":2,"facing":"aft"}],"shellDamage":27,"reachFrac":0.95},{"id":"warspite","L":89.9577,"B":14.53445,"pts":"89.96,-0.14 86.73,-1.71 83.36,-2.92 80.13,-3.70 78.73,-3.85 77.89,-4.13 77.18,-4.13 77.05,-4.27 72.42,-4.42 72.27,-4.56 70.73,-4.70 68.63,-5.20 68.06,-5.20 64.70,-5.77 63.15,-5.84 62.87,-5.99 61.61,-5.99 61.32,-6.13 60.77,-6.06 59.64,-6.13 59.51,-6.27 58.38,-6.20 57.68,-6.48 56.84,-6.56 56.13,-6.41 56.00,-6.63 55.58,-6.63 55.43,-6.41 54.17,-6.48 54.03,-6.77 53.89,-6.48 53.05,-6.63 50.66,-6.63 50.24,-7.05 48.28,-7.05 48.14,-6.77 47.16,-6.77 47.01,-6.63 46.18,-6.63 45.61,-7.20 44.63,-7.27 35.65,-7.20 35.51,-6.98 34.53,-6.98 34.38,-7.20 33.26,-7.20 32.98,-7.05 31.02,-7.05 30.87,-6.70 30.04,-6.63 29.47,-6.63 29.34,-6.91 27.51,-6.91 26.81,-6.77 25.83,-6.77 24.28,-6.56 23.16,-6.56 22.60,-6.41 21.90,-6.41 21.47,-6.13 20.35,-6.13 20.20,-6.27 18.95,-6.20 18.80,-5.99 17.12,-5.84 16.84,-5.91 16.28,-5.63 15.29,-5.70 13.48,-5.34 12.77,-5.34 5.19,-3.06 2.11,-1.57 0.70,-1.14 0.00,-0.21 0.00,0.21 0.70,1.14 2.11,1.57 5.19,3.06 12.77,5.34 13.48,5.34 15.29,5.70 16.28,5.63 16.84,5.91 17.12,5.84 18.80,5.99 18.95,6.20 20.20,6.27 20.35,6.13 21.47,6.13 21.90,6.41 22.60,6.41 23.16,6.56 24.28,6.56 25.83,6.77 26.81,6.77 27.51,6.91 29.34,6.91 29.47,6.63 30.04,6.63 30.87,6.70 31.02,7.05 32.98,7.05 33.26,7.20 34.38,7.20 34.53,6.98 35.51,6.98 35.65,7.20 44.63,7.27 45.61,7.20 46.18,6.63 47.01,6.63 47.16,6.77 48.14,6.77 48.28,7.05 50.24,7.05 50.66,6.63 53.05,6.63 53.89,6.48 54.03,6.77 54.17,6.48 55.43,6.41 55.58,6.63 56.00,6.63 56.13,6.41 56.84,6.56 57.68,6.48 58.38,6.20 59.51,6.27 59.64,6.13 60.77,6.06 61.32,6.13 61.61,5.99 62.87,5.99 63.15,5.84 64.70,5.77 68.06,5.20 68.63,5.20 70.73,4.70 72.27,4.56 72.42,4.42 77.05,4.27 77.18,4.13 77.89,4.13 78.73,3.85 80.13,3.70 83.36,2.92 86.73,1.71 89.96,0.14","index":{"armor":100,"power":100,"reload":100,"engines":80,"intel":90},"turrets":[{"x":69.267429,"guns":2,"facing":"fwd"},{"x":62.070812999999994,"guns":2,"facing":"fwd"},{"x":23.8387905,"guns":2,"facing":"aft"},{"x":16.642174500000007,"guns":2,"facing":"aft"}],"shellDamage":27,"reachFrac":1.25},{"id":"iowa","L":123.9784,"B":15.130500000000001,"pts":"123.98,-0.19 123.04,-1.36 121.29,-1.39 101.03,-3.36 88.17,-5.57 80.23,-6.58 74.44,-7.06 69.86,-7.28 63.87,-7.44 52.23,-7.57 42.00,-7.53 27.87,-7.34 22.42,-7.06 16.09,-6.39 9.48,-5.16 2.89,-3.10 2.08,-3.23 1.41,-3.13 0.00,-0.38 0.00,0.38 1.41,3.13 2.08,3.23 2.89,3.10 9.48,5.16 16.09,6.39 22.42,7.06 27.87,7.34 42.00,7.53 52.23,7.57 63.87,7.44 69.86,7.28 74.44,7.06 80.23,6.58 88.17,5.57 101.03,3.36 121.29,1.39 123.04,1.36 123.98,0.19","index":{"armor":95,"power":105,"reload":95,"engines":120,"intel":115},"turrets":[{"x":88.7685344,"guns":3,"facing":"fwd"},{"x":78.85026239999999,"guns":3,"facing":"fwd"},{"x":32.1104056,"guns":3,"facing":"aft"}],"shellDamage":24,"reachFrac":1}];
+  const by=Object.fromEntries(S.map(s=>[s.id,s]));
+  const maxL=Math.max(...S.map(s=>s.L)), maxB=Math.max(...S.map(s=>s.B));
+  const hull=s=>{const pad=(maxL-s.L)/2;let t='';for(const tr of s.turrets)t+='<circle cx="'+tr.x+'" cy="0" r="'+(s.B*0.17)+'" fill="#1b1f24"/>';return '<svg viewBox="'+(-pad-2)+' '+(-maxB/2-1)+' '+(maxL+4)+' '+(maxB+2)+'" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><polygon points="'+s.pts+'" fill="currentColor"/>'+t+'</svg>';};
+  const I={server:'<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 32zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 288zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></svg>',user:'<svg viewBox="0 0 640 512" aria-hidden="true"><path fill="currentColor" d="M286 304c98.5 0 178.3 79.8 178.3 178.3 0 16.4-13.3 29.7-29.7 29.7L78 512c-16.4 0-29.7-13.3-29.7-29.7 0-98.5 79.8-178.3 178.3-178.3l59.4 0zM585.7 105.9c7.8-10.7 22.8-13.1 33.5-5.3s13.1 22.8 5.3 33.5L522.1 274.9c-4.2 5.7-10.7 9.4-17.7 9.8s-14-2.2-18.9-7.3l-46.4-48c-9.2-9.5-9-24.7 .6-33.9 9.5-9.2 24.7-8.9 33.9 .6l26.5 27.4 85.6-117.7zM256.3 248a120 120 0 1 1 0-240 120 120 0 1 1 0 240z"/></svg>',gear:'<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M195.1 9.5C198.1-5.3 211.2-16 226.4-16l59.8 0c15.2 0 28.3 10.7 31.3 25.5L332 79.5c14.1 6 27.3 13.7 39.3 22.8l67.8-22.5c14.4-4.8 30.2 1.2 37.8 14.4l29.9 51.8c7.6 13.2 4.9 29.8-6.5 39.9L447 233.3c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l53.4 47.5c11.4 10.1 14 26.8 6.5 39.9l-29.9 51.8c-7.6 13.1-23.4 19.2-37.8 14.4l-67.8-22.5c-12.1 9.1-25.3 16.7-39.3 22.8l-14.4 69.9c-3.1 14.9-16.2 25.5-31.3 25.5l-59.8 0c-15.2 0-28.3-10.7-31.3-25.5l-14.4-69.9c-14.1-6-27.2-13.7-39.3-22.8L73.5 432.3c-14.4 4.8-30.2-1.2-37.8-14.4L5.8 366.1c-7.6-13.2-4.9-29.8 6.5-39.9l53.4-47.5c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7L12.3 185.8c-11.4-10.1-14-26.8-6.5-39.9L35.7 94.1c7.6-13.2 23.4-19.2 37.8-14.4l67.8 22.5c12.1-9.1 25.3-16.7 39.3-22.8L195.1 9.5zM256.3 336a80 80 0 1 0 -.6-160 80 80 0 1 0 .6 160z"/></svg>',x:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'};
+  const bg='<div class="bar"><span class="wm">HULLCRACKER<span>.io</span></span><span class="nav"><span>Home</span><span>Guide</span><span>News</span></span><span class="sp"></span><button class="sb" type="button"><span class="hull">'+hull(by.bismarck)+'</span><span class="t"><span class="a">SASHA</span><span class="b">Bismarck</span></span></button><button class="play" type="button">PLAY</button><span class="slot">'+I.server+'</span><span class="sep"></span><button class="slot" type="button">'+I.user+'</button><button class="slot" type="button">'+I.gear+'</button></div><div class="hero"><b>Naval battle royale in your browser.</b><span>Last hull floating wins.</span></div><div class="dim"></div>';
+  const hd='<div class="hd"><b>Play</b><span class="close">'+I.x+'</span></div>';
+  const mm='<p class="lbl">Kind</p><div class="seg"><span>Ranked</span><span class="on">Casual</span><span>Vs AI</span></div><p class="lbl">Size</p><label class="tick"><i>✓</i>Solo</label><button class="btn pri" type="button">Let\'s go</button>';
+  const pl='<p class="lbl">Create a lobby</p><button class="btn" type="button">Create</button><p class="lbl">Join by code</p><div class="join"><div class="field">ABCDEF</div><button class="btn wht" type="button">Join</button></div>';
+  const dlg=(w,inner)=>'<div class="dlg" style="width:calc(var(--u)*'+w+')" role="dialog" aria-label="Play">'+hd+inner+'</div>';
+  const V={
+    A:bg+dlg(560,'<div class="box mm"><h3 class="sec">Matchmaking</h3>'+mm+'</div><div class="box pl"><h3 class="sec">Private lobby</h3>'+pl+'</div>').replace('top:calc(var(--u)*120)','top:calc(var(--u)*96)'),
+    B:bg+dlg(980,'<div class="cols"><div class="grp"><h3 class="sec">Matchmaking</h3><p class="sub">The game finds you a match.</p>'+mm+'</div><div class="vr"></div><div class="grp"><h3 class="sec">Private lobby</h3><p class="sub">Play with people you invite.</p>'+pl+'</div></div>'),
+    C1:bg+dlg(560,'<div class="tabs"><span class="on">Matchmaking</span><span>Private lobby</span></div><div class="pane">'+mm+'</div>'),
+    C2:bg+dlg(560,'<div class="tabs"><span>Matchmaking</span><span class="on">Private lobby</span></div><div class="pane">'+pl+'</div>')
+  };
+  for(const el of document.querySelectorAll('.scr'))el.innerHTML=V[el.dataset.v];
+  document.querySelectorAll('.dlg').forEach(d=>{if(d.closest('[data-v="A"]')){d.style.top='calc(var(--u)*100)';d.style.gap='calc(var(--u)*12)';}});
+}
+</script>
+</body>
+</html>

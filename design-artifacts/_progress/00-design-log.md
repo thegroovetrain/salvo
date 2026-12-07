@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Lobbies: lobby page two columns (picked); entry point being reconsidered, three placements rendered | 2026-12-07 | Freya |
+| Lobbies: lobby page two columns; Create / Join by code inside the Play dialog, split from matchmaking (three splits rendered) | 2026-12-07 | Freya |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 

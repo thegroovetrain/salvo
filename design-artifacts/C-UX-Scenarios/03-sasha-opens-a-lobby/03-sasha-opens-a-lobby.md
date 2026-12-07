@@ -43,7 +43,7 @@ Open a private match and get viewers into it from one code.
 ## Device & Starting Point (Q5 + Q6)
 
 **Device:** Desktop (viewers too: the game needs one)
-**Entry:** already on the site mid-stream; selects Lobbies in the top menu.
+**Entry:** already on the site mid-stream; opens the Play dialog and uses its private lobby part (Eric 2026-12-07; was a Lobbies menu item).
 
 ---
 
