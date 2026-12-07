@@ -61,7 +61,7 @@
 | 2026-12-07 | Signed in, the person icon opens "Sign out?" with one Confirm button; the X is cancel | Phase 4: 2.1 |
 | 2026-12-07 | Guide weapon entries side by side (name + sentence left, tier table right) | Phase 4: 2.3 |
 | 2026-12-07 | Ship page reuses the picker's hull, shape and table, plus the ship's own text | Phase 4: 2.3 |
-**Open:** group heading words, ship texts, page titles; the Ships copy mentioning reach.
+**Open:** ship texts, page titles; (group headings resolved: Torpedoes / Mines / Shells, add-ons under their weapon); the Ships copy mentioning reach.
 **Next:** scenario 3 (lobbies), 1.2 game page / 1.3 ad break, plain pages.
 
 ### 2026-12-07 — Phase 4: setup button and 2.1 Sign-in
