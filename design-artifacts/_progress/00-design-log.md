@@ -21,7 +21,7 @@
 
 | Task | Started | Agent |
 |------|---------|-------|
-| Lobbies: Play dialog tabs Matchmaking \| Private lobby (picked); 3.1–3.3 folded in; lobby page two columns, to specify | 2026-12-07 | Freya |
+| — | — | — |
 
 **Rules:** Mark what you start. Complete it when done (move to Log). One task at a time per agent.
 
@@ -41,6 +41,13 @@
 | 02-rory-queues-ranked | 2.3 | Guide | discussed | 2026-12-06 |
 | 02-rory-queues-ranked | 2.3 | Guide | specified | 2026-12-07 |
 | 02-rory-queues-ranked | 2.4 | Big ship window | removed | 2026-12-06 |
+| 03-sasha-opens-a-lobby | 3.1 | Lobbies home | removed (folded into 2.2 Private lobby tab) | 2026-12-07 |
+| 03-sasha-opens-a-lobby | 3.2 | Create lobby | removed (folded into 2.2) | 2026-12-07 |
+| 03-sasha-opens-a-lobby | 3.3 | Join by code | removed (folded into 2.2) | 2026-12-07 |
+| 03-sasha-opens-a-lobby | 3.4 | Lobby | specified | 2026-12-07 |
+| 01-rorys-first-match | 1.2 | Game page | specified | 2026-12-07 |
+| 01-rorys-first-match | 1.3 | Ad break | specified | 2026-12-07 |
+| — | — | Plain pages (About, Contact, Privacy, Terms, News post, 404) | specified | 2026-12-07 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
@@ -52,6 +59,7 @@
 
 ## Log
 
+- 2026-12-07 · Eric: wording is settled at build time; design passes stop chasing copy.
 - 2026-12-07 · Plain pages: frame A, one column (720px text + reserved 300px ad gutter); spec `C-UX-Scenarios/00-plain-pages/plain-pages.md`. Words for About, Contact, Terms, 404 open.
 - 2026-12-07 · 1.3 Ad break: rules only (Google draws the interstitial); bag size decided on data, starting 5 marbles / 2 black, tunable.
 - 2026-12-07 · Site results page is reached from match history (signed-in only); designed with accounts.
