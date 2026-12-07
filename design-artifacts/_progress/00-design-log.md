@@ -48,6 +48,7 @@
 | 01-rorys-first-match | 1.2 | Game page | specified | 2026-12-07 |
 | 01-rorys-first-match | 1.3 | Ad break | specified | 2026-12-07 |
 | — | — | Plain pages (About, Contact, Privacy, Terms, News post, 404) | specified | 2026-12-07 |
+| — | — | Settings (the game's window, opened by the site gear) | specified | 2026-12-07 |
 
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
@@ -59,6 +60,7 @@
 
 ## Log
 
+- 2026-12-07 · Settings: one window everywhere. The site gear opens the game's own settings window (today's, unchanged) over any page; no site settings page.
 - 2026-12-07 · Eric: wording is settled at build time; design passes stop chasing copy.
 - 2026-12-07 · Plain pages: frame A, one column (720px text + reserved 300px ad gutter); spec `C-UX-Scenarios/00-plain-pages/plain-pages.md`. Words for About, Contact, Terms, 404 open.
 - 2026-12-07 · 1.3 Ad break: rules only (Google draws the interstitial); bag size decided on data, starting 5 marbles / 2 black, tunable.
