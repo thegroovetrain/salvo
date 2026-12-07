@@ -1,4 +1,6 @@
 # WDS Design Delivery DD-002: The Play Flow
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md; Eric): NO Ranked button.
+# The kind row is Casual · Vs AI; every Ranked line below is superseded. Story 13.5 in epics.md carries the current ACs.
 # Design source: Story 13.2 The Site, Designed. Build target: Story 13.5 The Play Flow.
 # Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
 

@@ -1,4 +1,6 @@
 # WDS Design Delivery DD-004: The Content Pages
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md; Eric): no leaderboard scaffold (leaderboards deferred);
+# the ad distance from PLAY is settled at 13.8 when a unit is switched on; the game's own km readouts ride with 13.7. Story 13.7 in epics.md carries the current ACs.
 # Design source: Story 13.2 The Site, Designed. Build target: Story 13.7 The Content Pages.
 # Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
 
