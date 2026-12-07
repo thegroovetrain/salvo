@@ -1,0 +1,189 @@
+# WDS Test Scenario TS-002: The Play Flow (validates DD-002 → Story 13.5)
+# Paths are relative to design-artifacts/.
+
+test_scenario:
+  id: "TS-002"
+  name: "Play flow: dialog, queue, lobby page, ship picker, way out, ad break"
+  delivery_id: "DD-002"
+  type: "e2e"
+  status: "ready_for_handoff"
+  tester: "designer, then Eric"
+  created: "2026-12-07"
+
+test_objectives:
+  - "Queue, lobby and picker behave as the specs say, with real numbers only."
+  - "The game loads only on the seat; the site stays light until then."
+  - "The player lands back where they were, through the marble bag."
+
+test_environment:
+  where: "the new dev stack (split) and one process locally (both must work)"
+  window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
+  browsers: ["Chromium", "Firefox"]
+  test_data:
+    - "a guest browser and a signed-in browser (when 14.2 exists)"
+    - "two browsers for a lobby (host and guest)"
+
+happy_path:
+  - id: "HP-001"
+    name: "Queue from Front"
+    priority: "critical"
+    steps:
+      - action: "PLAY."
+        expected: "The Play dialog, Matchmaking tab, last pick (Casual · Solo the first time)."
+        design_ref: "C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md"
+      - action: "Let's go."
+        expected: "Dialog closes; play slot shows 'Searching' + timer, 'Casual Solo', and the X."
+        design_ref: "C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md#play-slot"
+      - action: "Open the guide and two other pages."
+        expected: "The queue keeps running; the timer keeps counting; the setup button stays disabled."
+      - action: "Wait for the match."
+        expected: "The game loads only now and replaces the page."
+  - id: "HP-002"
+    name: "Leave the queue"
+    priority: "high"
+    steps:
+      - action: "While queued, press X."
+        expected: "Every queue is left at once, no confirm; the slot shows PLAY."
+  - id: "HP-003"
+    name: "Private lobby: create and invite"
+    priority: "critical"
+    steps:
+      - action: "PLAY → Private lobby → Create."
+        expected: "/lobby/CODE loads with the player as host."
+        design_ref: "C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md"
+      - action: "Copy invite link; open it in a second browser."
+        expected: "The second browser joins straight away and appears in a berth."
+      - action: "Both press Ready."
+        expected: "A 10 s 'Starts in' countdown, then the match."
+      - action: "Return to Port after the match."
+        expected: "The front page (custom-lobby rule)."
+  - id: "HP-004"
+    name: "Join by code"
+    priority: "high"
+    steps:
+      - action: "Type a live six-letter code; Join."
+        expected: "The lobby page loads."
+  - id: "HP-005"
+    name: "Change ship"
+    priority: "high"
+    steps:
+      - action: "Setup button → pick Bismarck, a horn, type a callsign → Confirm."
+        expected: "The horn plays on pick; after Confirm the top bar shows the new callsign and ship at once."
+        design_ref: "C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md#ship-picker-window-site-wide-component"
+      - action: "Open again, change things, Cancel."
+        expected: "Nothing saved."
+  - id: "HP-006"
+    name: "Back to where you were"
+    priority: "critical"
+    steps:
+      - action: "Queue from /news; play the match; Return to Port."
+        expected: "One marble drawn; black → Google's break then /news; white → straight to /news."
+        design_ref: "C-UX-Scenarios/01-rorys-first-match/1.3-ad-break/1.3-ad-break.md"
+
+error_states:
+  - id: "ES-001"
+    name: "Join fails"
+    priority: "high"
+    steps:
+      - action: "Join a dead code, a full lobby, a started lobby."
+      - expected: "'No such lobby' / 'Lobby full' / 'Match started' on the reserved line; the field keeps the code; nothing moves."
+      - design_ref: "C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md#failure-line"
+  - id: "ES-002"
+    name: "Let's go or Create fails"
+    priority: "high"
+    steps:
+      - action: "Server refuses or is down."
+      - expected: "Open question (2.2 Open Q1): record what happens and raise it."
+  - id: "ES-003"
+    name: "Ad blocked"
+    priority: "high"
+    steps:
+      - action: "Block ads; force a black marble."
+      - expected: "Straight on to the remembered page; nothing waits."
+
+edge_cases:
+  - id: "EC-001"
+    name: "Guest and Ranked"
+    priority: "high"
+    steps:
+      - action: "As a guest, try to pick Ranked."
+      - expected: "Greyed (40%), not pickable."
+  - id: "EC-002"
+    name: "Reload while queued and in a match"
+    priority: "high"
+    steps:
+      - action: "Reload in each state."
+      - expected: "Resume as today (13.5 AC)."
+  - id: "EC-003"
+    name: "Lobby rules"
+    priority: "medium"
+    steps:
+      - action: "Host leaves; fewer than 2 captains with bot-fill off; non-host view."
+      - expected: "Host passes with 'You are host'; Start now dim with the hint; non-host sees values in the same boxes and an empty Start now box."
+  - id: "EC-004"
+    name: "Fixed sizes under every state"
+    priority: "critical"
+    steps:
+      - action: "Measure the play slot, dialog, picker and lobby boxes in every state and on every tab or ship."
+      - expected: "No box changes size; no neighbor moves."
+  - id: "EC-005"
+    name: "Short window"
+    priority: "high"
+    steps:
+      - action: "At 1366x480 open the dialog and the picker."
+      - expected: "The modal-height rule: the body scrolls inside; the window never resizes or moves."
+
+design_system_checks:
+  - id: "DS-001"
+    name: "Components"
+    checks:
+      - component: "Play slot, setup button, modal window, tabs-top, buttons, tick boxes, text fields, switch, control boxes, ship stat block"
+        instances: ["2.2 dialog", "ship picker", "lobby page"]
+        verify:
+          - "Dialog 520, picker 1040; dim black 72%; 8px window corners; X 40x40."
+          - "Buttons 52 (page/dialog); tick boxes 140x44; join code and seed 52 tall full width; switch 44x24."
+          - "One phosphor primary action per surface; picked = 1px phosphor edge + 10% fill."
+        design_ref: "D-Design-System/00-design-system.md"
+
+accessibility:
+  - id: "A11Y-001"
+    name: "Dialog, picker and lobby by keyboard and screen reader"
+    priority: "high"
+    setup: "keyboard only, then VoiceOver"
+    steps:
+      - action: "Open each window; Tab around; Esc."
+      - verify:
+          - "role=dialog, aria-modal, labelled; focus moves in, stays in, returns to its opener."
+          - "Tabs are a tablist with arrow keys; kind buttons aria-pressed; the ship list a listbox."
+          - "The queued display is role=status; X labelled; the join failure line announced."
+    success_criteria:
+      - "Every control reachable and named; contrast WCAG AA."
+
+usability:
+  - id: "UX-001"
+    name: "Queue while reading"
+    type: "observational"
+    instructions: |
+      Ask a player to queue and then read the guide while they wait. Watch whether they
+      notice the match firing and whether they find their way back after it.
+    success_criteria:
+      - "They read while queued without worrying about losing the queue."
+
+performance:
+  - id: "PERF-001"
+    name: "Cold load of / and the seat"
+    verify:
+      - "Cold load of / on a production build, before and after this story, recorded (13.5 AC)."
+      - "The game build is requested no earlier than the queue wait, and the stage is created only on the seat."
+    success_criteria:
+      - "Numbers recorded in the story's spec; no Vite dev build used."
+
+sign_off:
+  must_fix:
+    - "The game or its canvas loading before the seat (Solo vs AI: the room create)."
+    - "A queue lost by moving between pages."
+    - "Anything that resizes or shifts; text under 14px."
+    - "Return to Port landing anywhere but the remembered page (or Front after a lobby)."
+  nice_to_fix:
+    - "Minor visual differences that keep the tokens."
+  approval: "Eric approves on the dev stack."

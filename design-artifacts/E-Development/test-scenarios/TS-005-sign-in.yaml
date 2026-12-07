@@ -1,0 +1,131 @@
+# WDS Test Scenario TS-005: Sign-in (validates DD-005 → Story 14.2)
+# Paths are relative to design-artifacts/.
+
+test_scenario:
+  id: "TS-005"
+  name: "Sign-in and sign-out through the person icon"
+  delivery_id: "DD-005"
+  type: "user_acceptance"
+  status: "ready_for_handoff"
+  tester: "designer, then Eric"
+  created: "2026-12-07"
+
+test_objectives:
+  - "Signing in and out never changes the top bar's layout."
+  - "Sign-in never leaves the page or loses a queue (pending agent defaults #1, #2)."
+
+test_environment:
+  where: "the dev realm once 14.1 / 14.2 exist (accounts required there)"
+  window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
+  browsers: ["Chromium", "Firefox"]
+  test_data:
+    - "a Discord account and a Google account"
+
+happy_path:
+  - id: "HP-001"
+    name: "Sign in with Discord"
+    priority: "critical"
+    steps:
+      - action: "Click the amber person icon."
+        expected: "The 380 panel under it: 'Sign in', Discord then Google, 56 tall, equal; nothing dimmed."
+        design_ref: "C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md"
+      - action: "Continue with Discord; finish the provider page."
+        expected: "Panel closes; the icon is faUserCheck in phosphor; nothing else in the bar changed."
+  - id: "HP-002"
+    name: "Sign out"
+    priority: "high"
+    steps:
+      - action: "Click the phosphor icon."
+        expected: "'Sign out?' with one white Confirm."
+      - action: "Confirm."
+        expected: "Signed out; amber icon; the saved setup still on this browser."
+  - id: "HP-003"
+    name: "Sign in while queued"
+    priority: "high"
+    steps:
+      - action: "Queue, then sign in with Google."
+        expected: "The queue keeps running (agent default #2, popup)."
+
+error_states:
+  - id: "ES-001"
+    name: "Provider fails or popup closed"
+    priority: "high"
+    steps:
+      - action: "Close the popup before finishing."
+      - expected: "The panel stays open; nothing changes (failure words: open)."
+  - id: "ES-002"
+    name: "Popup blocked"
+    priority: "high"
+    steps:
+      - action: "Block popups; sign in."
+      - expected: "Agent default #1: redirect back to the same page; record whether a running queue is lost."
+
+edge_cases:
+  - id: "EC-001"
+    name: "Cancel sign-out"
+    priority: "medium"
+    steps:
+      - action: "Open 'Sign out?' and press X, Esc, or click outside."
+      - expected: "Nothing changes."
+  - id: "EC-002"
+    name: "Accounts off"
+    priority: "medium"
+    steps:
+      - action: "Run with /liveness account: false."
+      - expected: "Open question: record what the icon does."
+  - id: "EC-003"
+    name: "First sign-in carries the guest setup"
+    priority: "medium"
+    steps:
+      - action: "Set a callsign and ship as a guest; sign in with a fresh account."
+      - expected: "The setup carries over (agent default #3; 14.3 seed-from-local)."
+
+design_system_checks:
+  - id: "DS-001"
+    name: "Panel and icon"
+    checks:
+      - component: "Anchored panel, icon-bar, btn-provider, btn-white, icon-close"
+        instances: ["sign-in-panel", "sign-out-panel", "front-top-bar-account"]
+        verify:
+          - "Panel 380 wide, 8 px corners, window edge, shadow, 8 px below the bar, right edge under the icon."
+          - "Icon 44x44; amber #FFB800 out, phosphor in."
+          - "Provider buttons full width x 56; Confirm white, 52."
+        design_ref: "D-Design-System/components/layout/anchored-panel.md"
+
+accessibility:
+  - id: "A11Y-001"
+    name: "Panel by keyboard"
+    priority: "high"
+    setup: "keyboard only, then VoiceOver"
+    steps:
+      - action: "Open the panel from the keyboard; Tab; Esc."
+      - verify:
+          - "The icon has aria-expanded and a name ('Sign in' / 'Signed in. Sign out')."
+          - "Focus moves to the first button and returns to the icon on close."
+    success_criteria:
+      - "Usable without a mouse; contrast WCAG AA."
+
+usability:
+  - id: "UX-001"
+    name: "Find sign-in"
+    type: "observational"
+    instructions: |
+      Ask a guest to sign in, with no hints.
+    success_criteria:
+      - "They find the person icon and finish without leaving the page they were on."
+
+performance:
+  - id: "PERF-001"
+    name: "No bar shift"
+    verify:
+      - "The top bar's boxes measured before and after sign-in and sign-out."
+    success_criteria:
+      - "Identical."
+
+sign_off:
+  must_fix:
+    - "Any name, avatar, level or chip appearing in the bar."
+    - "Anything in the bar that moves or resizes on sign-in or sign-out."
+  nice_to_fix:
+    - "Minor visual differences that keep the tokens."
+  approval: "Eric approves on the dev realm."

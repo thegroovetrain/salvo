@@ -1,0 +1,155 @@
+# WDS Design Delivery DD-004: The Content Pages
+# Design source: Story 13.2 The Site, Designed. Build target: Story 13.7 The Content Pages.
+# Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
+
+delivery:
+  id: "DD-004"
+  name: "The Content Pages (Guide, News, About, Contact, Privacy, Terms)"
+  type: "feature"
+  status: "ready_for_handoff"
+  priority: "high"
+  created_by: "wds-ux-expert (Freya)"
+  created: "2026-12-07"
+  version: "1.0"
+  target_story: "13.7 The Content Pages (_bmad-output/planning-artifacts/epics.md, Story 13.7; sprint-status key 13-7-the-content-pages)"
+  design_story: "13.2 The Site, Designed"
+  handoff_log: "E-Development/deliveries/handoff-log.md"
+
+description: |
+  The reading pages. The Guide replaces How to Play: a page per topic (ten) and a page per
+  ship (four), with a side menu showing the whole tree, a breadcrumb, weapon entries side
+  by side with tier tables built from the game's own numbers, damage as a % of a hull and
+  every distance in km. News is a reader: the post list at the left, the open post in the
+  middle, the ad gutter at the right; /news opens the newest post and /news/<slug> any
+  post. About, Contact, Privacy and Terms sit in the plain frame (DD-001) with their words.
+
+user_value:
+  problem: "Google's reviewer finds no content; players have one How to Play overlay inside the game and no news."
+  solution: "Crawlable reading pages with real content, each on its own URL, readable without loading the game."
+  success_criteria:
+    - "Every guide topic, ship page and news post is its own crawlable URL in the sitemap (13.7 AC; 2.3)."
+    - "Guide numbers match the game's because they come from the same functions (2.3)."
+    - "The trust pages exist with Eric's words (plain-pages)."
+
+design_artifacts:
+  scenarios:
+    - id: "2.3-guide"
+      path: "C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md"
+      screens: ["guide-home", "guide topic pages (guide-entry, prose, Controls)", "guide-ship"]
+      picked_mocks:
+        - "C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/prototypes/guide-structure.html (structure)"
+        - "C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/prototypes/guide-pages.html (pages)"
+    - id: "plain-pages (About, Contact, Privacy, Terms; News reader)"
+      path: "C-UX-Scenarios/00-plain-pages/plain-pages.md"
+      screens: ["plain-*", "news-reader", "news-list", "news-post"]
+      picked_mocks:
+        - "C-UX-Scenarios/00-plain-pages/prototypes/plain-page-options.html (A)"
+        - "C-UX-Scenarios/00-plain-pages/prototypes/news-list-options.html (C · Reader)"
+  user_flows:
+    - name: "Learn the game"
+      entry: "Guide in the top bar, its dropdown, or Front's How to play"
+      exit: "PLAY in the top bar"
+    - name: "Read the news"
+      entry: "News in the top bar"
+      exit: "another post, or PLAY"
+    - name: "Trust pages"
+      entry: "the footer"
+      exit: "the top bar or footer"
+  design_system:
+    path: "D-Design-System/"
+    tokens: "D-Design-System/tokens.md"
+    components:
+      - "D-Design-System/components/navigation/side-list.md (guide menu, News list)"
+      - "D-Design-System/components/navigation/links.md (link-body, link-crumb)"
+      - "D-Design-System/components/content/headings-and-text.md (h-page, h-post, body, meta)"
+      - "D-Design-System/components/content/ship-stat-block.md (guide ship pages)"
+      - "D-Design-System/components/content/key-caps.md (Controls topic)"
+      - "D-Design-System/components/layout/ad-gutter.md (plain pages, News)"
+      - "D-Design-System/components/layout/footer.md"
+
+technical_requirements:
+  decided:
+    - "News and Updates read ONE set of Markdown post files in the repo, written into the served HTML at build time; posting is adding a file and deploying; each post has its own URL in the sitemap (13.7 AC; Eric 2026-11-30 'Markdown files in the repo')."
+    - "About, Contact and Terms are served pages, every word Eric's (the agent may draft for his redline); Terms and About keep the Privacy page's third-person, no-operator-name voice unless Eric rules otherwise (13.7 AC)."
+    - "The Privacy page is checked against Google's required AdSense wording (third-party vendor cookies, the opt-out link) and any gap raised (13.7 AC); today's text is client/src/privacy/policyCopy.ts (plain-pages)."
+    - "One version of every page; served by the Static Portal (13.1 ruling; 13.4 AC)."
+    - "Guide tier tables use the same numbers the game's How to Play builds from effectiveStats (client/src/how-to-play/weaponTables.ts), never typed (2.3)."
+    - "Damage is a % of a 1000 hp hull for a Power 100 attacker against an Armor 100 target, the weapon's tier Power included, through damageMultiplierFor / weaponPowerFor (Eric 2026-12-07, 2.3)."
+    - "Distances in km: the game's hectometers ÷ 10; hm may stay internal (Eric 2026-12-07)."
+    - "Display ads on reading pages only: one 300x600 unit in a reserved gutter; nothing shows before approval; shown only once Google reports the slot filled (Product Brief; plain-pages; ad-gutter.md)."
+    - "Structural tests only; no copy pins (13.7 AC)."
+  integrations:
+    - name: "AdSense display unit"
+      purpose: "the one unit in the ad gutter (after approval)"
+      required: false
+    - name: "the game's shared stat functions (shared/ effectiveStats and the How to Play table builder)"
+      purpose: "guide tables and ship stat blocks at build time"
+      required: true
+  data_models:
+    - name: "News post (Markdown file)"
+      fields: ["title", "date", "version (the build it shipped in, when it has one)", "slug (its URL)", "body"]
+    - name: "Guide topic"
+      fields: ["URL /guide/<topic>", "lead", "entries or prose", "tier tables (generated)"]
+    - name: "Guide ship page"
+      fields: ["URL /guide/ships/<ship>", "hull", "five stats", "turret groups", "damage %/shell", "the ship's own text (Eric writes it)"]
+  open_questions:
+    - "Ads and the Play button: 13.2's AC cites Google's rule 'at least 150 px from Play buttons'. By agent arithmetic, at 1366 wide the plain-frame and News ad unit starts about 70px below the top bar's PLAY and overlaps it horizontally, and it scrolls under the bar. Needs Eric's call before the unit ships (handoff-log)."
+    - "Guide pages: do they carry the ad gutter (2.3 Open Q7)?"
+    - "The patch-note format: the picked News mock shows a version tag per post; whether Eric's patch-note ruling is complete is open (13.7 AC 'follows Eric's ruling when he gives it')."
+    - "Leaderboard scaffold: 13.7 builds 'the picked scaffold', but no scaffold was designed; leaderboard pages are parked until accounts (design log, 2026-12-07)."
+    - "Each ship's own text, the Ships topic copy (still mentions reach and the home screen), the Sight and radar copy in km (2.3 Open Q2, Q3, Q5): Eric's words."
+    - "About, Contact, Terms and 404 words (plain-pages Open Q1); the Privacy revision for accounts, sign-in and the ad break (plain-pages Open Q2)."
+    - "Phone layouts of reading pages (2.3 Open Q8, plain-pages Open Q4)."
+
+acceptance_criteria:
+  functional:
+    - "/guide shows the side menu, the H1 'Guide' and a card per topic (2.3 guide-home)."
+    - "Each of the ten topics has its own page /guide/<topic>; each of the four ships has /guide/ships/<ship> (Eric 2026-12-06)."
+    - "Every guide page has the side menu (whole tree, current page marked, ships indented under Ships), the breadcrumb with phosphor parent links, the H1 and the lead (2.3)."
+    - "Weapons are grouped under Torpedoes · Mines · Shells; each section's upgrades sit in a tinted box under its own subheading; each entry shows icon, name and sentence at the left and the tier table at the right, with identical column widths on every table (2.3; Eric 2026-12-07)."
+    - "Entries with no table (Aft Launcher, Second Mine Rack, Rack Capacity) show the left column only (2.3)."
+    - "A ship page shows the hull, the five-point shape, the stat table (stats, Turrets by placement group, Damage %/shell) and the ship's own text, using the same component as the ship picker (2.3; ship-stat-block.md)."
+    - "Controls is keycap rows, as today's How to Play (2.3)."
+    - "/news opens the newest post; /news/<slug> opens that post; the list shows every post newest first with 'date · version'; the open one is marked (plain-pages; Eric 2026-12-07)."
+    - "An unknown /news/<slug> serves the 404 page (agent default #33)."
+    - "About, Contact, Privacy and Terms are in the plain frame; Contact lists Discord, Reddit and email as text (Eric 2026-12-04)."
+    - "Body-text links are white and underlined, never phosphor (Phosphor rule)."
+  non_functional:
+    - "Fixed size: the side menu never expands or collapses; tables keep their column widths; the ad column is reserved whether or not an ad fills, so nothing moves (Eric 2026-12-06)."
+    - "Checked at 1366x768, 1920x1080 and ~480 tall; at 1366 the News reader's three columns fit (300 + 40 + 560 + 40 + 300 plus margins) (plain-pages)."
+    - "No text smaller than 14px."
+    - "Every distance in km: two decimals under 1 km, one from 1 km up (agent default #23)."
+    - "Each page has its own <title> ('<Page> — Hullcracker.io', draft) and meta description."
+  edge_cases:
+    - "No ad approval yet → the gutter stays empty and reserved."
+    - "A post without a build → the date only (plain-pages)."
+    - "A news list longer than the window → it scrolls on its own (plain-pages)."
+    - "Window ~480 tall → the page scrolls under the fixed top bar."
+
+agent_defaults_to_confirm_with_eric:
+  note: "Rows of _progress/00-design-log.md → 'Agent defaults pending Eric'."
+  rows: [22, 23, 24, 32, 33, 34, 36, 52, 60]
+
+testing_guidance:
+  user_testing:
+    - "Eric reads a weapon topic, a ship page and a news post on the dev Portal and checks the numbers against the game."
+  qa_testing:
+    - "View source: every guide page and post is whole HTML; every URL is in sitemap.xml."
+    - "Guide numbers equal the game's How to Play numbers for the same build (structural, not pinned values)."
+    - "No hm anywhere a player reads."
+  design_validation:
+    - "Compare with the guide pages, plain frame A and News C mocks."
+    - "Test scenario: E-Development/test-scenarios/TS-004-content-pages.yaml"
+
+estimated_complexity:
+  label: "agent estimate"
+  size: "L"
+  risk: "medium"
+  risk_why: "the guide is 15 generated pages fed by the game's own functions at build time; much of the copy waits on Eric"
+  dependencies: ["DD-001 / 13.4 The Site Shell"]
+  assumptions:
+    - "The guide is built in this story (13.7), not in 13.4; 13.4 only moves today's How to Play onto the Portal (to confirm, handoff-log)."
+
+notes: |
+  The game itself still prints hm in cards, tooltips, How to Play and the radar; changing
+  that is a separate game build change, not this delivery (design log 2026-12-07).

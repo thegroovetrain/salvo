@@ -121,6 +121,8 @@
 | — | — | Settings (the game's window, opened by the site gear) | specified (redesign, side tabs) | 2026-12-07 |
 | — | — | News (reader: list + post) | specified | 2026-12-07 |
 
+**Deliveries (2026-12-07):** every specified page above is packaged for build in `E-Development/deliveries/` (DD-001–DD-005, `ready_for_handoff`; see `handoff-log.md`). Pages move to `building` when their story starts.
+
 **Status values:** `discussed` → `wireframed` → `specified` → `explored` → `building` → `built` → `approved` | `removed`
 
 **How to use:**
@@ -131,6 +133,7 @@
 
 ## Log
 
+- 2026-12-07 · Design Delivery (WDS Phase 4 [H]): five deliveries packaged, `ready_for_handoff`, none accepted yet: DD-001 Site Shell → 13.4, DD-002 Play Flow → 13.5, DD-003 Settings → 13.6, DD-004 Content Pages → 13.7, DD-005 Sign-in → 14.2 (Epic 14); test scenarios TS-001–TS-005. 13.8 gets no delivery (its ad rules are listed). `E-Development/deliveries/handoff-log.md` lists 15 Epic 13 ACs and 7 Epic 14 ACs that the design changes, for a correct-course before the stories are created; `epics.md` not edited.
 - 2026-12-07 · Design system extracted (WDS Phase 4 [M]): `D-Design-System/tokens.md` (colors, type scale, spacing, radii, dim, fixed sizes; the Phosphor rule moved here from 1.1, which keeps a pointer) and 22 component files under `D-Design-System/components/` covering C1–C21 plus links; the live specs now name tokens and components instead of inline hex/px (B22, B23). Twenty normalizations N1–N20 and five new gaps logged as agent defaults #37–#61 above. Usage report: `_progress/validation-report.md` → Component Usage Report.
 - 2026-12-07 · Validation (WDS Phase 4 [V]): 14 specs audited; stale text after the 12-06/12-07 rulings fixed; metadata, navigation, object registries, the Private lobby tab and window-size rules added; every agent default labelled and listed under "Agent defaults pending Eric". Report: `_progress/validation-report.md`. Design-system extraction next.
 - 2026-12-07 · Phosphor rule written down (1.1 Front, "Phosphor rule"), from the picked mocks: PLAY and a surface's one primary action, selection markers, on/ready/live states, the top bar's icons, breadcrumb parent links and Copy invite link; never body-text links or headings. Moves to the design system at extraction.

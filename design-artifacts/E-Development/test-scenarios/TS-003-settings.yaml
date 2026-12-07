@@ -1,0 +1,122 @@
+# WDS Test Scenario TS-003: Settings (validates DD-003 → Story 13.6)
+# Paths are relative to design-artifacts/.
+
+test_scenario:
+  id: "TS-003"
+  name: "Settings: one window from the gear and from Esc"
+  delivery_id: "DD-003"
+  type: "user_acceptance"
+  status: "ready_for_handoff"
+  tester: "designer, then Eric"
+  created: "2026-12-07"
+
+test_objectives:
+  - "The same window opens on every page and in a match."
+  - "Every setting keeps its stored key and behavior."
+  - "The window never changes size."
+
+test_environment:
+  where: "the dev stack; a live match for the in-match cases"
+  window_sizes: ["1366x768", "1920x1080", "1366x480 (short)", "a window under 1600 wide"]
+  browsers: ["Chromium", "Firefox"]
+
+happy_path:
+  - id: "HP-001"
+    name: "Open from the gear"
+    priority: "critical"
+    steps:
+      - action: "On a reading page, click the gear."
+        expected: "The settings window over the page, Display tab open, Abandon spot empty."
+        design_ref: "C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md"
+      - action: "Change one row in each tab."
+        expected: "Each change applies and saves at once; no Save button."
+      - action: "Close with X, reopen."
+        expected: "The changes are still there; focus returned to the gear on close."
+  - id: "HP-002"
+    name: "Open in a match"
+    priority: "critical"
+    steps:
+      - action: "Press Esc in a live match."
+        expected: "The same window, over the running game (no pause), with Abandon match in its spot."
+      - action: "Close."
+        expected: "Focus back to the game; sim keys work again."
+
+error_states:
+  - id: "ES-001"
+    name: "Two-step confirm"
+    priority: "high"
+    steps:
+      - action: "Press Reset once, then Abandon once, then close."
+      - expected: "Reset relabels to its confirm word; pressing Abandon arms Abandon instead; closing disarms both; nothing resizes."
+      - design_ref: "D-Design-System/components/feedback/states.md#two-step-confirm"
+
+edge_cases:
+  - id: "EC-001"
+    name: "UI scale under 1600 wide"
+    priority: "medium"
+    steps:
+      - action: "Open UI scale in a window narrower than 1600."
+      - expected: "125% disabled in the list; no caption."
+  - id: "EC-002"
+    name: "Short window"
+    priority: "high"
+    steps:
+      - action: "1366x768 and ~480 tall."
+      - expected: "636 / 348 tall; only the tab pane scrolls; header, tabs and footer stay put."
+  - id: "EC-003"
+    name: "Stored keys"
+    priority: "critical"
+    steps:
+      - action: "Load a browser with settings saved by today's build."
+      - expected: "Every value reads back unchanged."
+
+design_system_checks:
+  - id: "DS-001"
+    name: "Window and controls"
+    checks:
+      - component: "Modal window, tabs-side, control box, switch, key caps, danger buttons"
+        instances: ["settings-window"]
+        verify:
+          - "900 wide, 600 body on every tab; tab column 200; tabs 48 tall with a 3px phosphor bar and faint fill."
+          - "Every control 240x44; rows 52; labels 18/600; switches 44x24."
+          - "Reset / Abandon 200x44, red outline."
+        design_ref: "D-Design-System/components/form/control-box.md"
+
+accessibility:
+  - id: "A11Y-001"
+    name: "Settings by keyboard and screen reader"
+    priority: "high"
+    setup: "keyboard only, then VoiceOver"
+    steps:
+      - action: "Open, move between tabs with Up/Down, change each control kind."
+      - verify:
+          - "role=dialog, aria-modal, labelled 'Settings'; tablist / tab / tabpanel."
+          - "Switches role=switch with aria-checked; sliders show their value; every control labelled by its row."
+    success_criteria:
+      - "Every row usable by keyboard; contrast WCAG AA."
+
+usability:
+  - id: "UX-001"
+    name: "Find a setting"
+    type: "observational"
+    instructions: |
+      Ask a player to turn on colorblind assist and lower effects volume, with no hints.
+    success_criteria:
+      - "Both found without opening every tab."
+
+performance:
+  - id: "PERF-001"
+    name: "Gear on a reading page"
+    verify:
+      - "Opening settings on a reading page does not load the game bundle."
+    success_criteria:
+      - "Network panel on a production build."
+
+sign_off:
+  must_fix:
+    - "Two copies of settings, or a separate site settings page."
+    - "A changed stored key or behavior."
+    - "Any size change between tabs or between site and match."
+  nice_to_fix:
+    - "Minor visual differences that keep the tokens."
+  approval: "Eric approves on the dev stack."

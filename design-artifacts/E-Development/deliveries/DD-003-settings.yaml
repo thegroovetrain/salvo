@@ -1,0 +1,126 @@
+# WDS Design Delivery DD-003: Settings
+# Design source: Story 13.2 The Site, Designed. Build target: Story 13.6 Settings.
+# Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
+
+delivery:
+  id: "DD-003"
+  name: "Settings (one window everywhere)"
+  type: "feature"
+  status: "ready_for_handoff"
+  priority: "medium"
+  created_by: "wds-ux-expert (Freya)"
+  created: "2026-12-07"
+  version: "1.0"
+  target_story: "13.6 Settings (_bmad-output/planning-artifacts/epics.md, Story 13.6; sprint-status key 13-6-settings)"
+  design_story: "13.2 The Site, Designed"
+  handoff_log: "E-Development/deliveries/handoff-log.md"
+
+description: |
+  The game's own settings window, redesigned with side tabs (Display · Sound · Controls ·
+  Privacy) and opened from the top bar's gear on any page and from Esc in a match. One
+  window, one component, everywhere; no separate site settings page (Eric 2026-12-07).
+  Every control is one 240x44 box; the window is 900 wide with a fixed 600 body; Reset
+  settings and Abandon match (live match only) sit in a fixed footer.
+
+user_value:
+  problem: "Today's settings are 'a garbled mess' (Eric 2026-11-24)."
+  solution: "Four side tabs, one row per setting, one control size, the same window on the site and in a match."
+  success_criteria:
+    - "Every setting is found under one of four tabs and its value is readable at a glance."
+    - "The same window opens from the gear on every page and from Esc in a match."
+
+design_artifacts:
+  scenarios:
+    - id: "settings-window"
+      path: "C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md"
+      screens: ["settings-window", "settings-tabs", "settings-pane", "settings-row-*", "settings-reset", "settings-abandon"]
+      picked_mocks:
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/settings-options.html (A · Side tabs)"
+    - id: "1.1-front (the gear)"
+      path: "C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md"
+      screens: ["front-top-bar-settings"]
+  user_flows:
+    - name: "Change a setting on the site"
+      entry: "the gear (any page)"
+      exit: "X or Esc; the change applied and saved at once"
+    - name: "Change a setting in a match"
+      entry: "Esc in a live match"
+      exit: "X or Esc; or Abandon match (→ DD-002's way out)"
+  design_system:
+    path: "D-Design-System/"
+    tokens: "D-Design-System/tokens.md"
+    components:
+      - "D-Design-System/components/layout/modal-window.md (900, the modal-height rule)"
+      - "D-Design-System/components/interactive/tabs.md (tabs-side)"
+      - "D-Design-System/components/navigation/side-list.md"
+      - "D-Design-System/components/form/control-box.md (dropdown, switch box, slider box, color box)"
+      - "D-Design-System/components/form/switch.md"
+      - "D-Design-System/components/content/key-caps.md"
+      - "D-Design-System/components/interactive/button.md (btn-danger, 44)"
+      - "D-Design-System/components/interactive/icon-button.md (icon-close, the gear)"
+      - "D-Design-System/components/feedback/states.md (armed button, disabled option)"
+
+technical_requirements:
+  decided:
+    - "One settings component, never two copies; it starts from today's SettingsOverlay (client/src/ui/settings.ts) (13.6 AC)."
+    - "Every setting keeps its stored key and behavior unless Eric ruled a change at 13.2 (13.6 AC); the redesign changes layout and control shape only, values are today's (settings-window.md)."
+    - "Changes apply and save at once (today's rule); in a match the window opens over the game without pausing it and sim keys are held off while it is open (today's focus rule) (settings-window.md)."
+    - "Reset settings and Abandon match keep today's two-step confirm on the button itself (nextArmed, dangerLabel) (settings-window.md)."
+    - "The site pages never load the game (Epic 13 constraint): the gear on a reading page must open the window without pulling pixi.js or the game into that page (13.4 AC)."
+    - "No tiny text; desktop sizes only; structural tests only (13.6 AC)."
+  integrations:
+    - name: "Google consent (analytics switch)"
+      purpose: "the Analytics row follows Google's consent rules as today"
+      required: true
+  data_models:
+    - name: "Settings store (today's hullcracker.* localStorage keys, unchanged)"
+      fields: ["motion", "UI scale", "HUD side", "colorblind assist", "aim color", "aim size", "master volume", "effects volume", "mono", "mute", "weapon select", "analytics"]
+  open_questions:
+    - "Sign-out: 14.2 says 'Settings gains SIGN OUT', but Eric's 2026-12-07 ruling puts sign-out on the person icon; the settings spec has no sign-out row (handoff-log)."
+    - "The read-only key list becomes editable with 14.9 Key Rebinding; no design yet."
+    - "Row labels are today's words in sentence case (drafts)."
+
+acceptance_criteria:
+  functional:
+    - "The gear opens the settings window over the current page on every site page; Esc opens the same window in a live match (Eric 2026-12-07)."
+    - "Four side tabs: Display · Sound · Controls · Privacy; the open tab is marked with the 3px phosphor bar (settings-window.md)."
+    - "Display: Screen motion, UI scale, HUD side (dropdowns), Colorblind assist (switch), Aim color (color box), Aim size (slider). Sound: Master volume, Effects volume (sliders), Mono audio, Mute (switches). Controls: Weapon select (dropdown), the key list (read-only key caps). Privacy: Analytics (switch) (settings-window.md)."
+    - "UI scale 125% is disabled in its list below a 1600px-wide window, with no caption (settings-window.md)."
+    - "Reset settings (bottom left) and Abandon match (bottom right, live match only; its spot stays empty on site pages) use the two-step armed button (settings-window.md)."
+    - "X or Esc closes; focus returns to the gear, or to the game in a match (settings-window.md)."
+  non_functional:
+    - "Fixed size: 900 wide, a 600 body on every tab, the same on the site and in a match; every control 240x44; rows 52; nothing changes size between tabs (Eric 2026-12-06 / 2026-12-07)."
+    - "Short windows follow the modal-height rule (1366x768: 636 tall, the pane scrolls; ~480 tall: 348) (agent default #6)."
+    - "Checked at 1366x768, 1920x1080 and ~480 tall; desktop only."
+    - "No text smaller than 14px; every distance in km."
+  edge_cases:
+    - "Window narrower than 1600 → 125% UI scale disabled in the list."
+    - "Reset armed, then Abandon pressed → Abandon arms instead; closing disarms both (today's rule)."
+    - "Opened in a match → the game keeps running underneath."
+
+agent_defaults_to_confirm_with_eric:
+  note: "Rows of _progress/00-design-log.md → 'Agent defaults pending Eric'."
+  rows: [6, 30, 48, 50, 52, 59]
+
+testing_guidance:
+  user_testing:
+    - "Eric opens settings from a reading page and from a match on the dev stack and changes one row per tab."
+  qa_testing:
+    - "Every stored key reads and writes as before (structural check against today's settings store)."
+    - "The window at the three sizes; the pane scrolls only when capped."
+  design_validation:
+    - "Compare with the settings A mock."
+    - "Test scenario: E-Development/test-scenarios/TS-003-settings.yaml"
+
+estimated_complexity:
+  label: "agent estimate"
+  size: "M"
+  risk: "medium"
+  risk_why: "the same component must open on a static reading page that never loads the game, and over a live match"
+  dependencies: ["DD-001 / 13.4 The Site Shell"]
+  assumptions:
+    - "No setting is added or removed by this redesign."
+
+notes: |
+  13.6's ACs and the sprint-status line still say 'site page + in-match overlay'; Eric's
+  2026-12-07 ruling replaced the site page with the one window. See handoff-log.md.
