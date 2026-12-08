@@ -18,7 +18,7 @@ so that lobby traffic never touches the tick, capacity grows by adding a game se
 - 2026-12-01: *"It seems I need 3 separate services. 1) Static Client & Web Portal … 2) Meta and Platform API … stateless HTTP/rest service backed by postgres/redis. Can scale on its own horizontally via render automatically if needed. 3) Real-time game servers … spun up per region (in this case, just US right now)"*
 - 2026-12-02: *"Our current production server is basically going to stay as-is. We're splitting into 3 services in the dev environment. 1) Portal - becomes a render static site 2) Meta API/Matchmaking Redis - becomes a docker image that runs on a Render standard server … 3) Game Server - becomes a docker image that runs on a render standard server. the database used by the meta API will be a managed Postgres. we'll have render build the images based on Dockerfiles in the repo. When the new everything is ready I will look into migrating. You don't need to worry about it."* — *"Changed my mind on redis. Lets use render's option."* — *"Wrong: the current render file gets updated to reflect the new dev environment."*
 - 2026-12-07, on the first draft of this story (one server codebase run as META, GAME or everything by an env switch): *"WE. ARE. SPLITTING. THIS. APP. INTO. SEPARATE. SERVICES. WITH. SEPARATE. CONCERNS."* The separate-programs shape *"should have been your default … assumption."* And: *"I haven't approved any goddamn story text … If I haven't even seen it, I can't approve it."*
-- 2026-12-07, on running it locally: *"The plan here was to move to docker. For local testing, the entire … thing needs to be runnable via docker+kubernetes … I DO NOT WANT THE MONOLITH ANYMORE. You seem to be implying to me there is still going to be a single "npm run dev" taht will run the whole stack. That is going bye bye. Forever."* — and, when the agent wrote Docker Compose instead: *"I did not say "compose," i said Kubernetes. Set up … kubernetes. … I DO NOT CARE IF RENDER DOES NOT USE IT."*
+- 2026-12-07, on running it locally: *"The plan here was to move to docker. For local testing, the entire … thing needs to be runnable via docker+kubernetes … I DO NOT WANT THE MONOLITH ANYMORE. You seem to be implying to me there is still going to be a single "npm run dev" taht will run the whole stack. That is going bye bye. Forever."* — and, when the agent wrote Docker Compose instead: *"I did not say "compose," i said Kubernetes."* — then, the same sitting, the final word: *"I don't care. Jujst do compose. I need this easily runnable locally for dev purposes."*
 
 **What that last ruling removes** (agent-written text Eric never saw, in `epics.md` Story 13.3 and `game-architecture.md` § Amendment 2026-12-01): "one server codebase runs as META, GAME, or every role in one process, by env"; the Meta API as a Colyseus matchmaker-only process; `selectProcessIdToCreateRoom`; Colyseus Redis presence / driver; "two Dockerfiles from the one server codebase"; "the one-process mode" as a designed mode of new code. None of it is built.
 
@@ -43,7 +43,7 @@ How a captain gets into a match on the new stack:
 
 How the Meta API knows anything: each game server writes a small "I'm alive, here are my numbers" note to Redis every couple of seconds. The Meta API only reads those notes.
 
-**Running it locally: Kubernetes, and only Kubernetes** (Eric, 2026-12-07). The whole stack — Redis, the Meta API, the game server, the Portal — runs on a local Kubernetes cluster from the same Dockerfiles Render builds. The root `npm run dev` (one command, game server + client in one go) is removed for good. No Docker Compose file is written.
+**Running it locally: Docker Compose** (Eric, 2026-12-07 — his final word that day, after first ruling Kubernetes: *"Jujst do compose. I need this easily runnable locally for dev purposes."*). One command starts the whole stack — Redis, the Meta API, the game server, the Portal — each program in its own container, from the same Dockerfiles Render builds. Saving a file reloads that program. The root `npm run dev` (game server + client in one go, no Meta API) is removed for good: *"I DO NOT WANT THE MONOLITH ANYMORE."* No Kubernetes is set up.
 
 **Production — OPEN, Eric said "We'll return to that".** Production still runs today's all-in-one `server/` and redeploys when code reaches `main`; the new services are also only created when `render.yaml` reaches `main`. Eric's *"I DO NOT WANT THE MONOLITH ANYMORE"* and his 2026-12-02 *"production … stays as-is … I will look into migrating"* have to be squared before T7: either production is frozen, or the page-serving code stays in the repo unused until he migrates, or production migrates in this story. **The dev agent asks him before touching the page-serving branch of `server/` or the client's same-host path, and builds neither way on its own.** Until then this file leaves both in place and nothing local uses them.
 
@@ -54,14 +54,14 @@ How the Meta API knows anything: each game server writes a small "I'm alive, her
 
 ## Scope
 
-- **In:** the `meta/` workspace and its routes; the game server's heartbeat, pass check, signed match-result POST and Portal-origin CORS; the client's "ask the Meta API first" path, on only when a Meta API address is built in; the dev key door replacing `stagingGate.ts`; `meta/Dockerfile`, `server/Dockerfile` and a Portal image; the local Kubernetes stack; removing the root `npm run dev`; `render.yaml`'s dev side; the opening test; the capacity number; `docs/deploy.md`, `project-context.md`, and the CLAUDE.md Deploy edit (proposed to Eric).
-- **Out:** Docker Compose; Kubernetes anywhere but local; the production `hullcracker` block and service (unless Eric's answer to the open production question says otherwise); migration (Eric's, same caveat); Postgres (14.1); sign-in (14.2); the site shell, the client split away from `pixi.js`, the final versioned-build layout on the Portal (13.4); the play flow (13.5); any visible UI or copy; `PROTOCOL_VERSION` (stays 117); the sim, `world.ts`, `match.ts`, `frames.ts`, perception; removing the page-serving from `server/` (waits on the open production question).
+- **In:** the `meta/` workspace and its routes; the game server's heartbeat, pass check, signed match-result POST and Portal-origin CORS; the client's "ask the Meta API first" path, on only when a Meta API address is built in; the dev key door replacing `stagingGate.ts`; `meta/Dockerfile`, `server/Dockerfile` and a Portal image; the local Docker Compose stack; removing the root `npm run dev`; `render.yaml`'s dev side; the opening test; the capacity number; `docs/deploy.md`, `project-context.md`, and the CLAUDE.md Deploy edit (proposed to Eric).
+- **Out:** Kubernetes; the production `hullcracker` block and service (unless Eric's answer to the open production question says otherwise); migration (Eric's, same caveat); Postgres (14.1); sign-in (14.2); the site shell, the client split away from `pixi.js`, the final versioned-build layout on the Portal (13.4); the play flow (13.5); any visible UI or copy; `PROTOCOL_VERSION` (stays 117); the sim, `world.ts`, `match.ts`, `frames.ts`, perception; removing the page-serving from `server/` (waits on the open production question).
 
 ## Acceptance Criteria
 
 ### A. The opening test (first; any failure halts the story and is surfaced to Eric before more is built)
 
-1. **Local half.** On the local Kubernetes stack (AC 20: Redis, two Meta API replicas, two game servers, the Portal — built from the repo's Dockerfiles) `scripts/stackSmoke.mjs` proves and prints one PASS / FAIL line each:
+1. **Local half.** On the local test stack (AC 20: Redis, two Meta API instances, two game servers, the Portal — built from the repo's Dockerfiles) `scripts/stackSmoke.mjs` proves and prints one PASS / FAIL line each:
    - (a) Redis carries the notebook: both game servers' notes are read by both Meta API instances; a stopped game server drops out of the answers within its expiry.
    - (b) The Meta API across two instances: "play" asked of instance A and of instance B sends two queue captains to the same game server, and they land in the same arena.
    - (c) A reload reaches the right game server: with matches on both game servers, a resume goes to the server that holds the ship and succeeds; a forged or replayed token is still refused.
@@ -105,8 +105,12 @@ How the Meta API knows anything: each game server writes a small "I'm alive, her
 
 ### F. Images, the local stack, `render.yaml`
 
-19. **One Dockerfile per program:** `meta/Dockerfile` (builds `wire` + `meta` only — no `server`, no `client`, no sim), `server/Dockerfile` (builds `shared` + `wire` + `server`) and `client/Dockerfile` (the Portal, for the local cluster only — on Render the Portal is a Static Site and Render builds the first two). All: repo root as build context, multi-stage, production dependencies only at runtime, `ENV NODE_ENV=production`, pinned Node 22 base, exec-form `CMD` so Node receives SIGTERM. The game image keeps the root `package.json` (the server reads its version from it). A `.dockerignore` keeps `node_modules`, build output, `_bmad-output`, `design-artifacts`, `.claude` and `.git` out of the context.
-20. **The local stack is Kubernetes.** Manifests in `k8s/` (plain YAML + kustomize, which `kubectl` already carries): a namespace; Redis; the Meta API (a Deployment, two replicas behind one Service); two game servers (each its own Deployment and its own Service — never replicas of one, the same rule as Render; each with its own public address reachable from the browser on the host); the Portal; ConfigMap / Secret for the settings (a local dev key and internal secret, generated, never committed). Images are built from `meta/Dockerfile`, `server/Dockerfile` and `client/Dockerfile` (the Portal: the built `client/dist` behind a static file server). One documented command brings the whole stack up and one takes it down. A second kustomize overlay is the everyday dev loop: saving a file rebuilds or reloads that program's pod (tool: *agent default pending Eric — Open Questions 6*). The root `dev`, `dev:server` and `dev:client` scripts are removed; `README.md`, `CLAUDE.md`'s Commands block (proposed to Eric with the Deploy edit) and `project-context.md` say so. `matchSmoke` and `weaponsSmoke` pass first-try against a game server in the cluster; `matchSmoke` gains a target switch for that. A smoke that boots one game server program by itself to test it is still allowed — that is one program, not the monolith.
+19. **One Dockerfile per program:** `meta/Dockerfile` (builds `wire` + `meta` only — no `server`, no `client`, no sim), `server/Dockerfile` (builds `shared` + `wire` + `server`) and `client/Dockerfile` (the Portal, for the local stack only — on Render the Portal is a Static Site and Render builds the first two). All: repo root as build context, multi-stage, production dependencies only at runtime, `ENV NODE_ENV=production`, pinned Node 22 base, exec-form `CMD` so Node receives SIGTERM. The game image keeps the root `package.json` (the server reads its version from it). A `.dockerignore` keeps `node_modules`, build output, `_bmad-output`, `design-artifacts`, `.claude` and `.git` out of the context.
+20. **The local stack is Docker Compose, and it must be easy.** `compose.yml` at the repo root, two ways to run it:
+    - **Everyday dev — `docker compose up`** (also wired as the root `npm run dev`, so the habit still works but now starts the real stack): Redis, ONE Meta API, ONE game server, the Portal. Each program restarts or hot-reloads on save (`docker compose watch` / bind mounts; the Portal container runs Vite's dev server so the client hot-reloads as it does today). First run needs nothing but Docker: no local Node install steps, no hand-made env file — the local dev key and internal secret have working defaults in the compose file, marked local-only. The Portal on `http://localhost:5173`, as today.
+    - **The split test — a second profile** (`docker compose --profile split up`): two Meta API instances and two game servers (each its own `HC_PUBLIC_ADDRESS`), the Portal as a built static site — production-shaped images, no reload. This is what AC 1 and the smokes run against.
+    - One documented command down. The old root `dev`, `dev:server`, `dev:client` scripts (which started the game server and client with no Meta API) are replaced, not kept beside it. `README.md`, CLAUDE.md's Commands block (proposed to Eric with the Deploy edit) and `project-context.md` say so.
+    - `matchSmoke` and `weaponsSmoke` pass first-try against a game server in the stack; `matchSmoke` gains a target switch for that. A smoke that boots one game server program by itself to test it is still allowed — that is one program, not the monolith.
 21. **`render.yaml`:** the `hullcracker-dev` block is replaced by the new dev stack, all from `development`, region `oregon`:
     - Portal — `runtime: static`; builds `shared` + `client`; publishes `client/dist`; `X-Robots-Tag: noindex` on `/*`; `VITE_META_URL` = the Meta API's public URL; no GA4 / AdSense / community keys.
     - Meta API — `runtime: docker`, `dockerfilePath: ./meta/Dockerfile`, `plan: standard`, `numInstances: 1`, `healthCheckPath: /health`.
@@ -126,13 +130,13 @@ How the Meta API knows anything: each game server writes a small "I'm alive, her
 
 ## Tasks / Subtasks
 
-- [ ] **T1. The two new workspaces, bare** (AC 5, 8, 16, 19, 20): `wire/` (shapes + sign / verify), `meta/` (boot, settings, `/health`), the Dockerfiles, `.dockerignore`, the `k8s/` manifests and local cluster, root scripts + ESLint; remove the root `npm run dev`.
+- [ ] **T1. The two new workspaces, bare** (AC 5, 8, 16, 19, 20): `wire/` (shapes + sign / verify), `meta/` (boot, settings, `/health`), the Dockerfiles, `.dockerignore`, `compose.yml` (dev + split profile), root scripts + ESLint; `npm run dev` now starts the Compose stack.
 - [ ] **T2. Just enough to run the opening test** (AC 9, 7, 17): heartbeat; `/play`; the client's Meta-first path.
 - [ ] **T3. The opening test, local half** (AC 1) — `scripts/stackSmoke.mjs`. **HALT and report to Eric on any FAIL.**
 - [ ] **T4. The rest of the Meta API** (AC 6, 7): `/liveness`, `/lobby/resolve`, `/metrics`.
 - [ ] **T5. The door** (AC 10, 11, 14, 18): the pass check in three `onAuth`s; CORS; the key; delete the staging gate and its test; `loadTest.mjs`.
 - [ ] **T6. Settlement** (AC 15).
-- [ ] **T7. Game server tidy** (AC 12, 13) and smokes on the cluster (AC 20). **Ask Eric the production question first** (see "Production — OPEN").
+- [ ] **T7. Game server tidy** (AC 12, 13) and smokes on the Compose stack (AC 20). **Ask Eric the production question first** (see "Production — OPEN").
 - [ ] **T8. `render.yaml`** (AC 21, 22).
 - [ ] **T9. Docs + the CLAUDE.md proposal to Eric** (AC 24); spec; trackers; version.
 - [ ] **T10. Gate** (AC 23, 25, 26).
@@ -168,8 +172,8 @@ How the Meta API knows anything: each game server writes a small "I'm alive, her
 - **`@colyseus/tools` loads `/etc/environment` with override on import** — check the base image has none that shadows container env.
 - **No pre-installing for Epic 14:** no Postgres client, no login-token code. The unused `@colyseus/admin` / `auth` / `database` entries in `server/package.json` are not this story's to remove.
 - **Complexity ≤ 10**; one small handler per route.
-- **Local Kubernetes:** `kubectl` and `helm` are installed on Eric's machine (`/usr/local/bin`); there is NO cluster configured yet (`kubectl config get-contexts` is empty) and no `kind`, `minikube`, `k3d`, `skaffold` or `tilt`. Standing up the cluster is part of T1 (which cluster: Open Questions 6). Anything installed is declared or documented, never borrowed. Use host ports clear of `:2567` / `:5173`; take the stack down after; never touch a cluster or server you did not start.
-- **Render does not run Kubernetes.** The manifests are for local only; `render.yaml` stays the deploy config. The Dockerfiles are the shared part — keep every setting an env var so the same image runs in both. Eric knows and has ruled: do not re-argue it.
+- **Local Docker** is installed on Eric's machine (`/usr/local/bin/docker`). Keep the dev stack on today's ports where a habit depends on them (Portal `:5173`); take the stack down after a run; never touch a container or server you did not start. Reload-on-save inside a container is where this usually goes wrong on macOS (slow bind mounts, missed file events) — prove it on the first day of T1, on the client and on the game server, before building on it.
+- **Compose vs Kubernetes is settled** (amendment 12 (h)): Compose. Do not reopen it.
 
 ### Render facts (docs read 2026-12-07; confirm the starred ones at build time)
 
@@ -205,8 +209,7 @@ Unit: settings parsing incl. failing cases; server picking (one pool for the que
 3. **Game servers do not share rooms.** The agent's plan: each is whole; the Meta API fills one before the next so the queue stays one pool. The other shape (Colyseus's Redis clustering, one queue spread over servers) puts more machinery between game servers. Not ruled.
 4. **Staging runs open between the two merges.** Default: accept it and say so.
 5. **The CLAUDE.md Deploy edit** (and its Commands block, now that `npm run dev` goes) — asked at T9 with the exact lines.
-6. **Local Kubernetes tooling.** Eric ruled Kubernetes; he has not named the cluster or the reload tool. Default: Docker Desktop's built-in Kubernetes (Docker is already installed; nothing new to install) and Skaffold for rebuild-on-save.
-7. **Production until migration** — see "Production — OPEN". Asked before T7.
+6. **Production until migration** — see "Production — OPEN". Asked before T7.
 
 ### References
 
@@ -217,7 +220,7 @@ Unit: settings parsing incl. failing cases; server picking (one pool for the que
 
 ### Project Structure Notes
 
-- New: `meta/` (workspace), `wire/` (workspace), `meta/Dockerfile`, `server/Dockerfile`, `client/Dockerfile`, `k8s/` (manifests + overlays), `.dockerignore`, `scripts/stackSmoke.mjs`, `server/src/heartbeat.ts`, `server/src/pass.ts`, `spec-13-3-three-services.md`.
+- New: `meta/` (workspace), `wire/` (workspace), `meta/Dockerfile`, `server/Dockerfile`, `client/Dockerfile`, `compose.yml`, `.dockerignore`, `scripts/stackSmoke.mjs`, `server/src/heartbeat.ts`, `server/src/pass.ts`, `spec-13-3-three-services.md`.
 - Deleted: `server/src/stagingGate.ts`, `server/src/__tests__/stagingGate.test.ts`.
 - Workspace names `meta` and `wire` are the agent's; file naming stays lowerCamelCase.
 
