@@ -4,7 +4,7 @@
 // (fakeQueue.ts) with a clock the test moves by hand: no Redis, no HTTP, no
 // real wait. Two QueueService objects over ONE store are two Meta API copies.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CONFIG,
   DEFAULT_CLASS_ID,
@@ -725,5 +725,53 @@ describe('the open streams', () => {
     await join(w.copy(), 'ALPHA');
     await Promise.resolve();
     expect(heard.length).toBeGreaterThan(0);
+  });
+});
+
+describe('the deadline', () => {
+  it('a started copy forms when the hold ends, not at its next tick', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    // A tick far longer than the hold: only the deadline's own timer can fire.
+    const service = new QueueService({
+      store: w.store, push: w.push, former: w.former, fill: FILL_ON, log: memoryLog(),
+      timing: { tickMs: HOLD_MS * 100 },
+    });
+    service.start();
+    try {
+      await service.join(captain('ALPHA'));
+      await service.idle(); // the join's step armed the pool and set the timer
+      w.clock.advance(HOLD_MS);
+      await w.store.attend(w.store.pool); // the captain's stream is open
+      await vi.advanceTimersByTimeAsync(HOLD_MS + QUEUE_TIMING.deadlinePadMs);
+      await service.idle();
+      expect(w.former.requests).toHaveLength(1);
+    } finally {
+      await service.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a pool that empties before the hold ends leaves no match behind', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    const service = new QueueService({
+      store: w.store, push: w.push, former: w.former, fill: FILL_ON, log: memoryLog(),
+      timing: { tickMs: HOLD_MS * 100 },
+    });
+    service.start();
+    try {
+      const ticket = await service.join(captain('ALPHA'));
+      await service.idle();
+      await service.leave(ticket);
+      await service.idle();
+      w.clock.advance(HOLD_MS);
+      await vi.advanceTimersByTimeAsync(HOLD_MS + QUEUE_TIMING.deadlinePadMs);
+      await service.idle();
+      expect(w.former.requests).toHaveLength(0);
+    } finally {
+      await service.stop();
+      vi.useRealTimers();
+    }
   });
 });

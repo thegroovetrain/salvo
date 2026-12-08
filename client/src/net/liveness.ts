@@ -114,9 +114,8 @@ export function presenceId(): string {
   return presenceIdCache;
 }
 
-/** The route's URL, off the SAME origin logic `connect()`/`probeServer()` use
- *  (`wsEndpoint()`, ws→http / wss→https). A trailing slash on a `VITE_WS_URL`
- *  override is trimmed so the path never doubles up.
+/** The route's URL, off the same origin `probeServer()` uses (`wsEndpoint()`,
+ *  ws→http) until the live counts move to the Meta API.
  *
  *  It carries the tab's presence id as `c` — see `presenceId`. Encoded even
  *  though every generator above is URL-safe: the encoding is what keeps that

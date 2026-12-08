@@ -1,7 +1,7 @@
 // THE META API / MATCHMAKING — boot (Story 13.3). Settings first (a missing
 // required one exits here with one clear line), then Redis, then the link
-// (match forming and results intake), then the queue (its step ticker and its
-// streams), then HTTP on 0.0.0.0 (a container must listen on every interface).
+// (match forming and results intake), then the queue and the lobbies (each a
+// step ticker and its streams), then HTTP on 0.0.0.0 (a container must listen on every interface).
 // SIGTERM / SIGINT close everything so a container stop is quick rather than
 // killed after the grace period.
 
@@ -10,6 +10,9 @@ import { readBuildInfo } from './buildInfo.js';
 import { createApp } from './app.js';
 import { MatchFormer } from './formMatch.js';
 import { createMetaLinkPort } from './linkRedis.js';
+import { createLobbyPort } from './lobbyRedis.js';
+import { LOBBY_TIMING, LobbyService } from './lobbyService.js';
+import { LobbyStreams } from './lobbyStreams.js';
 import { logInfo, logWarn } from './log.js';
 import { openDoor } from './play.js';
 import { createPushPort } from './pushRedis.js';
@@ -61,13 +64,24 @@ void queueStreams.start().catch((err: unknown) => {
   logWarn('queue.subscribe', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
 });
 
+// THE LOBBIES, the same way: state in Redis, a step ticker under the lobbies'
+// own lock, and the streams of the members connected to this copy.
+const lobbyStore = createLobbyPort(redis);
+const lobbies = new LobbyService({ store: lobbyStore, push, former, log });
+const lobbyStreams = new LobbyStreams({ store: lobbyStore, push, log, recordTtlMs: LOBBY_TIMING.recordTtlMs });
+lobbies.start();
+void lobbyStreams.start().catch((err: unknown) => {
+  logWarn('lobby.subscribe', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
+});
+
 const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
   play: { former, door: openDoor },
   queue: { queue, streams: queueStreams, door: openDoor },
+  lobby: { lobbies, streams: lobbyStreams, door: openDoor },
   dev: settings.devOptions
-    ? { former, servers: () => liveServers(port), metaId, queue: () => queue.liveCounts() }
+    ? { former, servers: () => liveServers(port), metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard() }
     : undefined,
 });
 
@@ -89,8 +103,9 @@ function shutdown(signal: string): void {
   // The open streams first: an HTTP server does not finish closing while a
   // response is still open. Their browsers reconnect to another copy.
   void queueStreams.stop();
+  void lobbyStreams.stop();
   server.close(() => {
-    void Promise.allSettled([queue.stop(), former.stop(), intake.stop()]).then(() => {
+    void Promise.allSettled([queue.stop(), lobbies.stop(), former.stop(), intake.stop()]).then(() => {
       port.close();
       push.close();
       redis.disconnect();

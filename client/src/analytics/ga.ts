@@ -58,7 +58,7 @@ let ready = false;
 /**
  * The GA4 measurement ID, from build-time config — NEVER a literal.
  *
- * Same mechanism `VITE_WS_URL` already proves in `net/connection.ts`. The
+ * Same mechanism `VITE_META_URL` already proves in `net/meta.ts`. The
  * consequence is the point: a fork, a contributor's local `npm run dev`, or a
  * preview build with no `.env` has no ID, so this whole layer is inert and can
  * never report into Eric's property. Read at CALL time, not at module load, so

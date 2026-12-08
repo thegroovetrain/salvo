@@ -55,22 +55,22 @@ export interface QueueRouteDeps {
 const NO_TICKET = 'no such queue ticket';
 const NOT_A_REQUEST = 'not a queue request';
 
-type Bag = Record<string, unknown>;
+export type Bag = Record<string, unknown>;
 
-function isBag(v: unknown): v is Bag {
+export function isBag(v: unknown): v is Bag {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {
+export function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {
   const body: PlayErrorResponse = { error, kind };
   res.status(status).json(body);
 }
 
-type Handler = (req: Request, res: Response) => Promise<void>;
+export type Handler = (req: Request, res: Response) => Promise<void>;
 
 /** Redis being away is "could not start a match", in the API's own shape —
  *  never an unhandled rejection, never Express's HTML page. */
-function guarded(handler: Handler): Handler {
+export function guarded(handler: Handler): Handler {
   return async (req, res) => {
     try {
       await handler(req, res);

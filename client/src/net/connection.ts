@@ -19,9 +19,9 @@
 //
 // A SEAT NAMES ITS GAME SERVER (Story 13.3). Every seat carries the server's
 // address, and the browser remembers it beside the resume token so a reload
-// goes straight back to the server holding the ship. The lobby still knocks on
-// the old same-host door (`wsEndpoint`) until its own task moves it to the
-// Meta API.
+// goes straight back to the server holding the ship. Nothing here asks the
+// page's own host for anything: the same-host path is gone (AC 18). What is
+// left of `wsEndpoint` is the dev door's address — see it.
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
@@ -161,8 +161,7 @@ export interface Connection {
 /**
  * Client-only server health probe (Story 1.14) for the home's server icon — NOT a
  * new server endpoint (Eric ruling: probe the existing HTTP surface). Fires a
- * best-effort request at the server's HTTP origin, derived from the SAME
- * env/origin logic `connect()` uses (`wsEndpoint()`, ws→http / wss→https), with
+ * best-effort request at the HTTP origin of `wsEndpoint()` (ws→http), with
  * a short abort timeout. Resolves `true` if the origin answered at all (a CORS-
  * opaque `no-cors` response still resolves = reachable), `false` on any network
  * failure or timeout. Never throws — a rejected fetch is caught. Independent of
@@ -182,13 +181,21 @@ export async function probeServer(timeoutMs = 4000): Promise<boolean> {
   }
 }
 
-/** WS endpoint: VITE_WS_URL override > dev default :2567 > same origin. */
+/**
+ * THE DEV DOOR'S GAME SERVER — the everyday Compose stack's own (compose.yml
+ * publishes it on :2567). NOT a way into a match for a player: a browser
+ * reaches a game server only through a seat the Meta API handed it, or by
+ * resuming on the address that seat named. The same-host fallback and the
+ * `VITE_WS_URL` override are deleted (Story 13.3, AC 18).
+ *
+ * What still reads it:
+ *   - `acquireArena`'s `?direct=1` join (DEV builds only), and the resume of a
+ *     session that came in that way (it kept no address);
+ *   - `probeServer` and net/liveness.ts — both move to the Meta API with the
+ *     live counts.
+ */
 export function wsEndpoint(): string {
-  const env = import.meta.env;
-  if (env?.VITE_WS_URL) return env.VITE_WS_URL as string;
-  if (env?.DEV) return 'ws://localhost:2567';
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}`;
+  return 'ws://localhost:2567';
 }
 
 function waitForWelcome(room: Room): Promise<WelcomeMsg> {
@@ -268,17 +275,6 @@ function directArenaRequested(): boolean {
 }
 
 /**
- * Remember which game server a seat belongs to (Story 13.3), for the reload.
- * A seat that names none (an old-door seat from a server with no public
- * address) clears whatever was kept, so a stale address never outlives its
- * session.
- */
-function rememberSeatServer(reservation: SeatReservation): void {
-  const address = (reservation as { publicAddress?: unknown }).publicAddress;
-  saveResumeAddress(isGameAddress(address) ? address : undefined);
-}
-
-/**
  * SOLO VS AI (Story 6.5) — the queue-free door, through the Meta API since
  * Story 13.3: "the same path with one captain".
  *
@@ -330,7 +326,7 @@ async function boardSeat(seat: LinkSeat): Promise<Room> {
  */
 async function acquireArena(opts: Record<string, unknown>, hooks: ConnectHooks): Promise<Room> {
   if (import.meta.env.DEV && directArenaRequested()) {
-    saveResumeAddress(undefined); // a direct join holds no seat: the old door's address applies
+    saveResumeAddress(undefined); // a direct join holds no seat: the dev door's address applies
     return await new Client(wsEndpoint()).joinOrCreate('arena', opts);
   }
   // STAGE 1 — the queue, in the Meta API (net/queue.ts). A failure to JOIN it
@@ -446,13 +442,13 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
 }
 
 /**
- * PRIVATE LOBBIES (cycle 167): the lobby room hands out the SAME `MSG.seat`
- * reservation the queue does, and from there the arena flow is the queue's
- * stage 2 byte for byte — consume, outfit, welcome. net/lobby.ts owns stage 1.
+ * PRIVATE LOBBIES (cycle 167): the lobby hands out the SAME kind of seat the
+ * queue does, and from there the arena flow is the queue's stage 2 byte for
+ * byte — board the game server the seat names, outfit, welcome. net/lobby.ts
+ * owns stage 1.
  */
-export async function arenaFromSeat(client: Client, reservation: SeatReservation): Promise<Connection> {
-  const room = await client.consumeSeatReservation(reservation);
-  rememberSeatServer(reservation);
+export async function arenaFromSeat(seat: LinkSeat): Promise<Connection> {
+  const room = await boardSeat(seat);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -529,7 +525,7 @@ export async function resumeConnection(): Promise<Connection | null> {
   // STRAIGHT TO THE GAME SERVER HOLDING THE SHIP (Story 13.3): the SDK posts a
   // resume to the matchmake route of the endpoint its Client was built on, so
   // the Client is built on the address the seat named. With none kept (a
-  // session that came through the old same-host door) the old endpoint applies.
+  // session that came through the dev door) the dev door's server applies.
   const address = loadResumeAddress();
   const client = new Client(isGameAddress(address) ? gameEndpoint(address) : wsEndpoint());
   let room: Room;

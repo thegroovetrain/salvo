@@ -6,15 +6,18 @@
 //   POST /play/solo     Solo vs AI: a seat on a game server (play.ts)
 //   /queue/*            the standard queue: join, leave and the pushed stream
 //                       (queueRoutes.ts)
+//   /lobby/*            private lobbies: create, join by code, the members'
+//                       actions and the pushed stream (lobbyRoutes.ts)
 //   /dev/*              only under HC_DEV_OPTIONS=1 (devRoutes.ts)
 //
-// The lobbies, liveness and metrics join it in their own tasks.
+// Liveness and metrics join it in their own task.
 
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { FORM_FAILED_ERROR, type PlayErrorResponse } from '@salvo/shared';
 import type { BuildInfo } from './buildInfo.js';
 import { corsMiddleware } from './cors.js';
 import { devRouter, type DevDeps } from './devRoutes.js';
+import { lobbyRouter, type LobbyRouteDeps } from './lobbyRoutes.js';
 import { playRouter, type PlayDeps } from './play.js';
 import { queueRouter, type QueueRouteDeps } from './queueRoutes.js';
 
@@ -26,6 +29,8 @@ export interface AppDeps {
   play?: PlayDeps;
   /** The queue routes; absent = not mounted. */
   queue?: QueueRouteDeps;
+  /** The lobby routes; absent = not mounted. */
+  lobby?: LobbyRouteDeps;
   /** The dev-only routes; absent = not mounted. Present ONLY under
    *  HC_DEV_OPTIONS=1 (index.ts). */
   dev?: DevDeps;
@@ -59,6 +64,7 @@ export function createApp(deps: AppDeps): Express {
 
   if (deps.play !== undefined) app.use('/play', playRouter(deps.play));
   if (deps.queue !== undefined) app.use('/queue', queueRouter(deps.queue));
+  if (deps.lobby !== undefined) app.use('/lobby', lobbyRouter(deps.lobby));
   if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));
 
   app.use(errorHandler);

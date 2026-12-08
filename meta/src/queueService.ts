@@ -7,8 +7,11 @@
 //
 //   join / leave   one atomic write, then a nudge on the queue's channel so
 //                  whichever copy holds a captain's stream pushes the new count.
-//   the step       on a 1 Hz ticker in every copy, and at once after a join or
-//                  a leave — but only the copy that takes the LOCK steps:
+//   the step       on a 1 Hz ticker in every copy, at once after a join or a
+//                  leave, and AT THE DEADLINE ITSELF (every copy sets a timer
+//                  for the moment the hold ends, so the match forms when the
+//                  countdown reaches zero, not at the next tick after it) —
+//                  but only the copy that takes the LOCK steps:
 //                    1. drop the captains nobody has seen for the grace;
 //                    2. fail the batches whose forming copy died (deadline);
 //                    3. read the pool, ask queueStep, and write its decision.
@@ -70,6 +73,10 @@ export const QUEUE_TIMING = {
   /** A step that found the lock taken right after a join or a leave tries once
    *  more this soon, rather than waiting out the tick. */
   kickRetryMs: 150,
+  /** The deadline timer fires this long AFTER the hold ends by this copy's own
+   *  count: the hold is measured on Redis's clock, and a step that lands a hair
+   *  early would find nothing to form. */
+  deadlinePadMs: 5,
 } as const;
 
 export type QueueTiming = { readonly [K in keyof typeof QUEUE_TIMING]: number };
@@ -158,6 +165,8 @@ export class QueueService {
   private readonly timing: QueueTiming;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** The step set for the moment the hold ends (see `armDeadline`). */
+  private deadline: ReturnType<typeof setTimeout> | undefined;
   /** Steps and forms in flight, so `idle()` (shutdown, the tests) can wait
    *  them out. */
   private readonly work = new Set<Promise<void>>();
@@ -185,8 +194,10 @@ export class QueueService {
   async stop(): Promise<void> {
     clearInterval(this.ticker);
     clearTimeout(this.retry);
+    clearTimeout(this.deadline);
     this.ticker = undefined;
     this.retry = undefined;
+    this.deadline = undefined;
     await this.idle();
   }
 
@@ -233,6 +244,7 @@ export class QueueService {
       const stepped = await this.step();
       this.sawRedis = true;
       if (!stepped) this.retrySoon();
+      await this.armDeadline();
     } catch (err) {
       // One line per outage, not one per tick.
       if (this.sawRedis) this.deps.log.warn('queue.step', { state: 'failed', message: messageOf(err) });
@@ -246,6 +258,28 @@ export class QueueService {
       this.retry = undefined;
       this.kick();
     }, this.timing.kickRetryMs);
+  }
+
+  /**
+   * STEP AGAIN THE MOMENT THE HOLD ENDS. The ticker alone would notice an
+   * expired hold up to a whole tick late — a countdown that reads zero and then
+   * sits. Every tick, on every copy (lock or no lock), re-reads how long the
+   * pool has left and sets one timer for that moment; whichever copy's timer
+   * takes the lock forms the match. A hold that changes (the pool emptied, a
+   * match formed) simply moves or clears the timer at the next tick.
+   */
+  private async armDeadline(): Promise<void> {
+    if (this.ticker === undefined) return; // not started, or stopping
+    const { snapshot } = await this.deps.store.attend([]);
+    if (this.ticker === undefined) return; // stopped while the read was out
+    const startsInMs = queueStep(snapshot, this.cfg).startsInMs;
+    clearTimeout(this.deadline);
+    this.deadline = undefined;
+    if (startsInMs === null || startsInMs <= 0 || snapshot.pooled < this.cfg.minHumans) return;
+    this.deadline = setTimeout(() => {
+      this.deadline = undefined;
+      this.kick();
+    }, startsInMs + this.timing.deadlinePadMs);
   }
 
   /**
@@ -309,6 +343,7 @@ export class QueueService {
   private async form(batch: Batch): Promise<void> {
     const { former, store, fill, log } = this.deps;
     try {
+      const askedAt = Date.now();
       const result = await former.form({
         mode: 'standard',
         botFill: fill.botFill,
@@ -329,6 +364,8 @@ export class QueueService {
         // Outcomes that arrived after the batch's deadline had already failed it.
         late: batch.taken.length - settled.length,
         botFill: fill.botFill,
+        // How long the game server took to answer with the seats.
+        formMs: Date.now() - askedAt,
       });
     } catch (err) {
       // The outcomes were not written: the batch's deadline fails its captains.

@@ -7,14 +7,11 @@
 //   GET  /queue/stream?ticket=  → server-sent events: status / seat / failed / gone
 //   POST /queue/leave           → CANCEL
 //
-// The stream is read with `fetch`, not `EventSource`, so a header can ride it
-// (the dev key, AC 19).
-//
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
-// keeps their place for a short grace and this module reconnects with the SAME
-// ticket — to whichever Meta API copy answers; a seat formed meanwhile is
-// waiting under the ticket. If it cannot get back in time, the wait ends the
-// way a dropped queue socket always has: a `QueueError`.
+// keeps their place for a short grace and the stream loop (net/metaStream.ts)
+// reconnects with the SAME ticket — to whichever Meta API copy answers; a seat
+// formed meanwhile is waiting under the ticket. If it cannot get back in time,
+// the wait ends the way a dropped queue socket always has: a `QueueError`.
 //
 // What the player sees is unchanged: the same hooks drive the same queue
 // window (`onQueue` the count, `onQueued` the CANCEL affordance), and every
@@ -22,7 +19,6 @@
 
 import {
   QUEUE_EVENT,
-  drainSse,
   isQueueTicket,
   type LinkSeat,
   type QueueJoinResponse,
@@ -31,6 +27,7 @@ import {
   type SseEvent,
 } from '@salvo/shared';
 import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
+import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 
 /**
  * A failure (or deliberate exit) that happened AFTER the queue was joined — so
@@ -60,27 +57,8 @@ export interface ConnectHooks {
   onQueued?: (cancel: (() => void) | null) => void;
 }
 
-/**
- * THE STREAM'S CLOCKS, in ms. Transport only — the queue's hold is the
- * server's.
- *
- * `giveUpAfter` is how long a dropped stream is retried before the wait fails.
- * It sits INSIDE the Meta API's presence grace (10 s — meta/src/queueService.ts
- * `presenceGraceMs`), so a reconnect that succeeds always finds the captain
- * still in their place; past it the place is gone anyway.
- */
-export const QUEUE_STREAM = {
-  /** The stream must answer (its headers) this soon. */
-  connectTimeout: 5000,
-  /** An open stream that goes this long without a byte is treated as dropped.
-   *  The Meta API sends a heartbeat every 5 s. */
-  stallTimeout: 20_000,
-  /** The first retry waits this long; each one after waits twice as long... */
-  retryFirst: 250,
-  /** ...up to this. */
-  retryMax: 2000,
-  giveUpAfter: 6000,
-} as const;
+/** The stream's clocks (net/metaStream.ts), under the name the queue's callers know. */
+export const QUEUE_STREAM = META_STREAM;
 
 type Bag = Record<string, unknown>;
 
@@ -125,92 +103,29 @@ function failureText(data: Bag | undefined): string {
   return typeof data?.error === 'string' ? data.error : '';
 }
 
-/** Read events until the seat arrives (returned) or the stream ends (null).
- *  `alive` is called on every chunk, heartbeats included. */
-async function readEvents(body: ReadableStream<Uint8Array>, hooks: ConnectHooks, alive: () => void): Promise<LinkSeat | null> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return null;
-    alive();
-    const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
-    buffer = drained.rest;
-    for (const event of drained.events) {
-      const seat = handleEvent(event, hooks);
-      if (seat !== undefined) return seat;
-    }
-  }
-}
-
-/**
- * Open the stream once and follow it. Resolves the seat, or NULL when the
- * stream dropped (could not open, ended, errored, stalled) and may be retried.
- * Throws a QueueError when the wait is over: `failed`, `gone`, or a ticket the
- * Meta API no longer knows.
- */
-async function followOnce(ticket: string, outer: AbortSignal, hooks: ConnectHooks, alive: () => void): Promise<LinkSeat | null> {
-  const ctrl = new AbortController();
-  const abort = (): void => ctrl.abort();
-  outer.addEventListener('abort', abort);
-  let watchdog = setTimeout(abort, QUEUE_STREAM.connectTimeout);
-  const beat = (): void => {
-    clearTimeout(watchdog);
-    watchdog = setTimeout(abort, QUEUE_STREAM.stallTimeout);
-    alive();
-  };
-  try {
-    const res = await metaFetch(`/queue/stream?ticket=${encodeURIComponent(ticket)}`, { signal: ctrl.signal });
-    if (res.status === 404 || res.status === 400) throw new QueueError('queue closed');
-    if (!res.ok || res.body === null) return null;
-    beat(); // the stream answered: it is open
-    return await readEvents(res.body, hooks, beat);
-  } catch (err) {
-    if (err instanceof QueueError) throw err;
-    return null;
-  } finally {
-    clearTimeout(watchdog);
-    outer.removeEventListener('abort', abort);
-    ctrl.abort(); // whatever is left of the response is not wanted
-  }
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', done);
-  });
+/** What a stream that is over without a seat means to the queue's caller. */
+function queueErrorOf(over: StreamOver): QueueError {
+  if (over.kind === 'aborted') return new QueueError('cancelled', true);
+  return new QueueError(over.kind === 'lost' ? 'queue closed (the stream was lost)' : 'queue closed');
 }
 
 /**
  * Wait on the stream until the seat arrives, reconnecting with the same ticket
- * when it drops. No timeout on the wait itself, deliberately: a pooled captain
- * waits out the queue's hold — indefinitely, while the pool is below its arm
- * minimum. The exits are the seat, a QueueError from the stream, the player's
- * CANCEL (`signal`), and a stream that cannot be got back.
+ * when it drops (net/metaStream.ts). No timeout on the wait itself,
+ * deliberately: a pooled captain waits out the queue's hold — indefinitely,
+ * while the pool is below its arm minimum. The exits are the seat, a
+ * QueueError from the stream, the player's CANCEL (`signal`), and a stream
+ * that cannot be got back.
  */
 async function awaitSeat(ticket: string, signal: AbortSignal, hooks: ConnectHooks): Promise<LinkSeat> {
-  let lostAt: number | null = null;
-  let delay: number = QUEUE_STREAM.retryFirst;
-  const alive = (): void => {
-    lostAt = null;
-    delay = QUEUE_STREAM.retryFirst;
-  };
-  for (;;) {
-    const seat = await followOnce(ticket, signal, hooks, alive);
-    if (seat !== null) return seat;
-    if (signal.aborted) throw new QueueError('cancelled', true);
-    const now = Date.now();
-    lostAt ??= now;
-    if (now - lostAt + delay > QUEUE_STREAM.giveUpAfter) throw new QueueError('queue closed (the stream was lost)');
-    await sleep(delay, signal);
-    delay = Math.min(delay * 2, QUEUE_STREAM.retryMax);
+  try {
+    return await followStream({
+      path: `/queue/stream?ticket=${encodeURIComponent(ticket)}`,
+      signal,
+      onEvent: (event) => handleEvent(event, hooks),
+    });
+  } catch (err) {
+    throw err instanceof StreamOver ? queueErrorOf(err) : err;
   }
 }
 

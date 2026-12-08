@@ -1,6 +1,5 @@
 // THE META API'S HTTP SHAPES (Story 13.3, AC 18) — what the browser and the
-// Meta API say to each other. Types and pure helpers only. The lobby's shapes
-// join this file with its routes.
+// Meta API say to each other. Types and pure helpers only.
 //
 // THE QUEUE (AC 8; epic-13 amendment 13 — pushed, not polled):
 //   POST /queue/join    body: the join options, `pv` included → QueueJoinResponse
@@ -8,9 +7,20 @@
 //   GET  /queue/stream?ticket=…   a server-sent-events stream (QUEUE_EVENT),
 //                       read with `fetch` so a header can ride the request
 // Every refusal is a PlayErrorResponse.
+//
+// THE PRIVATE LOBBY (AC 9) — the same shape: plain POSTs and one pushed stream
+// per member.
+//   POST /lobby/create   body: the join options, `pv` included  → LobbyEnterResponse
+//   POST /lobby/join     body: LobbyJoinRequest (code + options) → LobbyEnterResponse
+//   POST /lobby/ready    body: LobbyReadyRequest                 → LobbyActionResponse
+//   POST /lobby/seed     body: LobbySeedRequest   (host only)    → LobbyActionResponse
+//   POST /lobby/botfill  body: LobbyBotFillRequest (host only)   → LobbyActionResponse
+//   POST /lobby/start    body: LobbyTicketRequest (host only)    → LobbyActionResponse
+//   POST /lobby/leave    body: LobbyTicketRequest                → LobbyLeaveResponse
+//   GET  /lobby/stream?ticket=…   server-sent events (LOBBY_EVENT)
 
 import type { LinkSeat } from './link.js';
-import type { QueueStatusMsg } from './types.js';
+import type { LobbyPhase, QueueStatusMsg } from './types.js';
 
 /** `POST /play/solo` (and, later, every route that ends in a seat): the seat
  *  the game server issued. It names the game server; the browser connects
@@ -24,10 +34,12 @@ export interface PlaySeatResponse {
  *   version      the bundle's protocol version is not this stack's — refresh
  *   unavailable  no match could be formed
  *   bad-request  the body was not a play request at all
- *   gone         the queue ticket names no captain: never issued, left,
- *                dropped after its stream stayed closed, or long since seated
+ *   gone         the queue or lobby ticket names no captain: never issued,
+ *                left, dropped after its stream stayed closed, or long since
+ *                seated
+ *   lobby        a join by code was refused; `error` is the LobbyRefusal
  */
-export type PlayErrorKind = 'version' | 'unavailable' | 'bad-request' | 'gone';
+export type PlayErrorKind = 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby';
 
 /** The body of every refused play request. `error` is the sentence the old
  *  doors already used for the same refusal. */
@@ -90,6 +102,124 @@ export interface QueueFailedEvent {
   /** The sentence the old queue door sent for the same failure. */
   error: string;
 }
+
+// --- the private lobby -----------------------------------------------------------
+
+/**
+ * Why a join by code was refused — the words the join window shows as they
+ * are. THE ONE COPY of them for the Meta API and the client.
+ */
+export const LOBBY_REFUSAL = {
+  /** No lobby holds this code (or it is not a code at all). */
+  none: 'NO SUCH LOBBY',
+  /** The lobby's match has formed; the code is dead. */
+  started: 'MATCH STARTED',
+  /** Every seat is taken. */
+  full: 'LOBBY FULL',
+} as const;
+
+export type LobbyRefusal = (typeof LOBBY_REFUSAL)[keyof typeof LOBBY_REFUSAL];
+
+export function isLobbyRefusal(v: unknown): v is LobbyRefusal {
+  return Object.values(LOBBY_REFUSAL).some((r) => r === v);
+}
+
+/** `POST /lobby/join`: the typed code beside the join options (`pv`, `name`,
+ *  `cls`, `horn`, `shift`). */
+export interface LobbyJoinRequest {
+  code: string;
+  [option: string]: unknown;
+}
+
+/** `POST /lobby/create` and `/lobby/join`: the captain is aboard. The ticket is
+ *  unguessable and is the captain's whole identity to the lobby — every action
+ *  and the stream name them by it. `you` is their PUBLIC id: the one the pushed
+ *  state lists them under. */
+export interface LobbyEnterResponse {
+  ticket: string;
+  you: string;
+}
+
+export interface LobbyTicketRequest {
+  ticket: string;
+}
+
+export interface LobbyReadyRequest extends LobbyTicketRequest {
+  ready: boolean;
+}
+
+export interface LobbySeedRequest extends LobbyTicketRequest {
+  text: string;
+}
+
+export interface LobbyBotFillRequest extends LobbyTicketRequest {
+  on: boolean;
+}
+
+/** An action's answer. `applied` is false when the lobby ignored it — a host
+ *  control from a captain who is not the host, a start that is not legal yet,
+ *  anything after the match formed. Never an error: nothing is shown for it. */
+export interface LobbyActionResponse {
+  applied: boolean;
+}
+
+/** `POST /lobby/leave`. `left` is false when the captain was no longer aboard. */
+export interface LobbyLeaveResponse {
+  left: boolean;
+}
+
+/** A lobby ticket has a queue ticket's shape. */
+export const isLobbyTicket = isQueueTicket;
+
+/** One captain aboard, as every member sees them. */
+export interface LobbyMember {
+  /** Public, and stable for as long as they are aboard. */
+  id: string;
+  name: string;
+  ready: boolean;
+  /** Their place on the lobby's grid, fixed when they boarded. */
+  slot: number;
+}
+
+/**
+ * The lobby as its screen shows it — pushed whole, to every member, whenever
+ * anything in it changes.
+ */
+export interface LobbyStateEvent {
+  /** The join code. */
+  code: string;
+  /** The public id of the captain this stream belongs to. */
+  you: string;
+  hostId: string;
+  /** The host's seed text as typed; '' = a random map. */
+  seedText: string;
+  botFill: boolean;
+  /** Epoch ms (the Meta API's Redis clock) the countdown ends at; 0 = none. */
+  countdownEndT: number;
+  /** The running countdown was started by the host's start, and runs
+   *  whatever the ready marks say. */
+  forced: boolean;
+  phase: LobbyPhase;
+  /** In join order. */
+  players: LobbyMember[];
+}
+
+/**
+ * The events on `GET /lobby/stream`.
+ *   state   LobbyStateEvent — at once, then on every change
+ *   seat    LobbySeatEvent — the match formed; the stream then ends
+ *   failed  LobbyFailedEvent — the match could not be formed; the stream ends
+ *   gone    the ticket is no longer aboard a lobby; the stream ends
+ */
+export const LOBBY_EVENT = {
+  state: 'state',
+  seat: 'seat',
+  failed: 'failed',
+  gone: 'gone',
+} as const;
+
+export type LobbySeatEvent = QueueSeatEvent;
+export type LobbyFailedEvent = QueueFailedEvent;
 
 // --- server-sent events, as both ends write and read them -----------------------
 

@@ -9,6 +9,8 @@
 //                       the seats
 //   GET  /dev/queue     the queue's live counts as THIS copy reads them (the
 //                       seam `/liveness` will read the queue through)
+//   GET  /dev/lobbies   how many captains are aboard open lobbies, as THIS
+//                       copy reads it (the same seam, for the lobbies)
 //
 // Never set HC_DEV_OPTIONS on a deployed service: `/dev/host` creates a match
 // for whoever asks.
@@ -35,6 +37,8 @@ export interface DevDeps {
   metaId: string;
   /** The queue's live counts; absent = `/dev/queue` is not mounted. */
   queue?: () => Promise<object>;
+  /** The lobbies' live count; absent = `/dev/lobbies` is not mounted. */
+  lobbies?: () => Promise<number>;
 }
 
 type Bag = Record<string, unknown>;
@@ -100,6 +104,17 @@ export function devRouter(deps: DevDeps): Router {
         res.json({ metaId: deps.metaId, ...(await queue()) });
       } catch {
         res.status(503).json({ error: 'the queue could not be read' });
+      }
+    });
+  }
+
+  const lobbies = deps.lobbies;
+  if (lobbies !== undefined) {
+    router.get('/lobbies', async (_req: Request, res: Response) => {
+      try {
+        res.json({ metaId: deps.metaId, aboard: await lobbies() });
+      } catch {
+        res.status(503).json({ error: 'the lobbies could not be read' });
       }
     });
   }
