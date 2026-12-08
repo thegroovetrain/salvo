@@ -63,6 +63,9 @@ services:
       <<: *watch-polling
       HC_PORTAL_ORIGIN: http://localhost:${HC_PORTAL_PORT:-5173}
       HC_REGION: us
+      # Bot fill ON locally (Eric 2026-12-08): seconds the queue holds before
+      # bots fill the match; the same value production and the dev stack use.
+      HC_QUEUE_BOT_FILL: "60"
       # The dev-only /dev/* routes (the game server's own dev-door convention).
       HC_DEV_OPTIONS: "1"
     ports:
