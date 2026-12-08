@@ -1,0 +1,201 @@
+// THE LINK (Story 13.3, AC 16 / AC 10) — the shapes the Meta API and the game
+// servers exchange through Redis, and the names of the keys they travel under.
+// The two are SEPARATE PROGRAMS (epic-13 amendment 12): this file is the whole
+// contract between them. Types, key names and pure helpers only — no Redis
+// client, no Node API, no Colyseus.
+//
+// REDIS IS THE TRUST BOUNDARY. A game server believes what arrives here (it
+// replaces the lobby trust ticket) but still sanitizes every field; the Meta
+// API sanitizes everything a browser sent before it writes a request.
+//
+//   presence    hc:gs:<serverId>            the announcement, JSON, with an
+//                                           expiry: a stopped server drops out
+//               hc:gs:index                 SET of server ids ever announced;
+//                                           the key above is the truth, this
+//                                           only saves a KEYS scan
+//   host match  hc:gs:<serverId>:host       LIST of requests for ONE server
+//               hc:host:<requestId>:open    exists while the asker still waits:
+//                                           its expiry IS the deadline (no two
+//                                           hosts' clocks are ever compared)
+//               hc:meta:<metaId>:replies    LIST of replies for ONE Meta copy
+//   results     hc:results                  STREAM, read by the consumer group
+//                                           `meta`: one copy takes each entry
+//               hc:result:<matchId>:seen    set once per match id (de-dupe)
+
+/** Bumped when a link message changes shape; either side drops what it does
+ *  not understand. */
+export const LINK_VERSION = 1;
+
+/** The link's own clocks, in ms. Plumbing, not gameplay: nothing here is a
+ *  game tunable and no client reads it. */
+export const LINK_TIMING = {
+  /** A game server announces itself this often (AC 16). */
+  announceEveryMs: 2000,
+  /** ...and each announcement lives this long: three missed beats and the
+   *  server is gone from every Meta API copy's registry. */
+  announceTtlMs: 6000,
+  /** How long the Meta API waits for the seats before the captains are told
+   *  the match could not start. Well inside a seat's own life (Colyseus holds
+   *  an unclaimed seat 15 s). */
+  hostTimeoutMs: 5000,
+  /** A game server must BEGIN a request within this long of it being asked;
+   *  later than that and it is dropped unstarted. Shorter than the wait above
+   *  by the time an arena takes to build, so a match that is started is one
+   *  whose seats still reach a waiting asker. */
+  hostStartByMs: 3500,
+  /** A request or reply nobody collected is swept after this long. */
+  mailboxTtlMs: 30000,
+  /** A result a Meta API copy took but never acknowledged is taken over by
+   *  another copy after this long. */
+  resultReclaimMs: 30000,
+  /** How long a match id is remembered for the results de-dupe. */
+  resultSeenTtlMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/** The consumer group every Meta API copy reads the results stream through. */
+export const LINK_RESULTS_GROUP = 'meta';
+
+const LINK_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** True for a string safe to splice into a key: server ids, request ids, Meta
+ *  copy ids and match ids all pass through here before they name a key. */
+export function isLinkId(v: unknown): v is string {
+  return typeof v === 'string' && LINK_ID.test(v);
+}
+
+/** Every key the link touches. Callers pass ids that satisfy `isLinkId`. */
+export const LINK_KEYS = {
+  serverIndex: 'hc:gs:index',
+  server: (serverId: string): string => `hc:gs:${serverId}`,
+  hostRequests: (serverId: string): string => `hc:gs:${serverId}:host`,
+  hostOpen: (requestId: string): string => `hc:host:${requestId}:open`,
+  hostReplies: (metaId: string): string => `hc:meta:${metaId}:replies`,
+  results: 'hc:results',
+  resultSeen: (matchId: string): string => `hc:result:${matchId}:seen`,
+} as const;
+
+/** Which door a match came through — the arena listing's and the match
+ *  record's own three values. */
+export type LinkMatchMode = 'standard' | 'soloVsAi' | 'private';
+
+export const LINK_MATCH_MODES: readonly LinkMatchMode[] = ['standard', 'soloVsAi', 'private'];
+
+/**
+ * A GAME SERVER'S ANNOUNCEMENT. Counts and timings only — nothing per-ship, no
+ * callsign, no room id.
+ */
+export interface GameServerAnnouncement {
+  v: number;
+  /** The server's id for the life of its process. */
+  id: string;
+  /** Where a browser reaches it: a bare host[:port], no scheme. */
+  address: string;
+  region: string;
+  /** The commit the server was built from. */
+  build: string;
+  /** The root package version. */
+  version: string;
+  /** The wire protocol the server speaks; a Meta API copy only sends captains
+   *  to a server that speaks its own. */
+  pv: number;
+  /** HC_CAPACITY: how many matches this server may hold at once. */
+  capacity: number;
+  /** Matches running now. */
+  matches: number;
+  /** Captains connected now. */
+  players: number;
+  /** Tick duration over the last minute, ms. */
+  tick: { p50: number; p95: number; max: number };
+}
+
+/** One captain in a "host this match" request. Every field is sanitized again
+ *  by the game server. The shift rides the seat's server-only `auth`. */
+export interface HostCaptain {
+  name?: string;
+  cls: string;
+  horn: string;
+  shift: string;
+}
+
+/** "HOST THIS MATCH" — the Meta API to ONE game server. */
+export interface HostMatchRequest {
+  v: number;
+  /** Unique per ask. A game server answers a repeated id with the reply it
+   *  already gave; it never creates a second arena for it. */
+  id: string;
+  /** The asking Meta API copy; the reply goes to its list. */
+  metaId: string;
+  expectedCaptains: number;
+  botFill: boolean;
+  mode: LinkMatchMode;
+  /** The host's map seed (private lobbies); absent = the server rolls one. */
+  mapSeed?: number;
+  captains: HostCaptain[];
+}
+
+/** A seat, as Colyseus builds it, naming the game server that issued it. */
+export interface LinkSeat {
+  name: string;
+  sessionId: string;
+  roomId: string;
+  processId: string;
+  /** The game server's address: a bare host[:port], no scheme. */
+  publicAddress: string;
+}
+
+/** Why a game server would not host a match. */
+export type HostRefusal = 'full' | 'bad-request' | 'failed' | 'stopping';
+
+/** The answer to a `HostMatchRequest`. `seats` lines up with the request's
+ *  captains, index for index; null where that one seat was refused. */
+export type HostMatchReply =
+  | { v: number; id: string; ok: true; serverId: string; roomId: string; seats: Array<LinkSeat | null> }
+  | { v: number; id: string; ok: false; serverId: string; reason: HostRefusal };
+
+/**
+ * A FINISHED MATCH, game server to Meta API. The header is counts only and is
+ * all the Meta API reads today; `record` is the server's full MatchRecord,
+ * carried opaque until the Meta API has a store for it (Story 14.1).
+ */
+export interface MatchResultEnvelope {
+  v: number;
+  serverId: string;
+  matchId: string;
+  mode: string;
+  participants: number;
+  durationS: number;
+  record: unknown;
+}
+
+/** Callsign cap, in code points. The game server's cap is the authoritative
+ *  one; the client's entry field mirrors it (client/src/util/text.ts). */
+export const NAME_MAX = 14;
+
+/**
+ * Unicode category C — control, format (zero-width joiners, bidi overrides),
+ * surrogate, private-use and unassigned code points. None is a legitimate
+ * callsign character and each is an identity-spoofing tool: a zero-width-only
+ * name renders as a blank captain, a bidi override mangles everything painted
+ * after it.
+ */
+const CONTROL_OR_FORMAT = /\p{C}/gu;
+
+/**
+ * Sanitize a callsign (Story 2.3). Anything that is not a string becomes
+ * undefined (the caller falls back to `CAPTAIN-n`); otherwise control / format
+ * code points are stripped FIRST, then the name is trimmed and capped at
+ * NAME_MAX code points (Array.from, so a surrogate pair is never split). Empty
+ * after that is undefined too. Pure; never throws. Run at the Meta API's door
+ * and again on the game server.
+ */
+export function sanitizeName(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.replace(CONTROL_OR_FORMAT, '').trim();
+  if (trimmed === '') return undefined;
+  return Array.from(trimmed).slice(0, NAME_MAX).join('');
+}
+
+/** What a captain is told when a match could not be formed: the arena could
+ *  not be created, a seat could not be reserved, no game server was live, or
+ *  the wait ran out. */
+export const FORM_FAILED_ERROR = 'could not start a match — please try again';

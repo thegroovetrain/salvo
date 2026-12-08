@@ -1,18 +1,50 @@
 // THE META API'S HTTP APP (Story 13.3). A plain Express app, built by a
 // function so the tests mount it on an ephemeral port with no Redis at all.
-// T1 serves only `GET /health`; the door, queue, lobbies, liveness and metrics
-// join it in later tasks, one small handler per route.
+// One small handler per route; each group of routes is its own router file.
+//
+//   GET  /health        open — the process is up, and which build it is
+//   POST /play/solo     Solo vs AI: a seat on a game server (play.ts)
+//   /dev/*              only under HC_DEV_OPTIONS=1 (devRoutes.ts)
+//
+// The queue, the lobbies, liveness and metrics join it in their own tasks.
 
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { FORM_FAILED_ERROR, type PlayErrorResponse } from '@salvo/shared';
 import type { BuildInfo } from './buildInfo.js';
+import { corsMiddleware } from './cors.js';
+import { devRouter, type DevDeps } from './devRoutes.js';
+import { playRouter, type PlayDeps } from './play.js';
 
 export interface AppDeps {
   build: BuildInfo;
+  /** EXACT origins CORS allows; none when absent. */
+  portalOrigins?: readonly string[];
+  /** The play routes; absent = not mounted (a test of `/health` alone). */
+  play?: PlayDeps;
+  /** The dev-only routes; absent = not mounted. Present ONLY under
+   *  HC_DEV_OPTIONS=1 (index.ts). */
+  dev?: DevDeps;
+}
+
+/** A body that is not JSON (or is too big) is a bad request, answered in the
+ *  API's own shape rather than Express's HTML page. Anything else is a 500
+ *  with no detail. */
+function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    const body: PlayErrorResponse = { error: FORM_FAILED_ERROR, kind: 'bad-request' };
+    res.status(status).json(body);
+    return;
+  }
+  res.status(500).json({ error: 'internal error' });
 }
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  // First, so every answer — a refusal and an error included — carries the
+  // CORS verdict the Portal's browser needs to read it.
+  app.use(corsMiddleware(deps.portalOrigins ?? []));
 
   // Answers whatever state Redis is in: it reports that the process is up and
   // which build it is, nothing that needs a round trip.
@@ -20,5 +52,9 @@ export function createApp(deps: AppDeps): Express {
     res.json({ ok: true, version: deps.build.version, build: deps.build.build });
   });
 
+  if (deps.play !== undefined) app.use('/play', playRouter(deps.play));
+  if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));
+
+  app.use(errorHandler);
   return app;
 }

@@ -12,8 +12,15 @@
 // player onto a black canvas for the whole (minutes-long) queue wait.
 //
 // SOLO VS AI (Story 6.5) skips stage 1 entirely — there is no pool to wait in
-// when the match forms on its only joiner — and calls `client.create('arena')`
-// for a fresh, private, locked room. See `createSoloArena`.
+// when the match forms on its only joiner. Since Story 13.3 it asks the META
+// API for its seat (`POST /play/solo`) and consumes it on the game server the
+// seat names. See `soloArena`.
+//
+// A SEAT NAMES ITS GAME SERVER (Story 13.3). Every seat carries the server's
+// address, and the browser remembers it beside the resume token so a reload
+// goes straight back to the server holding the ship. The queue and the lobby
+// still knock on the old same-host door (`wsEndpoint`) until their own tasks
+// move them to the Meta API.
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
@@ -31,7 +38,14 @@ import {
   type ResultsMsg,
   type WelcomeMsg,
 } from '@salvo/shared';
-import { clearResumeToken, loadResumeToken, saveResumeToken } from './resumeToken.js';
+import {
+  clearResumeToken,
+  loadResumeAddress,
+  loadResumeToken,
+  saveResumeAddress,
+  saveResumeToken,
+} from './resumeToken.js';
+import { gameEndpoint, isGameAddress, requestSeat } from './meta.js';
 
 /**
  * Deadline for the ARENA welcome handshake ONLY.
@@ -306,25 +320,38 @@ function directArenaRequested(): boolean {
 }
 
 /**
- * SOLO VS AI (Story 6.5) — the queue-free door.
+ * Remember which game server a seat belongs to (Story 13.3), for the reload.
+ * A seat that names none (an old-door seat from a server with no public
+ * address) clears whatever was kept, so a stale address never outlives its
+ * session.
+ */
+function rememberSeatServer(reservation: SeatReservation): void {
+  const address = (reservation as { publicAddress?: unknown }).publicAddress;
+  saveResumeAddress(isGameAddress(address) ? address : undefined);
+}
+
+/**
+ * SOLO VS AI (Story 6.5) — the queue-free door, through the Meta API since
+ * Story 13.3: "the same path with one captain".
  *
- * `create()`, NEVER `joinOrCreate()`: create always mints a FRESH room, so a
- * solo request can never land in another captain's match, and the room the
- * server hands back is private and locked at birth. That is the whole security
- * argument for letting `solo` ride on client-supplied join options — the only
- * thing it can buy a hostile client is its own full-cap room.
+ * `POST /play/solo` carries the join options (`pv` included — the protocol gate
+ * runs at the Meta API's door now). The Meta API picks a game server, has it
+ * create a fresh, private, locked arena with one seat, and hands that seat
+ * back. The seat names the game server, so the `Client` that consumes it is
+ * built for THAT address — the browser never asks a game server to let it in.
  *
  * There is nothing to queue for and nothing to wait on: a solo match forms on
- * the first (only) joiner, so this binds NO `MSG.queueStatus`, hands out NO
- * canceller, and never touches the `ConnectHooks` — which is what keeps
- * a queue-wait readout structurally unreachable on this
- * path rather than merely unlikely. The player goes CONNECTING… → the ocean.
- *
- * The `pv` protocol gate still runs: `create()` goes through the matchMaker's
- * `callOnAuth`, exactly as `joinOrCreate` does.
+ * its only captain, so this binds NO `MSG.queueStatus`, hands out NO canceller,
+ * and never touches the `ConnectHooks` — which is what keeps a queue-wait
+ * readout structurally unreachable on this path rather than merely unlikely.
+ * The player goes CONNECTING… → the ocean.
  */
-async function createSoloArena(client: Client, opts: Record<string, unknown>): Promise<Room> {
-  return await client.create('arena', { ...opts, solo: true });
+async function soloArena(opts: Record<string, unknown>): Promise<Room> {
+  const seat = await requestSeat('/play/solo', opts);
+  const client = new Client(gameEndpoint(seat.publicAddress));
+  const room = await client.consumeSeatReservation(seat as unknown as SeatReservation);
+  saveResumeAddress(seat.publicAddress);
+  return room;
 }
 
 /**
@@ -348,10 +375,11 @@ async function acquireArena(
   client: Client,
   opts: Record<string, unknown>,
   hooks: ConnectHooks,
-  solo: boolean,
 ): Promise<Room> {
-  if (solo) return await createSoloArena(client, opts);
-  if (import.meta.env.DEV && directArenaRequested()) return await client.joinOrCreate('arena', opts);
+  if (import.meta.env.DEV && directArenaRequested()) {
+    saveResumeAddress(undefined); // a direct join holds no seat: the old door's address applies
+    return await client.joinOrCreate('arena', opts);
+  }
   // STAGE 1 — the queue. A matchmake failure here is a real "can't reach the
   // server" failure and keeps the generic status copy; everything AFTER the join
   // succeeds is a QueueError instead (see connectErrorStatus).
@@ -370,7 +398,9 @@ async function acquireArena(
   // holding a second connection open for the whole match.
   void queue.leave().catch(() => undefined);
   // STAGE 2 — the arena, entered through the reservation.
-  return await client.consumeSeatReservation(reservation);
+  const room = await client.consumeSeatReservation(reservation);
+  rememberSeatServer(reservation);
+  return room;
 }
 
 /**
@@ -483,6 +513,7 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
  */
 export async function arenaFromSeat(client: Client, reservation: SeatReservation): Promise<Connection> {
   const room = await client.consumeSeatReservation(reservation);
+  rememberSeatServer(reservation);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -509,7 +540,7 @@ async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): P
 }
 
 /**
- * `solo: true` (Story 6.5) takes the queue-free door — see `createSoloArena`.
+ * `solo: true` (Story 6.5) takes the queue-free door — see `soloArena`.
  * Everything after the room is acquired is identical for both modes: the same
  * arena room, the same welcome handshake, the same reconnect policy.
  */
@@ -520,11 +551,10 @@ export async function connect(
   solo = false,
   shift: ShiftId = DEFAULT_SHIFT,
 ): Promise<Connection> {
-  const client = new Client(wsEndpoint());
   const opts = joinOptions(name, cls, shift);
   // Everything below this line is the pre-6.1 flow byte for byte: `room` is the
   // ARENA room, so bindRoom/buildGame see exactly what they always did.
-  const room = await acquireArena(client, opts, hooks, solo);
+  const room = solo ? await soloArena(opts) : await acquireArena(new Client(wsEndpoint()), opts, hooks);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -557,7 +587,12 @@ export async function connect(
 export async function resumeConnection(): Promise<Connection | null> {
   const token = loadResumeToken();
   if (token === null) return null;
-  const client = new Client(wsEndpoint());
+  // STRAIGHT TO THE GAME SERVER HOLDING THE SHIP (Story 13.3): the SDK posts a
+  // resume to the matchmake route of the endpoint its Client was built on, so
+  // the Client is built on the address the seat named. With none kept (a
+  // session that came through the old same-host door) the old endpoint applies.
+  const address = loadResumeAddress();
+  const client = new Client(isGameAddress(address) ? gameEndpoint(address) : wsEndpoint());
   let room: Room;
   try {
     room = await client.reconnect(token);

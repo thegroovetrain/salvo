@@ -12,6 +12,9 @@
 //   HC_QUEUE_BOT_FILL  the queue's bot-fill switch, kept raw: its parser is the
 //                      queue's own (queueFill.ts), which moves here with it
 //   HC_REGION          the region this Meta API forms matches in (default "us")
+//   HC_DEV_OPTIONS     "1" opens the dev-only routes (`/dev/*`) the stack smoke
+//                      uses — the game server's own dev-door convention. Never
+//                      set on a deployed service.
 
 /** The slice of an environment this module reads. */
 export type MetaEnv = Readonly<Record<string, string | undefined>>;
@@ -26,6 +29,8 @@ export interface MetaSettings {
   /** Raw HC_QUEUE_BOT_FILL; undefined when unset. */
   queueBotFill: string | undefined;
   region: string;
+  /** True only for HC_DEV_OPTIONS=1: the `/dev/*` routes exist. */
+  devOptions: boolean;
 }
 
 export type SettingsResult =
@@ -102,6 +107,7 @@ export function parseSettings(env: MetaEnv): SettingsResult {
       portalOrigins,
       queueBotFill: present(env.HC_QUEUE_BOT_FILL),
       region: present(env.HC_REGION) ?? DEFAULT_REGION,
+      devOptions: env.HC_DEV_OPTIONS === '1',
     },
   };
 }

@@ -28,6 +28,33 @@ export class NullWriter implements AccountWriter {
   }
 }
 
+/**
+ * Where a record goes when this server is on the link (Story 13.3): one
+ * function that takes a finished match. The link supplies it (link.ts sends
+ * the record to the Meta API through Redis); this module never learns how.
+ */
+export type RecordSink = (record: MatchRecord) => Promise<void>;
+
+/** The writer that hands every record to a sink. `flush` waits for the
+ *  hand-overs still in flight and never rejects. */
+export class SinkWriter implements AccountWriter {
+  private readonly inFlight = new Set<Promise<void>>();
+
+  constructor(private readonly sink: RecordSink) {}
+
+  recordMatch(record: MatchRecord): Promise<void> {
+    const sent = this.sink(record);
+    this.inFlight.add(sent);
+    const done = (): void => void this.inFlight.delete(sent);
+    sent.then(done, done);
+    return sent;
+  }
+
+  async flush(): Promise<void> {
+    await Promise.allSettled([...this.inFlight]);
+  }
+}
+
 // --- registry (the metrics.ts module-seam pattern) ----------------------------
 
 let writer: AccountWriter = new NullWriter();
@@ -53,8 +80,9 @@ export function setGameVersion(v: string): void {
   gameVersion = v;
 }
 
-/** THE BOOT FACTORY: the NullWriter today. Epic 9 branches here on its store
- *  configuration; nothing else in the server chooses a writer. */
-export function createAccountWriter(): AccountWriter {
-  return new NullWriter();
+/** THE BOOT FACTORY: nothing else in the server chooses a writer. With a sink
+ *  (a server on the link, Story 13.3) every record goes to it; without one (a
+ *  stand-alone server) the NullWriter. */
+export function createAccountWriter(sink?: RecordSink): AccountWriter {
+  return sink === undefined ? new NullWriter() : new SinkWriter(sink);
 }

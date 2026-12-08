@@ -21,7 +21,8 @@ export default tseslint.config(
     // decide what the perf evidence says, so they get at least the correctness
     // rules; `complexity` stays off here because a capture script is a linear
     // recipe and splitting one for a metric would make it harder to read.
-    files: ['client/scripts/**/*.mjs'],
+    // The repo-root scripts (the stack's opening test, Story 13.3) get the same.
+    files: ['client/scripts/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module' },
     rules: {
       'no-dupe-keys': 'error',

@@ -87,17 +87,23 @@ let room: FakeRoom = fakeRoom();
 let lastJoinRoomName: string | undefined;
 let lastJoinOpts: Record<string, unknown> | undefined;
 let lastReservation: unknown;
-// Story 6.5: the SOLO VS AI door calls `create()`, which is a DIFFERENT SDK
-// method from `joinOrCreate()` — create always mints a fresh room, which is
-// what makes the solo request unable to land in another captain's match.
+// Story 13.3: the SOLO VS AI door no longer asks a game server for anything —
+// it asks the Meta API for a seat. `create()` stays on the fake only so the
+// tests can assert it is NEVER called.
 let lastCreateRoomName: string | undefined;
 let lastCreateOpts: Record<string, unknown> | undefined;
+/** Every endpoint a `Client` was built on, in order (Story 13.3: the solo and
+ *  resume clients are built on the game server's own address). */
+let clientEndpoints: string[] = [];
 // Story 6.7: the resume door.
 let lastReconnectToken: string | undefined;
 let reconnectRejection: Error | null = null;
 
 vi.mock('@colyseus/sdk', () => ({
   Client: class {
+    constructor(endpoint: string) {
+      clientEndpoints.push(endpoint);
+    }
     joinOrCreate(name: string, opts?: Record<string, unknown>): Promise<FakeRoom> {
       lastJoinRoomName = name;
       lastJoinOpts = opts;
@@ -138,11 +144,15 @@ import {
   type ConnectHooks,
 } from '../net/connection';
 import {
+  RESUME_ADDRESS_KEY,
   RESUME_TOKEN_KEY,
   clearResumeToken,
+  loadResumeAddress,
   loadResumeToken,
+  saveResumeAddress,
   saveResumeToken,
 } from '../net/resumeToken';
+import { FORM_FAILED_ERROR, protocolVersionError } from '@salvo/shared';
 
 // Reset the fake rooms and captured options before EVERY test.
 beforeEach(() => {
@@ -155,8 +165,40 @@ beforeEach(() => {
   lastCreateOpts = undefined;
   lastReconnectToken = undefined;
   reconnectRejection = null;
+  clientEndpoints = [];
   sessionStorage.clear();
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** The seat the Meta API hands back for a solo request (Story 13.3): Colyseus's
+ *  own seat fields, naming the game server that issued it. */
+const SOLO_SEAT = {
+  name: 'arena',
+  sessionId: 'solo-session',
+  roomId: 'arena-9',
+  processId: 'gs1',
+  publicAddress: 'game-1.test:2567',
+};
+
+interface MetaCall {
+  url: string;
+  method: string | undefined;
+  body: Record<string, unknown>;
+}
+
+/** Stand in for the Meta API: answer every request with `status` + `payload`,
+ *  and keep what was asked. */
+function stubMeta(status: number, payload: unknown): MetaCall[] {
+  const calls: MetaCall[] = [];
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
+    return Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } }));
+  });
+  return calls;
+}
 
 /**
  * Reproduce the SDK's reconnection backoff (Room.ts): each attempt waits
@@ -359,42 +401,53 @@ describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
   });
 });
 
-describe('connect — the SOLO VS AI door (Story 6.5)', () => {
+describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since Story 13.3)', () => {
   const SOLO_CLASS = SHIP_CLASS_IDS[SHIP_CLASS_IDS.length - 1];
-  /** Drive the solo path: no queue, no seat — straight to the arena welcome. */
+  /** Drive the solo path: no queue — the Meta API's seat, then the arena welcome. */
   async function connectSolo(
     hooks: ConnectHooks = {},
-  ): Promise<Awaited<ReturnType<typeof connect>>> {
+  ): Promise<{ conn: Awaited<ReturnType<typeof connect>>; calls: MetaCall[] }> {
+    const calls = stubMeta(200, { seat: SOLO_SEAT });
     const pending = connect('tester', SOLO_CLASS, hooks, true);
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
     room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 20 });
-    return pending;
+    return { conn: await pending, calls };
   }
 
-  it('CREATES a fresh arena — never joinOrCreate, and never the queue room', async () => {
-    const conn = await connectSolo();
-    expect(lastCreateRoomName).toBe('arena');
-    expect(lastCreateOpts?.solo).toBe(true);
-    // `create()` is the whole safety argument: it always mints a NEW room, so a
-    // solo request can never land in another captain's match. joinOrCreate
-    // could, which is why this asserts the method and not just the room name.
+  it('asks the META API for the seat and never asks a game server to let it in', async () => {
+    const { conn, calls } = await connectSolo();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(new URL(calls[0].url).pathname).toBe('/play/solo');
+    // The browser has no door on a game server any more: neither matchmake
+    // method is ever called, and the pool is never entered.
+    expect(lastCreateRoomName).toBeUndefined();
+    expect(lastCreateOpts).toBeUndefined();
     expect(lastJoinRoomName).toBeUndefined();
+    expect(queue.left).toBe(0);
     expect(conn.room).toBe(room);
-    expect(queue.left).toBe(0); // the pool was never entered at all
+  });
+
+  it('consumes the seat it was handed, on a Client built for the game server the seat names', async () => {
+    await connectSolo();
+    expect(lastReservation).toEqual(SOLO_SEAT);
+    expect(clientEndpoints).toHaveLength(1);
+    expect(new URL(clientEndpoints[0]).host).toBe(SOLO_SEAT.publicAddress);
   });
 
   it('still rides the PROTOCOL_VERSION gate and the full identity options', async () => {
-    await connectSolo();
-    expect(lastCreateOpts?.pv).toBe(PROTOCOL_VERSION);
-    expect(lastCreateOpts?.cls).toBe(SOLO_CLASS);
-    expect(lastCreateOpts?.name).toBe('tester');
-    expect(lastCreateOpts?.horn).toBe(DEFAULT_HORN_ID);
+    const { calls } = await connectSolo();
+    const body = calls[0].body;
+    expect(body.pv).toBe(PROTOCOL_VERSION);
+    expect(body.cls).toBe(SOLO_CLASS);
+    expect(body.name).toBe('tester');
+    expect(body.horn).toBe(DEFAULT_HORN_ID);
     // Story 10.4: the SEAT'S SHIFT rides the solo door exactly as it rides the
     // queue door — the solo arena seats a captain the same way.
-    expect(lastCreateOpts?.shift).toBe(DEFAULT_SHIFT);
-    expect(lastCreateOpts).not.toHaveProperty('kit'); // Story 10.5: the kit left the join
+    expect(body.shift).toBe(DEFAULT_SHIFT);
+    expect(body).not.toHaveProperty('kit'); // Story 10.5: the kit left the join
   });
 
   it('binds NO queue channel and hands out NO canceller — there is nothing to wait for', async () => {
@@ -411,15 +464,49 @@ describe('connect — the SOLO VS AI door (Story 6.5)', () => {
   });
 
   it('sets the same arena reconnect policy as a queued join', async () => {
-    const conn = await connectSolo();
+    const { conn } = await connectSolo();
     expect(conn.room.reconnection.enabled).toBe(true);
     expect(conn.room.reconnection.maxRetries).toBe(RECONNECT_MAX_RETRIES);
   });
 
+  it("remembers the game server's address beside the resume token", async () => {
+    await connectSolo();
+    expect(loadResumeToken()).toBe('arena-1:tok-join');
+    expect(loadResumeAddress()).toBe(SOLO_SEAT.publicAddress);
+    // ...and a deliberate leave forgets both together.
+    clearResumeToken();
+    expect(loadResumeAddress()).toBeNull();
+  });
+
+  it('a version refusal from the Meta API reads as the refresh line', async () => {
+    stubMeta(409, { error: protocolVersionError(-1), kind: 'version' });
+    const err = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    expect(connectErrorStatus(err)).toBe(connectErrorStatus(Object.assign(new Error('x'), { code: 525 })));
+    expect(lastReservation).toBeUndefined();
+  });
+
+  it('a match that could not be formed reads as an ordinary failed connection, never a queue line', async () => {
+    stubMeta(503, { error: FORM_FAILED_ERROR, kind: 'unavailable' });
+    const err = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(err)).toBe(connectErrorStatus(new Error('socket hang up')));
+    expect(lastReservation).toBeUndefined();
+  });
+
+  it('refuses an answer that is not a seat rather than handing it to the SDK', async () => {
+    for (const payload of [{}, { seat: { ...SOLO_SEAT, publicAddress: 'https://evil.test' } }, { seat: { roomId: 'x' } }]) {
+      stubMeta(200, payload);
+      await expect(connect('tester', SOLO_CLASS, {}, true)).rejects.toThrow();
+    }
+    expect(lastReservation).toBeUndefined();
+  });
+
   it('leaves the PLAY path on the queue, byte for byte', async () => {
+    const calls = stubMeta(200, { seat: SOLO_SEAT });
     await connectAndWelcome();
     expect(lastJoinRoomName).toBe('queue');
-    expect(lastCreateRoomName).toBeUndefined(); // create() is the solo door only
+    expect(calls).toHaveLength(0); // the Meta API's solo route is the solo door only
     expect(lastJoinOpts?.solo).toBeUndefined(); // and `solo` never rides a queue join
   });
 });
@@ -744,6 +831,42 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     expect(conn?.room.reconnection.maxRetries).toBe(RECONNECT_MAX_RETRIES);
     // ...and the resume's own ack re-persisted the token it came back with.
     expect(loadResumeToken()).toBe('arena-1:tok-join');
+  });
+
+  it('goes STRAIGHT to the game server the seat named (Story 13.3)', async () => {
+    saveResumeToken('arena-1:stored');
+    saveResumeAddress('game-2.test:2567');
+    const pending = resumeConnection();
+    await vi.waitFor(() => {
+      if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
+    });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    await pending;
+    expect(lastReconnectToken).toBe('arena-1:stored');
+    expect(clientEndpoints).toHaveLength(1);
+    expect(new URL(clientEndpoints[0]).host).toBe('game-2.test:2567');
+    // The address is kept for the next reload: only a failure or a leave clears it.
+    expect(loadResumeAddress()).toBe('game-2.test:2567');
+  });
+
+  it('never builds a Client on a stored address that is not a bare host', async () => {
+    saveResumeToken('arena-1:stored');
+    sessionStorage.setItem(RESUME_ADDRESS_KEY, 'https://evil.test/x?y');
+    const pending = resumeConnection();
+    await vi.waitFor(() => {
+      if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
+    });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    await pending;
+    expect(clientEndpoints[0]).not.toContain('evil.test');
+  });
+
+  it('a failed resume forgets the address with the token', async () => {
+    saveResumeToken('arena-1:expired');
+    saveResumeAddress('game-2.test:2567');
+    reconnectRejection = new Error('reconnection token invalid or expired');
+    await expect(resumeConnection()).rejects.toThrow();
+    expect(loadResumeAddress()).toBeNull();
   });
 
   it('CLEARS a stale token and rejects, so the next reload cannot loop on it', async () => {

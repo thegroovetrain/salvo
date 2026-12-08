@@ -1,0 +1,93 @@
+// THE DEV-ONLY ROUTES (Story 13.3, AC 1) — mounted ONLY when the Meta API runs
+// with HC_DEV_OPTIONS=1, the game server's own dev-door convention. They exist
+// for the opening test (scripts/stackSmoke.mjs), which has to see the link from
+// the outside without reaching into Redis:
+//
+//   GET  /dev/servers   the registry as THIS copy sees it
+//   POST /dev/host      host a match for N scripted captains — on a NAMED game
+//                       server, or the one server choice picks — and return
+//                       the seats
+//
+// Never set HC_DEV_OPTIONS on a deployed service: `/dev/host` creates a match
+// for whoever asks.
+
+import type { Request, Response, Router } from 'express';
+import express from 'express';
+import {
+  CONFIG,
+  DEFAULT_CLASS_ID,
+  DEFAULT_HORN_ID,
+  DEFAULT_SHIFT,
+  LINK_MATCH_MODES,
+  isLinkId,
+  type GameServerAnnouncement,
+  type HostCaptain,
+  type LinkMatchMode,
+} from '@salvo/shared';
+import type { FormRequest } from './formMatch.js';
+import type { Former } from './play.js';
+
+export interface DevDeps {
+  former: Former;
+  servers: () => Promise<GameServerAnnouncement[]>;
+  metaId: string;
+}
+
+type Bag = Record<string, unknown>;
+
+function captainCount(raw: unknown): number | undefined {
+  if (raw === undefined) return 2;
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return undefined;
+  return raw >= 1 && raw <= CONFIG.map.playerCap ? raw : undefined;
+}
+
+function scriptedCaptains(n: number): HostCaptain[] {
+  return Array.from({ length: n }, (_, i) => ({
+    name: `DEV-${i + 1}`,
+    cls: DEFAULT_CLASS_ID,
+    horn: DEFAULT_HORN_ID,
+    shift: DEFAULT_SHIFT,
+  }));
+}
+
+function modeOf(raw: unknown): LinkMatchMode | undefined {
+  return raw === undefined ? 'standard' : LINK_MATCH_MODES.find((m) => m === raw);
+}
+
+/** The form request a `/dev/host` body asks for, or undefined when it is not
+ *  one. Pure. */
+export function devHostRequest(body: Bag): FormRequest | undefined {
+  const n = captainCount(body.captains);
+  const mode = modeOf(body.mode);
+  if (n === undefined || mode === undefined) return undefined;
+  if (body.server !== undefined && !isLinkId(body.server)) return undefined;
+  return {
+    mode,
+    botFill: body.botFill === true,
+    mapSeed: typeof body.mapSeed === 'number' ? body.mapSeed : undefined,
+    captains: scriptedCaptains(n),
+    serverId: body.server,
+  };
+}
+
+export function devRouter(deps: DevDeps): Router {
+  const router = express.Router();
+  router.use(express.json({ limit: '4kb' }));
+
+  router.get('/servers', async (_req: Request, res: Response) => {
+    res.json({ metaId: deps.metaId, servers: await deps.servers() });
+  });
+
+  router.post('/host', async (req: Request, res: Response) => {
+    const body: unknown = req.body;
+    const request = typeof body === 'object' && body !== null ? devHostRequest(body as Bag) : undefined;
+    if (request === undefined) {
+      res.status(400).json({ error: 'not a /dev/host request' });
+      return;
+    }
+    const result = await deps.former.form(request);
+    res.status(result.ok ? 200 : 503).json({ metaId: deps.metaId, ...result });
+  });
+
+  return router;
+}

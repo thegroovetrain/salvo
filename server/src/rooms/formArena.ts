@@ -14,17 +14,17 @@
 // construction.
 
 import { CloseCode, ErrorCode, matchMaker, type Client } from 'colyseus';
-import { sanitizeClassId, sanitizeHornId, MSG, type ShiftId } from '@salvo/shared';
+import { FORM_FAILED_ERROR, sanitizeClassId, sanitizeHornId, MSG, type ShiftId } from '@salvo/shared';
 import { sanitizeName, type JoinOptions } from './roomOptions.js';
 import type { LogFields, Logger } from '../log.js';
 
 /** The room name captains are seated into — must match app.config.ts. */
 export const ARENA_ROOM = 'arena';
 
-/** Client-facing message when the arena could not be created or a seat could
- *  not be reserved. Never a silent drop — the client shows this and un-busies
- *  the home screen. */
-export const FORM_FAILED_ERROR = 'could not start a match — please try again';
+// The client-facing message when the arena could not be created or a seat
+// could not be reserved now lives in @salvo/shared (Story 13.3): the Meta API
+// says the same sentence. Re-exported so every importer here is unchanged.
+export { FORM_FAILED_ERROR };
 
 /**
  * The IRoomCache handle matchMaker.createRoom hands back. Derived from the

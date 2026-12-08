@@ -63,6 +63,8 @@ services:
       <<: *watch-polling
       HC_PORTAL_ORIGIN: http://localhost:${HC_PORTAL_PORT:-5173}
       HC_REGION: us
+      # The dev-only /dev/* routes (the game server's own dev-door convention).
+      HC_DEV_OPTIONS: "1"
     ports:
       - "${HC_META_PORT:-2570}:2570"
     volumes:
@@ -89,6 +91,11 @@ services:
       REDIS_URL: redis://redis:6379
       HC_REGION: us
       HC_PUBLIC_ADDRESS: localhost:${HC_GAME_PORT:-2567}
+      # How many matches this server may hold at once. A local-only figure: the
+      # real one is measured on the hosted server (Story 13.3, AC 3).
+      HC_CAPACITY: "8"
+      # The only origin whose pages may read this server's HTTP answers.
+      HC_PORTAL_ORIGIN: http://localhost:${HC_PORTAL_PORT:-5173}
     ports:
       - "${HC_GAME_PORT:-2567}:2567"
     volumes:

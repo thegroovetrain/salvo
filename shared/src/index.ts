@@ -1187,6 +1187,18 @@
  *  seat is reserved. */
 export const PROTOCOL_VERSION = 117;
 
+/**
+ * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`
+ * matches, else the sentence the menu status line renders. A MISSING pv is
+ * refused too. Pure, and here beside the constant because two programs run it:
+ * the Meta API at its door, and the game server on its own (Story 13.3).
+ */
+export function protocolVersionError(pv: unknown): string | null {
+  return pv === PROTOCOL_VERSION
+    ? null
+    : `version mismatch — please refresh the page (server expects v${PROTOCOL_VERSION})`;
+}
+
 // Tunables
 export * from './constants.js';
 
@@ -1258,3 +1270,8 @@ export * from './sim/zone.js';
 export * from './sim/supplyDrops.js';
 export * from './sim/levelRoll.js';
 export * from './sim/drops.js';
+
+// The link between the Meta API and the game servers, and the Meta API's HTTP
+// shapes (Story 13.3)
+export * from './link.js';
+export * from './metaApi.js';

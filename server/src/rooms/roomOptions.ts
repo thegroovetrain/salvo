@@ -10,22 +10,16 @@ import {
   DEFAULT_SHIFT,
   isShiftId,
   mapRadius,
-  PROTOCOL_VERSION,
+  NAME_MAX,
+  protocolVersionError,
+  sanitizeName,
   wrapAngle,
   type ShiftId,
   type ZoneTimeline,
 } from '@salvo/shared';
 import type { Logger } from '../log.js';
 import { isTrustedTicket } from './lobbyTicket.js';
-
-/**
- * Callsign cap, in CODE POINTS. Mirrors the client's display/entry cap
- * (`client/src/util/text.ts` NAME_MAX) — the server can't import the client
- * workspace, and this is a presentation bound rather than a sim tunable, so it
- * is deliberately NOT promoted into shared CONFIG. Both sides cap at 14; the
- * server's cap is the authoritative one (a hand-rolled client can't beat it).
- */
-export const NAME_MAX = 14;
+import { isLinkTicket } from './linkTicket.js';
 
 export interface JoinOptions {
   name?: string;
@@ -228,18 +222,10 @@ function admitSpawnPose(raw: unknown, devEnabled: boolean, rejectedKeys: string[
   return pose;
 }
 
-/**
- * PROTOCOL_VERSION join gate (story 0.2). Returns null when the client's `pv`
- * matches, else the human-readable rejection message the menu status line
- * renders. A MISSING pv is rejected too — a stale-but-wire-compatible bundle
- * predates the gate and still needs a refresh (conservative by design). Pure
- * (zero Colyseus imports) so the accept/reject matrix is unit-testable.
- */
-export function protocolVersionError(pv: unknown): string | null {
-  return pv === PROTOCOL_VERSION
-    ? null
-    : `version mismatch — please refresh the page (server expects v${PROTOCOL_VERSION})`;
-}
+// THE PROTOCOL_VERSION JOIN GATE lives in @salvo/shared beside the constant
+// (Story 13.3): the Meta API runs it at its door too. Re-exported so every
+// importer here is unchanged.
+export { protocolVersionError };
 
 /**
  * DEV TOOL for smokes/tests only — matchmaking / the real client NEVER set it.
@@ -356,6 +342,10 @@ export interface RoomOptions extends JoinOptions {
   /** The server-private trust ticket (lobbyTicket.ts). Never echoed into the
    *  sanitized result. */
   lobbyTicket?: string;
+  /** The server-private LINK ticket (linkTicket.ts, Story 13.3): the bag was
+   *  built by the link's "host this match" handler. Trusted exactly as a
+   *  lobby-ticket bag is, and never echoed into the sanitized result. */
+  linkTicket?: string;
 }
 
 export interface SanitizedRoomOptions {
@@ -402,7 +392,11 @@ export function sanitizeRoomOptions(options: RoomOptions, devEnabled: boolean): 
   // ticket came from the private lobby's server-side createRoom, never from a
   // client. It may pin a map (ruling 3) and ask for bot fill / private mode
   // (ruling 4); every other bag is stripped of all three exactly as before.
-  const trusted = isTrustedTicket(options.lobbyTicket);
+  //
+  // THE LINK TICKET (Story 13.3) is the same admission for a bag the link's
+  // "host this match" handler built: trusted, and still run through every
+  // sanitizer below.
+  const trusted = isTrustedTicket(options.lobbyTicket) || isLinkTicket(options.linkTicket);
   const result = sanitizeGated(options, devEnabled, trusted);
   const priv = admitPrivateKeys(options, trusted, result.rejectedKeys);
   return { sanitized: { ...result.sanitized, ...priv }, rejectedKeys: result.rejectedKeys };
@@ -426,7 +420,7 @@ function admitPrivateKeys(
       mode: options.mode === 'private' ? 'private' : undefined,
     };
   }
-  for (const key of ['botFill', 'mode', 'lobbyTicket'] as const) {
+  for (const key of ['botFill', 'mode', 'lobbyTicket', 'linkTicket'] as const) {
     if (options[key] !== undefined) rejectedKeys.push(key);
   }
   return {};
@@ -518,37 +512,7 @@ function sanitizeMapSeed(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined;
 }
 
-/**
- * Unicode category C — control (Cc), format (Cf, which includes the zero-width
- * joiner/non-joiner AND the bidi overrides U+202A–202E / U+2066–2069),
- * surrogate (Cs), private-use (Co) and unassigned (Cn) code points. NONE of
- * these are legitimate callsign characters, and every one of them is an
- * identity-spoofing tool: a zero-width-only name renders as a BLANK captain on
- * every plate/feed/results row, and a bidi override mangles the display order
- * of everything painted after it. Stripped outright (see sanitizeName).
- */
-const CONTROL_OR_FORMAT = /\p{C}/gu;
-
-/**
- * Sanitize a client-supplied callsign (Story 2.3 — deferred-work 127/130).
- * `options.name` arrives verbatim from joinOrCreate, so it is neither a string
- * nor bounded nor renderable until it passes through here:
- *   • anything that is not a string (a number, an object, absent) → undefined,
- *     which the caller resolves to the `CAPTAIN-n` fallback. The old
- *     `options.name?.trim()` would THROW on a non-string.
- *   • otherwise: every control/format code point is STRIPPED FIRST (see
- *     CONTROL_OR_FORMAT — a zero-width or bidi-override callsign would
- *     otherwise survive trim+cap and spoof a blank or mangled identity), then
- *     trimmed, then capped at NAME_MAX CODE POINTS — the same cap the client's
- *     entry field enforces — using Array.from so a surrogate pair or a
- *     combining sequence is never split mid-character. A name that is empty,
- *     all-whitespace, or all-invisible after the strip falls back too.
- * Pure + unit-tested; NEVER dev-gated (a plain join option like `cls`). Mirrors
- * sanitizeClassId / sanitizeShift: fail to the safe default, never throw.
- */
-export function sanitizeName(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined;
-  const trimmed = v.replace(CONTROL_OR_FORMAT, '').trim();
-  if (trimmed === '') return undefined;
-  return Array.from(trimmed).slice(0, NAME_MAX).join('');
-}
+// THE CALLSIGN SANITIZER lives in @salvo/shared (Story 13.3): the Meta API
+// runs it on what a browser sends and the game server runs it again on what
+// arrives over the link. Re-exported so every importer here is unchanged.
+export { sanitizeName, NAME_MAX };

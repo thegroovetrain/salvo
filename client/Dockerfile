@@ -41,6 +41,10 @@ FROM source AS build
 # with every VITE_ variable.
 ARG VITE_META_URL
 ENV VITE_META_URL=${VITE_META_URL}
+# The commit this site was built from, when the builder passes it: the build
+# writes it to /build.txt, beside the bundle (vite.config.ts `hc-build-stamp`).
+ARG HC_BUILD
+ENV HC_BUILD=${HC_BUILD}
 RUN npm run build -w client
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime

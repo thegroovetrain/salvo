@@ -70,7 +70,12 @@ import {
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = 2599;
-const endpoint = `ws://localhost:${PORT}`;
+// HC_SMOKE_ENDPOINT (Story 13.3, AC 23): point the smoke at a game server that
+// is ALREADY RUNNING with its dev door open — one in the Compose stack, e.g.
+//   HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs
+// It then boots nothing and kills nothing. Unset, it boots its own as before.
+const EXTERNAL = (process.env.HC_SMOKE_ENDPOINT ?? '').trim();
+const endpoint = EXTERNAL || `ws://localhost:${PORT}`;
 /** Hoisted so a failure prints how far the scenario got (weaponsSmoke's TRACE). */
 const TRACE = [];
 
@@ -632,7 +637,16 @@ async function scenario() {
   return a.room.roomId;
 }
 
+/** The scenario against a server somebody else runs: nothing booted, nothing killed. */
+async function mainExternal() {
+  const started = Date.now();
+  const roomId = await scenario();
+  console.log('MATCH SMOKE OK:', { endpoint, room: roomId, wallMs: Date.now() - started, trace: TRACE });
+  process.exit(0);
+}
+
 async function main() {
+  if (EXTERNAL) return await mainExternal();
   // Pre-boot guard (mirrors metricsSmoke): refuse to boot when a foreign
   // listener already holds the port, so we never touch a process we didn't
   // start and never assert against someone else's room state.

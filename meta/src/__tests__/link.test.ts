@@ -1,0 +1,240 @@
+// The Meta API's side of the link (Story 13.3): the registry, server choice,
+// match forming and results intake — over the in-memory link, no Redis.
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  FORM_FAILED_ERROR,
+  LINK_KEYS,
+  LINK_VERSION,
+  PROTOCOL_VERSION,
+  type HostCaptain,
+  type HostMatchReply,
+} from '@salvo/shared';
+import { chooseServer, rankServers } from '../chooseServer.js';
+import { MatchFormer, parseReply, type FormRequest } from '../formMatch.js';
+import { liveServers, parseAnnouncement } from '../registry.js';
+import { ResultsIntake, parseResult } from '../results.js';
+import { FakeLink, announcement, memoryLog, seatsEveryone } from './fakeLink.js';
+
+const CAPTAIN: HostCaptain = { name: 'ADA', cls: 'bismarck', horn: 'standard', shift: 'boost' };
+const SOLO: FormRequest = { mode: 'soloVsAi', botFill: true, captains: [CAPTAIN] };
+const WANT = { region: 'us', pv: PROTOCOL_VERSION };
+
+describe('server choice', () => {
+  it('picks the server with the most room under its capacity', () => {
+    const busy = announcement({ id: 'busy', capacity: 8, matches: 6 });
+    const roomy = announcement({ id: 'roomy', capacity: 8, matches: 1 });
+    expect(chooseServer([busy, roomy], WANT)?.id).toBe('roomy');
+    // Room, not raw capacity: a big server that is nearly full loses.
+    const bigFull = announcement({ id: 'big', capacity: 20, matches: 19 });
+    expect(chooseServer([bigFull, roomy], WANT)?.id).toBe('roomy');
+  });
+
+  it('never picks a full server, another region, or another protocol version', () => {
+    const full = announcement({ id: 'full', capacity: 2, matches: 2 });
+    const elsewhere = announcement({ id: 'eu', region: 'eu' });
+    const stale = announcement({ id: 'old', pv: PROTOCOL_VERSION - 1 });
+    expect(chooseServer([full, elsewhere, stale], WANT)).toBeUndefined();
+    expect(chooseServer([], WANT)).toBeUndefined();
+  });
+
+  it('ranks alike on any copy: a tie does not depend on the order read', () => {
+    const a = announcement({ id: 'a' });
+    const b = announcement({ id: 'b' });
+    expect(rankServers([a, b], WANT).map((s) => s.id)).toEqual(rankServers([b, a], WANT).map((s) => s.id));
+  });
+});
+
+describe('the registry', () => {
+  it('reads every live announcement', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'gs1' }));
+    link.addServer(announcement({ id: 'gs2', address: 'game-2.test' }));
+    expect((await liveServers(link)).map((s) => s.id).sort()).toEqual(['gs1', 'gs2']);
+  });
+
+  it('drops a server whose announcement expired, and tidies the index', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'gs1' }));
+    link.addServer(announcement({ id: 'gs2' }));
+    link.expireServer('gs2');
+    expect((await liveServers(link)).map((s) => s.id)).toEqual(['gs1']);
+    await Promise.resolve();
+    expect(link.index.has('gs2')).toBe(false);
+  });
+
+  it('believes no announcement that is not exactly one', () => {
+    const good = announcement();
+    expect(parseAnnouncement(JSON.stringify(good))).toEqual(good);
+    expect(parseAnnouncement(null)).toBeUndefined();
+    expect(parseAnnouncement('not json')).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, address: 'http://evil.test' }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, capacity: 0 }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, id: 'a b' }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, v: LINK_VERSION + 1 }))).toBeUndefined();
+  });
+
+  it('skips an announcement filed under another server id', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'gs1' }));
+    link.values.set(LINK_KEYS.server('gs1'), JSON.stringify(announcement({ id: 'other' })));
+    expect(await liveServers(link)).toEqual([]);
+  });
+});
+
+describe('forming a match', () => {
+  const formers: MatchFormer[] = [];
+  function former(link: FakeLink, metaId = 'meta-a'): MatchFormer {
+    const f = new MatchFormer({
+      port: link,
+      metaId,
+      region: 'us',
+      log: memoryLog(),
+      hostTimeoutMs: 300,
+      hostStartByMs: 200,
+      replyWaitSec: 0.05,
+      retryDelayMs: 10,
+    });
+    f.start();
+    formers.push(f);
+    return f;
+  }
+  afterEach(async () => {
+    await Promise.all(formers.splice(0).map((f) => f.stop()));
+  });
+
+  it('asks the chosen server and returns one seat per captain, naming that server', async () => {
+    const link = new FakeLink();
+    const gs = announcement({ id: 'gs1' });
+    link.addServer(gs, seatsEveryone(gs));
+    const result = await former(link).form({ mode: 'standard', botFill: false, captains: [CAPTAIN, CAPTAIN] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.seats).toHaveLength(2);
+    expect(result.seats.every((s) => s?.publicAddress === gs.address)).toBe(true);
+    // What crossed the link: addressed to that server, replying to this copy.
+    expect(link.pushed).toHaveLength(1);
+    expect(link.pushed[0].listKey).toBe(LINK_KEYS.hostRequests('gs1'));
+    expect(link.pushed[0].request).toMatchObject({ metaId: 'meta-a', expectedCaptains: 2, mode: 'standard' });
+    expect(link.values.has(LINK_KEYS.hostOpen(link.pushed[0].request.id))).toBe(true);
+  });
+
+  it('either copy can ask, and each gets its own reply', async () => {
+    const link = new FakeLink();
+    const gs = announcement({ id: 'gs1' });
+    link.addServer(gs, seatsEveryone(gs));
+    const [a, b] = await Promise.all([former(link, 'meta-a').form(SOLO), former(link, 'meta-b').form(SOLO)]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(link.pushed.map((p) => p.request.metaId).sort()).toEqual(['meta-a', 'meta-b']);
+  });
+
+  it('with no live server the captains get the form-failed sentence', async () => {
+    const result = await former(new FakeLink()).form(SOLO);
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'no-server' });
+  });
+
+  it('a refusal moves on to the next-best server', async () => {
+    const link = new FakeLink();
+    const first = announcement({ id: 'first', matches: 0 });
+    const second = announcement({ id: 'second', matches: 3, address: 'game-2.test' });
+    link.addServer(first, (r): HostMatchReply => ({ v: LINK_VERSION, id: r.id, ok: false, serverId: 'first', reason: 'full' }));
+    link.addServer(second, seatsEveryone(second));
+    const result = await former(link).form(SOLO);
+    expect(result.ok && result.serverId).toBe('second');
+    expect(link.pushed).toHaveLength(2);
+  });
+
+  it('a timeout fails the match and NEVER asks a second server', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'silent', matches: 0 }), () => null);
+    const second = announcement({ id: 'second', matches: 3 });
+    link.addServer(second, seatsEveryone(second));
+    const result = await former(link).form(SOLO);
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'timeout' });
+    expect(link.pushed).toHaveLength(1);
+  });
+
+  it('does not believe a reply whose seats name another address', async () => {
+    const link = new FakeLink();
+    const gs = announcement({ id: 'gs1' });
+    link.addServer(gs, seatsEveryone({ ...gs, address: 'elsewhere.test' }));
+    expect((await former(link).form(SOLO)).ok).toBe(false);
+  });
+
+  it('a Redis failure is the same sentence, never a throw', async () => {
+    const link = new FakeLink();
+    const f = former(link);
+    link.down = true;
+    expect(await f.form(SOLO)).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'error' });
+  });
+
+  it('reads only well-formed replies', () => {
+    const ok: HostMatchReply = { v: LINK_VERSION, id: 'r1', ok: true, serverId: 'gs1', roomId: 'room', seats: [null] };
+    expect(parseReply(JSON.stringify(ok))).toEqual(ok);
+    expect(parseReply('{')).toBeUndefined();
+    expect(parseReply(JSON.stringify({ ...ok, seats: [{ name: 'arena' }] }))).toBeUndefined();
+    expect(parseReply(JSON.stringify({ v: LINK_VERSION, id: 'r1', ok: false, serverId: 'gs1', reason: 'whatever' }))).toBeUndefined();
+  });
+});
+
+describe('results intake', () => {
+  const result = (matchId: string): string =>
+    JSON.stringify({ v: LINK_VERSION, serverId: 'gs1', matchId, mode: 'standard', participants: 16, durationS: 300, record: { hands: 'opaque' } });
+
+  function intake(link: FakeLink, metaId: string, log = memoryLog()) {
+    return { log, intake: new ResultsIntake({ port: link, metaId, log, blockMs: 0, reclaimEveryMs: 0, reclaimIdleMs: 0 }) };
+  }
+  const logged = (log: ReturnType<typeof memoryLog>): string[] =>
+    log.lines.filter((l) => l.event === 'match.result').map((l) => String(l.fields.matchId));
+
+  it('two copies take each record exactly once between them', async () => {
+    const link = new FakeLink();
+    for (let i = 0; i < 20; i++) link.addResult(result(`m${i}`));
+    const a = intake(link, 'meta-a');
+    const b = intake(link, 'meta-b');
+    await Promise.all([a.intake.turn(), b.intake.turn(), a.intake.turn(), b.intake.turn()]);
+    const all = [...logged(a.log), ...logged(b.log)].sort();
+    expect(all).toEqual(Array.from({ length: 20 }, (_, i) => `m${i}`).sort());
+    expect(link.unacked).toBe(0);
+  });
+
+  it('a record sent twice is logged once', async () => {
+    const link = new FakeLink();
+    link.addResult(result('m1'));
+    link.addResult(result('m1'));
+    const a = intake(link, 'meta-a');
+    await a.intake.turn();
+    expect(logged(a.log)).toEqual(['m1']);
+    expect(link.unacked).toBe(0);
+  });
+
+  it('an entry a dead copy took is taken over, and still logged once', async () => {
+    const link = new FakeLink();
+    link.addResult(result('m1'));
+    // A copy reads the entry and dies before acknowledging it.
+    await link.readResults('', '', 'dead-copy', 0, 16);
+    expect(link.unacked).toBe(1);
+    const b = intake(link, 'meta-b');
+    await b.intake.turn();
+    expect(logged(b.log)).toEqual(['m1']);
+    expect(link.unacked).toBe(0);
+  });
+
+  it('logs counts only — nothing of the record itself', async () => {
+    const link = new FakeLink();
+    link.addResult(result('m1'));
+    const a = intake(link, 'meta-a');
+    await a.intake.turn();
+    const line = a.log.lines.find((l) => l.event === 'match.result');
+    expect(Object.keys(line?.fields ?? {}).sort()).toEqual(['durationS', 'matchId', 'mode', 'participants', 'serverId']);
+  });
+
+  it('acknowledges an entry it cannot read rather than re-reading it forever', async () => {
+    const link = new FakeLink();
+    link.addResult('not json');
+    const a = intake(link, 'meta-a');
+    await a.intake.turn();
+    expect(logged(a.log)).toEqual([]);
+    expect(link.unacked).toBe(0);
+    expect(parseResult(result('m 1'))).toBeUndefined();
+  });
+});

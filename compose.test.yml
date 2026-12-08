@@ -4,6 +4,8 @@
 # servers and the Portal as the built static site. AC 1 and the smokes run here.
 #
 #   npm run stack:test        docker compose -f compose.test.yml up --build -d --wait
+#                             (stamped with the current commit unless HC_BUILD is set)
+#   npm run stack:smoke       node scripts/stackSmoke.mjs — the opening test (AC 1)
 #   npm run stack:test:down   docker compose -f compose.test.yml down -v
 #
 # Its own Compose project (`name:` below) on its own host ports, so it never
@@ -15,8 +17,9 @@
 #
 # The game servers keep the dev door open (HC_DEV_OPTIONS=1) because the
 # direct-join smokes (matchSmoke, weaponsSmoke) run against them here.
-# HC_BUILD (default "local") stamps every image so /health can name the build;
-# pass the commit to check a build end to end: HC_BUILD=$(git rev-parse --short HEAD).
+# HC_BUILD stamps every image — the Meta API's and the game servers' /health
+# and the Portal's /build.txt all name it. `npm run stack:test` passes the
+# current commit; a bare `docker compose` leaves it "local".
 
 name: hullcracker-test
 
@@ -45,6 +48,9 @@ x-meta-env: &meta-env
   REDIS_URL: redis://redis:6379
   HC_PORTAL_ORIGIN: http://localhost:5183
   HC_REGION: us
+  # The dev-only /dev/* routes: scripts/stackSmoke.mjs sees the link through
+  # them, so it never needs to reach Redis from the host.
+  HC_DEV_OPTIONS: "1"
 
 x-game: &game
   image: hullcracker-test/game:local
@@ -65,6 +71,11 @@ x-game-env: &game-env
   HC_DEV_OPTIONS: "1"
   REDIS_URL: redis://redis:6379
   HC_REGION: us
+  # How many matches each server may hold at once. A local-only figure: the
+  # real one is measured on the hosted server (Story 13.3, AC 3).
+  HC_CAPACITY: "8"
+  # The only origin whose pages may read a game server's HTTP answers.
+  HC_PORTAL_ORIGIN: http://localhost:5183
 
 services:
   redis:
@@ -112,6 +123,7 @@ services:
       dockerfile: client/Dockerfile
       args:
         VITE_META_URL: http://localhost:2580
+        HC_BUILD: ${HC_BUILD:-local}
     ports:
       - "5183:8080"
     healthcheck:

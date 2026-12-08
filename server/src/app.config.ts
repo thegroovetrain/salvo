@@ -21,6 +21,8 @@ import {
 } from './stagingGate.js';
 import { logInfo } from './log.js';
 import { createAccountWriter, setAccountWriter, setGameVersion } from './game/accountWriter.js';
+import { installCors } from './cors.js';
+import { loadServerSettings } from './serverSettings.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -29,15 +31,27 @@ const pkg = JSON.parse(
 
 const isProd = process.env.NODE_ENV === 'production';
 
+// The link / address / CORS settings (Story 13.3). A malformed one exits here
+// with one clear line, before anything listens.
+const settings = loadServerSettings();
+
 // THE ACCOUNT WRITER (Story 8.21): where a finished match's server-only
-// MatchRecord goes — the NullWriter until Epic 9 branches createAccountWriter().
-// Installed at boot beside the metrics/liveness wiring, with the build stamp
-// every record carries. (No graceful-shutdown hook exists in this server, so
-// `flush()` has no caller yet: Epic 9 wires it with the writer that can fail.)
+// MatchRecord goes. The NullWriter here; on a server that is on the link
+// (REDIS_URL set) index.ts replaces it, once the link is up, with the writer
+// that sends each record to the Meta API (Story 13.3). Installed at boot beside
+// the metrics/liveness wiring, with the build stamp every record carries.
 setAccountWriter(createAccountWriter());
 setGameVersion(pkg.version);
 
 export default config({
+  // A SEAT NAMES ITS GAME SERVER (Story 13.3): with `publicAddress` set, every
+  // seat Colyseus builds carries it, and the SDK's `consumeSeatReservation`
+  // connects to `<publicAddress>/<processId>/<roomId>` — which is how a browser
+  // handed a seat by the Meta API reaches the right server. A bare host[:port],
+  // no scheme. Undefined on a stand-alone server (the SDK then uses the address
+  // it already has).
+  options: { publicAddress: settings.publicAddress },
+
   // Typed HTTP routes (Colyseus 0.18): served alongside the default
   // matchmaking routes. `/metrics` returns the process-local ops snapshot;
   // `/liveness` (Story 6.6) returns the DRIVER-backed, cross-process,
@@ -72,6 +86,9 @@ export default config({
   }),
 
   initializeGameServer: (gameServer) => {
+    // Colyseus echoes ANY origin by default; only the Portal's may read this
+    // server's HTTP answers (Story 13.3 — cors.ts).
+    installCors(settings.portalOrigins);
     // 'queue' is the ONLY door a production client knocks on (Story 6.1): it
     // pools captains and reserves them a seat in an arena it creates through
     // the matchmaker. 'arena' stays defined because that is what the queue
@@ -86,7 +103,7 @@ export default config({
 
   initializeExpress: (app) => {
     app.get('/health', (_req: Request, res: Response) => {
-      res.json({ ok: true, version: pkg.version });
+      res.json({ ok: true, version: pkg.version, region: settings.region, build: settings.build });
     });
 
     if (!isProd) {

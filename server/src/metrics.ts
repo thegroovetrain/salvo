@@ -226,6 +226,14 @@ export function recordCloudsLive(count: number): void {
   if (count > cloudLivePeak) cloudLivePeak = count;
 }
 
+/** How many arenas are running in this process: every ArenaRoom registers at
+ *  create and unregisters at dispose. Unlike `matchMaker.stats.local.roomCount`
+ *  this counts MATCHES only — what a game server announces over the link
+ *  (Story 13.3). */
+export function arenaCount(): number {
+  return registry.size;
+}
+
 /** Test-only: clear all registered rooms, retired totals, and first-record mark. */
 export function resetMetrics(): void {
   registry.clear();

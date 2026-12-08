@@ -71,13 +71,14 @@ export function saveResumeToken(token: string): void {
   }
 }
 
-/** Forget the stored token — and the private flag riding beside it. Called on
- *  ANY resume failure AND on every deliberate leave, so a departure can never be
- *  undone by a later reload. */
+/** Forget the stored token — and the private flag and the game server's
+ *  address riding beside it. Called on ANY resume failure AND on every
+ *  deliberate leave, so a departure can never be undone by a later reload. */
 export function clearResumeToken(): void {
   try {
     sessionStorage.removeItem(RESUME_TOKEN_KEY);
     sessionStorage.removeItem(RESUME_PRIVATE_KEY);
+    sessionStorage.removeItem(RESUME_ADDRESS_KEY);
   } catch {
     // storage unavailable — there was nothing to clear anyway
   }
@@ -111,5 +112,35 @@ export function loadPrivateMatch(): boolean {
     return sessionStorage.getItem(RESUME_PRIVATE_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+// THE GAME SERVER'S ADDRESS (Story 13.3). A match lives on ONE game server, and
+// the token alone does not say which: the seat named it (`publicAddress`), and a
+// reload has to go straight back there. So the address is persisted HERE, beside
+// the token whose session it locates, with the same scope (per tab, dies with
+// the tab), the same fail-open idiom and the same lifetime: `clearResumeToken`
+// takes it too. A bare host[:port], no scheme.
+
+/** sessionStorage key for "the game server the resume token belongs to". */
+export const RESUME_ADDRESS_KEY = 'hullcracker.resumeAddress';
+
+/** Persist the address a seat named — or forget it when the seat named none
+ *  (so a stale address can never outlive the session it located). */
+export function saveResumeAddress(address: string | undefined): void {
+  try {
+    if (address) sessionStorage.setItem(RESUME_ADDRESS_KEY, address);
+    else sessionStorage.removeItem(RESUME_ADDRESS_KEY);
+  } catch {
+    // storage unavailable — a refresh simply loses the match, as it always did
+  }
+}
+
+/** The game server the stored token belongs to, or null when none was kept. */
+export function loadResumeAddress(): string | null {
+  try {
+    return sessionStorage.getItem(RESUME_ADDRESS_KEY);
+  } catch {
+    return null;
   }
 }

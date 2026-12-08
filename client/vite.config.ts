@@ -149,10 +149,42 @@ function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>) 
   };
 }
 
+/**
+ * THE BUILD STAMP (Story 13.3, AC 1(e)): every build emits `build.txt` holding
+ * the commit it was built from — HC_BUILD when the builder passes it, else
+ * Render's RENDER_GIT_COMMIT, else "dev". The same rule the Meta API and the
+ * game server use for the `build` their `/health` reports, so "is the Portal
+ * the same build as the servers behind it" is one fetch and a string compare.
+ * A plain text file beside the bundle: nothing on any page reads or shows it.
+ */
+function buildStampPlugin() {
+  const build = (process.env.HC_BUILD ?? '').trim() || (process.env.RENDER_GIT_COMMIT ?? '').trim() || 'dev';
+  return {
+    name: 'hc-build-stamp',
+    generateBundle(this: EmitContext) {
+      this.emitFile({ type: 'asset', fileName: 'build.txt', source: `${build}\n` });
+    },
+  };
+}
+
 // THE FUNCTION FORM IS LOAD-BEARING (Story 7.1). This took a plain object until
 // this cycle; the perf build needs `mode`, which is the ONE input separating a
 // measurable build from the shipped one.
 export default defineConfig(({ mode }) => {
+  /**
+   * `VITE_META_URL` IS REQUIRED (Story 13.3, AC 18). The Portal is a static
+   * site with no server of its own: everything before a match is asked of the
+   * Meta API, and its address is baked into the bundle. There is no fallback to
+   * guess — the same-host path is gone — so a build (or a dev server) without
+   * it stops here with one clear line instead of shipping a site that cannot
+   * reach anything.
+   */
+  if (!(loadEnv(mode, __dirname, 'VITE_').VITE_META_URL ?? '').trim()) {
+    throw new Error(
+      'VITE_META_URL is required: the Meta API\'s URL, e.g. VITE_META_URL=http://localhost:2570 (docker compose sets it; see compose.yml)',
+    );
+  }
+
   /**
    * THE ONE SWITCH THE WHOLE AD LAYER HANGS OFF (Story 7.4).
    *
@@ -276,6 +308,7 @@ export default defineConfig(({ mode }) => {
     },
     adsensePlugin(adsClient),
     crawlablePlugin(crawlable, alias),
+    buildStampPlugin(),
   ],
   };
 });
