@@ -127,7 +127,7 @@ Rewrite the ACs of 13.4–13.7 from their design deliveries, add one AC to 13.8,
 **And** in-site links swap the page under the top bar, so the bar is never torn down (13.5's queue rides on this); every URL still answers whole, and with scripting off a link is an ordinary link (`game-architecture.md` § Amendment 2026-12-01, "the site as designed")
 **And** the game stays playable at every merge: until 13.5, PLAY goes to today's game client on its own URL with today's queue, lobby and ship select unchanged; until 13.6 the gear opens nothing new on site pages; the person icon holds its fixed slot, and what it does before sign-in exists is `[unruled — Eric]` at create-story
 **And** the client is split: no site page's module graph reaches `pixi.js` or the game; the game client is a versioned build (by commit) on the Portal; the previous production build stays published beside the current one; the AdSense loader and consent stay on the Portal's apex; GA4 unchanged
-**And** `robots.txt`, `sitemap.xml`, `ads.txt` are served by the Portal; the dev Portal sends `noindex`; the one-process mode (production, local, tests) serves the same pages
+**And** `robots.txt`, `sitemap.xml`, `ads.txt` are served by the Portal; the dev Portal sends `noindex`
 **And** colors, type, spacing and radii come from `tokens.md`; no text under 14 px; flex / grid flow, never `position:absolute`; checked at 1366×768, 1920×1080, ~1366×480; structural tests only.
 
 ### 4.3 `epics.md` — Story 13.5 The Play Flow (ACs rewritten; the 2026-12-01 text kept as history)
@@ -144,7 +144,7 @@ User story → *I want to press PLAY on any page, pick how to play, keep reading
 **And** the client loads the game build the seat names, from the Portal, and creates the stage only on the seat (Vs AI: on the room create); the download may start while the captain waits; the seat is consumed in the same page; the game replaces the site page, full window, with no site top bar, and the URL of the page the captain was on is kept
 **And** the way out: Return to Port or Abandon match draws one marble from the bag (5 marbles, 2 black to start, a tunable value; drawn without replacement, refilled when empty, kept per browser). Black: Google's interstitial (H5 Games Ads `adBreak`, in the game client), then the remembered page. White: straight to the remembered page. After a custom-lobby match: the front page. A blocked, unfilled or unanswered ad goes straight on; no ad ever shows before a match; nothing waits on an ad callback
 **And** whether a break was drawn is recorded with the match's end, so the share of captains who play a second match can be read with and without a break (`1.3-ad-break`, "Measure")
-**And** resume after reload, the cohort-collapse requeue and `HC_QUEUE_BOT_FILL` still work, split (the dev stack) and as one process (production, local); the ambient scene, today's home, queue modal, lobby modal and ship select layer retire
+**And** resume after reload, the cohort-collapse requeue and `HC_QUEUE_BOT_FILL` still work on the three services; the ambient scene, today's home, queue modal, lobby modal and ship select layer retire
 **And** `[unruled — Eric]` at create-story: what shows when Let's go or Create fails; an invite link to a dead or full lobby; an empty callsign; the game page's URL
 **And** cold load of `/` measured on a production build before and after, recorded; smokes first-try; `playCheck.mjs` in Chromium and Firefox; fixed sizes hold at 1366×768, 1920×1080, ~1366×480; structural tests only.
 
@@ -206,7 +206,7 @@ The design asks three things of the Portal that no document had decided. The pla
 
 1. **Moving between pages.** A click on an in-site link fetches the target URL's served HTML and swaps the page region under the top bar (content, title, history entry). The top bar's module, and the queue's WebSocket inside it, is never torn down. Every URL still answers with its whole page, so a crawler, a first visit and a reader with scripting off get the same page. A full reload while queued resumes as it does today.
 2. **The game.** On the seat, the same document hides the frame and mounts the versioned game build loaded from the Portal (the seat is consumed in the same page, as 13.5 already says). Return to Port is a real load of the remembered page, which also drops the game's memory. The game page's URL is settled at 13.5's create-story.
-3. **`/lobby/CODE` and not-found.** One lobby page is served for every code: the Portal rewrites `/lobby/*` to it (one rewrite rule in `render.yaml`; the same rule in the one-process server and on any later host), and the page reads the code from the URL. It sends `noindex`. An unknown URL gets the 404 page with a real 404 status.
+3. **`/lobby/CODE` and not-found.** One lobby page is served for every code: the Portal rewrites `/lobby/*` to it (one rewrite rule in `render.yaml`, and the same rule on any later host), and the page reads the code from the URL. It sends `noindex`. An unknown URL gets the 404 page with a real 404 status.
 
 Also: the Portal row's "leaderboards" is marked deferred (2026-12-07).
 

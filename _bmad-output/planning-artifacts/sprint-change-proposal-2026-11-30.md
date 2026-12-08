@@ -1,5 +1,7 @@
 # Sprint Change Proposal — 2026-11-30 / 12-01: Epic 13 becomes The Website — the whole site and the game designed together; Portal, Meta API and Game Servers apart
 
+> **READ FIRST — 2026-12-08 (Eric; epic-13 amendment 12).** Only Eric's QUOTED words in this document are his. Its architecture mechanism was written by an agent and the wrong parts have been removed. SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns. Three services, three separate programs, each its own package, start file and image: (1) the Web Portal — a static site, the pages and the game client, no server code; (2) the Meta API / Matchmaking — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the Game servers — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."*
+
 **Status:** APPROVED by Eric 2026-12-01 ("Yep, works for me."; gds-correct-course, batch mode; rulings taken in conversation 2026-11-30 / 12-01; applied in the same PR — epic-13 amendment 9)
 **Amended 2026-12-02** — `sprint-change-proposal-2026-12-02.md` (epic-13 amendment 10): the three services are built as ONE new dev stack, replacing staging in `render.yaml`; production stays as it is until Eric migrates; Meta API and game server are Docker images on Render Standard built from repo Dockerfiles; Redis stays Render Key Value; the Meta API's database is a managed Render Postgres. §3's two environments and production resize are superseded.
 **Amended 2026-12-07** — `sprint-change-proposal-2026-12-07.md` (epic-13 amendment 11): Stories 13.4–13.7 rewritten to the site design (13.2, WDS); an ad-distance check added to 13.8; 14.2's client clauses replaced; 14.13 deferred; no ranked queue until there is a player count to support it.
@@ -48,7 +50,7 @@ Same sitting: *"This is also a great time to "separate concerns" a little bit. L
 |---|---|
 | Render autoscaling / several instances of ONE service breaks seat reservations | **Still true for game servers** (each WebSocket goes to a random instance under one hostname). Never scale a game service past one instance. Stateless HTTP — the Meta API — is unaffected. |
 | Render cannot host Colyseus scale-out | **Wrong now.** Several Render services, each with its own domain as its Colyseus `publicAddress`, sharing one Redis, is the Colyseus-native model; the seat names the server. |
-| Matchmaking is not a separable service | **Wrong now.** Colyseus 0.18 can run a process that matchmakes over HTTP and hosts no rooms; room placement is a hook (`selectProcessIdToCreateRoom`). |
+| Matchmaking is not a separable service | **Wrong.** Matchmaking is its own service: the Meta API / Matchmaking (Eric; epic-13 amendment 12). |
 | Presence / Driver are injectable | **True**, and the Redis packages are already installed. |
 
 ### Epic impact
@@ -79,7 +81,7 @@ Same sitting: *"This is also a great time to "separate concerns" a little bit. L
 ### Technical impact
 
 - **Client:** `main.ts` splits so no site page downloads the game; the game client is a versioned build on the Portal, loaded on the seat (the build matching the seated server). The ambient scene retires. The client calls the Meta API by URL and connects to its game server by the seat.
-- **Server:** two roles from one codebase, chosen by env — META (stateless HTTP: matchmaking entry and region access, live counts, lobby resolve; later accounts) and GAME (a region's queue, lobbies and arenas); Redis presence / driver and `publicAddress` from env; nothing placed on the Meta API; counts across all servers; CORS for the Portal origin; the game server verifies login tokens itself and posts match results to the Meta API.
+- **Server:** *[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 - **Deploy:** `render.yaml` declares two environments, each: Portal (static site), Meta API, one game server (`numInstances: 1`, own subdomain), Key Value; production from `main`, dev from `development`. Game servers never autoscale; the Meta API may.
 - **Wire:** none — `PROTOCOL_VERSION` unchanged unless a story finds otherwise.
 
@@ -87,27 +89,9 @@ Same sitting: *"This is also a great time to "separate concerns" a little bit. L
 
 **Epic 13 is re-cut in place** (its goal — an approved publisher site with the game live — is unchanged). Two tracks run at once: **design** (13.2, Eric's picks) and **services** (13.3, no design dependency). The build stories follow both.
 
-**The architecture (Eric's three services, with the agent's adjustments he agreed 2026-12-01):**
+*[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 
-```
-Per environment (production from main, dev from development):
-
-Portal       hullcracker.io / dev site          Render Static Site (CDN)   every page, account UI, leaderboards, news; the game client as versioned builds
-Meta API     api.hullcracker.io (name TBD)      Render Web Service         stateless HTTP: matchmaking entry + region access, live counts, lobby resolve;
-                                                                           later sign-in, profiles, match history, leaderboard, Postgres. May autoscale.
-Game servers gs1.hullcracker.io (region "us")   Render Web Service each    the region's queue, private lobbies and arenas; 20 Hz tick; bot fill.
-                                                1 CPU / 2 GB, 1 instance   Its own domain is its Colyseus publicAddress. Never autoscaled.
-Redis        Render Key Value                                              shared presence + driver: rooms, counts, cross-server messages
-```
-
-1. **Lobby traffic apart from tick traffic.** Nothing slow (database, payments, sign-in) ever runs on a game server's thread. The game server verifies a player's signed login token itself (no lookup) and keeps the match in memory.
-2. **Matchmaking.** The client asks the Meta API to play; the Meta API checks what this captain may join (the region; on dev, that an account with dev access is signed in) and returns where to connect. Each region's **queue and private lobbies are rooms on that region's game servers**, so the queue is a live thing with real numbers over its WebSocket (ruling e); matches form exactly as today (`formArena` → `createRoom('arena')` → seats) on the least-loaded server of the region. The seat carries that server's address; the browser connects straight to it. No proxy, no sticky sessions.
-3. **The Meta API is stateless and may autoscale.** It holds no WebSocket, so Render's random instance assignment does not matter. Colyseus's matchmaker-only mode keeps its state in Redis; 13.3 proves it across two instances before relying on it.
-4. **The Portal serves the game client, versioned** (ruling l). Every game server knows the exact build it runs (stamped at build time, by commit); the seat names it; the client loads that build from the Portal. The Portal keeps the previous production build next to the current one, so a release — where the Portal and the game server finish deploying at different moments — never hands a player a client that does not match their server.
-5. **Match settlement.** At match end the game server sends ONE signed `POST /internal/match-result` (the `MatchRecord` it already builds) to the Meta API, which persists it and computes whatever the account layer grants. Game servers never touch the database. At match start, what a captain sails with comes from the seat (and, once accounts exist, from the Meta API / Redis).
-6. **More cores = more game servers.** Node runs a process on one core; each game service is one process on a 1-CPU instance hosting several matches. Capacity grows by adding a game service (a `render.yaml` block + subdomain), $25 each. (Several processes inside one Render service would need an in-container router — unverified on Render, not needed.) How many matches fit on one server is measured in 13.3 on the dev game server itself.
-7. **Two environments** (ruling m). Dev is its own realm (ruling n): its own Portal, Meta API, game server, Redis — and, from Epic 14, its own database and accounts. **Accounts are required on dev; no anonymous play there.** A dev-realm account plays only once Eric grants it dev access (his ruling of the same day: *"only accounts with "dev server access""*), from the dev admin console. **Until sign-in exists (14.2)**, dev is reached as staging is today, with a shared key — checked at the dev Meta API's door, since a static site cannot run the password page; 14.2 replaces the key with dev-realm accounts. The dev Portal sends `noindex`. The flow stays: PR → `development` → the dev environment auto-deploys → QA there → merge to `main`.
-8. **Regions** stay in the design (env `HC_REGION`; today only `us`) so a future region is more game servers, not a redesign.
+**SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns.** Three services, three separate programs, each its own package, start file and image: (1) the **Web Portal** — a static site, the pages and the game client, no server code; (2) the **Meta API / Matchmaking** — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the **Game servers** — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."*
 
 **Cost (Render; the $25 game server is confirmed by Eric's bill, the rest is list pricing to check when the services are created):**
 
@@ -169,13 +153,7 @@ Old 13.2 / 13.3 / 13.4 headings struck through: `~~Story 13.2: Ship Select, Rede
 >
 > **Given** one Render service per environment today and the architecture in §3
 > **When** the services land
-> **Then** an opening test on the dev environment proves: Render Key Value carries Colyseus's presence / driver (pub/sub); the matchmaker-only Meta API works across two instances; a reconnect after reload reaches the right game server; CORS from the Portal origin to the Meta API; loading a versioned client from the Portal against the seated server; and **how many full 16-hull matches one 1-CPU game server holds** (`tickCost.mjs` and a live load run on the dev game server — the number is recorded in the spec and `docs/deploy.md`). Any failure halts and is surfaced before the split
-> **And** one server codebase runs as META (stateless HTTP: play entry + region access, `/liveness`, `/lobby/resolve`, `/health`) or GAME (a region's queue, lobbies and arenas) by env, with `HC_REGION`; Redis presence / driver and `publicAddress` from env (memory and same-origin when unset, so local dev and tests run as today); nothing placed on the Meta API (`selectProcessIdToCreateRoom`); `/liveness` and `/metrics` count across every server
-> **And** the game server posts the `MatchRecord` as one signed `POST /internal/match-result` to the Meta API at match end (the Meta API accepts and logs it until 14.1 gives it a store); the game server never opens a database connection
-> **And** `render.yaml` declares both environments — Portal slot, Meta API, one game service (`numInstances: 1`, own subdomain, 1 CPU / 2 GB) and Key Value each; production from `main`, dev from `development`; adding a game server is a documented service block + subdomain; game services never autoscale
-> **And** the dev environment's door: until 14.2, a shared key checked at the dev Meta API (no queue, lobby or arena join without it), replacing `stagingGate.ts`; the dev site sends `noindex`
-> **And** `docs/deploy.md` and `project-context.md` carry the new topology and flow; the agreed minimal edit of CLAUDE.md's Deploy section is proposed to Eric and applied in this PR once he OKs it and lifts the protection hook for it
-> **And** the Portal keeps being served by the game server until 13.4; `matchSmoke` / `weaponsSmoke` pass first-try against the split topology locally (Meta API + two game processes + Redis); `tickCost.mjs` unchanged per arena; `PROTOCOL_VERSION` unchanged.
+> *[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 
 **Story 13.4: The Site Shell**
 > As a visitor, I want every page on one frame, served fast from a static site, so that hullcracker.io reads as one website and never downloads the game to read a page.
@@ -217,7 +195,7 @@ Old 13.2 / 13.3 / 13.4 headings struck through: `~~Story 13.2: Ship Select, Rede
 Dated notes (text otherwise whole; each reconciled at its create-story):
 - **14.1** — *(2026-12-01: the store lives in the **Meta API**, not an in-process module of the game server — supersedes AR22's "zero new deployables"; one Postgres per environment (production and the dev realm); game servers never connect to it.)*
 - **14.2** — *(2026-12-01: sign-in and token issue are Meta API routes, cross-origin from the Portal — CORS on `/api/*` `/auth/*`, `HC_SITE_ORIGIN` = the Portal; game servers verify the signed token themselves at their door; "the dev/staging host is account-only" becomes **the dev realm requires a dev-realm account with dev access, granted by Eric; no anonymous play on dev** (ruling n), replacing 13.3's interim key.)*
-- **14.6** — *(2026-12-01: the real writer is the Meta API's handler for the game server's signed `POST /internal/match-result`; XP and tokens are computed there; nothing on the tick awaits it.)*
+- **14.6** — *(2026-12-01: the real writer is the Meta API's intake of the match result a game server sends it; XP and tokens are computed there; nothing on the tick awaits it.)*
 - **14.7** — *(2026-12-01: history routes and the admin console are served by the Meta API.)*
 - **14.3, 14.4, 14.9** — *(2026-12-01: build on the site as built in Epic 13.)*
 
@@ -231,7 +209,7 @@ E13 → **The Website** *(was The Front Door until 2026-12-01)*; goal: "every pa
 
 ### 4.5 `game-architecture.md`
 
-Append `## Amendment 2026-12-01 — The Website and Three Services (E13)`: the architecture and rules in §3 (lobby vs tick; matchmaking entry on the Meta API, queues on game servers; versioned client on the Portal; match settlement by signed POST; one process per 1-CPU game service, never autoscaled; two environments, the dev realm account-only); the §2 re-check table with sources; the server-weight measurement in §1; Nakama evaluated and declined. Stamp § Hosting Posture, D7/D8, AR1, AR22 and NFR18 with dated supersession pointers (text kept).
+Append `## Amendment 2026-12-01 — The Website and Three Services (E13)` — rewritten 2026-12-08 to Eric's service boundaries (epic-13 amendment 12).
 
 ### 4.6 `DESIGN.md` / `EXPERIENCE.md`
 

@@ -1,5 +1,7 @@
 # Sprint Change Proposal — 2026-12-02: the three services are built as ONE new stack, the dev environment in `render.yaml`; production stays as it is; Docker images on Render Standard, managed Key Value and managed Postgres
 
+> **READ FIRST — 2026-12-08 (Eric; epic-13 amendment 12).** Only Eric's QUOTED words in this document are his. Its architecture mechanism was written by an agent and the wrong parts have been removed. SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns. Three services, three separate programs, each its own package, start file and image: (1) the Web Portal — a static site, the pages and the game client, no server code; (2) the Meta API / Matchmaking — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the Game servers — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."*
+
 **Status:** APPROVED by Eric 2026-12-02 with one revision (Redis): *"Changed my mind on redis. Lets use render's option. The host I plan to move to does have that option as well. Pricing is fine."* (gds-correct-course, batch mode; applied in the same PR — epic-13 amendment 10). **Corrected the same day:** *"Wrong: the current render file gets updated to reflect the new dev environment."* — the new stack replaces the staging service in `render.yaml`, not a separate Blueprint file.
 **Trigger:** Eric, 2026-12-02: `/gds-correct-course we just did a course correct outlining a plan to split into 3 services. I need to amend that plan. I'm planning to move hosts. Our current production server is basically going to stay as-is. We're splitting into 3 services in the dev environment. 1) Portal - becomes a render static site 2) Meta API/Matchmaking Redis - becomes a docker image that runs on a Render standard server, it runs its own redis because we do not need managed redis at this time. 3) Game Server - becomes a docker image that runs on a render standard server. the database used by the meta API will be a managed Postgres. we'll have render build the images based on Dockerfiles in the repo. When the new everything is ready I will look into migrating. You don't need to worry about it. But that is what we're going to build.`
 **Amends:** `sprint-change-proposal-2026-11-30.md` (approved 2026-12-01, epic-13 amendment 9) — §3 (the architecture), Story 13.3, and the cost table. Everything else in it stands.
@@ -40,8 +42,7 @@ The approved plan built the three services twice: a production set from `main` a
 
 ### New consequences (the agent's reading — what will bite)
 
-1. **The code keeps running as one service.** Production keeps deploying the same code as a single process until Eric migrates. So "every role in one process" stays a supported, tested mode: Portal files and versioned client builds served by `express.static`, the Meta API routes and the game rooms in one process, same origin, memory presence. Local dev and the tests already run like that. 13.4 and 13.5 must keep it working, not only the split.
-2. **QA on dev no longer tests production's shape.** The dev environment runs split; production runs one process. The one-process mode is covered locally by the smokes and tests, not by a hosted QA box.
+*[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 3. **`render.yaml` reaches Render only from `main`** (the Blueprint tracks `main`). The new dev services are created when 13.3's `render.yaml` change reaches `main`; until then the staging service keeps serving `development`. Render does not delete a service that is dropped from a Blueprint, so `hullcracker-dev` is deleted by Eric when he is ready (13.3 confirms the behavior).
 
 ### Epic and story impact
@@ -49,9 +50,9 @@ The approved plan built the three services twice: a production set from `main` a
 | Item | Change |
 |---|---|
 | Epic 13 entry + standing constraints | one new dev stack beside today's production, replacing staging in `render.yaml`; Docker images; this epic does not change the production service. |
-| **13.3 Three Services** | Rewritten ACs (§4.1): one dev stack in `render.yaml` replacing staging, Docker images, production untouched, one-process mode kept. |
-| 13.4 The Site Shell | The Static Site is the new stack's Portal; production keeps serving the same Portal build from its one process. |
-| 13.5 The Play Flow | Must work both split (the new stack) and as one process (production, local). |
+| **13.3 Three Services** | Rewritten 2026-12-08 from Eric's words (epic-13 amendment 12): three separate services. |
+| 13.4 The Site Shell | The Static Site is the Portal; nothing else serves pages. |
+| 13.5 The Play Flow | Runs on the three services; the queue and lobbies are the Meta API / Matchmaking's. |
 | 13.8 Publisher Approval | "the website on production" — whichever production Eric runs then; the agent does not migrate. |
 | 14.1 | The store is a managed Render Postgres in the new stack (provisioned then). |
 | 14.2 | The dev realm is the new stack. |
@@ -72,7 +73,7 @@ Production ($85) continues unchanged until Eric migrates; staging ($25) goes onc
 
 ## 3. Recommended Approach — Direct Adjustment
 
-Amend the approved plan in place: 13.3's ACs, the architecture amendment, the cost table and the dated notes below. Story order, the design pass and Epic 14's re-pointing are unchanged. Risk: unchanged in kind (a new topology, proven by 13.3's opening test), plus keeping the one-process mode working. Effort: slightly less than before (one stack, no production work).
+Amend the approved plan in place: 13.3's ACs, the architecture amendment, the cost table and the dated notes below. Story order, the design pass and Epic 14's re-pointing are unchanged. Risk: unchanged in kind (a new topology, proven by 13.3's opening test). Effort: slightly less than before (one stack, no production work).
 
 ## 4. Detailed Change Proposals
 
@@ -84,15 +85,7 @@ User story → *I want the Portal, the Meta API, the game server and Redis apart
 
 **Given** `render.yaml` with production (`hullcracker`, left as it is) and staging (`hullcracker-dev`, replaced)
 **When** the new stack lands
-**Then** an opening test on the new stack proves: Render Key Value carries Colyseus's presence / driver (pub/sub); the matchmaker-only Meta API works across two instances; a reconnect after reload reaches the right game server; CORS from the Portal origin to the Meta API; loading a versioned client from the Portal against the seated server; and how many full 16-hull matches one Standard game server holds (`tickCost.mjs` and a live load run on it; recorded in the spec and `docs/deploy.md`) — any failure halts and is surfaced before the split
-**And** two Dockerfiles in the repo, built by Render: the Meta API image and the game server image, from the one server codebase
-**And** one server codebase runs as META, GAME, or every role in one process by env, with `HC_REGION` (today `us`); Redis presence / driver and `publicAddress` from env (memory and same-origin when unset); the one-process mode is what production, local dev and the tests run, and it keeps working; nothing placed on the Meta API (`selectProcessIdToCreateRoom`); `/liveness` and `/metrics` count across every server
-**And** the game server posts the `MatchRecord` as one signed `POST /internal/match-result` to the Meta API at match end (logged until 14.1 gives it a store); the game server never opens a database connection
-**And** `render.yaml` describes the new dev environment in place of the `hullcracker-dev` block: Portal (Static Site), Meta API (Docker, Standard), one game server (Docker, Standard, `numInstances: 1`, own subdomain), Key Value, all from `development`; the managed Postgres is added when 14.1 needs it; adding a game server is a documented service block + subdomain; game servers never autoscale
-**And** the production `hullcracker` block and service are unchanged; the file's header notes are updated to the new layout; `stagingGate.ts` retires with the staging service
-**And** the new stack's door: until 14.2, a shared key checked at its Meta API (no queue, lobby or arena join without it), replacing `stagingGate.ts`; its Portal sends `noindex`
-**And** `docs/deploy.md` and `project-context.md` describe the new dev environment beside today's production; the minimal edit of CLAUDE.md's Deploy section (its staging lines) is proposed to Eric and applied in this PR once he OKs it and lifts the protection hook for it
-**And** `matchSmoke` / `weaponsSmoke` pass first-try both as one process and split locally (Meta API + two game processes + Redis, from the same Dockerfiles); `tickCost.mjs` unchanged per arena; `PROTOCOL_VERSION` unchanged.
+*[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 
 ### 4.2 `epics.md` — Epic 13 list entry + body standing constraints
 
@@ -101,15 +94,15 @@ Standing constraints: after "game servers never autoscale (one instance each)" a
 
 ### 4.3 `epics.md` — dated notes on 13.4, 13.5, 13.8, 14.1, 14.2
 
-- **13.4** *(2026-12-02: the Static Site is the new stack's Portal; production keeps serving the same Portal build from its one process.)*
-- **13.5** *(2026-12-02: the play flow works split and as one process.)*
+- **13.4** *(2026-12-08: the Static Site is the Portal; nothing else serves pages.)*
+- **13.5** *(2026-12-08: the play flow runs on the three services.)*
 - **13.8** *(2026-12-02: "on production" is whichever production Eric runs at that time; migration is his.)*
 - **14.1** *(2026-12-02: the store is a managed Render Postgres in the new stack, provisioned with this story.)*
 - **14.2** *(2026-12-02: the dev realm is the new stack.)*
 
 ### 4.4 `game-architecture.md` — § Amendment 2026-12-01
 
-Topology heading → "the new stack, from `development` (production unchanged until Eric migrates — amended 2026-12-02)"; Meta API and game server rows add "Docker image built by Render from the repo's Dockerfile, Render Standard"; Rule 6 → one new stack (the dev realm, account-only) beside today's production, replacing staging in `render.yaml`; production unchanged by Epic 13. New rule 8: every role in one process stays a supported mode (production, local, tests) until Eric migrates. Database: managed Render Postgres for the Meta API (from 14.1).
+*[Removed 2026-12-08 on Eric's order (epic-13 amendment 12): the text that stood here was an agent's mechanism — a shared server codebase run by role, the queue and lobbies on the game servers, an all-in-one mode kept alive. It contradicted Eric and is not to be built or cited. Git history has it.]*
 
 ### 4.5 GDD `gdd.md` — E13 row
 

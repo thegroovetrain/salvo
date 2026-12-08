@@ -97,11 +97,11 @@ design_artifacts:
 
 technical_requirements:
   decided:
-    - "The client asks the Meta API to play; the Meta API returns where to connect; each region's queue and private lobbies are rooms on that region's game servers, so the queue is live over its WebSocket; matches form as today (formArena → createRoom('arena') → seats); the seat carries the game server's address and the build it runs (sprint-change-proposal-2026-11-30.md section 3 points 2 and 4)."
+    - "The queue and private lobbies belong to the Meta API / Matchmaking (a web app + Redis); the client talks to it for everything before a match. When a match forms, the Meta API picks a game server and hands the client a seat; the client connects straight to that game server, which only hosts the match (Eric 2026-12-08; epic-13 amendment 12)."
     - "The client loads the game build the seat names, from the Portal, and creates the stage only on the seat (Solo vs AI: on the room create); the download may start while the captain waits in the queue; the seat is consumed in the same page (13.5 AC)."
     - "The queue shows only real numbers off the payloads (queue-honesty rules, epic-6 amendments 41/42) (13.5 AC)."
     - "Resume after reload, private lobbies, the cohort-collapse requeue, the return-to-port interstitial and HC_QUEUE_BOT_FILL all still work; the ambient scene retires (13.5 AC)."
-    - "The play flow works both split (the new dev stack) and as one process (production, local) (13.5 note; epic-13 amendment 10 (e))."
+    - "The play flow runs on the three services only: locally on Docker Compose, then the Render dev environment (epic-13 amendment 12)."
     - "Today's lobby rules carry over unchanged: 16 sticky berths, Ready / Unready, 10 s countdown when all ready, host-only Start now, host passes on leave, join code 6 letters A-Z (3.4 spec; today's lobby, cycle 167)."
     - "The ad break is H5 Games Ads adBreak in the game client (today's client/src/ads/), never on the static site; ads only after a match, never before; nothing waits on an ad callback; nothing shows before approval (1.3; Eric 2026-12-04)."
     - "The marble bag: one draw per match without replacement, black = a break, refill only when empty; start 5 marbles, 2 black, as a tunable value (Eric 2026-12-04 / 2026-12-07)."
@@ -181,7 +181,7 @@ testing_guidance:
   user_testing:
     - "Eric (and his playtesters) on the dev stack: queue from Front, read the guide while queued, leave with X; open a lobby, share the link, start; change ship; finish a match and land back on the page he left."
   qa_testing:
-    - "matchSmoke / weaponsSmoke first-try, one process and split (13.3 / 13.5 ACs)."
+    - "matchSmoke / weaponsSmoke first-try on the three-service stack (13.3 / 13.5 ACs)."
     - "playCheck.mjs in Chromium and Firefox."
     - "Cold load of / on a production build, before and after, recorded (never a Vite dev build)."
     - "The three window sizes on the dialog, picker and lobby page."
