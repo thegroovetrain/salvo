@@ -88,7 +88,7 @@ technical_requirements:
     - "The AdSense loader and consent stay on the Portal's apex; GA4 unchanged (13.4 AC)."
     - "robots.txt, sitemap.xml and ads.txt are served by the Portal; the dev Portal sends noindex (13.4 AC)."
     - "Flex / grid flow, never position:absolute (Epic 13 standing constraint; 13.4 AC)."
-    - "The new dev stack is Portal + Meta API + one game server + Key Value; production keeps its one service until Eric migrates, and the one-process mode keeps working (sprint-change-proposal-2026-12-02.md; epic-13 amendment 10 (e))."
+    - "Three separate services (Eric 2026-12-08; epic-13 amendment 12): the Portal (this static site) serves every page and nothing else does; the Meta API / Matchmaking owns the queue, lobbies and live counts; game servers only host games. Production is frozen until Eric swaps."
     - "The live player count and server status read what the Meta API reports: /liveness counts across every server (13.3 AC); today's server icon is client/src/ui/serverStatus.ts."
     - "PROTOCOL_VERSION unchanged unless the story finds otherwise (Epic 13 standing constraint)."
     - "No visible copy without Eric's words; every new word in the specs is a draft (Epic 13 constraint; design log 2026-12-07)."

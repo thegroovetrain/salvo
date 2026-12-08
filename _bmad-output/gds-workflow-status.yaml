@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-07 correct-course: 13-4..13-8 and Epic 14 follow the site design; 14-13 deferred (sprint-change-proposal-2026-12-07.md, epic-13 amendment 11; docs only, no build cycle)'
+last_updated: '2026-12-07 create-story: 13-3 Three Services ready-for-dev (13-3-three-services.md; docs only, no build cycle)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
@@ -67,4 +67,4 @@ retrospective-epic-10: _bmad-output/implementation-artifacts/epic-10-retro-2026-
 retrospective-epic-11: _bmad-output/implementation-artifacts/epic-11-retro-2026-11-16.md # complete 2026-11-16 (with Eric; 7 built / 2 shelved / 2 deferred, accepted at 0.19.36 on staging; cycles 226-242, PV 102->110; amendments 1-21; no significant discovery)
 retrospective-epic-12: _bmad-output/implementation-artifacts/epic-12-retro-2026-11-20.md # complete 2026-11-20 (with Eric; 2 built / 2 folded into Epic 14, accepted at 0.20.3 in production; cycles 243-245, PV 110->113; amendments 1-12; no significant-discovery alert)
 
-next_expected: '2026-12-07 correct-course done (sprint-change-proposal-2026-12-07.md); next: create-story 13-4 The Site Shell from DD-001 (confirm its agent-default rows with Eric first), then 13-5..13-7; 13-3 Three Services runs in parallel'
+next_expected: '2026-12-07 story 13-3 created; next: dev-story 13-3 Three Services (opening test first); create-story 13-4 The Site Shell from DD-001 (confirm its agent-default rows with Eric first), then 13-5..13-7'

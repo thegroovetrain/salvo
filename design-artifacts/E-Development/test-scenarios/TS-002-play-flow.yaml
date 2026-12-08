@@ -16,7 +16,7 @@ test_objectives:
   - "The player lands back where they were, through the marble bag."
 
 test_environment:
-  where: "the new dev stack (split) and one process locally (both must work)"
+  where: "the three services: locally on the Docker Compose stack, then the Render dev environment (epic-13 amendment 12)"
   window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
   browsers: ["Chromium", "Firefox"]
   test_data:
