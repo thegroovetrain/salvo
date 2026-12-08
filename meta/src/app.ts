@@ -4,9 +4,11 @@
 //
 //   GET  /health        open — the process is up, and which build it is
 //   POST /play/solo     Solo vs AI: a seat on a game server (play.ts)
+//   /queue/*            the standard queue: join, leave and the pushed stream
+//                       (queueRoutes.ts)
 //   /dev/*              only under HC_DEV_OPTIONS=1 (devRoutes.ts)
 //
-// The queue, the lobbies, liveness and metrics join it in their own tasks.
+// The lobbies, liveness and metrics join it in their own tasks.
 
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { FORM_FAILED_ERROR, type PlayErrorResponse } from '@salvo/shared';
@@ -14,6 +16,7 @@ import type { BuildInfo } from './buildInfo.js';
 import { corsMiddleware } from './cors.js';
 import { devRouter, type DevDeps } from './devRoutes.js';
 import { playRouter, type PlayDeps } from './play.js';
+import { queueRouter, type QueueRouteDeps } from './queueRoutes.js';
 
 export interface AppDeps {
   build: BuildInfo;
@@ -21,6 +24,8 @@ export interface AppDeps {
   portalOrigins?: readonly string[];
   /** The play routes; absent = not mounted (a test of `/health` alone). */
   play?: PlayDeps;
+  /** The queue routes; absent = not mounted. */
+  queue?: QueueRouteDeps;
   /** The dev-only routes; absent = not mounted. Present ONLY under
    *  HC_DEV_OPTIONS=1 (index.ts). */
   dev?: DevDeps;
@@ -53,6 +58,7 @@ export function createApp(deps: AppDeps): Express {
   });
 
   if (deps.play !== undefined) app.use('/play', playRouter(deps.play));
+  if (deps.queue !== undefined) app.use('/queue', queueRouter(deps.queue));
   if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));
 
   app.use(errorHandler);

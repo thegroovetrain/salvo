@@ -79,13 +79,13 @@ function fakeRoom(): FakeRoom {
   return self;
 }
 
-// Story 6.1: connect() is now a TWO-STAGE join — `joinOrCreate('queue')`, wait
-// for the seat reservation, then `consumeSeatReservation` into the arena. The
-// two fakes are the two rooms.
-let queue: FakeRoom = fakeRoom();
+// Story 6.1: connect() is a TWO-STAGE join — the queue, then the arena. Since
+// Story 13.3 the queue is the META API's (`fakeMeta` below stands in for it):
+// a POST to join, a pushed stream to wait on, and the seat arrives down the
+// stream. `room` is the arena the seat is consumed into. `joinOrCreate` stays
+// on the fake Client only so the tests can assert it is NEVER called.
 let room: FakeRoom = fakeRoom();
 let lastJoinRoomName: string | undefined;
-let lastJoinOpts: Record<string, unknown> | undefined;
 let lastReservation: unknown;
 // Story 13.3: the SOLO VS AI door no longer asks a game server for anything —
 // it asks the Meta API for a seat. `create()` stays on the fake only so the
@@ -106,8 +106,8 @@ vi.mock('@colyseus/sdk', () => ({
     }
     joinOrCreate(name: string, opts?: Record<string, unknown>): Promise<FakeRoom> {
       lastJoinRoomName = name;
-      lastJoinOpts = opts;
-      return Promise.resolve(queue);
+      void opts;
+      return Promise.resolve(room);
     }
     create(name: string, opts?: Record<string, unknown>): Promise<FakeRoom> {
       lastCreateRoomName = name;
@@ -152,15 +152,15 @@ import {
   saveResumeAddress,
   saveResumeToken,
 } from '../net/resumeToken';
-import { FORM_FAILED_ERROR, protocolVersionError } from '@salvo/shared';
+import { FORM_FAILED_ERROR, QUEUE_EVENT, encodeSseEvent, protocolVersionError } from '@salvo/shared';
+import { QUEUE_STREAM } from '../net/queue';
 
 // Reset the fake rooms and captured options before EVERY test.
 beforeEach(() => {
-  queue = fakeRoom();
+  meta = fakeMeta();
   room = fakeRoom();
   lastReservation = undefined;
   lastJoinRoomName = undefined;
-  lastJoinOpts = undefined;
   lastCreateRoomName = undefined;
   lastCreateOpts = undefined;
   lastReconnectToken = undefined;
@@ -200,6 +200,121 @@ function stubMeta(status: number, payload: unknown): MetaCall[] {
   return calls;
 }
 
+/** One open `GET /queue/stream`, as the test drives it. */
+interface FakeQueueStream {
+  ticket: string | null;
+  /** False once it has ended, from either side. */
+  open: boolean;
+  /** True when the CLIENT let it go (abort). */
+  aborted: boolean;
+  push(event: string, data: unknown): void;
+  /** The Meta API's side ending the stream with no outcome — a drop. */
+  end(): void;
+}
+
+/** The Meta API's queue, scripted: what was asked of it and the streams it holds. */
+interface FakeMeta {
+  /** The body of every `POST /queue/join`. */
+  joins: Array<Record<string, unknown>>;
+  /** The ticket of every `POST /queue/leave`. */
+  leaves: unknown[];
+  /** Every other path asked for. */
+  others: string[];
+  streams: FakeQueueStream[];
+  joinAnswer: { status: number; payload: unknown };
+  /** When set, the join request itself fails (the Meta API cannot be reached). */
+  joinUnreachable: boolean;
+  /** The status a new stream answers with (200 opens one). */
+  streamStatus: number;
+  /** When set, a new stream cannot be opened at all. */
+  streamUnreachable: boolean;
+  /** The stream the captain is waiting on, once it is open. */
+  pooled(): Promise<FakeQueueStream>;
+  /** Push an event down the newest stream. */
+  push(event: string, data: unknown): void;
+}
+
+const TICKET = 'ticket-0123456789abcdef';
+
+function jsonAnswer(status: number, payload: unknown): Promise<Response> {
+  return Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } }));
+}
+
+function openFakeStream(fake: FakeMeta, ticket: string | null, signal: AbortSignal | null | undefined): Promise<Response> {
+  if (fake.streamUnreachable) return Promise.reject(new TypeError('Failed to fetch'));
+  if (fake.streamStatus !== 200) return jsonAnswer(fake.streamStatus, { error: 'x', kind: 'gone' });
+  let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      ctl = c;
+    },
+  });
+  const encoder = new TextEncoder();
+  const stream: FakeQueueStream = {
+    ticket,
+    open: true,
+    aborted: false,
+    push: (event, data) => ctl?.enqueue(encoder.encode(encodeSseEvent(event, data))),
+    end: () => {
+      if (!stream.open) return;
+      stream.open = false;
+      ctl?.close();
+    },
+  };
+  signal?.addEventListener('abort', () => {
+    if (!stream.open) return;
+    stream.open = false;
+    stream.aborted = true;
+    ctl?.error(new DOMException('The operation was aborted.', 'AbortError'));
+  });
+  fake.streams.push(stream);
+  return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+}
+
+/** Stand in for the Meta API's queue routes (and install it as `fetch`). */
+function fakeMeta(): FakeMeta {
+  const fake: FakeMeta = {
+    joins: [],
+    leaves: [],
+    others: [],
+    streams: [],
+    joinAnswer: { status: 200, payload: { ticket: TICKET } },
+    joinUnreachable: false,
+    streamStatus: 200,
+    streamUnreachable: false,
+    pooled: () =>
+      vi.waitFor(() => {
+        const newest = fake.streams.at(-1);
+        if (newest === undefined || !newest.open) throw new Error('no queue stream is open yet');
+        return newest;
+      }),
+    push: (event, data) => {
+      const newest = fake.streams.at(-1);
+      if (newest === undefined || !newest.open) throw new Error('no queue stream is open');
+      newest.push(event, data);
+    },
+  };
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(url);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    if (pathname === '/queue/join') {
+      if (fake.joinUnreachable) return Promise.reject(new TypeError('Failed to fetch'));
+      fake.joins.push(body);
+      return jsonAnswer(fake.joinAnswer.status, fake.joinAnswer.payload);
+    }
+    if (pathname === '/queue/leave') {
+      fake.leaves.push(body.ticket);
+      return jsonAnswer(200, { left: true });
+    }
+    if (pathname === '/queue/stream') return openFakeStream(fake, searchParams.get('ticket'), init?.signal);
+    fake.others.push(pathname);
+    return jsonAnswer(404, {});
+  });
+  return fake;
+}
+
+let meta: FakeMeta = fakeMeta();
+
 /**
  * Reproduce the SDK's reconnection backoff (Room.ts): each attempt waits
  * min(maxDelay, max(minDelay, floor(2^attempt * delay))) with delay=100,
@@ -218,20 +333,34 @@ function cumulativeBackoffMs(attempts: number): number {
 const GRACE_MS = CONFIG.net.reconnectGraceSeconds * 1000;
 const DROP_SKEW_MS = 5_000; // server-side drop-detection slack
 
-/** An ISeatReservation-shaped payload — the client only ever forwards it. */
-const SEAT = { room: { roomId: 'arena-1', processId: 'p1' }, sessionId: 'arena-session' };
+/** The seat the queue pushes: Colyseus's own seat fields, naming the game
+ *  server that issued it — the client only ever forwards it. */
+const SEAT = {
+  name: 'arena',
+  sessionId: 'arena-session',
+  roomId: 'arena-1',
+  processId: 'gs2',
+  publicAddress: 'game-2.test:2567',
+};
 
-/** Drive connect() through the queue: wait for the seat handler, hand out the
- *  reservation, then fire the ARENA welcome it awaits. */
+const WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 };
+
+/** Wait until the arena room is waiting on its welcome. */
+async function boarding(): Promise<void> {
+  await vi.waitFor(() => {
+    if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
+  });
+}
+
+/** Drive connect() through the queue: wait for the stream, push the seat down
+ *  it, then fire the ARENA welcome it awaits. */
 async function connectAndWelcome(
   hooks: ConnectHooks = {},
   shift?: ShiftId,
 ): Promise<Awaited<ReturnType<typeof connect>>> {
   const pending = connect('tester', undefined, hooks, false, shift);
-  await vi.waitFor(() => {
-    if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-  });
-  queue.fire(MSG.seat, SEAT);
+  await meta.pooled();
+  meta.push(QUEUE_EVENT.seat, { seat: SEAT });
   await vi.waitFor(() => {
     if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
   });
@@ -245,18 +374,31 @@ function flushMicrotasks(): Promise<void> {
   return new Promise<void>((resolve) => queueMicrotask(resolve));
 }
 
-describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
-  it('joins the QUEUE first and reaches the arena only by consuming the seat', async () => {
+describe('connect — the two-stage queue → arena join (Story 6.1; the queue is the Meta API’s since Story 13.3)', () => {
+  it('joins the QUEUE at the Meta API and reaches the arena only by consuming the pushed seat', async () => {
     const conn = await connectAndWelcome();
-    expect(lastJoinRoomName).toBe('queue');
-    // The reservation is forwarded VERBATIM — the client never inspects it.
+    expect(meta.joins).toHaveLength(1);
+    // The stream is followed with the ticket the join handed back.
+    expect(meta.streams.map((s) => s.ticket)).toEqual([TICKET]);
+    // The seat is forwarded VERBATIM — the client never rebuilds it.
     expect(lastReservation).toEqual(SEAT);
     // And the Connection describes the ARENA room, so bindRoom/buildGame see
     // exactly what they saw before the queue existed.
     expect(conn.room).toBe(room);
-    // The queue socket is dropped once the seat is in hand: the reservation is
-    // held by the matchMaker, not the queue room.
-    expect(queue.left).toBeGreaterThanOrEqual(1);
+    // No game server is ever asked to let the captain in.
+    expect(lastJoinRoomName).toBeUndefined();
+    expect(lastCreateRoomName).toBeUndefined();
+    // Nothing is left open behind the seat, and a seated captain does not
+    // "leave" the queue: the match took them out of it.
+    expect(meta.streams.every((s) => !s.open)).toBe(true);
+    expect(meta.leaves).toEqual([]);
+  });
+
+  it('consumes the seat on a Client built for the game server the seat names, and remembers it', async () => {
+    await connectAndWelcome();
+    expect(clientEndpoints).toHaveLength(1);
+    expect(new URL(clientEndpoints[0]).host).toBe(SEAT.publicAddress);
+    expect(loadResumeAddress()).toBe(SEAT.publicAddress);
   });
 
   it('does NOT resolve until the ARENA welcome lands (the home must stay up)', async () => {
@@ -265,18 +407,14 @@ describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
       () => void (settled = true),
       () => void (settled = true),
     );
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-    });
-    queue.fire(MSG.seat, SEAT);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
     // Seated, but no welcome yet: startGame() hides the home and stops the
     // ambient scene the instant this resolves, so resolving here would drop the
     // player onto a black canvas.
-    await vi.waitFor(() => {
-      if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
-    });
+    await boarding();
     expect(settled).toBe(false);
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, WELCOME);
     await pending;
     expect(settled).toBe(true);
   });
@@ -290,14 +428,20 @@ describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
         () => void (settled = true),
       );
       await vi.advanceTimersByTimeAsync(0); // let the queue join resolve
+      const stream = meta.streams[0];
       // Well past WELCOME_TIMEOUT_MS (5s) AND past CONFIG.match.queueTimerMs:
       // a pooled captain waits, and with bot fill off (Story 10.11) a pool below
-      // the arm minimum waits indefinitely.
-      await vi.advanceTimersByTimeAsync(180_000);
+      // the arm minimum waits indefinitely. The Meta API's heartbeat is what
+      // tells a quiet stream from a dead one.
+      for (let waited = 0; waited < 180_000; waited += 5000) {
+        stream.push(QUEUE_EVENT.status, { n: 1, min: 2, cap: 16, startsInMs: null });
+        await vi.advanceTimersByTimeAsync(5000);
+      }
       expect(settled).toBe(false);
-      queue.fire(MSG.seat, SEAT);
+      expect(meta.streams).toHaveLength(1); // one stream, held the whole time
+      meta.push(QUEUE_EVENT.seat, { seat: SEAT });
       await vi.advanceTimersByTimeAsync(0);
-      room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+      room.fire(MSG.welcome, WELCOME);
       await pending;
       expect(settled).toBe(true);
     } finally {
@@ -305,38 +449,47 @@ describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
     }
   });
 
-  it('forwards queue liveness to onQueue and withdraws CANCEL once seated', async () => {
+  it('hands out the canceller once pooled and withdraws it once seated', async () => {
     const seen: unknown[] = [];
     const cancels: Array<(() => void) | null> = [];
     await connectAndWelcome({
       onQueue: (q) => void seen.push(q),
       onQueued: (c) => void cancels.push(c),
     });
-    // (the status push has to be fired before the seat to be observed, so this
-    // test only asserts the hook wiring; the liveness copy is home.test.ts's)
     expect(cancels).toHaveLength(2);
     expect(typeof cancels[0]).toBe('function'); // handed the canceller when pooled
     expect(cancels[1]).toBeNull(); // withdrawn the moment the wait ends
     expect(seen).toEqual([]);
   });
 
-  it('pushes every queueStatus through onQueue while pooled', async () => {
+  it('pushes every status through onQueue while pooled', async () => {
     const seen: unknown[] = [];
     const pending = connect('tester', undefined, { onQueue: (q) => void seen.push(q) });
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.queueStatus)) throw new Error('queue handler not yet registered');
-    });
-    queue.fire(MSG.queueStatus, { n: 1, min: 2, cap: 20, startsInMs: null });
-    queue.fire(MSG.queueStatus, { n: 2, min: 2, cap: 20, startsInMs: CONFIG.match.queueTimerMs });
-    expect(seen).toEqual([
-      { n: 1, min: 2, cap: 20, startsInMs: null },
-      { n: 2, min: 2, cap: 20, startsInMs: CONFIG.match.queueTimerMs },
-    ]);
-    queue.fire(MSG.seat, SEAT);
-    await vi.waitFor(() => {
-      if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
-    });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    await meta.pooled();
+    const first = { n: 1, min: 2, cap: 20, startsInMs: null };
+    const second = { n: 2, min: 2, cap: 20, startsInMs: CONFIG.match.queueTimerMs };
+    meta.push(QUEUE_EVENT.status, first);
+    meta.push(QUEUE_EVENT.status, second);
+    await vi.waitFor(() => expect(seen).toEqual([first, second]));
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
+    await boarding();
+    room.fire(MSG.welcome, WELCOME);
+    await pending;
+  });
+
+  it('ignores what is not a status rather than painting it', async () => {
+    const seen: unknown[] = [];
+    const pending = connect('tester', undefined, { onQueue: (q) => void seen.push(q) });
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.status, { n: 'many' });
+    meta.push(QUEUE_EVENT.status, 'soon');
+    meta.push('something-new', { n: 9, min: 9, cap: 9, startsInMs: 9 });
+    const real = { n: 3, min: 2, cap: 20, startsInMs: 1000 };
+    meta.push(QUEUE_EVENT.status, real);
+    await vi.waitFor(() => expect(seen).toEqual([real]));
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
+    await boarding();
+    room.fire(MSG.welcome, WELCOME);
     await pending;
   });
 
@@ -347,57 +500,132 @@ describe('connect — the two-stage queue → arena join (Story 6.1)', () => {
         if (c) cancel = c;
       },
     });
-    await vi.waitFor(() => {
-      if (!cancel) throw new Error('canceller not yet handed out');
-    });
+    const stream = await meta.pooled();
     (cancel as unknown as () => void)();
     await expect(pending).rejects.toThrow(QueueError);
-    // The room the player deliberately left must not be re-reported as a drop.
-    // The rejection carries the CANCEL, and since Eric's 2026-08-18 ruling it
-    // carries NO STATUS COPY AT ALL: leaving the pool is not a connection
-    // outcome, so the caller hands the status line back to the server register
-    // instead of writing queue chatter onto it. `connectErrorStatus` therefore
-    // must never speak of a cancel — a dead copy string is a dead knob.
+    // The stream the player deliberately let go must not be re-reported as a
+    // drop. The rejection carries the CANCEL, and since Eric's 2026-08-18
+    // ruling it carries NO STATUS COPY AT ALL: leaving the pool is not a
+    // connection outcome, so the caller hands the status line back to the
+    // server register instead of writing queue chatter onto it.
     await pending.catch((err) => expect(isQueueCancelled(err)).toBe(true));
-    expect(queue.left).toBe(1);
+    // The Meta API is told, with the captain's own ticket, and the stream is let go.
+    expect(meta.leaves).toEqual([TICKET]);
+    expect(stream.aborted).toBe(true);
+    expect(meta.streams).toHaveLength(1); // ...and never re-opened
+    expect(lastReservation).toBeUndefined();
   });
 
-  it('does not mistake the cancel-driven onLeave for a dropped connection', async () => {
-    let cancel: (() => void) | null = null;
-    const pending = connect('tester', undefined, {
-      onQueued: (c) => {
-        if (c) cancel = c;
-      },
-    });
-    await vi.waitFor(() => {
-      if (!cancel) throw new Error('canceller not yet handed out');
-    });
-    (cancel as unknown as () => void)();
-    queue.fireLeave(4000); // the leave() the cancel itself caused
-    await pending.catch((err) => expect(isQueueCancelled(err)).toBe(true));
+  it('a dropped stream is re-opened with the SAME ticket, and the seat still lands', async () => {
+    const seen: unknown[] = [];
+    const pending = connect('tester', undefined, { onQueue: (q) => void seen.push(q) });
+    const first = await meta.pooled();
+    first.end(); // the connection drops (or the Meta API copy restarts)
+    const second = await meta.pooled();
+    expect(second).not.toBe(first);
+    expect(second.ticket).toBe(TICKET);
+    expect(meta.joins).toHaveLength(1); // the same place in the pool: no second join
+    const status = { n: 4, min: 2, cap: 20, startsInMs: 3000 };
+    meta.push(QUEUE_EVENT.status, status);
+    await vi.waitFor(() => expect(seen).toEqual([status]));
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
+    await boarding();
+    room.fire(MSG.welcome, WELCOME);
+    await pending;
+    expect(lastReservation).toEqual(SEAT);
+    expect(meta.leaves).toEqual([]);
   });
 
-  it('reports a queue drop as a QUEUE failure, never as ":2567 is down"', async () => {
-    const pending = connect('tester');
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-    });
-    queue.fireLeave(1006);
-    await pending.catch((err) => {
+  it('a stream that cannot be got back is a QUEUE failure, never ":2567 is down"', async () => {
+    vi.useFakeTimers();
+    try {
+      const cancels: Array<(() => void) | null> = [];
+      const outcome = connect('tester', undefined, { onQueued: (c) => void cancels.push(c) }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(0);
+      meta.streamUnreachable = true;
+      meta.streams[0].end();
+      // It keeps trying for a bounded while...
+      await vi.advanceTimersByTimeAsync(QUEUE_STREAM.giveUpAfter / 2);
+      expect(cancels).toHaveLength(1);
+      // ...and then gives up.
+      await vi.advanceTimersByTimeAsync(QUEUE_STREAM.giveUpAfter);
+      const err = await outcome;
       expect(isQueueCancelled(err)).toBe(false);
       // The queue join SUCCEEDED, so the server is demonstrably reachable.
       expect(connectErrorStatus(err)).toBe(QUEUE_LINE);
       expect(connectErrorStatus(err)).not.toBe(SERVER_DOWN_LINE);
-    });
+      expect(cancels.at(-1)).toBeNull();
+      expect(meta.leaves).toEqual([TICKET]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('reports a queue room error the same way', async () => {
-    const pending = connect('tester');
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-    });
-    queue.fireError(500, 'queue exploded');
-    await pending.catch((err) => expect(connectErrorStatus(err)).toBe(QUEUE_LINE));
+  it('a match that could not be formed reports as a queue failure', async () => {
+    const pending = connect('tester').catch((e: unknown) => e);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.failed, { error: FORM_FAILED_ERROR });
+    const err = await pending;
+    expect(err).toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(err)).toBe(QUEUE_LINE);
+    expect(lastReservation).toBeUndefined();
+    expect(meta.streams).toHaveLength(1); // an outcome is final: no reconnect
+  });
+
+  it('being dropped from the queue reports the same way — pushed, or answered on a reconnect', async () => {
+    const pushed = connect('tester').catch((e: unknown) => e);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.gone, {});
+    expect(connectErrorStatus(await pushed)).toBe(QUEUE_LINE);
+
+    meta = fakeMeta();
+    const answered = connect('tester').catch((e: unknown) => e);
+    const stream = await meta.pooled();
+    meta.streamStatus = 404; // the ticket is gone by the time the stream is re-opened
+    stream.end();
+    const err = await answered;
+    expect(err).toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(err)).toBe(QUEUE_LINE);
+  });
+
+  it('refuses a pushed seat that is not one rather than handing it to the SDK', async () => {
+    for (const seat of [{ ...SEAT, publicAddress: 'https://evil.test' }, { roomId: 'x' }, undefined]) {
+      meta = fakeMeta();
+      const pending = connect('tester').catch((e: unknown) => e);
+      await meta.pooled();
+      meta.push(QUEUE_EVENT.seat, { seat });
+      expect(await pending).toBeInstanceOf(QueueError);
+    }
+    expect(lastReservation).toBeUndefined();
+  });
+
+  it('a stale bundle is turned away at the join with the refresh line, and never pools', async () => {
+    const cancels: unknown[] = [];
+    meta.joinAnswer = { status: 409, payload: { error: protocolVersionError(-1), kind: 'version' } };
+    const err = await connect('tester', undefined, { onQueued: (c) => void cancels.push(c) }).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(err)).toBe(VERSION_LINE);
+    expect(meta.streams).toEqual([]);
+    expect(cancels).toEqual([]); // the queue window never opened
+  });
+
+  it('a join that cannot reach the Meta API is an ordinary failed connection, not a queue line', async () => {
+    meta.joinUnreachable = true;
+    const unreachable = await connect('tester').catch((e: unknown) => e);
+    expect(unreachable).not.toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(unreachable)).toBe(SERVER_DOWN_LINE);
+
+    meta = fakeMeta();
+    meta.joinAnswer = { status: 503, payload: { error: FORM_FAILED_ERROR, kind: 'unavailable' } };
+    const refused = await connect('tester').catch((e: unknown) => e);
+    expect(refused).not.toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(refused)).toBe(SERVER_DOWN_LINE);
+
+    meta = fakeMeta();
+    meta.joinAnswer = { status: 200, payload: { ticket: 'no' } };
+    const ticketless = await connect('tester').catch((e: unknown) => e);
+    expect(connectErrorStatus(ticketless)).toBe(SERVER_DOWN_LINE);
+    expect(meta.streams).toEqual([]);
   });
 });
 
@@ -426,7 +654,6 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
     expect(lastCreateRoomName).toBeUndefined();
     expect(lastCreateOpts).toBeUndefined();
     expect(lastJoinRoomName).toBeUndefined();
-    expect(queue.left).toBe(0);
     expect(conn.room).toBe(room);
   });
 
@@ -502,12 +729,11 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
     expect(lastReservation).toBeUndefined();
   });
 
-  it('leaves the PLAY path on the queue, byte for byte', async () => {
-    const calls = stubMeta(200, { seat: SOLO_SEAT });
+  it('leaves the PLAY path on the queue', async () => {
     await connectAndWelcome();
-    expect(lastJoinRoomName).toBe('queue');
-    expect(calls).toHaveLength(0); // the Meta API's solo route is the solo door only
-    expect(lastJoinOpts?.solo).toBeUndefined(); // and `solo` never rides a queue join
+    expect(meta.joins).toHaveLength(1);
+    expect(meta.others).toEqual([]); // the Meta API's solo route is the solo door only
+    expect(meta.joins[0].solo).toBeUndefined(); // and `solo` never rides a queue join
   });
 });
 
@@ -523,48 +749,44 @@ describe('connect', () => {
     expect(cumulativeBackoffMs(conn.room.reconnection.maxRetries)).toBeGreaterThanOrEqual(
       GRACE_MS + DROP_SKEW_MS,
     );
-    // Story 6.1: the ARENA room ONLY. On the queue room auto-reconnect would
-    // re-join a pool the player has already been handed off from (or cancelled
-    // out of), so the queue is left on the SDK's own defaults.
-    expect(queue.reconnection.maxRetries).toBe(15);
   });
 
   it('rides the current PROTOCOL_VERSION as `pv` in the join options', async () => {
     await connectAndWelcome();
-    expect(lastJoinOpts?.pv).toBe(PROTOCOL_VERSION);
+    expect(meta.joins[0]?.pv).toBe(PROTOCOL_VERSION);
   });
 
   it("forwards the seat's Shift as `shift` — DEFAULT_SHIFT when the caller names none", async () => {
     await connectAndWelcome();
     // Story 10.4: the Shift is the captain's PICK (the seat's, not the hull's),
     // re-sanitized server-side exactly like `cls`. Always SENT, never omitted.
-    expect(lastJoinOpts?.shift).toBe(DEFAULT_SHIFT);
+    expect(meta.joins[0]?.shift).toBe(DEFAULT_SHIFT);
   });
 
   it('forwards the THREADED Shift pick verbatim (startGame, connect, joinOptions)', async () => {
     const other = SHIFT_IDS.find((id) => id !== DEFAULT_SHIFT) as ShiftId;
     await connectAndWelcome({}, other);
-    expect(lastJoinOpts?.shift).toBe(other);
+    expect(meta.joins[0]?.shift).toBe(other);
   });
 
   it('carries no retired seat-gun or color-preference key (Story 10.4)', async () => {
     await connectAndWelcome();
-    expect(lastJoinOpts).not.toHaveProperty('gun');
-    expect(lastJoinOpts).not.toHaveProperty('colorPref');
+    expect(meta.joins[0]).not.toHaveProperty('gun');
+    expect(meta.joins[0]).not.toHaveProperty('colorPref');
   });
 
   // Story 10.5 (2026-11-05, epic-10 amendment 11): the consumable kit left
   // the join with the kit — no `kit` key is ever sent.
   it('sends no `kit` key (the kit retired)', async () => {
     await connectAndWelcome();
-    expect(lastJoinOpts).not.toHaveProperty('kit');
+    expect(meta.joins[0]).not.toHaveProperty('kit');
   });
 
   it('forwards the persisted foghorn variant as `horn` (Story 4.5, amendment 52)', async () => {
     await connectAndWelcome();
     // ALWAYS sent (loadHornPref never returns undefined) and re-sanitized
     // server-side in onJoin, exactly like `cls`.
-    expect(lastJoinOpts?.horn).toBe(DEFAULT_HORN_ID);
+    expect(meta.joins[0]?.horn).toBe(DEFAULT_HORN_ID);
   });
 
   it('Story 10.13: a stored NON-DEFAULT horn (the class bay’s pick) rides the join as-is', async () => {
@@ -573,7 +795,7 @@ describe('connect', () => {
     saveHornPref(picked as (typeof HORN_IDS)[number]);
     try {
       await connectAndWelcome();
-      expect(lastJoinOpts?.horn).toBe(picked);
+      expect(meta.joins[0]?.horn).toBe(picked);
     } finally {
       localStorage.removeItem(HORN_PREF_KEY);
     }
@@ -581,10 +803,8 @@ describe('connect', () => {
 
   it('rejects immediately when the socket closes during the welcome handshake', async () => {
     const pending = connect('tester');
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-    });
-    queue.fire(MSG.seat, SEAT);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
@@ -785,10 +1005,8 @@ describe('connect — persisting the reconnection token (Story 6.7)', () => {
 
   it('clears the token when the welcome handshake fails — a half-open room is not resumable', async () => {
     const pending = connect('tester');
-    await vi.waitFor(() => {
-      if (!queue.has(MSG.seat)) throw new Error('seat handler not yet registered');
-    });
-    queue.fire(MSG.seat, SEAT);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.seat, { seat: SEAT });
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });

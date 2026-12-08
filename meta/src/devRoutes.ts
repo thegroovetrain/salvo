@@ -7,6 +7,8 @@
 //   POST /dev/host      host a match for N scripted captains — on a NAMED game
 //                       server, or the one server choice picks — and return
 //                       the seats
+//   GET  /dev/queue     the queue's live counts as THIS copy reads them (the
+//                       seam `/liveness` will read the queue through)
 //
 // Never set HC_DEV_OPTIONS on a deployed service: `/dev/host` creates a match
 // for whoever asks.
@@ -31,6 +33,8 @@ export interface DevDeps {
   former: Former;
   servers: () => Promise<GameServerAnnouncement[]>;
   metaId: string;
+  /** The queue's live counts; absent = `/dev/queue` is not mounted. */
+  queue?: () => Promise<object>;
 }
 
 type Bag = Record<string, unknown>;
@@ -88,6 +92,17 @@ export function devRouter(deps: DevDeps): Router {
     const result = await deps.former.form(request);
     res.status(result.ok ? 200 : 503).json({ metaId: deps.metaId, ...result });
   });
+
+  const queue = deps.queue;
+  if (queue !== undefined) {
+    router.get('/queue', async (_req: Request, res: Response) => {
+      try {
+        res.json({ metaId: deps.metaId, ...(await queue()) });
+      } catch {
+        res.status(503).json({ error: 'the queue could not be read' });
+      }
+    });
+  }
 
   return router;
 }

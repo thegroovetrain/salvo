@@ -51,6 +51,12 @@ x-meta-env: &meta-env
   # The dev-only /dev/* routes: scripts/stackSmoke.mjs sees the link through
   # them, so it never needs to reach Redis from the host.
   HC_DEV_OPTIONS: "1"
+  # The queue's bot fill ON with a FIFTEEN-second hold (the same on both
+  # copies, always): short enough for server/scripts/queueSmoke.mjs to wait
+  # out, and longer than the queue's 10 s presence grace so the smoke can watch
+  # a captain whose stream stayed closed be dropped BEFORE the hold would have
+  # seated them.
+  HC_QUEUE_BOT_FILL: "15"
 
 x-game: &game
   image: hullcracker-test/game:local

@@ -54,7 +54,18 @@ export function gameEndpoint(address: string): string {
   return `${secure ? 'wss' : 'ws'}://${address}`;
 }
 
-function isSeat(v: unknown): v is LinkSeat {
+/**
+ * EVERY request to the Meta API goes through here — the one place something
+ * that must ride every request (the dev key's `Authorization` header, AC 19)
+ * is added.
+ */
+export function metaFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${metaUrl()}${path}`, init);
+}
+
+/** True for a seat a game server could have issued: Colyseus's own fields, and
+ *  a bare address — never a URL a hostile answer could point elsewhere. */
+export function isSeat(v: unknown): v is LinkSeat {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
   const texts = [s.name, s.sessionId, s.roomId, s.processId];
@@ -76,15 +87,15 @@ function refusalOf(body: unknown, status: number): MetaError {
 }
 
 /**
- * Ask the Meta API for a seat. `path` is the play route (`/play/solo`); `body`
- * is the join options, `pv` included. Resolves the seat; throws a `MetaError`
- * on a refusal and whatever `fetch` throws when the Meta API cannot be reached.
+ * POST a JSON body to a Meta API route and resolve its JSON answer. Throws a
+ * `MetaError` on a refusal and whatever `fetch` throws when the Meta API cannot
+ * be reached (or does not answer in time).
  */
-export async function requestSeat(path: string, body: Record<string, unknown>): Promise<LinkSeat> {
+export async function metaPost(path: string, body: Record<string, unknown>): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PLAY_TIMEOUT_MS);
   try {
-    const res = await fetch(`${metaUrl()}${path}`, {
+    const res = await metaFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -92,10 +103,19 @@ export async function requestSeat(path: string, body: Record<string, unknown>): 
     });
     const payload = await readJson(res);
     if (!res.ok) throw refusalOf(payload, res.status);
-    const seat = (payload as Partial<PlaySeatResponse> | undefined)?.seat;
-    if (!isSeat(seat)) throw new MetaError('the play request returned no seat');
-    return seat;
+    return payload;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Ask the Meta API for a seat. `path` is the play route (`/play/solo`); `body`
+ * is the join options, `pv` included. Resolves the seat; throws as `metaPost`
+ * does.
+ */
+export async function requestSeat(path: string, body: Record<string, unknown>): Promise<LinkSeat> {
+  const seat = ((await metaPost(path, body)) as Partial<PlaySeatResponse> | undefined)?.seat;
+  if (!isSeat(seat)) throw new MetaError('the play request returned no seat');
+  return seat;
 }

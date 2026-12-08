@@ -1,8 +1,9 @@
 // THE META API / MATCHMAKING — boot (Story 13.3). Settings first (a missing
 // required one exits here with one clear line), then Redis, then the link
-// (match forming and results intake), then HTTP on 0.0.0.0 (a container must
-// listen on every interface). SIGTERM / SIGINT close everything so a container
-// stop is quick rather than killed after the grace period.
+// (match forming and results intake), then the queue (its step ticker and its
+// streams), then HTTP on 0.0.0.0 (a container must listen on every interface).
+// SIGTERM / SIGINT close everything so a container stop is quick rather than
+// killed after the grace period.
 
 import { randomUUID } from 'node:crypto';
 import { readBuildInfo } from './buildInfo.js';
@@ -11,6 +12,11 @@ import { MatchFormer } from './formMatch.js';
 import { createMetaLinkPort } from './linkRedis.js';
 import { logInfo, logWarn } from './log.js';
 import { openDoor } from './play.js';
+import { createPushPort } from './pushRedis.js';
+import { queueFillSettings } from './queueFill.js';
+import { createQueuePort } from './queueRedis.js';
+import { QueueService } from './queueService.js';
+import { QueueStreams } from './queueStreams.js';
 import { connectRedis } from './redis.js';
 import { liveServers } from './registry.js';
 import { ResultsIntake } from './results.js';
@@ -35,11 +41,34 @@ const intake = new ResultsIntake({ port, metaId, log });
 former.start();
 intake.start();
 
+// THE QUEUE. Its state is in Redis; this copy adds a step ticker (which only
+// ever acts under the queue's lock) and the streams of the browsers connected
+// to it. `events` is the one subscribing connection, shared by every channel.
+const push = createPushPort({ commands: redis, events: connectRedis(settings.redisUrl, 'events') });
+const queueStore = createQueuePort(redis);
+const queue = new QueueService({
+  store: queueStore,
+  push,
+  former,
+  fill: queueFillSettings({ HC_QUEUE_BOT_FILL: settings.queueBotFill }),
+  log,
+});
+const queueStreams = new QueueStreams({ store: queueStore, push, cfg: queue.cfg, log });
+queue.start();
+void queueStreams.start().catch((err: unknown) => {
+  // The 1 Hz read still pushes everything; only the at-once nudge is missing
+  // until the subscription is back (ioredis re-subscribes on reconnect).
+  logWarn('queue.subscribe', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
+});
+
 const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
   play: { former, door: openDoor },
-  dev: settings.devOptions ? { former, servers: () => liveServers(port), metaId } : undefined,
+  queue: { queue, streams: queueStreams, door: openDoor },
+  dev: settings.devOptions
+    ? { former, servers: () => liveServers(port), metaId, queue: () => queue.liveCounts() }
+    : undefined,
 });
 
 const server = app.listen(settings.port, '0.0.0.0', () => {
@@ -57,9 +86,13 @@ const server = app.listen(settings.port, '0.0.0.0', () => {
 
 function shutdown(signal: string): void {
   logInfo('meta.shutdown', { signal });
+  // The open streams first: an HTTP server does not finish closing while a
+  // response is still open. Their browsers reconnect to another copy.
+  void queueStreams.stop();
   server.close(() => {
-    void Promise.allSettled([former.stop(), intake.stop()]).then(() => {
+    void Promise.allSettled([queue.stop(), former.stop(), intake.stop()]).then(() => {
       port.close();
+      push.close();
       redis.disconnect();
       process.exit(0);
     });
