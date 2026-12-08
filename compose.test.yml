@@ -1,0 +1,121 @@
+# THE LOCAL STACK — TEST PROFILE (Story 13.3, AC 22). Production-shaped: each
+# program runs its Dockerfile's default `runtime` stage (compiled, production
+# dependencies only, no reload). Redis, TWO Meta API instances, TWO game
+# servers and the Portal as the built static site. AC 1 and the smokes run here.
+#
+#   npm run stack:test        docker compose -f compose.test.yml up --build -d --wait
+#   npm run stack:test:down   docker compose -f compose.test.yml down -v
+#
+# Its own Compose project (`name:` below) on its own host ports, so it never
+# touches — and can run beside — the everyday dev stack in compose.yml:
+#   Meta API      http://localhost:2580  and  http://localhost:2581
+#   game servers  http://localhost:2577  and  http://localhost:2578
+#   Portal        http://localhost:5183
+#   Redis         not published (reach it with: docker compose -f compose.test.yml exec redis redis-cli)
+#
+# The game servers keep the dev door open (HC_DEV_OPTIONS=1) because the
+# direct-join smokes (matchSmoke, weaponsSmoke) run against them here.
+# HC_BUILD (default "local") stamps every image so /health can name the build;
+# pass the commit to check a build end to end: HC_BUILD=$(git rev-parse --short HEAD).
+
+name: hullcracker-test
+
+x-node-health: &node-health
+  interval: 3s
+  timeout: 3s
+  retries: 20
+  start_period: 10s
+
+x-meta: &meta
+  image: hullcracker-test/meta:local
+  build:
+    context: .
+    dockerfile: meta/Dockerfile
+    args:
+      HC_BUILD: ${HC_BUILD:-local}
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    <<: *node-health
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2570/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+x-meta-env: &meta-env
+  PORT: "2570"
+  REDIS_URL: redis://redis:6379
+  HC_PORTAL_ORIGIN: http://localhost:5183
+  HC_REGION: us
+
+x-game: &game
+  image: hullcracker-test/game:local
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+    args:
+      HC_BUILD: ${HC_BUILD:-local}
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    <<: *node-health
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2567/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+x-game-env: &game-env
+  PORT: "2567"
+  HC_DEV_OPTIONS: "1"
+  REDIS_URL: redis://redis:6379
+  HC_REGION: us
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  meta-a:
+    <<: *meta
+    environment:
+      <<: *meta-env
+    ports:
+      - "2580:2570"
+
+  meta-b:
+    <<: *meta
+    environment:
+      <<: *meta-env
+    ports:
+      - "2581:2570"
+
+  game-1:
+    <<: *game
+    environment:
+      <<: *game-env
+      HC_PUBLIC_ADDRESS: localhost:2577
+    ports:
+      - "2577:2567"
+
+  game-2:
+    <<: *game
+    environment:
+      <<: *game-env
+      HC_PUBLIC_ADDRESS: localhost:2578
+    ports:
+      - "2578:2567"
+
+  portal:
+    image: hullcracker-test/portal:local
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+      args:
+        VITE_META_URL: http://localhost:2580
+    ports:
+      - "5183:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

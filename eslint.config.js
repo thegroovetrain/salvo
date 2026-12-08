@@ -74,6 +74,40 @@ export default tseslint.config(
     },
   },
   {
+    // THE META API IS ITS OWN PROGRAM (Story 13.3, AC 5; epic-13 amendment
+    // 12). meta/ imports NOTHING from server/ and no Colyseus package; from
+    // @salvo/shared it takes CONFIG, types and pure helpers through the barrel
+    // only. The patterns catch a relative climb into server/ (`../../server/…`)
+    // as well as the workspace name, and a deep import into shared's files.
+    files: ['meta/**/*.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@salvo/server', '@salvo/server/*', '**/server/**', '**/server'],
+              message: 'meta/ is a separate program: it imports nothing from server/ (Story 13.3, AC 5). Shapes both sides share belong in @salvo/shared as types.',
+            },
+            {
+              group: ['colyseus', 'colyseus/*', '@colyseus/*'],
+              message: 'meta/ uses no Colyseus package (Story 13.3, AC 5): the Meta API is plain HTTP; only the game server speaks Colyseus.',
+            },
+            {
+              group: ['@salvo/client', '@salvo/client/*', '**/client/**', '**/client'],
+              message: 'meta/ imports nothing from client/ (Story 13.3, AC 5).',
+            },
+            {
+              group: ['@salvo/shared/*', '**/shared/src/**', '**/shared/dist/**'],
+              message: 'meta/ takes @salvo/shared through its barrel only (CONFIG, types, pure helpers).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // THE DAMAGE GATE'S FENCE (Story 8.4, AR47 / placement rule 12): hull hp is
     // decremented in EXACTLY ONE place, `World.applyDamage` in
     // server/src/game/world.ts. Everywhere else in the server an `x.hp -=` is a
