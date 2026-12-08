@@ -46,7 +46,7 @@ import {
   saveResumeAddress,
   saveResumeToken,
 } from './resumeToken.js';
-import { gameEndpoint, isGameAddress, requestSeat } from './meta.js';
+import { gameEndpoint, isGameAddress, metaFetch, requestSeat } from './meta.js';
 import { QueueError, queueForSeat, type ConnectHooks } from './queue.js';
 
 // The queue's own error and hooks live with the queue (net/queue.ts); every
@@ -161,18 +161,18 @@ export interface Connection {
 /**
  * Client-only server health probe (Story 1.14) for the home's server icon — NOT a
  * new server endpoint (Eric ruling: probe the existing HTTP surface). Fires a
- * best-effort request at the HTTP origin of `wsEndpoint()` (ws→http), with
- * a short abort timeout. Resolves `true` if the origin answered at all (a CORS-
+ * best-effort request at the Meta API's `/health` (Story 13.3, AC 18: the
+ * program every door on the home leads to), through `metaFetch`, with a short
+ * abort timeout. Resolves `true` if the origin answered at all (a CORS-
  * opaque `no-cors` response still resolves = reachable), `false` on any network
  * failure or timeout. Never throws — a rejected fetch is caught. Independent of
  * the actual matchmake attempt, which still governs CONNECTING / failure copy.
  */
 export async function probeServer(timeoutMs = 4000): Promise<boolean> {
-  const url = wsEndpoint().replace(/^ws/, 'http'); // ws→http, wss→https
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    await fetch(url, { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
+    await metaFetch('/health', { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
     return true;
   } catch {
     return false;
@@ -188,11 +188,10 @@ export async function probeServer(timeoutMs = 4000): Promise<boolean> {
  * resuming on the address that seat named. The same-host fallback and the
  * `VITE_WS_URL` override are deleted (Story 13.3, AC 18).
  *
- * What still reads it:
- *   - `acquireArena`'s `?direct=1` join (DEV builds only), and the resume of a
- *     session that came in that way (it kept no address);
- *   - `probeServer` and net/liveness.ts — both move to the Meta API with the
- *     live counts.
+ * The ONLY two things that read it:
+ *   - `acquireArena`'s `?direct=1` join (DEV builds only);
+ *   - the resume of a session that came in that way (it kept no address).
+ * The server probe and the live counts ask the Meta API.
  */
 export function wsEndpoint(): string {
   return 'ws://localhost:2567';

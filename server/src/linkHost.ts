@@ -33,6 +33,7 @@ import {
   type LinkSeat,
   type ShiftId,
 } from '@salvo/shared';
+import { linkSeedText, mapSeedFromText, seedResolver, type SeedResolver } from './linkSeed.js';
 import { linkTicket } from './rooms/linkTicket.js';
 import { sanitizeName, sanitizeShift, type JoinOptions, type RoomOptions } from './rooms/roomOptions.js';
 
@@ -50,6 +51,9 @@ export interface HostRequest {
   mode: LinkMatchMode;
   botFill: boolean;
   mapSeed: number | undefined;
+  /** A private lobby host's seed text, cleaned; '' = none. Turned into the map
+   *  seed here, at host time (linkSeed.ts). */
+  seedText: string;
   captains: HostedCaptain[];
 }
 
@@ -116,6 +120,7 @@ function sanitizeBody(raw: Bag, id: string, metaId: string): HostRequest | undef
     botFill: raw.botFill === true,
     // Shape only; sanitizeRoomOptions owns the value check.
     mapSeed: typeof raw.mapSeed === 'number' ? raw.mapSeed : undefined,
+    seedText: linkSeedText(raw.seedText),
     captains,
   };
 }
@@ -132,11 +137,12 @@ export function sanitizeHostRequest(raw: unknown): HostRequestRead {
 /**
  * The arena's room-create options for a request, stamped with the link ticket
  * so `sanitizeRoomOptions` admits bot fill, the private mode and a pinned map.
+ * `mapSeed` is the seed the request's seed text resolved to, when it had one.
  * Solo vs AI uses the arena's own `solo` flag: it derives the one-captain
  * cohort and the full bot roster itself, exactly as the solo door does today.
  */
-export function createOptionsFor(request: HostRequest): RoomOptions {
-  const base: RoomOptions = { linkTicket: linkTicket(), mapSeed: request.mapSeed };
+export function createOptionsFor(request: HostRequest, mapSeed: number | undefined = request.mapSeed): RoomOptions {
+  const base: RoomOptions = { linkTicket: linkTicket(), mapSeed };
   if (request.mode === 'soloVsAi') return { ...base, solo: true };
   return {
     ...base,
@@ -205,9 +211,13 @@ export async function hostMatch<H extends ArenaHandle>(
   maker: ArenaMaker<H>,
   who: HostIdentity,
   onError: (err: unknown) => void = () => undefined,
+  resolveSeed: SeedResolver = seedResolver(),
 ): Promise<HostMatchReply> {
   try {
-    const arena = await maker.create(createOptionsFor(request));
+    // The host's seed text names the map; a request with none keeps whatever
+    // seed it pinned (the dev route) or lets the arena roll one.
+    const mapSeed = mapSeedFromText(request.seedText, resolveSeed, onError) ?? request.mapSeed;
+    const arena = await maker.create(createOptionsFor(request, mapSeed));
     const sessionIds = request.captains.map(() => maker.newSessionId());
     const reserved = await maker.reserve(
       arena,

@@ -72,9 +72,6 @@ interface World {
   store: FakeLobbyStore;
   push: FakePush;
   former: ScriptedFormer;
-  /** The seed texts the resolver was asked for. */
-  seedAsks: string[];
-  resolveSeed: (text: string) => number | null;
   /** Another Meta API copy over the same Redis. */
   copy(rng?: () => number): LobbyService;
   streams(): LobbyStreams;
@@ -88,16 +85,7 @@ function world(): World {
   const log = memoryLog();
   const w: World = {
     clock, store, push, former,
-    seedAsks: [],
-    resolveSeed: (text) => (text === '' ? null : 4242),
-    copy: (rng) =>
-      new LobbyService({
-        store, push, former, log, rng,
-        resolveSeed: (text) => {
-          w.seedAsks.push(text);
-          return w.resolveSeed(text);
-        },
-      }),
+    copy: (rng) => new LobbyService({ store, push, former, log, rng }),
     streams: () => new LobbyStreams({ store, push, log, recordTtlMs: TTL }),
   };
   return w;
@@ -490,32 +478,29 @@ describe('the start', () => {
     expect(recordOf(w, members[0].ticket).phase).toBe('open');
   });
 
-  it('resolves the host’s seed text once, at form time, and sends the map seed', async () => {
+  it('sends the host’s seed TEXT as it stands at form time — the game server names the map, not the Meta API', async () => {
     const w = world();
     const service = w.copy();
     const { members } = await lobbyOf(w, service, 2);
     await service.seed(members[0].ticket, 'bananas');
-    await service.seed(members[0].ticket, 'bananas split');
-    expect(w.seedAsks).toEqual([]);
-    await service.startNow(members[0].ticket);
-    await runOut(w, members);
-    await step(service);
-    expect(w.seedAsks).toEqual(['bananas split']);
-    expect(w.former.requests[0].mapSeed).toBe(w.resolveSeed('bananas split'));
-  });
-
-  it('a seed that cannot be resolved falls back to a random map rather than wedging the lobby', async () => {
-    const w = world();
-    w.resolveSeed = () => {
-      throw new Error('no generating seed');
-    };
-    const service = w.copy();
-    const { members } = await lobbyOf(w, service, 2);
-    await service.seed(members[0].ticket, 'bananas');
+    await service.seed(members[0].ticket, '  bananas split  ');
     await service.startNow(members[0].ticket);
     await runOut(w, members);
     await step(service);
     expect(w.former.requests).toHaveLength(1);
+    expect(w.former.requests[0].seedText).toBe('bananas split');
+    expect(w.former.requests[0].mapSeed).toBeUndefined();
+  });
+
+  it('a lobby with no seed text sends none', async () => {
+    const w = world();
+    const service = w.copy();
+    const { members } = await lobbyOf(w, service, 2);
+    await service.seed(members[0].ticket, '   ');
+    await service.startNow(members[0].ticket);
+    await runOut(w, members);
+    await step(service);
+    expect(w.former.requests[0].seedText).toBeUndefined();
     expect(w.former.requests[0].mapSeed).toBeUndefined();
   });
 
@@ -524,7 +509,7 @@ describe('the start', () => {
     const w = world();
     const log = memoryLog();
     const service = new LobbyService({
-      store: w.store, push: w.push, former: w.former, log, resolveSeed: () => null,
+      store: w.store, push: w.push, former: w.former, log,
       timing: { tickMs: COUNT * 100 },
     });
     service.start();
@@ -636,7 +621,7 @@ describe('forming and its outcomes', () => {
     w.former.hold = true;
     // A forming deadline well past the grace, so only presence could drop them.
     const service = new LobbyService({
-      store: w.store, push: w.push, former: w.former, log: memoryLog(), resolveSeed: () => null,
+      store: w.store, push: w.push, former: w.former, log: memoryLog(),
       timing: { formDeadlineMs: GRACE * 3, markTtlMs: GRACE * 4 },
     });
     const { members } = await started(w, service);
@@ -657,7 +642,7 @@ describe('forming and its outcomes', () => {
     const dying = new ScriptedFormer();
     dying.hold = true; // never answers
     const log = memoryLog();
-    const a = new LobbyService({ store: w.store, push: w.push, former: dying, log, resolveSeed: () => null });
+    const a = new LobbyService({ store: w.store, push: w.push, former: dying, log });
     const b = w.copy();
     const { code, members } = await started(w, a);
     await a.step();

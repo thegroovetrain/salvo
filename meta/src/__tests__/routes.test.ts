@@ -7,7 +7,8 @@ import { FORM_FAILED_ERROR, NAME_MAX, PROTOCOL_VERSION, type PlayErrorResponse, 
 import { createApp } from '../app.js';
 import { corsHeaders } from '../cors.js';
 import { MatchFormer } from '../formMatch.js';
-import { openDoor } from '../play.js';
+import { openGate } from '../createThrottle.js';
+import { openDoor } from '../door.js';
 import { liveServers } from '../registry.js';
 import { parseSettings } from '../settings.js';
 import { FakeLink, announcement, memoryLog, seatsEveryone } from './fakeLink.js';
@@ -31,8 +32,8 @@ async function boot(opts: { dev?: boolean; link?: FakeLink } = {}): Promise<Stac
   const app = createApp({
     build: BUILD,
     portalOrigins: [PORTAL],
-    play: { former, door: openDoor },
-    dev: opts.dev ? { former, servers: () => liveServers(link), metaId: 'meta-a' } : undefined,
+    play: { former, door: openDoor, admitCreate: openGate },
+    dev: opts.dev ? { former, door: openDoor, servers: () => liveServers(link), metaId: 'meta-a' } : undefined,
   });
   const server: Server = app.listen(0, '127.0.0.1');
   await new Promise<void>((r) => server.once('listening', () => r()));

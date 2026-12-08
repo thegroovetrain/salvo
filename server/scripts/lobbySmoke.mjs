@@ -61,6 +61,11 @@ import {
   hashSeedText,
 } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
+import { installDevKey, portalUrl } from './stackLib.mjs';
+
+// With HC_DEV_KEY set (a stack brought up behind the door) every request to a
+// Meta API below carries it, and the browser gets it in the page's fragment.
+installDevKey();
 
 const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
 const OTHER = { A: 'B', B: 'A' };
@@ -416,7 +421,7 @@ async function captainPage(browser, name, seen) {
       if (typeof payload !== 'string') seen.frames++;
     });
   });
-  await page.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(2000);
   await page.locator('input').first().fill(name);
   await page.locator('[title="Open the class-select layer"]').click();

@@ -7,6 +7,17 @@
 //   REDIS_URL          REQUIRED: redis:// or rediss:// — queue, lobbies and the
 //                      link to the game servers all live there
 //   HC_DEV_KEY         optional: when set, play / queue / lobby requests need it
+//                      as `Authorization: Bearer <key>` (door.ts)
+//   HC_SOLO_CREATE_LIMIT  the per-IP create throttle's limit per window; 0
+//                      turns it off; unset or unreadable = the default
+//                      (createThrottle.ts — its own parser, moved with it)
+//   HC_PROXY_HOPS      how many proxies in front of this program are OURS (the
+//                      platform's edge): Express trusts exactly that many
+//                      `X-Forwarded-For` entries, counted from the right.
+//                      Default 0 — no proxy: the header is ignored and a
+//                      caller's address is its socket's. Never set it higher
+//                      than the real number of proxies: every extra hop is one
+//                      a client may forge.
 //   HC_PORTAL_ORIGIN   optional comma-separated list of EXACT origins allowed
 //                      by CORS (scheme://host[:port], no path); unset = none
 //   HC_QUEUE_BOT_FILL  the queue's bot-fill switch, kept raw: its parser is the
@@ -15,6 +26,8 @@
 //   HC_DEV_OPTIONS     "1" opens the dev-only routes (`/dev/*`) the stack smoke
 //                      uses — the game server's own dev-door convention. Never
 //                      set on a deployed service.
+
+import { resolveSoloCreateLimit } from './createThrottle.js';
 
 /** The slice of an environment this module reads. */
 export type MetaEnv = Readonly<Record<string, string | undefined>>;
@@ -31,6 +44,10 @@ export interface MetaSettings {
   region: string;
   /** True only for HC_DEV_OPTIONS=1: the `/dev/*` routes exist. */
   devOptions: boolean;
+  /** Admitted creates one address may make per window; 0 = no throttle. */
+  soloCreateLimit: number;
+  /** Trusted proxies in front of this program; 0 = none. */
+  proxyHops: number;
 }
 
 export type SettingsResult =
@@ -51,6 +68,19 @@ function parsePort(raw: string | undefined): number | string {
   if (v === undefined) return DEFAULT_PORT;
   const n = Number(v);
   if (!Number.isInteger(n) || n < 1 || n > 65535) return `PORT must be an integer 1-65535, got "${v}"`;
+  return n;
+}
+
+/** More hops than any real deployment has is a typo, and a dangerous one. */
+const MAX_PROXY_HOPS = 8;
+
+function parseProxyHops(raw: string | undefined): number | string {
+  const v = present(raw);
+  if (v === undefined) return 0;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_PROXY_HOPS) {
+    return `HC_PROXY_HOPS must be an integer 0-${MAX_PROXY_HOPS}, got "${v}"`;
+  }
   return n;
 }
 
@@ -98,6 +128,8 @@ export function parseSettings(env: MetaEnv): SettingsResult {
   if (typeof port === 'string') return { ok: false, error: port };
   const portalOrigins = parseOrigins(env.HC_PORTAL_ORIGIN);
   if (!Array.isArray(portalOrigins)) return { ok: false, error: portalOrigins.error };
+  const proxyHops = parseProxyHops(env.HC_PROXY_HOPS);
+  if (typeof proxyHops === 'string') return { ok: false, error: proxyHops };
   return {
     ok: true,
     settings: {
@@ -108,6 +140,8 @@ export function parseSettings(env: MetaEnv): SettingsResult {
       queueBotFill: present(env.HC_QUEUE_BOT_FILL),
       region: present(env.HC_REGION) ?? DEFAULT_REGION,
       devOptions: env.HC_DEV_OPTIONS === '1',
+      soloCreateLimit: resolveSoloCreateLimit(env.HC_SOLO_CREATE_LIMIT),
+      proxyHops,
     },
   };
 }

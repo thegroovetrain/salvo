@@ -2,12 +2,15 @@
 // `GET /liveness` route. It answers the only question the port could not answer
 // before: is anyone here, and is a Standard match about to start?
 //
+// IT ASKS THE META API (Story 13.3, AC 18) — the one program that sees the
+// queue, the lobbies and every game server — through `metaFetch`, like every
+// other request before a match.
+//
 // THIS IS A REAL FETCH, NOT THE `probeServer` NO-CORS PING. `probeServer`
 // (net/connection.ts) deliberately uses `mode:'no-cors'` because it only needs
-// to know whether the origin answered AT ALL — an opaque response is enough for
-// a health light and reads no body. This one needs the JSON, so it is a normal
-// CORS request; the server side is free because Colyseus prepends
-// `Access-Control-Allow-Origin: *` to every router response.
+// to know whether the Meta API answered AT ALL — an opaque response is enough
+// for a health light and reads no body. This one needs the JSON, so it is a
+// normal CORS request, which the Meta API allows from the Portal's origin.
 //
 // EVERYTHING HERE FAILS SAFE. A network error, a non-2xx, a timeout, a body
 // that is not JSON, or a payload whose shape does not hold ALL resolve to
@@ -44,7 +47,7 @@
 // ephemeral presence id as `?c=` — see `presenceId` below.
 
 import type { LivenessPayload } from '@salvo/shared';
-import { wsEndpoint } from './connection.js';
+import { metaFetch } from './meta.js';
 
 /** Poll cadence. Slow on purpose: the countdown ticks LOCALLY between polls, so
  *  a faster poll would buy nothing and cost a driver query per visitor. */
@@ -114,21 +117,19 @@ export function presenceId(): string {
   return presenceIdCache;
 }
 
-/** The route's URL, off the same origin `probeServer()` uses (`wsEndpoint()`,
- *  ws→http) until the live counts move to the Meta API.
+/** The route's PATH on the Meta API (`metaFetch` supplies the origin).
  *
  *  It carries the tab's presence id as `c` — see `presenceId`. Encoded even
  *  though every generator above is URL-safe: the encoding is what keeps that
  *  true if the fallback is ever changed. */
-export function livenessUrl(countMe = true): string {
-  const origin = wsEndpoint().replace(/^ws/, 'http').replace(/\/+$/, '');
+export function livenessPath(countMe = true): string {
   // `countMe: false` READS the register without CLAIMING a place in it. The one
   // caller is the pooled wait (Eric ruling 2026-08-18): the player keeps seeing
   // a live count, but the server already counts them through their queue-room
   // socket, so also beaconing as a home-screen viewer would count one person
   // twice and read `2` to somebody sitting alone in the pool. The route serves
   // a `c`-less request normally and simply records nobody.
-  return countMe ? `${origin}/liveness?c=${encodeURIComponent(presenceId())}` : `${origin}/liveness`;
+  return countMe ? `/liveness?c=${encodeURIComponent(presenceId())}` : '/liveness';
 }
 
 // --- the shape guard (pure, tested) ------------------------------------------
@@ -227,7 +228,7 @@ export async function fetchLiveness(
   cancel?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, timeoutMs);
   try {
-    const res = await fetch(livenessUrl(countMe), {
+    const res = await metaFetch(livenessPath(countMe), {
       method: 'GET',
       cache: 'no-store',
       signal: ctrl.signal,

@@ -104,6 +104,18 @@ export default tseslint.config(
               message: 'meta/ takes @salvo/shared through its barrel only (CONFIG, types, pure helpers).',
             },
           ],
+          // THE META API HOLDS NO GAME CODE AND RUNS NO MATCH'S WORK (epic-13
+          // amendment 12 (b)). A map generation is a full synchronous half
+          // second: in this program it would stall every open stream on the
+          // copy. A lobby's seed TEXT crosses the link and the game server
+          // turns it into the map seed (server/src/linkSeed.ts).
+          paths: [
+            {
+              name: '@salvo/shared',
+              importNames: ['generateMap', 'MapGenerationError', 'resolveSeedText', 'hashSeedText'],
+              message: 'meta/ generates no map and resolves no seed: send the seed TEXT over the link; the game server names the map (server/src/linkSeed.ts).',
+            },
+          ],
         },
       ],
     },

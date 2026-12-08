@@ -380,7 +380,7 @@ describe('the announcement', () => {
     // Counts and timings only: the whole key set, so a per-ship field or a
     // callsign cannot ride in unnoticed.
     expect(Object.keys(a).sort()).toEqual(
-      ['address', 'build', 'capacity', 'id', 'matches', 'players', 'pv', 'region', 'tick', 'v', 'version'].sort(),
+      ['address', 'build', 'capacity', 'id', 'matches', 'modes', 'players', 'pv', 'region', 'tick', 'v', 'version'].sort(),
     );
     expect(Object.keys(a.tick).sort()).toEqual(['max', 'p50', 'p95']);
   });

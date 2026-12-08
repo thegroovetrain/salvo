@@ -28,7 +28,9 @@ import { createApp } from '../app.js';
 import type { FormRequest, FormResult } from '../formMatch.js';
 import { LOBBY_TIMING, LobbyService } from '../lobbyService.js';
 import { LobbyStreams } from '../lobbyStreams.js';
-import { openDoor, type Former } from '../play.js';
+import { openGate } from '../createThrottle.js';
+import { openDoor } from '../door.js';
+import type { Former } from '../play.js';
 import { memoryLog } from './fakeLink.js';
 import { FakeLobbyStore } from './fakeLobby.js';
 import { FakeClock, FakePush, seat } from './fakeQueue.js';
@@ -75,7 +77,6 @@ async function bootCopy(s: Omit<Stack, 'a' | 'b'>): Promise<Copy> {
   const log = memoryLog();
   const service = new LobbyService({
     store: s.store, push: s.push, former: s.former, log,
-    resolveSeed: (text) => (text === '' ? null : 4242),
     timing: { tickMs: TICK_MS, kickRetryMs: 5 },
   });
   const streams = new LobbyStreams({
@@ -86,7 +87,7 @@ async function bootCopy(s: Omit<Stack, 'a' | 'b'>): Promise<Copy> {
   const app = createApp({
     build: { version: '9.9.9-test', build: 'abc123' },
     portalOrigins: [PORTAL],
-    lobby: { lobbies: service, streams, door: openDoor },
+    lobby: { lobbies: service, streams, door: openDoor, admitCreate: openGate },
   });
   const server: Server = app.listen(0, '127.0.0.1');
   await new Promise<void>((r) => server.once('listening', () => r()));
@@ -377,7 +378,7 @@ describe('GET /lobby/stream', () => {
     );
     expect(seats.map((x) => x.sessionId)).toEqual(['s0', 's1']);
     expect(s.former.requests).toHaveLength(1);
-    expect(s.former.requests[0]).toMatchObject({ mode: 'private', botFill: false, mapSeed: 4242 });
+    expect(s.former.requests[0]).toMatchObject({ mode: 'private', botFill: false, seedText: 'bananas' });
     expect(s.former.requests[0].captains.map((c) => c.name)).toEqual(['HOST', 'GUEST']);
     // The members were told the match formed before the seat, and the stream
     // ends itself once the seat is delivered.

@@ -12,10 +12,11 @@
 //   GET  /dev/lobbies   how many captains are aboard open lobbies, as THIS
 //                       copy reads it (the same seam, for the lobbies)
 //
+// With HC_DEV_KEY set they sit behind the door's key like every play route.
 // Never set HC_DEV_OPTIONS on a deployed service: `/dev/host` creates a match
 // for whoever asks.
 
-import type { Request, Response, Router } from 'express';
+import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
 import {
   CONFIG,
@@ -33,6 +34,8 @@ import type { Former } from './play.js';
 
 export interface DevDeps {
   former: Former;
+  /** THE DOOR (AC 7): with a dev key set, the dev routes need it too. */
+  door: RequestHandler;
   servers: () => Promise<GameServerAnnouncement[]>;
   metaId: string;
   /** The queue's live counts; absent = `/dev/queue` is not mounted. */
@@ -80,6 +83,7 @@ export function devHostRequest(body: Bag): FormRequest | undefined {
 
 export function devRouter(deps: DevDeps): Router {
   const router = express.Router();
+  router.use(deps.door);
   router.use(express.json({ limit: '4kb' }));
 
   router.get('/servers', async (_req: Request, res: Response) => {

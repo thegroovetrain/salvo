@@ -6,6 +6,7 @@
 // It knows nothing of rooms or sockets — net/connection.ts consumes the seat.
 
 import type { LinkSeat, PlayErrorResponse, PlaySeatResponse } from '@salvo/shared';
+import { devKey } from './devKey.js';
 
 /** How long a play request may take. The Meta API itself waits a bounded few
  *  seconds for the game server's seats; this only has to outlast that. */
@@ -55,12 +56,20 @@ export function gameEndpoint(address: string): string {
 }
 
 /**
- * EVERY request to the Meta API goes through here — the one place something
- * that must ride every request (the dev key's `Authorization` header, AC 19)
- * is added.
+ * EVERY request to the Meta API goes through here — the calls and the pushed
+ * streams alike — and this is the ONE place the dev key (AC 19, net/devKey.ts)
+ * is attached: `Authorization: Bearer <key>` when this browser holds one,
+ * nothing otherwise (and nothing on the opaque server probe, see below). The key goes to the Meta API's own URL and nowhere else;
+ * nothing that talks to a game server comes through here.
  */
 export function metaFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(`${metaUrl()}${path}`, init);
+  // An opaque `no-cors` ping (the server probe) can carry no such header — a
+  // browser drops it — and asks an open route, so it is sent bare.
+  const key = init.mode === 'no-cors' ? null : devKey();
+  if (key === null) return fetch(`${metaUrl()}${path}`, init);
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${key}`);
+  return fetch(`${metaUrl()}${path}`, { ...init, headers });
 }
 
 /** True for a seat a game server could have issued: Colyseus's own fields, and

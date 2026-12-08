@@ -20,14 +20,13 @@ import express from 'express';
 import {
   FORM_FAILED_ERROR,
   isQueueTicket,
-  protocolVersionError,
   type HostCaptain,
   type PlayErrorKind,
   type PlayErrorResponse,
   type QueueJoinResponse,
   type QueueLeaveResponse,
 } from '@salvo/shared';
-import { captainFrom } from './play.js';
+import { captainFrom, enterBody } from './play.js';
 import type { TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
 
@@ -83,11 +82,10 @@ export function guarded(handler: Handler): Handler {
 
 function joinHandler(queue: QueueDoor): Handler {
   return async (req, res) => {
-    const body: unknown = req.body;
-    if (!isBag(body)) return refuse(res, 400, 'bad-request', NOT_A_REQUEST);
-    // The protocol gate runs FIRST, as it does on every door.
-    const stale = protocolVersionError(body.pv);
-    if (stale !== null) return refuse(res, 409, 'version', stale);
+    // The protocol gate runs FIRST, as it does on every door. The queue is not
+    // metered by the create throttle: joining it starts nothing by itself.
+    const body = enterBody(req.body, res, NOT_A_REQUEST);
+    if (body === undefined) return;
     const joined: QueueJoinResponse = { ticket: await queue.join(captainFrom(body)) };
     res.json(joined);
   };

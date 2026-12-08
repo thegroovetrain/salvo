@@ -71,6 +71,12 @@ describe('the registry', () => {
     expect(parseAnnouncement(JSON.stringify({ ...good, capacity: 0 }))).toBeUndefined();
     expect(parseAnnouncement(JSON.stringify({ ...good, id: 'a b' }))).toBeUndefined();
     expect(parseAnnouncement(JSON.stringify({ ...good, v: LINK_VERSION + 1 }))).toBeUndefined();
+    // The per-mode split is part of one: absent, partial or not counts, it is
+    // not believed.
+    const { modes, ...noSplit } = good;
+    expect(parseAnnouncement(JSON.stringify(noSplit))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, modes: { standard: modes.standard } }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, modes: { ...modes, soloVsAi: { players: -1, games: 0 } } }))).toBeUndefined();
   });
 
   it('skips an announcement filed under another server id', async () => {

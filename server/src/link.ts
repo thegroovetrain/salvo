@@ -40,7 +40,9 @@ import {
   type ArenaMaker,
   type HostRequest,
 } from './linkHost.js';
+import { emptyCensus, type LinkCensus } from './linkLoad.js';
 import type { LinkPort } from './linkRedis.js';
+import type { SeedResolver } from './linkSeed.js';
 import type { Logger } from './log.js';
 
 /** The load figures an announcement carries, read fresh on every beat. */
@@ -62,6 +64,13 @@ export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
   version: string;
   capacity: number;
   load: () => LinkLoad;
+  /** Who is aboard this server's matches, and the per-mode split (linkLoad.ts).
+   *  Absent, or failing: the announcement carries `load().players` and an
+   *  empty split. */
+  census?: () => Promise<LinkCensus>;
+  /** The host's seed text → the map seed; the default test-generates the map
+   *  (linkSeed.ts). */
+  resolveSeed?: SeedResolver;
   /** Test seams; the defaults are the link's real clocks. */
   announceEveryMs?: number;
   requestWaitSec?: number;
@@ -126,9 +135,21 @@ class GameLink<H extends ArenaHandle> implements Link {
 
   // --- announce ---------------------------------------------------------------
 
-  private announcement(): GameServerAnnouncement {
+  /** The census, or what stands in for it: a failed read must never cost the
+   *  beat (a server that stops announcing drops out of the registry). */
+  private async census(players: number): Promise<LinkCensus> {
+    try {
+      if (this.deps.census !== undefined) return await this.deps.census();
+    } catch {
+      // fall through to the stand-in
+    }
+    return { ...emptyCensus(), players };
+  }
+
+  private async announcement(): Promise<GameServerAnnouncement> {
     const d = this.deps;
     const load = d.load();
+    const census = await this.census(load.players);
     return {
       v: LINK_VERSION,
       id: d.serverId,
@@ -139,15 +160,16 @@ class GameLink<H extends ArenaHandle> implements Link {
       pv: PROTOCOL_VERSION,
       capacity: d.capacity,
       matches: load.matches,
-      players: load.players,
+      players: census.players,
       tick: load.tick,
+      modes: census.modes,
     };
   }
 
   async announceOnce(): Promise<void> {
     const { port, serverId, log } = this.deps;
     try {
-      const json = JSON.stringify(this.announcement());
+      const json = JSON.stringify(await this.announcement());
       await port.announce(LINK_KEYS.server(serverId), LINK_KEYS.serverIndex, serverId, json, LINK_TIMING.announceTtlMs);
       if (this.announceDown) log.info('link.announce', { state: 'restored' });
       this.announceDown = false;
@@ -235,7 +257,7 @@ class GameLink<H extends ArenaHandle> implements Link {
     try {
       const reply = await hostMatch(request, this.deps.maker, { serverId, address: this.deps.address }, (err) =>
         log.error('link.host.createFailed', { requestId: request.id, message: errorText(err) }),
-      );
+      this.deps.resolveSeed);
       this.logHosted(request, reply);
       return reply;
     } finally {

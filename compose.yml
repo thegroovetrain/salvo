@@ -68,6 +68,10 @@ services:
       HC_QUEUE_BOT_FILL: "60"
       # The dev-only /dev/* routes (the game server's own dev-door convention).
       HC_DEV_OPTIONS: "1"
+      # The per-address create throttle OFF locally, as it always was: every
+      # browser on this machine reaches the Meta API from one address (Docker's
+      # gateway), so one bucket would meter the whole desk.
+      HC_SOLO_CREATE_LIMIT: "0"
     ports:
       - "${HC_META_PORT:-2570}:2570"
     volumes:

@@ -8,19 +8,22 @@
 import { randomUUID } from 'node:crypto';
 import { readBuildInfo } from './buildInfo.js';
 import { createApp } from './app.js';
+import { createCountersPort } from './countersRedis.js';
+import { createGate } from './createThrottle.js';
+import { keyDoor } from './door.js';
 import { MatchFormer } from './formMatch.js';
 import { createMetaLinkPort } from './linkRedis.js';
 import { createLobbyPort } from './lobbyRedis.js';
 import { LOBBY_TIMING, LobbyService } from './lobbyService.js';
 import { LobbyStreams } from './lobbyStreams.js';
 import { logInfo, logWarn } from './log.js';
-import { openDoor } from './play.js';
 import { createPushPort } from './pushRedis.js';
 import { queueFillSettings } from './queueFill.js';
 import { createQueuePort } from './queueRedis.js';
 import { QueueService } from './queueService.js';
 import { QueueStreams } from './queueStreams.js';
 import { connectRedis } from './redis.js';
+import { LiveCounts } from './liveness.js';
 import { liveServers } from './registry.js';
 import { ResultsIntake } from './results.js';
 import { loadSettings } from './settings.js';
@@ -74,14 +77,29 @@ void lobbyStreams.start().catch((err: unknown) => {
   logWarn('lobby.subscribe', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
 });
 
+// THE DOOR (AC 7): the dev key on every play, queue and lobby route (open when
+// no key is set), and the per-IP create throttle, counted in Redis so every
+// copy shares one count.
+const door = keyDoor(settings.devKey);
+const counters = createCountersPort(redis);
+const admitCreate = createGate({ counters, limit: settings.soloCreateLimit, log });
+
+// THE LIVE COUNTS (AC 11): the queue and the lobbies from their own state, the
+// games and players from the game servers' announcements, the home viewers
+// from Redis.
+const servers = () => liveServers(port);
+const live = new LiveCounts({ servers, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), counters });
+
 const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
-  play: { former, door: openDoor },
-  queue: { queue, streams: queueStreams, door: openDoor },
-  lobby: { lobbies, streams: lobbyStreams, door: openDoor },
+  proxyHops: settings.proxyHops,
+  play: { former, door, admitCreate },
+  queue: { queue, streams: queueStreams, door },
+  lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
+  live: { live, servers },
   dev: settings.devOptions
-    ? { former, servers: () => liveServers(port), metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard() }
+    ? { former, door, servers, metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard() }
     : undefined,
 });
 
@@ -93,6 +111,8 @@ const server = app.listen(settings.port, '0.0.0.0', () => {
     build: build.build,
     metaId,
     devKey: settings.devKey !== undefined,
+    soloCreateLimit: settings.soloCreateLimit,
+    proxyHops: settings.proxyHops,
     devOptions: settings.devOptions,
     portalOrigins: settings.portalOrigins,
   });

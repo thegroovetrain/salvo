@@ -26,19 +26,19 @@
 // through the same sanitizers as every other door (`captainFrom`), the code
 // through `normalizeCode`, the seed text through `cleanSeedText`.
 
-import type { RequestHandler, Response, Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import {
   LOBBY_REFUSAL,
   isLobbyTicket,
-  protocolVersionError,
   type HostCaptain,
   type LobbyActionResponse,
   type LobbyEnterResponse,
   type LobbyLeaveResponse,
 } from '@salvo/shared';
 import type { LobbyActionResult, LobbyJoinResult } from './lobbyService.js';
-import { captainFrom } from './play.js';
+import type { CreateGate } from './createThrottle.js';
+import { admitCreate, captainFrom, enterBody } from './play.js';
 import { guarded, isBag, refuse, type Bag, type Handler } from './queueRoutes.js';
 import { openSse, type SseStream } from './sse.js';
 
@@ -64,6 +64,9 @@ export interface LobbyRouteDeps {
   streams: LobbyStreamHolder;
   /** THE DOOR (AC 7) — runs before every lobby route, the stream included. */
   door: RequestHandler;
+  /** THE PER-IP CREATE THROTTLE: a lobby create shares the solo door's bucket
+   *  (ruling 8 of 2026-10-02). A join by code is not metered. */
+  admitCreate: CreateGate;
 }
 
 /** What a request about a ticket that names nobody is told. Never shown: the
@@ -71,32 +74,17 @@ export interface LobbyRouteDeps {
 const NO_TICKET = 'no such lobby ticket';
 const NOT_A_REQUEST = 'not a lobby request';
 
-/** The join options of a create or a join, past the protocol gate — or
- *  undefined once the request has been refused. */
-function entering(body: unknown, res: Response): Bag | undefined {
-  if (!isBag(body)) {
-    refuse(res, 400, 'bad-request', NOT_A_REQUEST);
-    return undefined;
-  }
-  // The protocol gate runs FIRST, as it does on every door.
-  const stale = protocolVersionError(body.pv);
-  if (stale !== null) {
-    refuse(res, 409, 'version', stale);
-    return undefined;
-  }
-  return body;
-}
-
-function createHandler(lobbies: LobbyDoor): Handler {
+function createHandler(lobbies: LobbyDoor, gate: CreateGate): Handler {
   return async (req, res) => {
-    const body = entering(req.body, res);
+    // The protocol gate, then the create throttle (play.ts).
+    const body = await admitCreate(req, res, gate, NOT_A_REQUEST);
     if (body !== undefined) res.json(await lobbies.create(captainFrom(body)));
   };
 }
 
 function joinHandler(lobbies: LobbyDoor): Handler {
   return async (req, res) => {
-    const body = entering(req.body, res);
+    const body = enterBody(req.body, res, NOT_A_REQUEST);
     if (body === undefined) return;
     const joined = await lobbies.join(body.code, captainFrom(body));
     if (!joined.ok) return refuse(res, joined.refusal === LOBBY_REFUSAL.none ? 404 : 409, 'lobby', joined.refusal);
@@ -159,7 +147,7 @@ export function lobbyRouter(deps: LobbyRouteDeps): Router {
   router.use(deps.door);
   // A lobby request is a handful of short strings.
   router.use(express.json({ limit: '4kb' }));
-  router.post('/create', guarded(createHandler(lobbies)));
+  router.post('/create', guarded(createHandler(lobbies, deps.admitCreate)));
   router.post('/join', guarded(joinHandler(lobbies)));
   router.post('/ready', guarded(actionHandler(booleanAt('ready'), (ticket, ready) => lobbies.ready(ticket, ready))));
   router.post('/seed', guarded(actionHandler(textAt('text'), (ticket, text) => lobbies.seed(ticket, text))));

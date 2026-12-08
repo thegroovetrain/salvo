@@ -90,3 +90,31 @@ describe('parseSettings — optional settings', () => {
     expect(ok({ ...BASE, HC_REGION: 'eu' }).region).toBe('eu');
   });
 });
+
+describe('parseSettings — the door', () => {
+  it('has a create-throttle limit by default, takes the one given, and 0 turns it off', () => {
+    const fallback = ok(BASE).soloCreateLimit;
+    expect(fallback).toBeGreaterThan(0);
+    expect(ok({ ...BASE, HC_SOLO_CREATE_LIMIT: String(fallback + 3) }).soloCreateLimit).toBe(fallback + 3);
+    expect(ok({ ...BASE, HC_SOLO_CREATE_LIMIT: '0' }).soloCreateLimit).toBe(0);
+  });
+
+  it('an unreadable limit falls back to the default — a typo never removes the flood guard', () => {
+    const fallback = ok(BASE).soloCreateLimit;
+    for (const v of ['', 'off', '-1', '1.5']) {
+      expect(ok({ ...BASE, HC_SOLO_CREATE_LIMIT: v }).soloCreateLimit).toBe(fallback);
+    }
+  });
+
+  it('trusts no proxy unless told how many', () => {
+    expect(ok(BASE).proxyHops).toBe(0);
+    expect(ok({ ...BASE, HC_PROXY_HOPS: '  ' }).proxyHops).toBe(0);
+    expect(ok({ ...BASE, HC_PROXY_HOPS: '1' }).proxyHops).toBe(1);
+  });
+
+  it('refuses to boot on a proxy count that is not a small whole number', () => {
+    for (const v of ['-1', '1.5', 'true', 'all', '999']) {
+      expect(refusal({ ...BASE, HC_PROXY_HOPS: v })).toContain('HC_PROXY_HOPS');
+    }
+  });
+});

@@ -24,7 +24,8 @@ import {
 } from '@salvo/shared';
 import { createApp } from '../app.js';
 import type { FormRequest, FormResult } from '../formMatch.js';
-import { openDoor, type Former } from '../play.js';
+import { openDoor } from '../door.js';
+import type { Former } from '../play.js';
 import { queueFillSettings } from '../queueFill.js';
 import { QueueService } from '../queueService.js';
 import { QueueStreams } from '../queueStreams.js';

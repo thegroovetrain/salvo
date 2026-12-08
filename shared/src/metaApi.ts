@@ -38,8 +38,17 @@ export interface PlaySeatResponse {
  *                left, dropped after its stream stayed closed, or long since
  *                seated
  *   lobby        a join by code was refused; `error` is the LobbyRefusal
+ *   unauthorized the door wants the dev key and the request did not carry it
+ *   throttled    too many matches started from this address (the per-IP
+ *                create throttle)
  */
-export type PlayErrorKind = 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby';
+export type PlayErrorKind =
+  | 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby' | 'unauthorized' | 'throttled';
+
+/** What a throttled create is told (Story 7-8) — THE ONE COPY of the sentence
+ *  the old solo door sent for the same refusal. */
+export const SOLO_CREATE_THROTTLE_ERROR =
+  'too many matches started from your address — wait a minute and try again';
 
 /** The body of every refused play request. `error` is the sentence the old
  *  doors already used for the same refusal. */

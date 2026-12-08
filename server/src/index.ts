@@ -4,6 +4,7 @@ import appConfig from './app.config.js';
 import { createAccountWriter, getGameVersion, setAccountWriter } from './game/accountWriter.js';
 import { startLink } from './link.js';
 import type { ArenaMaker } from './linkHost.js';
+import { foldArenaLoad } from './linkLoad.js';
 import { createLinkPort } from './linkRedis.js';
 import { createLogger } from './log.js';
 import { arenaCount, metricsPayload } from './metrics.js';
@@ -52,6 +53,9 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
       const m = metricsPayload();
       return { matches: arenaCount(), players: m.players, tick: { p50: m.tick.p50, p95: m.tick.p95, max: m.tick.max } };
     },
+    // The humans aboard and the per-mode split, from each arena's own listing
+    // (what `/liveness` has always counted from).
+    census: async () => foldArenaLoad(await matchMaker.query({ name: ARENA_ROOM })),
   });
   // Every finished match's record now goes over the link.
   const writer = createAccountWriter(link.sendRecord);

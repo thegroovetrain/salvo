@@ -57,6 +57,15 @@ x-meta-env: &meta-env
   # a captain whose stream stayed closed be dropped BEFORE the hold would have
   # seated them.
   HC_QUEUE_BOT_FILL: "15"
+  # THE DOOR (AC 7). Unset (the default) leaves it open, as the everyday stack
+  # is. `HC_DEV_KEY=<key> npm run stack:test` shuts it on BOTH copies; run the
+  # smokes with the same HC_DEV_KEY and they send it (server/scripts/stackLib.mjs).
+  HC_DEV_KEY: ${HC_DEV_KEY:-}
+  # The per-address create throttle: OFF by default here (every smoke reaches
+  # the Meta API from ONE address, Docker's gateway, and would trip it), and
+  # settable so server/scripts/doorSmoke.mjs can prove the one bucket both
+  # copies share: `HC_SOLO_CREATE_LIMIT=6 npm run stack:test`.
+  HC_SOLO_CREATE_LIMIT: ${HC_SOLO_CREATE_LIMIT:-0}
 
 x-game: &game
   image: hullcracker-test/game:local

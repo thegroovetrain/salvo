@@ -43,6 +43,11 @@ import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
 import { LINK_TIMING, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
+import { installDevKey, portalUrl } from '../server/scripts/stackLib.mjs';
+
+// With HC_DEV_KEY set (a stack brought up behind the door) every request to a
+// Meta API below carries it, and the browser gets it in the page's fragment.
+installDevKey();
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const run = promisify(execFile);
@@ -304,7 +309,7 @@ async function stepD() {
 // --- (e) -------------------------------------------------------------------------
 
 async function enterSolo(page) {
-  await page.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(2000);
   await page.locator('input').first().fill('stacksmoke');
   await page.locator('[title="Open the class-select layer"]').click();

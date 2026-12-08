@@ -52,7 +52,6 @@ import {
   type LobbySeatRecord,
   type StoredLobby,
 } from './lobbyPort.js';
-import { seedResolver, type SeedResolver } from './lobbySeed.js';
 import type { LogFields } from './log.js';
 import type { Former } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
@@ -102,10 +101,9 @@ export interface LobbyDeps {
   push: PushPort;
   former: Former;
   log: LobbyLog;
-  /** Test seams: the clocks, the code's [0, 1) source, the seed resolver. */
+  /** Test seams: the clocks and the code's [0, 1) source. */
   timing?: Partial<LobbyTiming>;
   rng?: () => number;
-  resolveSeed?: SeedResolver;
 }
 
 export type LobbyJoinResult = ({ ok: true } & LobbyEnterResponse) | { ok: false; refusal: LobbyRefusal };
@@ -183,7 +181,6 @@ interface StartAttempt {
 export class LobbyService {
   private readonly timing: LobbyTiming;
   private readonly rng: () => number;
-  private readonly resolveSeed: SeedResolver;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   /** The step set for the moment the next countdown ends (see `arm`). */
@@ -199,7 +196,6 @@ export class LobbyService {
   constructor(private readonly deps: LobbyDeps) {
     this.timing = { ...LOBBY_TIMING, ...deps.timing };
     this.rng = deps.rng ?? cryptoRng;
-    this.resolveSeed = deps.resolveSeed ?? seedResolver();
   }
 
   start(): void {
@@ -509,34 +505,24 @@ export class LobbyService {
 
   // --- forming ------------------------------------------------------------------
 
-  /** The host's text resolved ONCE; any throw falls back to no seed (a random
-   *  map): a lobby that has started must still form rather than wedge. */
-  private seedOf(record: LobbyRecord): number | undefined {
-    try {
-      return this.resolveSeed(record.seedText) ?? undefined;
-    } catch (err) {
-      this.deps.log.warn('lobby.seedFailed', { lobbyId: record.id, message: messageOf(err) });
-      return undefined;
-    }
-  }
-
   /**
    * Form the match for one started lobby and write every captain's outcome.
    * The arena is asked for exactly what the old room asked: the captains in
-   * join order, a PRIVATE match, the host's bot fill, and the resolved seed
-   * when there is one. Never rejects.
+   * join order, a PRIVATE match, the host's bot fill, and the host's seed TEXT
+   * when there is one — the game server turns the text into the map seed (the
+   * Meta API holds no game code and never generates a map). Never rejects.
    */
   private async form(record: LobbyRecord): Promise<void> {
     const { former, store, log } = this.deps;
     try {
       const askedAt = Date.now();
-      const mapSeed = this.seedOf(record);
+      const seedText = record.seedText === '' ? undefined : record.seedText;
       const bySeat = new Map(record.seats.map((s) => [s.id, s]));
       const seated = record.policy.captains.map((c) => bySeat.get(c.id)).filter((s): s is LobbySeatRecord => s !== undefined);
       const result = await former.form({
         mode: 'private',
         botFill: record.policy.botFill,
-        mapSeed,
+        seedText,
         captains: seated.map((s) => s.captain),
       });
       const outcomes = seated.map((s, i) => {
@@ -560,9 +546,9 @@ export class LobbyService {
         // Outcomes that arrived after the lobby's deadline had already failed it.
         late: seated.length - settled.length,
         botFill: record.policy.botFill,
-        seeded: mapSeed !== undefined,
-        // From the start to the seats: the seed's resolution and the game
-        // server's answer.
+        seeded: seedText !== undefined,
+        // From the start to the seats: the game server's answer (which, for a
+        // seeded lobby, includes turning the text into the map seed).
         formMs: Date.now() - askedAt,
       });
     } catch (err) {

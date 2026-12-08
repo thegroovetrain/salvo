@@ -3,6 +3,9 @@
 // One small handler per route; each group of routes is its own router file.
 //
 //   GET  /health        open — the process is up, and which build it is
+//   GET  /liveness      open — the live counts the home screen polls
+//   GET  /metrics       open — one entry per live game server, and the totals
+//                       (liveness.ts)
 //   POST /play/solo     Solo vs AI: a seat on a game server (play.ts)
 //   /queue/*            the standard queue: join, leave and the pushed stream
 //                       (queueRoutes.ts)
@@ -10,13 +13,23 @@
 //                       actions and the pushed stream (lobbyRoutes.ts)
 //   /dev/*              only under HC_DEV_OPTIONS=1 (devRoutes.ts)
 //
-// Liveness and metrics join it in their own task.
+// THE DOOR (AC 7). Each of /play, /queue, /lobby and /dev is mounted behind its
+// `door` — the dev key (door.ts): open with no key set, `Authorization: Bearer`
+// with one. /health, /liveness and /metrics are never behind it.
+//
+// WHOSE ADDRESS A REQUEST COMES FROM. `trust proxy` is set to the EXACT number
+// of proxies in front of this program (HC_PROXY_HOPS): Express then reads
+// `req.ip` that many `X-Forwarded-For` entries in from the RIGHT — the entries
+// our own proxies appended — and ignores everything a client typed to their
+// left. With 0 (the default, and the local stack) the header is not read at
+// all and `req.ip` is the socket's address.
 
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { FORM_FAILED_ERROR, type PlayErrorResponse } from '@salvo/shared';
 import type { BuildInfo } from './buildInfo.js';
 import { corsMiddleware } from './cors.js';
 import { devRouter, type DevDeps } from './devRoutes.js';
+import { liveRouter, type LiveRouteDeps } from './liveness.js';
 import { lobbyRouter, type LobbyRouteDeps } from './lobbyRoutes.js';
 import { playRouter, type PlayDeps } from './play.js';
 import { queueRouter, type QueueRouteDeps } from './queueRoutes.js';
@@ -34,6 +47,11 @@ export interface AppDeps {
   /** The dev-only routes; absent = not mounted. Present ONLY under
    *  HC_DEV_OPTIONS=1 (index.ts). */
   dev?: DevDeps;
+  /** `/liveness` and `/metrics`; absent = not mounted. */
+  live?: LiveRouteDeps;
+  /** Trusted proxies in front of this program (HC_PROXY_HOPS); 0 / absent =
+   *  none, and `X-Forwarded-For` is ignored. */
+  proxyHops?: number;
 }
 
 /** A body that is not JSON (or is too big) is a bad request, answered in the
@@ -52,6 +70,8 @@ function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFun
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  const hops = deps.proxyHops ?? 0;
+  app.set('trust proxy', hops > 0 ? hops : false);
   // First, so every answer — a refusal and an error included — carries the
   // CORS verdict the Portal's browser needs to read it.
   app.use(corsMiddleware(deps.portalOrigins ?? []));
@@ -66,6 +86,7 @@ export function createApp(deps: AppDeps): Express {
   if (deps.queue !== undefined) app.use('/queue', queueRouter(deps.queue));
   if (deps.lobby !== undefined) app.use('/lobby', lobbyRouter(deps.lobby));
   if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));
+  if (deps.live !== undefined) app.use(liveRouter(deps.live));
 
   app.use(errorHandler);
   return app;

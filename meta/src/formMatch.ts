@@ -42,6 +42,9 @@ export interface FormRequest {
   mode: LinkMatchMode;
   botFill: boolean;
   mapSeed?: number;
+  /** A private lobby host's seed text, already cleaned; the game server turns
+   *  it into the map seed. */
+  seedText?: string;
   /** Already sanitized: nothing a browser sent reaches the link as it came. */
   captains: HostCaptain[];
   /** Dev only: ask this server and no other. */
@@ -266,6 +269,7 @@ export class MatchFormer {
       botFill: request.botFill,
       mode: request.mode,
       mapSeed: request.mapSeed,
+      seedText: request.seedText,
       captains: request.captains,
     };
     // Listen BEFORE asking, so a fast reply always finds its waiter.

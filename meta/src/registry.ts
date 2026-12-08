@@ -7,7 +7,7 @@
 // before it is believed; one that does not parse is skipped, never trusted in
 // part.
 
-import { LINK_KEYS, LINK_VERSION, isLinkId, type GameServerAnnouncement } from '@salvo/shared';
+import { LINK_KEYS, LINK_VERSION, isLinkId, type GameServerAnnouncement, type LinkModeCount } from '@salvo/shared';
 import type { MetaLinkPort } from './linkPort.js';
 
 type Bag = Record<string, unknown>;
@@ -45,6 +45,19 @@ function loadOk(b: Bag): boolean {
   return isCount(b.capacity) && b.capacity >= 1 && isCount(b.matches) && isCount(b.players);
 }
 
+function readModeCount(v: unknown): LinkModeCount | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const { players, games } = v as Bag;
+  return isCount(players) && isCount(games) ? { players, games } : undefined;
+}
+
+function readModes(v: unknown): GameServerAnnouncement['modes'] | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const standard = readModeCount((v as Bag).standard);
+  const soloVsAi = readModeCount((v as Bag).soloVsAi);
+  return standard !== undefined && soloVsAi !== undefined ? { standard, soloVsAi } : undefined;
+}
+
 /** One announcement, or undefined when it is not one. Pure. */
 export function parseAnnouncement(raw: string | null): GameServerAnnouncement | undefined {
   if (raw === null) return undefined;
@@ -57,7 +70,9 @@ export function parseAnnouncement(raw: string | null): GameServerAnnouncement | 
   if (typeof b !== 'object' || b === null) return undefined;
   const bag = b as Bag;
   const tick = readTick(bag.tick);
-  if (tick === undefined || !identityOk(bag) || !labelsOk(bag) || !loadOk(bag)) return undefined;
+  const modes = readModes(bag.modes);
+  if (tick === undefined || modes === undefined) return undefined;
+  if (!identityOk(bag) || !labelsOk(bag) || !loadOk(bag)) return undefined;
   return {
     v: LINK_VERSION,
     id: bag.id as string,
@@ -70,6 +85,7 @@ export function parseAnnouncement(raw: string | null): GameServerAnnouncement | 
     matches: bag.matches as number,
     players: bag.players as number,
     tick,
+    modes,
   };
 }
 

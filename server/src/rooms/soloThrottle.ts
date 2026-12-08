@@ -37,9 +37,10 @@ export const SOLO_CREATE_WINDOW_MS = 60_000;
  *  see resolveSoloCreateLimit). */
 export const SOLO_CREATE_DEFAULT_LIMIT = 6;
 /** Refusal message for a throttled create — the protocolVersionError /
- *  GATE_JOIN_ERROR register: human-readable, tells the player what to do. */
-export const SOLO_CREATE_THROTTLE_ERROR =
-  'too many matches started from your address — wait a minute and try again';
+ *  GATE_JOIN_ERROR register: human-readable, tells the player what to do. The
+ *  one copy lives in @salvo/shared since the throttle moved to the Meta API
+ *  (Story 13.3). */
+export { SOLO_CREATE_THROTTLE_ERROR } from '@salvo/shared';
 
 export interface SoloThrottleConfig {
   /** Max ADMITTED creates per address per window. 0 = throttle disabled. */

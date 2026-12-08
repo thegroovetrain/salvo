@@ -259,13 +259,7 @@ export function normalizeCode(raw: unknown, length: number = CONFIG.lobby.codeLe
   return code.length === length && /^[A-Z]+$/.test(code) ? code : null;
 }
 
-/**
- * Host seed text as it arrives on `ls`: control/format code points stripped
- * (the sanitizeName posture), trimmed, capped at CONFIG.lobby.seedTextMax
- * CODE POINTS. Non-strings answer null (the message is dropped); a blank
- * result is '' (= clear the seed, ruling 3).
- */
-export function cleanSeedText(raw: unknown, max: number = CONFIG.lobby.seedTextMax): string | null {
-  if (typeof raw !== 'string') return null;
-  return Array.from(raw.replace(/\p{C}/gu, '').trim()).slice(0, max).join('').trim();
-}
+// Host seed text is cleaned by `cleanSeedText`, which lives in @salvo/shared:
+// the game server runs the same cleaner on the text when it arrives over the
+// link.
+export { cleanSeedText } from '@salvo/shared';

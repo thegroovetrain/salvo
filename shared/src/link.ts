@@ -80,6 +80,12 @@ export type LinkMatchMode = 'standard' | 'soloVsAi' | 'private';
 
 export const LINK_MATCH_MODES: readonly LinkMatchMode[] = ['standard', 'soloVsAi', 'private'];
 
+/** One mode's share of a game server's load. */
+export interface LinkModeCount {
+  players: number;
+  games: number;
+}
+
 /**
  * A GAME SERVER'S ANNOUNCEMENT. Counts and timings only — nothing per-ship, no
  * callsign, no room id.
@@ -106,6 +112,10 @@ export interface GameServerAnnouncement {
   players: number;
   /** Tick duration over the last minute, ms. */
   tick: { p50: number; p95: number; max: number };
+  /** The operator's per-mode split of `matches` and `players` — the two
+   *  buckets `LivenessPayload.modes` has always had. A private match is a
+   *  match and its captains are players, in neither bucket. */
+  modes: { standard: LinkModeCount; soloVsAi: LinkModeCount };
 }
 
 /** One captain in a "host this match" request. Every field is sanitized again
@@ -128,8 +138,13 @@ export interface HostMatchRequest {
   expectedCaptains: number;
   botFill: boolean;
   mode: LinkMatchMode;
-  /** The host's map seed (private lobbies); absent = the server rolls one. */
+  /** A pinned map seed (the dev-only `/dev/host` route); absent = the server
+   *  rolls one. */
   mapSeed?: number;
+  /** A private lobby host's seed TEXT, cleaned; absent or blank = no seed. THE
+   *  GAME SERVER turns it into the map seed (hash, test-generate, suffix
+   *  retry): the Meta API holds no game code and never generates a map. */
+  seedText?: string;
   captains: HostCaptain[];
 }
 

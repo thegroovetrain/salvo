@@ -60,6 +60,11 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIFT_IDS, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
+import { installDevKey, portalUrl } from './stackLib.mjs';
+
+// With HC_DEV_KEY set (a stack brought up behind the door) every request to a
+// Meta API below carries it, and the browser gets it in the page's fragment.
+installDevKey();
 
 const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
 const OTHER = { A: 'B', B: 'A' };
@@ -447,7 +452,7 @@ async function stepBrowser(holdMs) {
         if (typeof payload !== 'string') seen.frames++;
       });
     });
-    await page.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
+    await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
     await page.waitForTimeout(2000);
     await page.locator('input').first().fill('queuesmoke');
     await page.locator('[title="Open the class-select layer"]').click();

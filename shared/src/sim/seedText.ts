@@ -12,6 +12,20 @@
 // The probe is injected so shared stays ignorant of who validates: the server
 // passes a test-generate of the map (catching only MapGenerationError).
 
+import { CONFIG } from '../constants.js';
+
+/**
+ * Host seed text as it arrives: control/format code points stripped (the
+ * sanitizeName posture), trimmed, capped at CONFIG.lobby.seedTextMax CODE
+ * POINTS. Non-strings answer null (the message is dropped); a blank result is
+ * '' (= clear the seed, ruling 3). Run by the Meta API when the host types it
+ * and again by the game server when it arrives over the link.
+ */
+export function cleanSeedText(raw: unknown, max: number = CONFIG.lobby.seedTextMax): string | null {
+  if (typeof raw !== 'string') return null;
+  return Array.from(raw.replace(/\p{C}/gu, '').trim()).slice(0, max).join('').trim();
+}
+
 /** FNV-1a 32-bit offset basis and prime. */
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
