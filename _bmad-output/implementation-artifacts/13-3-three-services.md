@@ -5,117 +5,135 @@ baseline_commit: 636280ca
 
 Status: ready-for-dev
 
-<!-- Created 2026-12-07 by gds-create-story from epics.md Story 13.3 (ACs rewritten 2026-12-02 by sprint-change-proposal-2026-12-02.md, epic-13 amendment 10). No design dependency. Build order: 13.3 → 13.4 The Site Shell → 13.5 → 13.6 → 13.7 → 13.8. -->
+<!-- Created 2026-12-07 by gds-create-story. REWRITTEN the same day on Eric's ruling (epic-13 amendment 12): three separate programs with separate concerns, not one codebase behind a role switch. Where this file and epics.md Story 13.3 disagree, this file and amendment 12 win. Build order: 13.3 → 13.4 → 13.5 → 13.6 → 13.7 → 13.8. -->
 
 ## Story
 
 As the operator (Eric),
-I want the Portal, the Meta API, the game server and Redis apart, built as a new dev stack beside today's production,
+I want the Portal, the Meta API and the game server to be three separate programs, each with its own job, built as a new dev stack beside today's production,
 so that lobby traffic never touches the tick, capacity grows by adding a game server, and I can move production onto it when I choose.
 
-Eric, 2026-12-02, verbatim: *"Our current production server is basically going to stay as-is. We're splitting into 3 services in the dev environment. … becomes a docker image that runs on a Render standard server … the database used by the meta API will be a managed Postgres. we'll have render build the images based on Dockerfiles in the repo. When the new everything is ready I will look into migrating. You don't need to worry about it."* At approval: *"Changed my mind on redis. Lets use render's option."* Correction the same day: *"Wrong: the current render file gets updated to reflect the new dev environment."* (epic-13 amendment 10)
+**Eric, verbatim:**
 
-## Scope
+- 2026-12-01: *"It seems I need 3 separate services. 1) Static Client & Web Portal … 2) Meta and Platform API … stateless HTTP/rest service backed by postgres/redis. Can scale on its own horizontally via render automatically if needed. 3) Real-time game servers … spun up per region (in this case, just US right now)"*
+- 2026-12-02: *"Our current production server is basically going to stay as-is. We're splitting into 3 services in the dev environment. 1) Portal - becomes a render static site 2) Meta API/Matchmaking Redis - becomes a docker image that runs on a Render standard server … 3) Game Server - becomes a docker image that runs on a render standard server. the database used by the meta API will be a managed Postgres. we'll have render build the images based on Dockerfiles in the repo. When the new everything is ready I will look into migrating. You don't need to worry about it."* — *"Changed my mind on redis. Lets use render's option."* — *"Wrong: the current render file gets updated to reflect the new dev environment."*
+- 2026-12-07, on the first draft of this story (one server codebase run as META, GAME or everything by an env switch): *"WE. ARE. SPLITTING. THIS. APP. INTO. SEPARATE. SERVICES. WITH. SEPARATE. CONCERNS."* The separate-programs shape *"should have been your default … assumption."* And: *"I haven't approved any goddamn story text … If I haven't even seen it, I can't approve it."*
 
-- **In:** one server codebase that runs as META, GAME, or every role in one process, by env; Redis presence / driver and `publicAddress` from env; the things that are per-process today and break across processes (lobby trust ticket, lobby codes, `/metrics`); a signed `POST /internal/match-result`; the dev key door replacing `stagingGate.ts`; CORS for the Portal origin; two Dockerfiles; a local split stack (Docker Compose); `render.yaml`'s dev side; the opening test; the capacity number; `docs/deploy.md`, `project-context.md`, and the CLAUDE.md Deploy edit (proposed to Eric).
-- **Out:** the production `hullcracker` block and service (not one character of its settings changes); migration (Eric's); Postgres (14.1); sign-in and login tokens (14.2); the site shell, the plain frame, the client split away from `pixi.js`, and the final versioned-build layout on the Portal (13.4); the play flow (13.5); any visible UI or copy; `PROTOCOL_VERSION` (stays 117); any change to the sim, `world.ts`, `match.ts`, `frames.ts` or perception.
+**What that last ruling removes** (agent-written text Eric never saw, in `epics.md` Story 13.3 and `game-architecture.md` § Amendment 2026-12-01): "one server codebase runs as META, GAME, or every role in one process, by env"; the Meta API as a Colyseus matchmaker-only process; `selectProcessIdToCreateRoom`; Colyseus Redis presence / driver; "two Dockerfiles from the one server codebase"; "the one-process mode" as a designed mode of new code. None of it is built.
 
 ## The plan in plain words
 
-Terms used below, defined once:
+Three programs. None of them contains another's job.
 
-- **META** = the Meta API: a web server that holds no matches. It answers "where do I play?" and the live counts.
-- **GAME** = a game server: holds the queue, the private lobbies and the matches.
-- **Presence / driver** = Colyseus's two shared notebooks. The *driver* is the list of rooms; *presence* is how server processes message each other. Today both live in one process's memory. With Redis (Render calls its Redis "Key Value") every process reads the same notebooks.
-- **Seat** = the ticket Colyseus hands a browser saying "join room R". With `publicAddress` set, the seat also names which server holds the room, and the browser connects straight there.
-- **One-process mode** = today's shape: everything in one process. Production, local dev and the tests keep running it.
+| Program | Where it lives | Its one job | What it never does |
+|---|---|---|---|
+| **Portal** | `client/` (exists) → Render Static Site | serve the pages and the game client | run any server code |
+| **Meta API** | `meta/` (NEW workspace, its own `package.json`, its own Dockerfile) → Docker, Render Standard | answer plain web requests: "where do I play?", the live counts, "which server has lobby CODE?", take match results | hold a match, a queue, a lobby or a WebSocket; import Colyseus or any game code |
+| **Game server** | `server/` (exists; it already is the game server) → Docker, Render Standard | the queue, private lobbies and matches of its region; the 20 Hz tick | talk to a database; decide who may play |
+| Redis | Render Key Value | the Meta API's small notebook: which game servers are alive and how busy | — |
 
-How it fits together (this is Colyseus's own scale-out shape; no custom routing is written):
+How a captain gets into a match on the new stack:
 
-1. The browser's Colyseus client points at META (the existing `VITE_WS_URL` build variable already does this; `wsEndpoint()` needs no change).
-2. META runs Colyseus in matchmaker-only mode (`isStandaloneMatchMaker`). "Join the queue", "create a lobby", "solo vs AI" and "resume" are the existing `/matchmake/*` calls, now answered by META. This is the "play entry + region access" of the AC.
-3. META picks a GAME process and asks it over Redis to create or find the room; the seat that comes back carries that GAME server's `publicAddress`; the SDK opens the WebSocket straight to it.
-4. The queue forms an arena exactly as today (`formArena` → `createRoom('arena')` → seats). The arena may land on another GAME process; its seat names that process.
-5. A reload resumes through META (`client.reconnect(token)` → `/matchmake/reconnect/<roomId>`), which finds the room in Redis and returns a seat for the right GAME server.
-6. At match end the GAME process POSTs the `MatchRecord`, signed, to META. META logs it (14.1 will store it).
+1. The browser asks the Meta API to play, showing the dev key. The Meta API checks the key, picks a game server, and answers with that server's address and a short-lived signed pass.
+2. The browser connects straight to that game server (the same Colyseus calls as today — queue, lobby, solo) and shows the pass. The game server checks the pass's signature itself; it never calls anyone.
+3. Everything after that — queue, arena, seats, the match — happens inside that one game server exactly as it does today.
+4. A reload resumes by going straight back to the same game server (the browser remembers its address beside the resume token).
+5. When the match ends the game server sends the result, signed, to the Meta API.
+
+How the Meta API knows anything: each game server writes a small "I'm alive, here are my numbers" note to Redis every couple of seconds. The Meta API only reads those notes.
+
+**Production stays as it is.** It keeps building and running `server/` exactly as today — one process that also serves the pages. That is today's deployed program left alone, not a mode the new code is designed around. Every new behavior in `server/` and `client/` is off unless its setting is present, and production has none of those settings.
+
+**Agent's plan, not Eric's words — he has not ruled on these; each is called out again under Open Questions:**
+
+- Game servers do not share rooms with each other (no Colyseus Redis clustering). Each one is whole on its own. The Meta API keeps one queue pool by sending queue captains to the same server until it is full (the capacity number from AC 3), then the next.
+- The pass in step 1 is the seat 14.2's login token later takes.
+
+## Scope
+
+- **In:** the `meta/` workspace and its routes; the game server's heartbeat, pass check, signed match-result POST and Portal-origin CORS; the client's "ask the Meta API first" path, on only when a Meta API address is built in; the dev key door replacing `stagingGate.ts`; `meta/Dockerfile` and `server/Dockerfile`; a local stack (Docker Compose); `render.yaml`'s dev side; the opening test; the capacity number; `docs/deploy.md`, `project-context.md`, and the CLAUDE.md Deploy edit (proposed to Eric).
+- **Out:** the production `hullcracker` block and service; migration (Eric's); Postgres (14.1); sign-in (14.2); the site shell, the client split away from `pixi.js`, the final versioned-build layout on the Portal (13.4); the play flow (13.5); any visible UI or copy; `PROTOCOL_VERSION` (stays 117); the sim, `world.ts`, `match.ts`, `frames.ts`, perception; removing the page-serving from `server/` (it goes when Eric migrates production).
 
 ## Acceptance Criteria
 
 ### A. The opening test (first; any failure halts the story and is surfaced to Eric before more is built)
 
-1. **Local half, before the hosted stack exists.** On the local split stack (AC 22: Redis + 2 META + 2 GAME, from the repo's Dockerfiles) a script, `server/scripts/splitSmoke.mjs`, proves and prints one PASS / FAIL line each:
-   - (a) Redis carries presence and driver: a room created through META A is listed by META B's `/liveness`, and a cross-process `createRoom` + seat reservation succeeds (pub/sub).
-   - (b) Matchmaker-only META across two instances: a captain who joins the queue through META A and a captain who joins through META B land in the same queue room and the same arena.
-   - (c) A reconnect after reload reaches the right game server: with arenas on both GAME processes, `client.reconnect(token)` sent to either META resumes the ship on the process that holds it (`reconnectSmoke`'s forged / replayed-token refusals still hold).
-   - (d) CORS: a matchmake call and `/liveness` with `Origin: <portal origin>` are answered with that exact origin and credentials allowed; a foreign origin is not allowed when `HC_PORTAL_ORIGIN` is set.
-   - (e) A client built at commit X and served from the Portal's origin (a different origin from META and GAME) joins and receives frames from a server whose `/health` reports `build: X` (headless Chromium, muted, `launchMuted`).
-2. **Hosted half, once the Render services exist** (they are created when this change reaches `main` — AC 24): the same script runs against the hosted stack for (a), (c), (d), (e) with Render Key Value as the Redis; (b) stays local-only (the hosted Meta API starts at one instance). Results are recorded in the spec.
-3. **Capacity.** How many full 16-hull matches one Standard game server holds is measured on the hosted dev game server: `tickCost.mjs` old-vs-new locally (the per-arena cost is unchanged — AC 25), then a live load run that adds concurrent 16-hull bot-filled matches until `/metrics` tick p95 on that server passes the existing 40 ms bar (`loadTest.mjs`'s bar). The number, the method and the date are recorded in the spec and `docs/deploy.md`. A run is bounded (hard time limit) and is never more than 99 matches.
-4. The story is not `done` until AC 2 and AC 3 have run. If the PR merges before the services exist, the row stays `review` and the hosted results land as the spec's last entry.
+1. **Local half.** On the local stack (AC 20: Redis, two Meta API instances, two game servers, a static Portal — built from the repo's Dockerfiles) `scripts/stackSmoke.mjs` proves and prints one PASS / FAIL line each:
+   - (a) Redis carries the notebook: both game servers' notes are read by both Meta API instances; a stopped game server drops out of the answers within its expiry.
+   - (b) The Meta API across two instances: "play" asked of instance A and of instance B sends two queue captains to the same game server, and they land in the same arena.
+   - (c) A reload reaches the right game server: with matches on both game servers, a resume goes to the server that holds the ship and succeeds; a forged or replayed token is still refused.
+   - (d) CORS: the Portal's origin is allowed by the Meta API and by the game server's matchmake route; a foreign origin is not.
+   - (e) A client built at commit X, served from the Portal's origin, plays on a game server whose `/health` reports `build: X` (headless Chromium, muted).
+2. **Hosted half**, once the Render services exist (created when this change reaches `main` — AC 22): (a), (c), (d), (e) again on the hosted stack with Render Key Value; (b) stays local (the hosted Meta API starts at one instance). Results recorded in the spec.
+3. **Capacity.** How many full 16-hull matches one Standard game server holds: `tickCost.mjs` old vs new locally (per-arena cost unchanged — AC 23), then a live load run on the hosted dev game server that adds concurrent 16-hull bot-filled matches until that server's `/metrics` tick p95 passes the existing 40 ms bar (`loadTest.mjs`). The number, method and date go in the spec and `docs/deploy.md`, and become the game server's `HC_CAPACITY`. Bounded run, never more than 99 matches.
+4. The story is not `done` until AC 2 and AC 3 have run. If the PR merges before the services exist, the row stays `review`.
 
-### B. One codebase, three ways to run
+### B. The Meta API (`meta/` — a new program)
 
-5. `HC_ROLE` selects the role: `meta`, `game`, or unset = every role in one process. Any other value fails the boot with a clear error. One pure module (`server/src/roles.ts`) parses env into a typed config; nothing else reads `HC_ROLE`.
-6. **One-process mode is byte-for-byte today's behavior** when `HC_ROLE`, `REDIS_URL`, `HC_PUBLIC_ADDRESS`, `HC_INTERNAL_SECRET`, `HC_DEV_KEY` and `HC_PORTAL_ORIGIN` are all unset: memory presence and driver, same origin, the three rooms, every route, `express.static` of `client/dist` under `NODE_ENV=production`, `robots.ts` / `HC_NOINDEX` as built. Every existing test and smoke passes without edits other than those this story names.
-7. **META** (`HC_ROLE=meta`): `isStandaloneMatchMaker: true`; the three room types are DEFINED (so `joinOrCreate` and every `static onAuth` run there) but a room is never created on META — `selectProcessIdToCreateRoom` is a project function that picks the GAME process with the fewest rooms and THROWS when none is registered (the installed default silently falls back to creating the room locally — never allowed). Routes: `/matchmake/*`, `/liveness`, `/lobby/resolve`, `/health`, `/metrics`, `POST /internal/match-result`. No `express.static`, no playground, no monitor.
-8. **GAME** (`HC_ROLE=game`): the queue, lobby and arena rooms; `/health`, `/metrics` (its own process), `/matchmake/*` (Colyseus mounts it; the door of AC 15 guards it there too). No `express.static`, no playground, no monitor. `HC_REGION` (default `us`) is read once, logged at boot, and reported in `/health` and the server snapshot (AC 10). With one region, placement does not filter by it; a second region is a later story.
-9. `REDIS_URL` set → `RedisPresence` + `RedisDriver` built from that URL (passed through `@colyseus/tools`' `options`); unset → memory, as today. `META` or `GAME` without `REDIS_URL` fails the boot. `HC_PUBLIC_ADDRESS` (or, when unset on Render, `RENDER_EXTERNAL_HOSTNAME`) → Colyseus `publicAddress` on GAME: a bare host, no scheme, no trailing slash; unset → same origin, as today.
-10. **Counts across every server.** `/liveness` already reads the driver and presence, so with Redis it counts every server; this is proven by AC 1(a), and META carries `HC_QUEUE_BOT_FILL` so its queue minimum is right. `/metrics`: each process writes its own snapshot (rooms, players, tick p50 / p95 / max, message rate, region, build, public address) to presence every few seconds with an expiry; `/metrics` on any process returns today's fields for the whole stack (rooms and players summed; tick = the worst server's) plus a `servers` list, one entry per live process. In one-process mode the payload's existing fields are unchanged and `servers` has one entry.
-11. `/health` returns `{ ok, version, role, region, build }` on every role; `build` is the commit (`RENDER_GIT_COMMIT`, else `HC_BUILD`, else `dev`). It is the Render health check path of both Docker services.
+5. `meta/` is its own npm workspace: own `package.json`, `tsconfig.json`, `src/index.ts`, tests, Dockerfile. Its dependencies are an HTTP framework and a Redis client, each declared there. **It imports nothing from `server/` and no Colyseus package**; from `shared` it imports types only (the request / response shapes). An ESLint rule enforces both (the pattern that already keeps bots out of `world.js`).
+6. Stateless: everything it knows between requests is in Redis. Two instances behind one address give the same answers (AC 1(b)).
+7. Routes:
+   - `POST /play` — body says what the captain wants (queue, solo vs AI, create a lobby). Checks the door (AC 13). Picks a game server in the region: for the queue, the first live server under its capacity, in a stable order, so one pool forms; otherwise the least busy. Answers `{ address, pass, build }`. No live server → 503 with a reason.
+   - `GET /liveness` — today's `LivenessPayload` shape, summed over every live game server, plus the Meta API's own count of home-page viewers (the `?c=<tabId>` poll, kept in Redis with today's 30 s expiry). `no-store`.
+   - `GET /lobby/resolve?code=` — today's answers (`200`, `404 NO SUCH LOBBY`, `409 MATCH STARTED` / `LOBBY FULL`) plus the holding server's `address` and a `pass` on 200.
+   - `POST /internal/match-result` — AC 15.
+   - `GET /metrics` — one entry per live game server (its note) and the totals.
+   - `GET /health` — `{ ok, version, build }`; the Render health check.
+8. Settings (all env, read in one module): `PORT`, `REDIS_URL` (required — no in-memory fallback in this program), `HC_INTERNAL_SECRET` (required), `HC_DEV_KEY`, `HC_PORTAL_ORIGIN`. A missing required setting fails the boot with a clear line.
 
-### C. What is per-process today and must not be
+### C. The game server (`server/` — changes only)
 
-12. **The lobby trust ticket** (`rooms/lobbyTicket.ts`): with `HC_INTERNAL_SECRET` set, the ticket is derived from that secret (HMAC), so an arena created on another GAME process still trusts `botFill`, `mode` and `mapSeed`; unset → the per-process random ticket, as today. Without this a bot-filled queue match on a second server starts with no bots and a private lobby loses its seed — silently (the ticket fails closed). The split smoke asserts a cross-process arena has its bots.
-13. **Lobby codes** (`rooms/lobby.ts` `reservedCodes`): a code is reserved through presence when presence is shared, so two GAME processes cannot mint the same code; one-process behavior unchanged.
-14. **Recorded, not built:** the per-IP create throttle (`createThrottle.ts`) stays per-process, so N processes serving `/matchmake` allow N× the limit. One line in `deferred-work.md`; revisit when the Meta API runs more than one instance.
+9. **Heartbeat.** With `REDIS_URL` set, the game server writes its note every 2 s with an expiry: its public address (`HC_PUBLIC_ADDRESS`, else Render's `RENDER_EXTERNAL_HOSTNAME`), region (`HC_REGION`, default `us`), build, capacity (`HC_CAPACITY`), room and player counts, tick p50 / p95 / max, its own liveness numbers (the same fold `/liveness` uses), and its open lobby codes with their room id and phase. Counts and timings only — nothing per-ship, no callsigns. Unset → no Redis connection is opened at all. The write runs on a timer outside the tick; a Redis failure logs and never touches a match.
+10. **The pass.** With `HC_INTERNAL_SECRET` set, the `static onAuth` of the queue, lobby and arena rooms refuses a matchmake call whose bearer token is not a pass signed with that secret and still inside its lifetime (`ErrorCode.AUTH_FAILED`). Unset → no check. Order kept: the version gate first; the arena's check before its `solo` branch. A mid-match resume is not re-checked (the resume token is the auth), as today.
+11. **CORS.** With `HC_PORTAL_ORIGIN` set, `matchMaker.controller.getCorsHeaders` allows only those exact origins (echoed exactly, never `*` — the SDK sends credentials). Unset → today's default.
+12. `/health` gains `region` and `build` beside `ok` and `version`. `/liveness`, `/lobby/resolve`, `/metrics` on the game server are unchanged (production still serves them itself).
+13. **Nothing else in `server/` changes shape.** No role switch. The page-serving branch (`express.static`, `robots.ts`) stays untouched for production. `@colyseus/monitor` / `@colyseus/playground` (devDependencies imported at the top of `app.config.ts`) are loaded only in the non-production branch, so the image needs no dev dependencies.
 
-### D. The door, CORS, settlement
+### D. The door and settlement
 
-15. **The dev key replaces `stagingGate.ts`.** With `HC_DEV_KEY` set on a process, every room's `static onAuth` refuses a matchmake call whose bearer token is not the key (constant-time compare; `ErrorCode.AUTH_FAILED`); unset → no check. Set on META and GAME in the dev stack, so no queue, lobby or arena join passes without it on either host. A mid-match reconnect is not re-gated (the resume token is the auth), `/liveness`, `/metrics` and `/health` stay open — the staging gate's posture, unchanged. The key arrives as the Colyseus auth token (`Authorization: Bearer`, which the SDK sends when `client.auth.token` is set) — the same seat 14.2's login token will take.
-16. **The browser's half** *(agent default pending Eric — see Open Questions 1)*: the client reads a key from the page URL's fragment (`#key=…`) once, stores it in `localStorage`, strips it from the address bar, and sets it as the Colyseus auth token on every `Client` it builds. No new UI and no new words: a refused join shows on the existing home notice with the server's refusal text. With no stored key nothing changes for production.
-17. `stagingGate.ts`, `stagingGate.test.ts`, the `/gate` routes, the three `stagingGateError` calls and `loadTest.mjs`'s `hc_gate` cookie retire. Its `timingSafeEqual` compare moves to the new door module. `robots.ts` stays (one-process hosts still use `HC_NOINDEX`).
-18. **CORS.** With `HC_PORTAL_ORIGIN` set (comma-separated exact origins), `matchMaker.controller.getCorsHeaders` allows only those origins (the exact origin echoed, never `*` — the SDK sends credentials); unset → the installed default. Covers `/matchmake/*`, `/liveness`, `/lobby/resolve`. `/internal/*` is never CORS-allowed.
-19. **Settlement.** With `HC_META_URL` and `HC_INTERNAL_SECRET` set, the `AccountWriter` installed at boot (`createAccountWriter()` — the one factory) POSTs the `MatchRecord` once, as JSON, to `${HC_META_URL}/internal/match-result` with a timestamp header and an HMAC-SHA256 signature over timestamp + body; a failure is logged (`account.write.failed`, as today) and never touches the tick. META verifies the signature (constant time) and a ±5 minute timestamp window, answers 204, and logs one `match.result` line with counts only (no callsigns, no per-captain rows in the log); a bad or missing signature is 401; the route does not exist on a GAME-only process. Unset → `NullWriter`, as today. The game server opens no database connection and imports no database module.
+14. **The dev key replaces `stagingGate.ts`.** With `HC_DEV_KEY` set on the Meta API, `POST /play` and a 200 from `/lobby/resolve` need `Authorization: Bearer <key>` (constant-time compare); without it, 401 and no pass. Since the game server accepts only a signed pass (AC 10), no queue, lobby or arena join happens on the dev stack without the key. `/liveness`, `/metrics`, `/health` stay open. `stagingGate.ts`, its test, the `/gate` routes, the three `stagingGateError` calls and `loadTest.mjs`'s `hc_gate` cookie are deleted.
+15. **Settlement.** With `HC_META_URL` and `HC_INTERNAL_SECRET` set, `createAccountWriter()` returns a writer that POSTs the `MatchRecord` once to `${HC_META_URL}/internal/match-result`, with a timestamp header and an HMAC-SHA256 signature over timestamp + body. A failure logs `account.write.failed` (as today) and never touches the tick. The Meta API verifies the signature (constant time) and a ±5 minute window, answers 204, and logs one `match.result` line with counts only; bad or missing signature → 401; no CORS on `/internal/*`. Unset → `NullWriter`, as today. The game server opens no database connection.
+16. **The signing rule lives in one place.** The pass and the match-result signature use one small pure module that both programs build from — a new workspace `wire/` (Node-only: the shapes of the note, the pass and the signed request, and the sign / verify pair). It holds no game code and no HTTP code. `shared` stays the pure sim and is not given Node crypto.
 
-### E. Images, the local stack, `render.yaml`
+### E. The client
 
-20. **Two Dockerfiles**, built by Render from the repo root as context: `docker/meta.Dockerfile` and `docker/game.Dockerfile`, from the one server codebase (multi-stage: install + build `shared` and `server`; a slim runtime with production dependencies only; `ENV NODE_ENV=production` and `HC_ROLE` set in the image; exec-form `CMD ["node", "server/dist/index.js"]` so Node receives SIGTERM; pinned Node 22 base tag; the root `package.json` present at runtime because `app.config.ts` reads the version from it). A `.dockerignore` keeps `node_modules`, `client/dist`, `_bmad-output`, `design-artifacts`, `.claude` and `.git` out of the context. `@colyseus/monitor` / `@colyseus/playground` (devDependencies imported at the top of `app.config.ts` today) are loaded only in the non-production branch so the runtime image needs no dev dependencies.
-21. `@colyseus/redis-presence` and `@colyseus/redis-driver` become declared `server` dependencies (they are installed today only as transitive packages of `colyseus`). This is the story that mounts them. No `cors` package (Colyseus answers every preflight before Express).
-22. **The local split stack:** `docker/compose.split.yml` — Valkey / Redis, two META, two GAME (each with its own `HC_PUBLIC_ADDRESS` `localhost:<port>`), built from the two Dockerfiles, plus a static server for a Portal build; one documented command up, one down. `matchSmoke` and `weaponsSmoke` gain a target switch (run against an already-running endpoint instead of self-booting) and pass first-try both as one process and against the split stack. `queueSmoke`, `lobbySmoke`, `reconnectSmoke`, `livenessSmoke` and `metricsSmoke` pass as one process as today.
-23. **`render.yaml`:** the `hullcracker-dev` block is replaced by the new dev stack, all from `development`, region `oregon`:
-    - Portal: `type: web`, `runtime: static`, builds `shared` + `client`, publishes `client/dist`, `X-Robots-Tag: noindex` on `/*`, the Meta API's public URL as `VITE_WS_URL` at build time, no GA4 / AdSense / community keys (the absence is the point, as on staging today).
-    - Meta API: `runtime: docker`, `plan: standard`, `numInstances: 1`, `healthCheckPath: /health`.
-    - One game server: `runtime: docker`, `plan: standard`, `numInstances: 1`, `healthCheckPath: /health`, `maxShutdownDelaySeconds: 300`, `HC_REGION: us`, `HC_QUEUE_BOT_FILL: "60"`; its own `onrender.com` hostname is its `publicAddress`. The NEVER-AUTOSCALE note carried over.
-    - Key Value: `type: keyvalue`, `ipAllowList: []` (internal only), `maxmemoryPolicy: noeviction` (the default `allkeys-lru` could evict Colyseus's room list), no persistence needed.
-    - `REDIS_URL` on META and GAME by `fromService … connectionString`; `HC_INTERNAL_SECRET` and `HC_DEV_KEY` generated by Render (`generateValue: true`) in one env group both services read — never typed into the file, and never an open window (a `sync: false` key is skipped by an unattended sync, which is how staging ran open at first; `render.yaml:217-227`).
-    - A commented, ready-to-copy block for a second game server ("a service block + subdomain").
-    - No Postgres (14.1).
-    - Service names *(agent default pending Eric — Open Questions 2)*.
-24. The production `hullcracker` block is unchanged (`git diff` shows no changed line inside it). The file's header notes describe the new layout, and say plainly: this file reaches Render only from `main`; the new services are created (and billed) when this change reaches `main`; Render does not delete a service dropped from a Blueprint — Eric deletes `hullcracker-dev` when ready.
+17. With `VITE_META_URL` built in, the client asks the Meta API first: `POST /play` (or `/lobby/resolve` for a code), then builds its Colyseus `Client` on the answered address with the pass as its auth token; `/liveness` and the server probe go to the Meta API; the resume record in `sessionStorage` also stores the game server's address, and a resume goes straight there. Unset → every line of today's behavior (`wsEndpoint()`, same-host fetches), which is what production and `npm run dev` build.
+18. **How the browser holds the dev key** *(agent default pending Eric — Open Questions 1)*: read once from the page URL's fragment (`#key=…`), kept in `localStorage`, stripped from the address bar, sent on `/play` and `/lobby/resolve`. No new UI and no new words; a refused play shows on the existing home notice with the server's refusal text.
 
-### F. Records and gates
+### F. Images, the local stack, `render.yaml`
 
-25. `tickCost.mjs` per arena is unchanged old vs new (both numbers in the PR); `PROTOCOL_VERSION` stays 117; nothing in `shared/` changes.
-26. `docs/deploy.md` and `_bmad-output/project-context.md` describe the new dev environment beside today's production (roles and env table, the local split stack, the dev key and how a tester gets in, adding a game server, the capacity number, what a deploy does to live matches on a game server, the one-process mode as a supported mode). The minimal edit of CLAUDE.md's `## Deploy` section (its staging lines) is PROPOSED to Eric with AskUserQuestion, showing the exact new lines, and applied in this PR only once he OKs it. (The protection hook was removed 2026-12-07; his OK is still required.)
-27. Tests follow the pyramid: unit tests on the pure functions (role parsing, the CORS decision, the signature make / verify pair, the ticket derivation, the process selector, the metrics fold); the socket smokes end to end. No test pins a string of copy, a source-text layout, or a ruled number. `robots.test.ts`'s source-text pins on `app.config.ts` are replaced by a behavior test of the mount decision, not re-based.
-28. `npm run check` green once at the end; `matchSmoke` and `weaponsSmoke` first-try (AC 22); version +1 patch, amendment and cycle numbers taken at PR time after `git fetch`; both trackers stamped with one line each; `spec-13-3-three-services.md` written; rulings to `epic-13-context-amendments.md` (append-only).
+19. **Two Dockerfiles, one per program:** `meta/Dockerfile` (builds `wire` + `meta` only — no `server`, no `client`, no sim) and `server/Dockerfile` (builds `shared` + `wire` + `server`). Both: repo root as build context, multi-stage, production dependencies only at runtime, `ENV NODE_ENV=production`, pinned Node 22 base, exec-form `CMD` so Node receives SIGTERM. The game image keeps the root `package.json` (the server reads its version from it). A `.dockerignore` keeps `node_modules`, build output, `_bmad-output`, `design-artifacts`, `.claude` and `.git` out of the context.
+20. **The local stack:** `docker/compose.yml` — Redis, two Meta API instances, two game servers (each its own `HC_PUBLIC_ADDRESS`), a static server for a Portal build; one documented command up, one down. `matchSmoke` and `weaponsSmoke` pass first-try against a game server from the image and, as today, against `tsx src/index.ts`; `matchSmoke` gains a target switch for that. The other socket smokes pass as today.
+21. **`render.yaml`:** the `hullcracker-dev` block is replaced by the new dev stack, all from `development`, region `oregon`:
+    - Portal — `runtime: static`; builds `shared` + `client`; publishes `client/dist`; `X-Robots-Tag: noindex` on `/*`; `VITE_META_URL` = the Meta API's public URL; no GA4 / AdSense / community keys.
+    - Meta API — `runtime: docker`, `dockerfilePath: ./meta/Dockerfile`, `plan: standard`, `numInstances: 1`, `healthCheckPath: /health`.
+    - One game server — `runtime: docker`, `dockerfilePath: ./server/Dockerfile`, `plan: standard`, `numInstances: 1`, `healthCheckPath: /health`, `maxShutdownDelaySeconds: 300`, `HC_REGION: us`, `HC_QUEUE_BOT_FILL: "60"`; its own `onrender.com` hostname is its public address. The NEVER-AUTOSCALE note carried over.
+    - Key Value — `type: keyvalue`, `ipAllowList: []`, `maxmemoryPolicy: noeviction`.
+    - `REDIS_URL` on both by `fromService … connectionString`; `HC_INTERNAL_SECRET` and `HC_DEV_KEY` generated by Render (`generateValue: true`) in one env group — never in the file, never an open window.
+    - A commented, ready-to-copy block for a second game server.
+    - No Postgres (14.1). Service names *(agent default pending Eric — Open Questions 2)*.
+22. The production `hullcracker` block is unchanged (no changed line inside it). The header notes describe the new layout and say plainly: this file reaches Render only from `main`; the new services are created and billed when this change reaches `main`; Render does not delete a service dropped from the file — Eric deletes `hullcracker-dev` when ready.
+
+### G. Records and gates
+
+23. `tickCost.mjs` per arena unchanged old vs new (both numbers in the PR); `PROTOCOL_VERSION` stays 117; `shared/` gains types only.
+24. `docs/deploy.md` and `_bmad-output/project-context.md` describe the three programs and the new dev environment beside today's production. `game-architecture.md` § Amendment 2026-12-01 and `epics.md` Story 13.3 get dated supersession notes pointing at amendment 12 (the old text kept as history, marked as never approved by Eric). The minimal edit of CLAUDE.md's `## Deploy` section is PROPOSED to Eric with the exact lines and applied only on his OK. The root `check`, `build` and `test` scripts and ESLint cover the two new workspaces.
+25. Tests follow the pyramid: unit tests on pure functions (settings parsing, server picking, the liveness sum, lobby lookup, sign / verify, the CORS decision); integration on the Meta API's routes with a fake notebook; the smokes end to end. No pinned copy, no source-text pin, no ruled number. `stagingGate.test.ts` is deleted, not replaced.
+26. `npm run check` green once at the end; both smokes first-try; version +1 patch, cycle and amendment numbers taken at PR time after `git fetch`; one-line tracker stamps; `spec-13-3-three-services.md` written.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Foundations for the test** (AC 5, 9, 20, 21, 22)
-  - [ ] `server/src/roles.ts`: pure env → `{ role, region, redisUrl, publicAddress, internalSecret, devKey, portalOrigins, metaUrl, build }`; boot-time validation.
-  - [ ] Declare the two Redis packages in `server/package.json`; wire `presence` / `driver` / `publicAddress` / `isStandaloneMatchMaker` / `selectProcessIdToCreateRoom` through `config({ options: … })` in `app.config.ts`.
-  - [ ] The two Dockerfiles, `.dockerignore`, `docker/compose.split.yml`; lazy-load monitor / playground.
-- [ ] **T2. The opening test, local half** (AC 1) — write `splitSmoke.mjs`, run it. **HALT and report to Eric on any FAIL** before T3 onward.
-- [ ] **T3. Cross-process correctness** (AC 12, 13, 14): ticket from the shared secret; lobby codes through presence; the `deferred-work.md` line for the throttle.
-- [ ] **T4. Roles' routes** (AC 6, 7, 8, 10, 11): split `initializeExpress` by role; `/health`; the metrics snapshot + fold; META carries the queue-fill setting.
-- [ ] **T5. The door and CORS** (AC 15, 16, 17, 18): new `server/src/devKey.ts`; the three `onAuth`s; client key carry; delete the staging gate and its test; `loadTest.mjs` sends the key as a bearer token.
-- [ ] **T6. Settlement** (AC 19): `server/src/internal/matchResult.ts` (sign / verify / route), the HTTP `AccountWriter`.
-- [ ] **T7. Smokes both ways** (AC 22): the target switch; run one-process and split.
-- [ ] **T8. `render.yaml`** (AC 23, 24).
-- [ ] **T9. Docs + the CLAUDE.md proposal to Eric** (AC 26); spec; amendment; trackers; version (AC 28).
-- [ ] **T10. Gate** (AC 25, 27, 28): scoped tests as you go; `npm run check` once at the end; `tickCost.mjs` old vs new.
-- [ ] **T11. After the services exist** (AC 2, 3, 4): hosted opening test, capacity run, record the number in the spec and `docs/deploy.md`.
+- [ ] **T1. The two new workspaces, bare** (AC 5, 8, 16, 19, 20): `wire/` (shapes + sign / verify), `meta/` (boot, settings, `/health`), both Dockerfiles, `.dockerignore`, `docker/compose.yml`, root scripts + ESLint.
+- [ ] **T2. Just enough to run the opening test** (AC 9, 7, 17): heartbeat; `/play`; the client's Meta-first path.
+- [ ] **T3. The opening test, local half** (AC 1) — `scripts/stackSmoke.mjs`. **HALT and report to Eric on any FAIL.**
+- [ ] **T4. The rest of the Meta API** (AC 6, 7): `/liveness`, `/lobby/resolve`, `/metrics`.
+- [ ] **T5. The door** (AC 10, 11, 14, 18): the pass check in three `onAuth`s; CORS; the key; delete the staging gate and its test; `loadTest.mjs`.
+- [ ] **T6. Settlement** (AC 15).
+- [ ] **T7. Game server tidy** (AC 12, 13) and smokes both ways (AC 20).
+- [ ] **T8. `render.yaml`** (AC 21, 22).
+- [ ] **T9. Docs + the CLAUDE.md proposal to Eric** (AC 24); spec; trackers; version.
+- [ ] **T10. Gate** (AC 23, 25, 26).
+- [ ] **T11. After the services exist** (AC 2, 3, 4): hosted test, capacity run, set `HC_CAPACITY`, record the number.
 
 ## Dev Notes
 
@@ -123,122 +141,91 @@ How it fits together (this is Colyseus's own scale-out shape; no custom routing 
 
 | File | Today | This story | Preserve |
 |---|---|---|---|
-| `server/src/index.ts` | `listen(appConfig, Number(process.env.PORT) \|\| 2567)` | unchanged, or reads the port from `roles.ts` | boots from `server/` |
-| `server/src/app.config.ts` | `config({...})` from `@colyseus/tools`, no `options` (so memory presence / driver, no `publicAddress`); one `createRouter({ getMetrics, getLiveness, getLobbyResolve })`; `define('queue' \| 'arena' \| 'lobby')`; `/health` → `{ ok, version }`; non-prod mounts `/playground` + `/monitor`; prod mounts `robotsTagMiddleware` (if `HC_NOINDEX=1`), the staging gate (if `HC_STAGING_KEY`), then `express.static(client/dist)`; reads the version from the ROOT `package.json`; installs the account writer at module load | `options` from `roles.ts`; routes by role; `/health` fields; gate block removed; internal route on META | ALL typed routes on ONE router object (`colyseus018.test.ts`, `liveness.test.ts` pin it); `@colyseus/tools` allows only these top-level keys: `displayLogs, options, rooms, routes, initializeTransport, initializeExpress, initializeGameServer, beforeListen` — any other key throws; tools overwrites `options.express` and `options.transport` |
-| `server/src/stagingGate.ts` (+ test) | password page + `stagingGateError()` in three `onAuth`s | DELETED | move the constant-time compare first |
-| `server/src/rooms/StandardQueueRoom.ts:88-103`, `LobbyRoom.ts:116-127`, `ArenaRoom.ts:210-253` | `static onAuth(_token, options, context)`: PV gate → staging gate → (lobby: create throttle; arena: solo throttle / dev-only direct door) | the staging-gate line becomes the dev-key check on `token` | the ORDER (PV gate first; arena's gate before the `solo` branch); seat reservations bypass the arena's `onAuth` — that is why the gate sits on all three doors |
-| `server/src/rooms/lobbyTicket.ts:28` | `const TICKET = randomBytes(32).toString('hex')`, per process | derived from `HC_INTERNAL_SECRET` when set | fails closed; `roomOptions.ts:400-409` admits `botFill` / `mode` / `mapSeed` only with a trusted ticket |
-| `server/src/rooms/lobby.ts:220` | `reservedCodes = new Set()` per process; uniqueness = driver query + this set | reserve through presence when shared | `releaseCode` on dispose |
-| `server/src/rooms/formArena.ts:126-162` | `matchMaker.createRoom` → `reserveMultipleSeatsFor` → `client.send(MSG.seat, matchMaker.buildSeatReservation(arena, sessionId))`; rule D8: matchMaker APIs only, never a Room handle | no change expected — D8 is what makes it cross-process already | D8 |
-| `server/src/liveness.ts` | `matchMaker.query({})` (2 s per-process cache) + presence hash `hc:liveness:home`; takes the first queue listing | no logic change expected | the fold stays pure |
-| `server/src/metrics.ts:129-143, 285` | module-level registry; `matchMaker.stats.local` | snapshot to presence + fold | process-local registry stays the write side; the degraded-path test |
-| `server/src/game/accountWriter.ts:58` | `createAccountWriter()` → `NullWriter` | branches to the HTTP writer | `recordMatch` never throws into the tick; `ArenaRoom.handOverRecord` (:1377-1400) untouched |
-| `server/src/robots.ts` (+ test) | `HC_NOINDEX=1` → `X-Robots-Tag`; test pins `app.config.ts` source text | module unchanged; test's source pins replaced (AC 27) | one-process hosts still noindex by env |
-| `client/src/net/connection.ts:165-172` | `wsEndpoint()`: `VITE_WS_URL` → dev `ws://localhost:2567` → `wss://{location.host}`; `fetch` origins are `wsEndpoint().replace(/^ws/, 'http')` | no change; `Client` construction gains the stored key | unset `VITE_WS_URL` is what lets production's one build serve its own host |
-| `client/src/net/connection.ts:523, 560`, `lobby.ts:321, 374` | four `new Client(wsEndpoint())` sites | one helper builds the client and sets the auth token | resume: `sessionStorage['hullcracker.resume']` = `roomId:token`, `client.reconnect(token)` |
-| `server/scripts/loadTest.mjs:205-217` | sends `hc_gate=<sha256(key)>` cookie when `HC_STAGING_KEY` is set; `HC_LOAD_TARGET` for a deployed host; p95 ≤ 40 ms bar | bearer key; concurrent-match ladder for AC 3 | evidence path `perf-gate/` |
-| `server/scripts/matchSmoke.mjs` / `weaponsSmoke.mjs` | match self-boots on 2599 with `HC_DEV_OPTIONS=1`; weapons expects a server on `WS_URL=ws://localhost:2699` | match gains the target switch | scripted scenarios only, never a heuristic pilot |
-| `render.yaml` | production block + `hullcracker-dev` staging block | staging block → new stack; header | production block |
-
-### What the installed Colyseus really does (read from `node_modules`, 2026-12-07 — trust this over documentation)
-
-Versions: `colyseus` 0.18.5, `@colyseus/core` 0.18.13, `@colyseus/tools` 0.18.3, `@colyseus/redis-presence` 0.18.4, `@colyseus/redis-driver` 0.18.2, `@colyseus/sdk` 0.18.2, `ioredis` 5.11.1 (transitive), Express 4.22.1.
-
-- `new RedisPresence(url)` / `new RedisDriver(url)` take a URL string. Three steady Redis connections per process.
-- `REDIS_URI` is read by Colyseus ONLY under `COLYSEUS_CLOUD`. On Render the two objects are constructed by us.
-- `publicAddress` is written into each room's listing; `buildSeatReservation` copies it into the seat; the SDK then connects to `wss://<publicAddress>/<processId>/<roomId>` (`sdk/build/Client.mjs:274-283`). The scheme comes from the client's configured endpoint. Matchmake HTTP always goes to the configured endpoint.
-- `isStandaloneMatchMaker` only skips registering the process for room creation. It does NOT prevent local creation: with no game process registered (or on a 2 s `ipc_timeout`) the default `selectProcessIdToCreateRoom` falls back to the local process (`MatchMaker.mjs:31-33, 255-261`). Hence AC 7's throwing selector.
-- `static onAuth` runs on the process that serves the matchmake HTTP call and is silently SKIPPED if the room class is not defined there (`MatchMaker.mjs:509-523`). META must define all three rooms or the PV gate and the dev key stop running.
-- A standalone matchmaker still needs a transport (`Server.listen` always binds one).
-- Cross-process `createRoom` / `reserveSeatFor` / `remoteRoomCall` travel over presence pub/sub with a 2 s timeout (`COLYSEUS_PRESENCE_SHORT_TIMEOUT`). `matchMaker.query` on the Redis driver is global. `matchMaker.stats.fetchAll()` returns `{ processId, roomCount, ccu }` per process; `stats.getGlobalCCU()` exists.
-- A crashed process's entry has no expiry; it is cleaned when another process boots or a call to it times out. The first create after a game-server crash may take 2 s.
-- CORS: Colyseus answers every request (Express routes included) from `matchMaker.controller.getCorsHeaders(headers)`; the argument is a WHATWG `Headers` object, the default echoes ANY origin with credentials. The SDK sends `credentials: "include"`, so an override must return the exact origin.
-- The SDK sends `Authorization: Bearer <client.auth.token>` on matchmake calls and `static onAuth(token, options, context)` receives it (`sdk/build/HTTP.mjs:144-146`, `core/build/MatchMaker.mjs:518`). Verify the exact client-side setter in the installed SDK before writing AC 16's code.
-- Graceful shutdown is on by default (SIGTERM): it locks rooms and waits for every room to dispose with NO timeout, so Render's kill (`maxShutdownDelaySeconds`, max 300) ends a match that outlasts it. Document it; do not work around it.
-- `@colyseus/tools` loads `/etc/environment` with OVERRIDE on import, and `.env.<NODE_ENV>` files. Check the chosen base image has no `/etc/environment` that shadows container env.
-- `processId` is a new random id per boot; there is no option to set it.
-
-### Render facts (docs read 2026-12-07; confirm the starred ones at build time)
-
-- Removing a block does not delete the service; adding one creates it at the next sync of the Blueprint's branch (`main`). `type` and `region` cannot change after creation, and a renamed service is a NEW service — pick the names once.
-- Docker: `runtime: docker`, `dockerfilePath`, `dockerContext` (default repo root — required for the npm workspaces build; do not set `rootDir`); the container must bind `0.0.0.0` on `PORT` (Render sets 10000); `NODE_ENV` is NOT set for Docker services. `RENDER_EXTERNAL_HOSTNAME` and `RENDER_GIT_COMMIT` are available at runtime; service env vars arrive as Docker build args. ★ Whether `RENDER_GIT_COMMIT` is also a build arg is undocumented — read it at runtime.
-- `plan: standard` = 1 CPU / 2 GB, $25 (Render renamed plan IDs 2026-08-26; `standard` remains a supported alias, and the production block's `pro` is untouched either way).
-- Every web service gets its own `onrender.com` hostname with WebSocket support; use `wss`.
-- Key Value: `type: keyvalue`; `ipAllowList` required; internal URL is `redis://…:6379`, unauthenticated, same region only. ★ Plan id and price (`256mb`, about $10) and its connection limit — the two Render pages disagree; 2 META-or-GAME processes × 3 connections is far below either.
-- Static site: no `plan` / `region`; `headers:` rules; ★ build-time `envVars` on a static site are not spelled out in the spec — if they do not reach the build, set `VITE_WS_URL` inline in `buildCommand`.
-- ★ `fromService … property: hostport` for a web service: confirm it yields the INTERNAL address before using it for `HC_META_URL`; otherwise use the Meta API's public `https://` URL.
-- `generateValue: true` generates once and keeps the value; env groups accept `value` or `generateValue` only.
-- Autoscaling needs a Pro workspace; a multi-instance service is load-balanced at random with no sticky sessions — the reason a game server is one instance per service, forever.
-- A deploy sends SIGTERM to the old instance 60 s after the new one is healthy, then kills it after `maxShutdownDelaySeconds`.
+| `server/src/app.config.ts` | `config({...})` from `@colyseus/tools`; one `createRouter({ getMetrics, getLiveness, getLobbyResolve })`; three `define`s; `/health` → `{ ok, version }`; non-prod mounts playground + monitor; prod mounts `robotsTagMiddleware`, the staging gate, `express.static(client/dist)`; version read from the ROOT `package.json`; account writer installed at module load | gate block removed; `/health` fields; CORS override; heartbeat started; monitor / playground lazy | all typed routes on ONE router object (pinned by `colyseus018.test.ts`, `liveness.test.ts`); the page-serving branch |
+| `server/src/stagingGate.ts` (+ test) | password page + `stagingGateError()` in three `onAuth`s | DELETED | — |
+| `rooms/StandardQueueRoom.ts:88-103`, `LobbyRoom.ts:116-127`, `ArenaRoom.ts:210-253` | `static onAuth(_token, options, context)`: version gate → staging gate → throttles / doors | the staging line becomes the pass check on `token` | the order; seat reservations bypass the arena's `onAuth`, which is why all three doors carry the check |
+| `server/src/liveness.ts` | pure `foldLiveness` over `matchMaker.query({})` + a presence hash for home viewers | export the fold's result for the heartbeat | route unchanged |
+| `server/src/lobbyResolve.ts`, `rooms/lobby.ts` | resolve by `matchMaker.query({ name: 'lobby' })` on metadata `code`, `phase` | heartbeat reads the same listing | route unchanged |
+| `server/src/metrics.ts` | process-local registry; `/metrics` | heartbeat reads the same numbers | route and field names (`loadTest`, `metricsSmoke` read them) |
+| `server/src/game/accountWriter.ts:58` | `createAccountWriter()` → `NullWriter` | branches to the HTTP writer | `recordMatch` never throws into the tick; `ArenaRoom.handOverRecord` untouched |
+| `client/src/net/connection.ts` | `wsEndpoint()` (`VITE_WS_URL` → dev localhost → same host); `new Client(wsEndpoint())` at :523, :560 and `lobby.ts:321, 374`; fetch origins derived from `wsEndpoint()` | one helper decides the address (Meta-first when `VITE_META_URL`) | unset = today, exactly |
+| `client/src/net/resumeToken.ts` | `sessionStorage['hullcracker.resume']` = `roomId:token` | also the server address | same-host resume when no address stored |
+| `client/src/net/liveness.ts:124-133, 231`, `lobby.ts:133-136, 335`, `connection.ts:156` | fetch `/liveness`, `/lobby/resolve`, probe root on the game origin | Meta API origin when built in | payload shapes (`LivenessPayload` in `shared/src/types.ts`) |
+| `server/scripts/loadTest.mjs:205-217` | `hc_gate` cookie; `HC_LOAD_TARGET`; p95 ≤ 40 ms | key → `/play` → pass; match ladder for AC 3 | evidence path `perf-gate/` |
+| `render.yaml`, root `package.json`, `eslint.config.*` | two workspaces of server code paths; staging block | new stack; two more workspaces | production block |
 
 ### What will bite
 
-- **Staging between merges.** After this merges to `development` and before `render.yaml` reaches `main`, the old `hullcracker-dev` service keeps deploying `development` as ONE process, with the staging gate gone. It has `HC_STAGING_KEY`, not `HC_DEV_KEY`, so it runs open (still `noindex`). Say so in the PR description and the report to Eric; do not add a compatibility shim unless he asks.
-- **The dev stack no longer tests production's shape** (amendment 10(e)). The one-process mode is covered only by local tests and smokes — do not let a split-only fix regress it.
-- **Do not reach for a custom "play entry" endpoint.** Colyseus's matchmake routes on META are the play entry. A hand-written router would duplicate seat reservation.
-- **Do not put anything slow on GAME.** The HTTP writer's POST is fire-and-forget off the tick, exactly where `recordMatch` is called today.
-- **No pre-installing for Epic 14** (project rule): no Postgres client, no `@colyseus/auth` / `@colyseus/database` wiring, no login-token code. (`@colyseus/admin`, `auth` and `database` sit unused in `server/package.json` already — leave them; removing them is not this story.)
-- **The versioned client** is proven here (AC 1(e)) and BUILT in 13.4. Leave the proof script; do not restructure the client build.
-- **`/metrics` consumers:** `loadTest.mjs` and `metricsSmoke.mjs` read today's fields — keep their names and meanings.
-- **Complexity ≤ 10** is a lint error: `initializeExpress` split by role is the place it will fire; one small function per role.
-- **Local Docker.** `/usr/local/bin/docker` exists on Eric's machine. Use ports that do not collide with `:2567` / `:5173`; bring the stack down when done; never touch a server you did not start.
+- **The per-process things stop mattering — do not "fix" them.** `lobbyTicket.ts` (per-process trust ticket), `createThrottle.ts` and the queue all stay inside one game server, where they are correct. They were only a problem under shared-room clustering, which is not built.
+- **Lobby codes across two game servers** can collide (each mints its own). With one game server it cannot happen. One line in `deferred-work.md`: settle before a second game server is added.
+- **Staging between merges.** After this merges to `development` and before `render.yaml` reaches `main`, the old `hullcracker-dev` service keeps deploying `development` with the staging gate deleted, so it runs open (still `noindex`). Say so in the PR and to Eric.
+- **`static onAuth` and the bearer token:** the SDK sends `Authorization: Bearer <client.auth.token>` on matchmake calls and `onAuth(token, …)` receives it (`sdk/build/HTTP.mjs:144-146`, `core/build/MatchMaker.mjs:518`). Confirm the client-side setter in the installed SDK before writing AC 17.
+- **CORS on the game server** is Colyseus's own hook: `matchMaker.controller.getCorsHeaders(headers)` takes a WHATWG `Headers`, and the installed default echoes ANY origin with credentials. The Meta API sets its own headers.
+- **Shutdown:** Colyseus's SIGTERM handler waits for every room to finish with no time limit; Render kills after `maxShutdownDelaySeconds` (max 300). A deploy of a game server ends matches longer than that. Document it; do not work around it.
+- **`@colyseus/tools` loads `/etc/environment` with override on import** — check the base image has none that shadows container env.
+- **No pre-installing for Epic 14:** no Postgres client, no login-token code. The unused `@colyseus/admin` / `auth` / `database` entries in `server/package.json` are not this story's to remove.
+- **Complexity ≤ 10**; one small handler per route.
+- **Local Docker** exists on Eric's machine (`/usr/local/bin/docker`). Use ports clear of `:2567` / `:5173`; bring the stack down after; never touch a server you did not start.
+
+### Render facts (docs read 2026-12-07; confirm the starred ones at build time)
+
+- A removed block does not delete the service; an added one is created at the next sync from `main`. A renamed service is a NEW service; `type` and `region` cannot change.
+- Docker: `runtime: docker`, `dockerfilePath`, context defaults to the repo root (needed for npm workspaces — do not set `rootDir`); bind `0.0.0.0` on `PORT` (Render sets 10000); `NODE_ENV` is not set for Docker; `RENDER_EXTERNAL_HOSTNAME` and `RENDER_GIT_COMMIT` exist at runtime.
+- `plan: standard` = 1 CPU / 2 GB, $25.
+- Every web service has its own `onrender.com` hostname with WebSockets; use `wss`.
+- Key Value: `type: keyvalue`, `ipAllowList` required, internal URL `redis://…:6379`, same region. ★ Plan id / price (`256mb`, about $10).
+- ★ Static site build-time `envVars` are not spelled out in the spec — if they do not reach the build, set `VITE_META_URL` inline in `buildCommand`.
+- ★ `fromService … property: hostport` for `HC_META_URL`: confirm it is the internal address; else use the public URL.
+- `generateValue: true` generates once; env groups take `value` or `generateValue` only (a `sync: false` key is skipped by an unattended sync — `render.yaml:217-227`).
+- A multi-instance service is load-balanced at random with no sticky sessions: fine for the Meta API, never for a game server.
 
 ### Architecture compliance
 
-- `game/world.ts` and `game/match.ts` keep zero Colyseus imports; nothing in `shared/` changes; no new wire message, so `PROTOCOL_VERSION` stays 117. If any step seems to need a wire change, stop and ask Eric.
-- Everything spatial still leaves through `frames.ts`; this story adds no per-ship data to presence, the room listing or `/metrics` (counts and timings only).
-- Bots still import no `world.js`.
-- New server env is read in `roles.ts` only (`queueFill.ts` stays the one reader of `HC_QUEUE_BOT_FILL`).
-- File names are lowerCamelCase; ~500 LOC soft cap.
+- `game/world.ts` / `game/match.ts`: zero Colyseus imports, untouched. No new wire message. Everything spatial still leaves through `frames.ts`; the heartbeat carries counts and timings only.
+- `meta/` never imports `server/`; `server/` never imports `meta/`; both may import `wire/`; only `shared` types cross into `meta/`.
+- Game servers never autoscale and never touch a database.
 
-### Testing (Eric's pyramid, functional style)
+### Testing
 
-Unit (pure functions, contracts): role parsing incl. the failing cases; the selector (fewest rooms; throws on none; never the META process); CORS decision (allowed origin echoed exactly, foreign origin refused, unset = default); signature make / verify (tampered body, stale timestamp, wrong secret); ticket derivation (two processes with one secret agree; with none they do not); the metrics fold (sum and worst-of; an expired snapshot drops out); dev-key check (unset = open; wrong / missing = refused; compare is constant-time by construction). Integration: the HTTP writer against a stub server; the internal route's status codes. End to end: the smokes and `splitSmoke.mjs`. Never: a pinned string, a source-text pin, a wall-clock assertion, a ruled number. Every test and probe run has a hard time bound; every launched browser is muted.
+Unit: settings parsing incl. failing cases; server picking (one pool for the queue, least busy otherwise, none → refusal, expired note ignored); the liveness sum; lobby lookup statuses; sign / verify (tampered body, stale time, wrong secret, expired pass); CORS decision. Integration: Meta API routes over a fake notebook; the HTTP writer against a stub. End to end: `stackSmoke.mjs` and the existing smokes. Every run has a hard time bound; every browser is muted.
 
 ### Previous story / git intelligence
 
-- 13.1 (PR #390): build-time documents come from `client/vite.config.ts` plugins (`hc-crawlable`, `hc-adsense`); everything `seo/crawlable.ts` reaches must stay Node-safe. The Portal static build is that same `client` build — `robots.txt`, `sitemap.xml` and (with `VITE_ADSENSE_CLIENT`) `ads.txt` already land in `client/dist`.
-- `playwright-core` is a client devDependency (`npx playwright-core install chromium firefox`); `client/scripts/perfLib.mjs` `launchMuted`.
-- Recent commits are docs-only (PRs #399–#403: the three-services plan, the WDS site design, the 2026-12-07 correct-course). No code has moved under this story since 0.20.16.
-- Create-story convention on this repo: its own branch and PR, one-line tracker stamps.
+- 13.1 (PR #390): the Portal build is today's `client` build; `robots.txt`, `sitemap.xml` (and `ads.txt` with `VITE_ADSENSE_CLIENT`) already land in `client/dist`. `playwright-core` is a client devDependency; `client/scripts/perfLib.mjs` `launchMuted`.
+- PRs #399–#403 are docs only. No code has moved since 0.20.16.
 
-### Open Questions (for Eric; none blocks T1–T4)
+### Open Questions (for Eric)
 
-1. **How a tester gets the dev key in.** The static Portal cannot run today's password page. Default written into AC 16: Eric hands out a link ending `#key=…`; the browser remembers it; no new screen. If he wants a visible key prompt instead, its look and words are his.
-2. **Render service names** (they become the `onrender.com` hostnames and cannot be renamed without making new services). Default: `hullcracker-dev-portal`, `hullcracker-dev-meta`, `hullcracker-dev-game-us1`, `hullcracker-dev-kv`.
-3. **Staging runs open between the two merges** (see What will bite). Default: accept it and say so.
-4. **The CLAUDE.md Deploy edit** — asked at T9 with the exact lines (AC 26).
+1. **How a tester gets the dev key in.** Default: a link ending `#key=…`, remembered by the browser, no new screen. A visible prompt's look and words would be his.
+2. **Render service names** (they become hostnames and cannot be renamed). Default: `hullcracker-dev-portal`, `hullcracker-dev-meta`, `hullcracker-dev-game-us1`, `hullcracker-dev-kv`.
+3. **Game servers do not share rooms.** The agent's plan: each is whole; the Meta API fills one before the next so the queue stays one pool. The other shape (Colyseus's Redis clustering, one queue spread over servers) puts more machinery between game servers. Not ruled.
+4. **Staging runs open between the two merges.** Default: accept it and say so.
+5. **The CLAUDE.md Deploy edit** — asked at T9 with the exact lines.
 
 ### References
 
-- `_bmad-output/planning-artifacts/epics.md` § Epic 13 standing constraints; § Story 13.3 (2026-12-02 text)
-- `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` amendments 9, 10, 11
+- `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` amendments 9, 10, 11, 12
 - `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-02.md`; `sprint-change-proposal-2026-11-30.md` §3
-- `_bmad-output/game-architecture.md` § Amendment 2026-12-01 — The Website and Three Services (topology, rules 1–8, the 2026-08 hosting re-check, server weight)
+- `_bmad-output/planning-artifacts/epics.md` § Story 13.3 and `_bmad-output/game-architecture.md` § Amendment 2026-12-01 — superseded in part by amendment 12
 - `render.yaml`; `docs/deploy.md`
-- Installed source cited above under `node_modules/@colyseus/{core,tools,sdk,redis-presence,redis-driver}/build/`
-- Render docs: blueprint-spec, infrastructure-as-code, docker, key-value, web-services, websocket, scaling, deploys, compute-plans-update
 
 ### Project Structure Notes
 
-- New: `server/src/roles.ts`, `server/src/devKey.ts`, `server/src/internal/matchResult.ts`, `server/scripts/splitSmoke.mjs`, `docker/meta.Dockerfile`, `docker/game.Dockerfile`, `docker/compose.split.yml`, `.dockerignore`, `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`.
+- New: `meta/` (workspace), `wire/` (workspace), `meta/Dockerfile`, `server/Dockerfile`, `docker/compose.yml`, `.dockerignore`, `scripts/stackSmoke.mjs`, `server/src/heartbeat.ts`, `server/src/pass.ts`, `spec-13-3-three-services.md`.
 - Deleted: `server/src/stagingGate.ts`, `server/src/__tests__/stagingGate.test.ts`.
-- `docs/codebase-map.md` is archived; do not sync it.
+- Workspace names `meta` and `wire` are the agent's; file naming stays lowerCamelCase.
 
 ### Project Context Rules (from `_bmad-output/project-context.md` + CLAUDE.md)
 
-- Eric is the requirement: no invented mechanics, copy or visible UI; ask with AskUserQuestion, in plain words.
-- Halt on any error and surface it; never work around it. The opening test's halt (AC 1) is this rule.
-- Branch from `development`; one PR at the end, committed and pushed continuously; never merge without Eric's explicit order.
-- `render.yaml` is live config: changes go in the file, never the dashboard or API. Never touch the production block.
-- The server boots from `server/`; smokes need `HC_DEV_OPTIONS=1`; `matchSmoke` / `weaponsSmoke` pass first-try before the PR.
-- `npm run check` once at the end; scoped workspace tests while building; complexity ≤ 10.
-- A dependency lands in the story that mounts it; frameworks stay current.
-- Numbers (version, cycle, amendment) are taken at PR time after `git fetch`; amendment files are append-only; trackers get one-line stamps; the merge step stamps the row `done`.
-- Tests assert contracts; a test restating a ruled number or a string is deleted, never re-based.
-- Keep CLAUDE.md small: edit only what Eric OKs.
-- Never launch batch sims unprompted; the capacity run is this story's AC and is bounded.
-- Dev servers only in your own worktree, killed after; no performance verdict from a Vite dev build or from Eric's machine — the capacity number comes from the hosted server.
+- Eric is the requirement. Text an agent wrote in an artifact is not his approval; only his words are.
+- Halt on any error and surface it. Branch from `development`; one PR; never merge without his order.
+- `render.yaml` is live config; never touch the production block; never the dashboard or API.
+- The server boots from `server/`; smokes need `HC_DEV_OPTIONS=1` and pass first-try before the PR.
+- `npm run check` once at the end; complexity ≤ 10; a dependency lands in the story that mounts it.
+- Numbers at PR time; amendment files append-only; one-line tracker stamps.
+- Tests assert contracts; never a pinned string or ruled number.
+- No visible UI or copy without Eric. Keep CLAUDE.md small.
+- The capacity run is this story's AC and is bounded; no performance verdict from Eric's machine.
 
 ## Dev Agent Record
 
@@ -248,6 +235,6 @@ Unit (pure functions, contracts): role parsing incl. the failing cases; the sele
 
 ### Completion Notes List
 
-- 2026-12-07 create-story: Ultimate context engine analysis completed - comprehensive developer guide created.
+- 2026-12-07 create-story: written, then rewritten the same day on Eric's ruling (epic-13 amendment 12) as three separate programs.
 
 ### File List
