@@ -134,3 +134,8 @@ Also the dev run's, from amendments 13 (b) and 15 (e), already recorded there: t
 - **T10, with Eric:** create the Render dev environment (how is not ruled), run AC 2 there, run the capacity run (AC 3) and set the real `HC_CAPACITY`; confirm `HC_PROXY_HOPS`, the Key Value plan, the static-site env vars and the service names. Recorded here when done.
 - The **CLAUDE.md edit** is proposed to Eric as exact lines (AC 25); applied only on his OK.
 - Open threads: `deferred-work.md`, section "2026-12-08 - Story 13.3 Three Services".
+
+## After the PR was opened (2026-12-09)
+
+- **Amendment 16:** the waiting-window change (amendment 15 d–e) is withdrawn and reverted in `a8870db8`. Every screen is as before the story; where this file describes the `FINDING MATCH` / `FINALIZING MATCH` window, the elapsed timer, or solo opening the queue window, that text is superseded. The queue stream's status event is `{ n, min, cap, startsInMs }` again. Verified after the revert: lint 0 errors, four type-checks clean, shared 1412 / meta 385 / client 4545 tests, chained `stack:smokes` and `admissionSmoke` 7/7 pass.
+- **Amendments 17–18:** the new stack is declared in `render.new.yaml` (project → environment → services, `dev` first, service URLs by `fromService` reference); `render.yaml` is unchanged by the story. PR #406 carries that one file to `main`.
