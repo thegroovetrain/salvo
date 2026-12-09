@@ -1,8 +1,9 @@
-// SOLO VS AI (epic-13 amendment 15): a ready match of ONE. `POST /play/solo`
-// answers a TICKET; the captain then waits on the queue's own stream and
-// cancels with the queue's own leave. With room the seat is there at once; with
-// none the match waits in the line like every other, and nobody is told it
-// failed. Over the in-memory stand-ins — the service by hand, then the routes
+// SOLO VS AI (epic-13 amendments 15 c and 16): a ready match of ONE. `POST
+// /play/solo` answers a TICKET; the captain then waits on the queue's own
+// stream and leaves with the queue's own leave. With room the seat is there at
+// once; with none the match waits in the line like every other, and nobody is
+// told it failed. The stream tells a solo no status — there is no count or
+// countdown on its screen to feed. Over the in-memory stand-ins — the service by hand, then the routes
 // over HTTP through the real MatchFormer and the in-memory link, so what is
 // checked is the request a game server would be handed. (The door's key and
 // the match-start limit on this route are door.test.ts.)
@@ -18,7 +19,6 @@ import {
   type QueueJoinResponse,
   type QueueLeaveResponse,
   type QueueSeatEvent,
-  type QueueStatusMsg,
 } from '@salvo/shared';
 import { MatchFormer } from '../formMatch.js';
 import { QUEUE_TIMING } from '../queueService.js';
@@ -28,7 +28,6 @@ import { FakeStream, seat } from './fakeQueue.js';
 import { FAILED, FILL_OFF, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
 import { askStream, bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
 
-const FINALIZING: QueueStatusMsg = { phase: 'finalizing' };
 const TICK_MS = 15;
 
 const formers: MatchFormer[] = [];
@@ -84,20 +83,18 @@ describe('QueueService.solo', () => {
 });
 
 describe('a solo’s stream', () => {
-  it('with room: the seat, with at most a `finalizing` before it, and the stream ends', async () => {
+  it('with room: the seat, and nothing before it, and the stream ends', async () => {
     const w = world();
     const a = metaCopy(w);
     const ticket = await a.queue.solo(captain('ADA'));
     await a.settle();
     const stream = new FakeStream();
     await metaCopy(w).queueStreams().attach(ticket, stream);
-    const before = stream.events.slice(0, -1);
-    expect(before.every((e) => e.event === QUEUE_EVENT.status && (e.data as QueueStatusMsg).phase === 'finalizing')).toBe(true);
-    expect(stream.events.at(-1)).toEqual({ event: QUEUE_EVENT.seat, data: { seat: seat(0) } });
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0) } }]);
     expect(stream.closed).toBe(true);
   });
 
-  it('with NO room: it opens in `finalizing` and stays open — no `failed` — then seats when a server opens', async () => {
+  it('with NO room: it stays open and silent — no `failed` — then seats when a server opens', async () => {
     const w = world();
     w.servers = [];
     const a = metaCopy(w);
@@ -108,17 +105,17 @@ describe('a solo’s stream', () => {
     await held.attach(ticket, stream);
     for (let second = 0; second < 45; second++) {
       w.clock.advance(1000);
-      held.request();
+      held.request(true);
       await held.settled();
       await stepQueue(a); // the queue's step, grace and all, runs throughout
     }
-    expect(stream.events).toEqual([{ event: QUEUE_EVENT.status, data: FINALIZING }]);
+    expect(stream.events).toEqual([]);
     expect(stream.closed).toBe(false);
     expect(w.former.requests).toHaveLength(0);
 
     w.servers = [announcement()];
     await stepLine(a);
-    held.request();
+    held.request(true);
     await held.settled();
     expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
     expect(stream.named(QUEUE_EVENT.failed)).toEqual([]);
@@ -221,20 +218,19 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     expect(w.link.pushed[0].request.captains).toHaveLength(1);
   });
 
-  it('with no live server it still answers a ticket; the stream waits in `finalizing`, then seats when one appears', async () => {
+  it('with no live server it still answers a ticket; the stream waits, then seats when one appears', async () => {
     const w = world();
     const s = await stack(w);
     const ticket = await soloVia(s.a);
     const stream = await readStream(s.b.base, '/queue/stream', ticket);
-    expect(JSON.parse((await stream.next(QUEUE_EVENT.status)).data)).toEqual(FINALIZING);
     await new Promise((r) => setTimeout(r, TICK_MS * 8)); // many steps of both copies' lines
-    expect(stream.names()).toEqual([QUEUE_EVENT.status]);
+    expect(stream.names()).toEqual([]);
     expect(w.link.pushed).toHaveLength(0);
 
     liveServer(w);
     await stream.next(QUEUE_EVENT.seat);
     await stream.ended;
-    expect(stream.names()).toEqual([QUEUE_EVENT.status, QUEUE_EVENT.seat]);
+    expect(stream.names()).toEqual([QUEUE_EVENT.seat]);
     expect(w.link.pushed).toHaveLength(1);
   });
 
@@ -243,7 +239,6 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     const s = await stack(w);
     const ticket = await soloVia(s.a);
     const stream = await readStream(s.a.base, '/queue/stream', ticket);
-    await stream.next(QUEUE_EVENT.status);
     const res = await post(s.b.base, '/queue/leave', { ticket });
     expect(res.status).toBe(200);
     expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });

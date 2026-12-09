@@ -65,7 +65,7 @@ const queue = new QueueService({
   log,
   onReady: stepLine,
 });
-const queueStreams = new QueueStreams({ store: queueStore, push, log });
+const queueStreams = new QueueStreams({ store: queueStore, push, cfg: queue.cfg, log });
 queue.start();
 void queueStreams.start().catch((err: unknown) => {
   // The 1 Hz read still pushes everything; only the at-once nudge is missing

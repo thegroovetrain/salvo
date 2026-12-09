@@ -1,6 +1,7 @@
-// ADMISSION smoke (epic-13 amendment 15): the hard cap, the tick-time gate, a
-// ready match WAITING for room, and the one waiting window — on the Compose
-// TEST stack brought up SMALL, so a handful of matches fills it.
+// ADMISSION smoke (epic-13 amendments 15 a-c and 16): the hard cap, the
+// tick-time gate, a ready match WAITING for room, and the old screens simply
+// staying up while it waits — on the Compose TEST stack brought up SMALL, so a
+// handful of matches fills it.
 //
 //   HC_CAPACITY=2 npm run stack:test           # two game servers, two matches each
 //   node server/scripts/admissionSmoke.mjs
@@ -17,9 +18,11 @@
 //      boarded; both copies read matches = capacity; one more host request is
 //      answered "no room", not a failure.
 //   3. EVERY KIND OF MATCH WAITS: a solo, a started lobby, a queue cohort and a
-//      second solo become ready, in that order, with every server full. Each
-//      reads `finalizing` (the lobby: `started`); well past the time a host
-//      request is given up on, nobody has been failed and nobody seated.
+//      second solo become ready, in that order, with every server full. The
+//      solos' streams stay open and silent, the queue cohort is told its count
+//      once more with the countdown cleared, the lobby reads `started`; well
+//      past the time a host request is given up on, nobody has been failed and
+//      nobody seated.
 //   4. A WAITING CAPTAIN CANCELS: the second solo leaves and is told `gone`.
 //   5. FIRST COME, FIRST SEATED: one running match ends at a time; each freed
 //      room goes to the match that has waited longest — the solo, then the
@@ -32,14 +35,16 @@
 //      free rooms; a figure between the two lines keeps it closed; a figure
 //      under the lower line reopens it and the waiting solo is seated on it.
 //      The server logged one closing and one reopening.
-//   7. THE WAITING WINDOW, IN A REAL BROWSER — the built Portal in a headless,
-//      MUTED Chromium at 1366x768, with every server full: Solo vs AI opens the
-//      window at the finalizing line, CANCEL closes it; the queue opens it at
-//      the finding line, the SAME window turns to the finalizing line at the
-//      hold's end while its timer keeps counting; a private lobby shows the
-//      finalizing line where its countdown stood. A screenshot of each state
-//      is saved (HC_SMOKE_SCREENS, default ./admission-screens). Rooms are then
-//      freed and both browsers play.
+//   7. THE OLD SCREENS STAY UP, IN A REAL BROWSER — the built Portal in a
+//      headless, MUTED Chromium at 1366x768, with every server full: Solo vs AI
+//      shows CONNECTING… on a busy home and opens no window; the queue window
+//      reads `1/<cap> QUEUED` with its STARTS IN countdown and CANCEL, and at the
+//      hold's end keeps its count with the countdown line blank — the same
+//      three parts, nothing moved; a private lobby counts down and then keeps
+//      its line as it was. Nothing shows a failure. A screenshot of each state
+//      is saved (HC_SMOKE_SCREENS, default ./admission-screens; file names
+//      prefixed by HC_SMOKE_SCREEN_PREFIX). Rooms are then freed one at a time
+//      and the three browsers play in the order they waited.
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to the
 // Meta APIs, WebSockets to the game servers, the Portal's page, `docker compose
@@ -48,7 +53,7 @@
 // env: HC_SMOKE_HEADFUL=1 — show the browser; HC_SMOKE_NO_BROWSER=1 — skip step 7.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LINK_TIMING, LOBBY_EVENT, QUEUE_EVENT } from '@salvo/shared';
+import { CONFIG, LINK_TIMING, LOBBY_EVENT, QUEUE_EVENT } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import {
   GAME, OTHER, assert, board, follow, get, installDevKey, joinOptions, logLines, portalUrl, post, run, sleep, soloSeat, soloTicket, until,
@@ -68,6 +73,7 @@ const NOT_YET_MS = 4000;
 /** Long enough for an announcement to be made and read (a beat is 2 s). */
 const BEATS_MS = LINK_TIMING.announceMs * 2 + 1500;
 const SCREENS = path.resolve(process.env.HC_SMOKE_SCREENS ?? 'admission-screens');
+const SCREEN_PREFIX = process.env.HC_SMOKE_SCREEN_PREFIX ?? '';
 
 // --- reading the stack --------------------------------------------------------------
 
@@ -90,8 +96,8 @@ async function bothRead(ok, label, timeoutMs = 15000) {
 
 const inLine = async (copy) => (await get(copy, '/dev/line')).body.held;
 
-async function lineReads(n, label) {
-  await until(async () => (await Promise.all(COPIES.map(inLine))).every((held) => held === n), 10000, `${label}: both copies reading ${n} in line`, 250);
+async function lineReads(n, label, timeoutMs = 10000) {
+  await until(async () => (await Promise.all(COPIES.map(inLine))).every((held) => held === n), timeoutMs, `${label}: both copies reading ${n} in line`, 250);
 }
 
 const isCount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -134,7 +140,9 @@ async function stepCap() {
 
 // --- 3: everybody waits -------------------------------------------------------------
 
-const queuePhase = (c) => c.stream.last(QUEUE_EVENT.status)?.phase ?? null;
+/** A queue captain whose match is ready: told its count once more, with no
+ *  countdown (the hold is over). */
+const queueReady = (c) => c.stream.all(QUEUE_EVENT.status).length > 1 && c.stream.last(QUEUE_EVENT.status)?.startsInMs === null;
 const lobbyPhase = (m) => m.stream.last(LOBBY_EVENT.state)?.phase ?? null;
 const seatOf = (c, events = QUEUE_EVENT) => c.stream.last(events.seat)?.seat ?? null;
 
@@ -167,31 +175,30 @@ function assertWaiting(label) {
   for (const c of [solo, queued, canceller]) {
     assert(c.stream.all(QUEUE_EVENT.failed).length === 0, `${label}: ${c.name} was pushed "failed" — a ready match with no room must wait`);
     assert(seatOf(c) === null && !c.stream.ended, `${label}: ${c.name} is no longer waiting`);
-    assert(queuePhase(c) === 'finalizing', `${label}: ${c.name} reads "${queuePhase(c)}"`);
   }
+  for (const c of [solo, canceller]) assert(c.stream.all(QUEUE_EVENT.status).length === 0, `${label}: ${c.name} (a solo) was pushed a queue status`);
+  assert(queueReady(queued), `${label}: the queued captain's last status is ${JSON.stringify(queued.stream.last(QUEUE_EVENT.status))}`);
   assert(host.stream.all(LOBBY_EVENT.failed).length === 0, `${label}: the lobby's host was pushed "failed" — a started lobby with no room must wait`);
   assert(seatOf(host, LOBBY_EVENT) === null && !host.stream.ended && lobbyPhase(host) === 'started', `${label}: the lobby is no longer waiting`);
 }
 
 async function stepWaits() {
   solo = await soloTicket('A', 'SOLO');
-  await until(() => queuePhase(solo) === 'finalizing', 5000, 'the solo reading finalizing');
   await lineReads(1, 'the solo');
   host = await startLobby('B', 'HOST');
   await until(() => lobbyPhase(host) === 'started', READY_WAIT_MS, 'the lobby being started at its countdown’s end', 200);
   await lineReads(2, 'the solo and the lobby');
   queued = await joinQueue('A', 'QUEUED');
-  await until(() => queuePhase(queued) === 'finding', 5000, 'the queued captain reading finding');
-  await until(() => queuePhase(queued) === 'finalizing', READY_WAIT_MS, 'the queue cohort turning finalizing at the hold’s end', 200);
+  await until(() => typeof queued.stream.last(QUEUE_EVENT.status)?.startsInMs === 'number', 5000, 'the queued captain told its count and countdown');
+  await until(() => queueReady(queued), READY_WAIT_MS, 'the queue cohort told its count with no countdown at the hold’s end', 200);
   await lineReads(3, 'the solo, the lobby and the queue cohort');
   canceller = await soloTicket('B', 'CANCELLER');
-  await until(() => queuePhase(canceller) === 'finalizing', 5000, 'the second solo reading finalizing');
   await lineReads(4, 'all four');
   await sleep(HOLD_MS);
   assertWaiting(`${HOLD_MS}ms on`);
   const held = (await registry('A')).totals.matches;
   assert(held === capacity, `the stack holds ${held} matches while four more wait — the cap is ${capacity}`);
-  return `a solo, a started lobby, a queue cohort and a second solo became ready in that order with every server full: each reads "finalizing" (the lobby "started"), both copies read 4 in line; ${HOLD_MS}ms on nobody was failed or seated and the stack still holds ${capacity}`;
+  return `a solo, a started lobby, a queue cohort and a second solo became ready in that order with every server full: the solos' streams open and silent, the queue cohort told its count with no countdown, the lobby "started"; both copies read 4 in line; ${HOLD_MS}ms on nobody was failed or seated and the stack still holds ${capacity}`;
 }
 
 async function stepCancel() {
@@ -279,7 +286,6 @@ async function stepGate() {
   await fillServer(other);
   await bothRead((r) => r.totals.matches === other.capacity && of(r).matches === 0, 'the other server full and the closed one empty');
   const waiter = await soloTicket('A', 'GATED');
-  await until(() => queuePhase(waiter) === 'finalizing', 5000, 'the solo reading finalizing');
   await sleep(BEATS_MS);
   assert(seatOf(waiter) === null && waiter.stream.all(QUEUE_EVENT.failed).length === 0 && !waiter.stream.ended, 'the solo did not simply wait while the only server with room was closed');
 
@@ -302,7 +308,7 @@ async function stepGate() {
   return `${shut.id} told its tick p95 was ${lines.closeAbove + 10}ms announced itself closed and refused a host request as "closed"; with ${other.id} full a solo waited although ${shut.id} had ${shut.capacity} free rooms; at ${between}ms (between the lines) it stayed closed; under ${lines.reopenBelow}ms it reopened and the solo was seated on it; two gate changes logged`;
 }
 
-// --- 7: the waiting window ----------------------------------------------------------
+// --- 7: the old screens stay up ---------------------------------------------------
 
 async function homePage(browser, name, seen) {
   const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
@@ -322,24 +328,96 @@ async function homePage(browser, name, seen) {
   return page;
 }
 
-/** What the waiting window shows right now. */
-async function windowOf(page) {
-  const status = page.locator('#queue-modal-status');
-  await status.waitFor({ state: 'visible', timeout: 15000 });
-  const [m, s] = (await page.locator('#queue-modal-elapsed').innerText()).trim().split(':').map(Number);
-  return {
-    phase: await status.getAttribute('data-phase'),
-    line: (await page.locator('#queue-modal-status [data-phase-line]:not([aria-hidden])').innerText()).trim(),
-    elapsedS: m * 60 + s,
-    box: await page.locator('#queue-modal-status').boundingBox(),
-    children: await page.locator('#queue-modal-status').evaluate((el) => el.parentElement.children.length),
-  };
+/** The queue window's panel as rendered: each part's text and whether it shows,
+ *  and the panel's box. Null when no window is up. */
+async function queueWindowOf(page) {
+  if ((await page.locator('#queue-modal').count()) === 0) return null;
+  return await page.locator('#queue-modal').evaluate((overlay) => {
+    const panel = overlay.firstElementChild;
+    const r = panel.getBoundingClientRect();
+    return {
+      box: { x: r.x, y: r.y, width: r.width, height: r.height },
+      parts: [...panel.children].map((el) => ({
+        tag: el.tagName,
+        id: el.id,
+        text: el.textContent.trim(),
+        shown: getComputedStyle(el).visibility !== 'hidden',
+      })),
+    };
+  });
 }
 
+const sameBox = (a, b) => ['x', 'y', 'width', 'height'].every((k) => a[k] === b[k]);
+
 async function shot(page, name) {
-  const file = path.join(SCREENS, `${name}.png`);
+  const file = path.join(SCREENS, `${SCREEN_PREFIX}${name}.png`);
   await page.screenshot({ path: file });
   return file;
+}
+
+/** Solo vs AI: CONNECTING… on a busy home, and no window of any kind. */
+async function soloConnecting(browser, seen, shots) {
+  const page = await homePage(browser, 'solosmoke', seen);
+  const soloBtn = page.getByRole('button', { name: 'SOLO VS AI', exact: true });
+  await soloBtn.click();
+  const connecting = page.getByText('CONNECTING…', { exact: true });
+  await connecting.waitFor({ state: 'visible', timeout: 10000 });
+  await lineReads(1, 'the browser’s solo');
+  shots.push(await shot(page, 'solo-connecting'));
+  assert((await page.locator('#queue-modal').count()) === 0, 'Solo vs AI opened the queue window');
+  assert((await page.getByRole('button', { name: 'CANCEL', exact: true }).count()) === 0, 'Solo vs AI shows a CANCEL');
+  await page.waitForTimeout(NOT_YET_MS);
+  assert((await page.locator('#queue-modal').count()) === 0 && seen.frames === 0, 'the solo’s home changed while it waited for room');
+  assert(!(await page.getByText(/QUEUE CLOSED|CONNECTION FAILED/).isVisible().catch(() => false)), 'the waiting solo shows a failure line');
+  return page;
+}
+
+/** The queue: the count, the countdown and CANCEL; at the hold's end the count
+ *  stays and the countdown line blanks, nothing moved. */
+async function queueWindow(browser, seen, shots) {
+  const page = await homePage(browser, 'waitsmoke', seen);
+  await page.getByRole('button', { name: 'SOLO', exact: true }).click();
+  const count = `1/${CONFIG.map.playerCap} QUEUED`;
+  const armed = await until(async () => {
+    const w = await queueWindowOf(page);
+    return w && w.parts[0].text === count && w.parts[1].shown && /\d:\d\d/.test(w.parts[1].text) ? w : null;
+  }, 15000, `the queue window reading "${count}" with a countdown`, 250);
+  assert(armed.parts.length === 3 && armed.parts[2].id === 'queue-modal-cancel' && armed.parts[2].text === 'CANCEL', `the queue window holds ${JSON.stringify(armed.parts)}`);
+  shots.push(await shot(page, 'queue-armed'));
+  const held = await until(async () => {
+    const w = await queueWindowOf(page);
+    return w && !w.parts[1].shown ? w : null;
+  }, READY_WAIT_MS, 'the countdown line blanking at the hold’s end', 250);
+  assert(held.parts.length === 3 && held.parts[0].text === count && held.parts[0].shown && held.parts[2].shown, `waiting for room, the queue window holds ${JSON.stringify(held.parts)}`);
+  assert(sameBox(held.box, armed.box), `the queue window moved from ${JSON.stringify(armed.box)} to ${JSON.stringify(held.box)}`);
+  await lineReads(2, 'the browsers’ solo and queue cohort');
+  await page.waitForTimeout(NOT_YET_MS);
+  const later = await queueWindowOf(page);
+  assert(later && JSON.stringify(later) === JSON.stringify(held), 'the queue window changed while it waited for room');
+  shots.push(await shot(page, 'queue-waiting-for-room'));
+  return { page, count, armed: armed.parts[1].text };
+}
+
+/** A private lobby: the countdown, then its line kept as it was. */
+async function lobbyWaits(browser, seen, shots) {
+  const page = await homePage(browser, 'lobbysmoke', seen);
+  await page.getByRole('button', { name: 'CREATE', exact: true }).click();
+  await page.getByRole('button', { name: 'YES', exact: true }).click();
+  const start = page.getByRole('button', { name: 'START NOW', exact: true });
+  await until(async () => start.isEnabled(), 10000, 'START NOW becoming available', 200);
+  await start.click();
+  const countdown = page.locator('[data-lobby="countdown"]');
+  await until(async () => /\d:\d\d/.test(await countdown.innerText()), 10000, 'the lobby’s countdown showing', 200);
+  const counting = await countdown.boundingBox();
+  shots.push(await shot(page, 'lobby-countdown'));
+  await lineReads(3, 'the browsers’ solo, queue cohort and lobby', READY_WAIT_MS);
+  const kept = (await countdown.innerText()).trim();
+  await page.waitForTimeout(NOT_YET_MS);
+  assert((await countdown.innerText()).trim() === kept, `the lobby's line changed from "${kept}" while it waited for room`);
+  const waitingBox = await countdown.boundingBox();
+  assert(sameBox(waitingBox, counting), `the lobby's line moved from ${JSON.stringify(counting)} to ${JSON.stringify(waitingBox)}`);
+  shots.push(await shot(page, 'lobby-started'));
+  return { page, kept };
 }
 
 async function stepWindow() {
@@ -348,67 +426,31 @@ async function stepWindow() {
   await leaveFillers();
   for (const s of servers) await fillServer(s);
   await bothRead((r) => r.totals.matches === capacity, 'every server full again');
+  assert(fillers.length >= 3, `only ${fillers.length} running matches to free — three browsers wait`);
   fs.mkdirSync(SCREENS, { recursive: true });
   const shots = [];
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
+    const seenS = { frames: 0 };
     const seenQ = { frames: 0 };
     const seenL = { frames: 0 };
-    const page = await homePage(browser, 'waitsmoke', seenQ);
+    await soloConnecting(browser, seenS, shots);
+    const queue = await queueWindow(browser, seenQ, shots);
+    const lobby = await lobbyWaits(browser, seenL, shots);
+    assert(seenS.frames + seenQ.frames + seenL.frames === 0, 'a browser reached a match while every server was full');
 
-    // Solo vs AI: the same window, opened at the finalizing line.
-    await page.getByRole('button', { name: 'SOLO VS AI', exact: true }).click();
-    const soloWin = await windowOf(page);
-    assert(soloWin.phase === 'finalizing', `Solo vs AI opened the window on phase "${soloWin.phase}"`);
-    assert(soloWin.children === 3, `the window holds ${soloWin.children} things, not a status line, a timer and CANCEL`);
-    await page.waitForTimeout(3000);
-    const soloLater = await windowOf(page);
-    assert(soloLater.phase === 'finalizing' && soloLater.elapsedS > soloWin.elapsedS, `the solo wait's timer read ${soloWin.elapsedS}s then ${soloLater.elapsedS}s`);
-    shots.push(await shot(page, 'solo-finalizing'));
-    await page.locator('#queue-modal-cancel').click();
-    await until(async () => (await page.locator('#queue-modal').count()) === 0, 5000, 'CANCEL closing the window');
-    await lineReads(0, 'after the browser cancelled its solo');
-
-    // The queue: the finding line, then the SAME window at the finalizing line.
-    await page.getByRole('button', { name: 'SOLO', exact: true }).click();
-    const finding = await windowOf(page);
-    assert(finding.phase === 'finding', `the queue opened the window on phase "${finding.phase}"`);
-    assert(finding.line !== soloWin.line && finding.line.length > 0, 'the finding line and the finalizing line read the same');
-    shots.push(await shot(page, 'queue-finding'));
-    await until(async () => (await windowOf(page)).phase === 'finalizing', READY_WAIT_MS, 'the window turning to the finalizing line at the hold’s end', 250);
-    const finalizing = await windowOf(page);
-    assert(finalizing.line === soloWin.line, `the queue's finalizing line reads "${finalizing.line}", the solo's "${soloWin.line}"`);
-    assert(finalizing.elapsedS > finding.elapsedS, `the timer went from ${finding.elapsedS}s to ${finalizing.elapsedS}s across the phase change — it must keep counting up`);
-    for (const k of ['x', 'y', 'width', 'height']) assert(finalizing.box[k] === finding.box[k], `the status line's ${k} moved from ${finding.box[k]} to ${finalizing.box[k]} when the phase changed`);
-    shots.push(await shot(page, 'queue-finalizing'));
-
-    // A private lobby: the finalizing line where the countdown stood.
-    const lobbyPage = await homePage(browser, 'lobbysmoke', seenL);
-    await lobbyPage.getByRole('button', { name: 'CREATE', exact: true }).click();
-    await lobbyPage.getByRole('button', { name: 'YES', exact: true }).click();
-    const start = lobbyPage.getByRole('button', { name: 'START NOW', exact: true });
-    await until(async () => start.isEnabled(), 10000, 'START NOW becoming available', 200);
-    await start.click();
-    const countdown = lobbyPage.locator('[data-lobby="countdown"]');
-    await until(async () => /\d:\d\d/.test(await countdown.innerText()), 10000, 'the lobby’s countdown showing', 200);
-    const counting = await countdown.boundingBox();
-    shots.push(await shot(lobbyPage, 'lobby-countdown'));
-    await until(async () => (await countdown.innerText()).trim() === soloWin.line, READY_WAIT_MS, 'the lobby showing the finalizing line where its countdown stood', 250);
-    const waitingBox = await countdown.boundingBox();
-    for (const k of ['x', 'y', 'width', 'height']) assert(waitingBox[k] === counting[k], `the lobby's line ${k} moved from ${counting[k]} to ${waitingBox[k]}`);
-    shots.push(await shot(lobbyPage, 'lobby-finalizing'));
-    await lineReads(2, 'the browser’s queue cohort and lobby');
-    await sleep(NOT_YET_MS);
-    assert(seenQ.frames === 0 && seenL.frames === 0, 'a browser reached a match while every server was full');
-
-    // Room appears: the queue cohort (first in line) plays, then the lobby.
+    // Room appears, one match at a time: the solo (first in line) plays, then
+    // the queue cohort, then the lobby.
+    await fillers.shift().room.leave(true);
+    await until(() => seenS.frames >= 60, SEAT_WAIT_MS + 20000, 'the solo’s browser receiving frames from a game server', 200);
+    assert(seenQ.frames === 0 && seenL.frames === 0, 'another browser was seated before the solo that waited longer');
     await fillers.shift().room.leave(true);
     await until(() => seenQ.frames >= 60, SEAT_WAIT_MS + 20000, 'the queued browser receiving frames from a game server', 200);
     assert(seenL.frames === 0, 'the lobby was seated before the queue cohort that waited longer');
-    assert((await page.locator('#queue-modal').count()) === 0, 'the waiting window is still up after the match started');
+    assert((await queue.page.locator('#queue-modal').count()) === 0, 'the queue window is still up after the match started');
     await fillers.shift().room.leave(true);
     await until(() => seenL.frames >= 60, SEAT_WAIT_MS + 20000, 'the lobby’s browser receiving frames from a game server', 200);
-    return `with every server full — Solo vs AI opened the window at "${soloWin.line}" (3 parts: status, timer, CANCEL; timer ${soloWin.elapsedS}s > ${soloLater.elapsedS}s) and CANCEL closed it; the queue opened it at "${finding.line}" and the same window turned to "${finalizing.line}" with the timer still counting (${finding.elapsedS}s > ${finalizing.elapsedS}s) and the line not moving; the lobby showed "${soloWin.line}" where its countdown stood; rooms freed: the queue's browser played (${seenQ.frames} frames), then the lobby's (${seenL.frames}); screenshots: ${shots.join(', ')}`;
+    return `with every server full — Solo vs AI showed CONNECTING… and no window; the queue window read "${queue.count}" + "${queue.armed}" + CANCEL, then at the hold's end kept "${queue.count}" with the countdown line blank and nothing moved; the lobby counted down and kept "${lobby.kept}"; no failure anywhere; rooms freed one at a time: the solo played (${seenS.frames} frames), then the queue (${seenQ.frames}), then the lobby (${seenL.frames}); screenshots: ${shots.join(', ')}`;
   } finally {
     await browser.close();
   }
@@ -422,8 +464,8 @@ const steps = [
   ['5 first come, first seated', stepOrder],
   ['6 the tick-time gate closes and reopens', stepGate],
 ];
-if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 7 the waiting window in a real browser (HC_SMOKE_NO_BROWSER=1)');
-else steps.push(['7 the waiting window in a real browser', stepWindow]);
+if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 7 the old screens stay up in a real browser (HC_SMOKE_NO_BROWSER=1)');
+else steps.push(['7 the old screens stay up while every server is full', stepWindow]);
 
 await run('ADMISSION SMOKE', steps, async () => {
   for (const c of [solo, queued, canceller].filter(Boolean)) {

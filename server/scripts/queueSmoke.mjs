@@ -21,11 +21,10 @@
 //      "refresh" sentence; a malformed ticket is a bad request; a ticket that
 //      names nobody gets no stream.
 //   1. A LONE CAPTAIN, JOINED ON A, STREAMED FROM B — the status arrives at once
-//      and carries ONE thing, the phase (`finding`), and is NOT repeated while
-//      nothing changes; both copies' live counts agree (pooled 1, min 1, the
-//      arena's cap, one deadline bounded by the hold); NO seat before the hold
-//      ends; at the deadline the phase turns `finalizing`, the seat is pushed
-//      down the stream and the stream ends. The captain boards the game server the seat names:
+//      (n 1, min 1, the arena's cap, a countdown bounded by the hold) and keeps
+//      arriving about once a second; both copies' live counts agree; NO seat
+//      before the hold ends; at the deadline the seat is pushed down the stream
+//      and the stream ends. The captain boards the game server the seat names:
 //      an arena filled to the cap (one human + bots) that arms its countdown,
 //      and the Shift they picked at the Meta API's door is the Shift on their
 //      own frames (it crossed Redis and the seat's server-only `auth`).
@@ -53,8 +52,8 @@
 //      and exactly ONE `match.result` line for it is logged across the two
 //      Meta API copies — counts only.
 //   8. THE REAL HOME SCREEN — the built Portal in a headless, MUTED Chromium:
-//      the queue button, the waiting window (one status line, a timer that
-//      counts up, CANCEL), then a match on a game server.
+//      the queue button, the queue window's count, then a match on a game
+//      server.
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to the
 // Meta APIs, WebSockets to the game servers, the Portal's page — never Redis.
@@ -198,15 +197,6 @@ async function joinAcross(joinCopy, name, extra) {
 }
 
 const lastStatus = (c) => c.stream.statuses.at(-1) ?? null;
-const phaseTold = (c) => lastStatus(c)?.phase ?? null;
-
-/** Both copies read `n` captains pooled. */
-async function pooledOnBoth(n, label, timeoutMs = 5000) {
-  await until(async () => {
-    const [a, b] = await Promise.all([counts('A'), counts('B')]);
-    return a.pooled === n && b.pooled === n;
-  }, timeoutMs, label);
-}
 const seatOf = (c) => c.stream.seats[0] ?? null;
 const seated = (list) => list.filter((c) => seatOf(c) !== null);
 
@@ -279,27 +269,26 @@ async function stepLoneCaptain() {
   const joinedAt = Date.now();
   assert(lone.stream.type.includes('text/event-stream'), `the stream is "${lone.stream.type}", not an event stream`);
   const first = await until(() => lone.stream.statuses[0], 3000, 'the first status');
-  const { at: _at, ...told } = first;
-  assert(Object.keys(told).join() === 'phase' && told.phase === 'finding', `the first status reads ${JSON.stringify(told)}, expected the phase "finding" and nothing else`);
+  assert(first.min === 1, `the status reads min=${first.min}, expected 1 — the Meta API copies were NOT started with HC_QUEUE_BOT_FILL (bot fill ON); this smoke needs it`);
+  assert(first.n === 1 && first.cap === CAP, `the lone captain sees n=${first.n} cap=${first.cap}, expected n=1 cap=${CAP}`);
+  const armed = await until(() => lone.stream.statuses.find((s) => typeof s.startsInMs === 'number'), 3000, 'a countdown');
+  assert(armed.startsInMs > 0 && armed.startsInMs <= STACK_HOLD_MS, `the countdown reads ${armed.startsInMs}ms, outside the stack's ${STACK_HOLD_MS}ms hold`);
+  const holdMs = armed.startsInMs + (armed.at - joinedAt);
+
+  // Pushed about once a second while the timer counts, with nothing joining.
+  const from = lone.stream.statuses.length;
+  await sleep(3500);
+  const ticks = lone.stream.statuses.slice(from);
+  assert(ticks.length >= 2 && ticks.length <= 6, `3.5 s of countdown pushed ${ticks.length} statuses, expected about one a second`);
+  assert(ticks.every((s, i) => i === 0 || s.startsInMs < ticks[i - 1].startsInMs), 'the pushed countdown did not count down');
 
   // The live counts seam, read on BOTH copies.
-  const armed = await until(async () => {
-    const c = await counts('A');
-    return typeof c.deadlineAt === 'number' ? c : null;
-  }, 3000, 'a deadline for the armed pool');
-  assert(armed.min === 1, `the queue reads min=${armed.min}, expected 1 — the Meta API copies were NOT started with HC_QUEUE_BOT_FILL (bot fill ON); this smoke needs it`);
-  const b = await counts('B');
-  for (const [copy, c] of [['A', armed], ['B', b]]) {
+  const [a, b] = await Promise.all([counts('A'), counts('B')]);
+  for (const [copy, c] of [['A', a], ['B', b]]) {
     assert(c.pooled === 1 && c.min === 1 && c.cap === CAP, `copy ${copy} live counts read ${JSON.stringify(c)}`);
     assert(typeof c.deadlineAt === 'number', `copy ${copy} publishes no deadline for an armed pool`);
   }
-  assert(armed.deadlineAt === b.deadlineAt, `the two copies disagree on the deadline: ${armed.deadlineAt} vs ${b.deadlineAt}`);
-  const holdMs = armed.deadlineAt - joinedAt;
-  assert(holdMs > 0 && holdMs <= STACK_HOLD_MS + 2000, `the deadline is ${holdMs}ms after the join, outside the stack's ${STACK_HOLD_MS}ms hold`);
-
-  // Nothing changes, so nothing is pushed: the status is the phase, said once.
-  await sleep(3500);
-  assert(lone.stream.statuses.length === 1, `3.5 s of waiting pushed ${lone.stream.statuses.length - 1} more statuses — the phase did not change`);
+  assert(a.deadlineAt === b.deadlineAt, `the two copies disagree on the deadline: ${a.deadlineAt} vs ${b.deadlineAt}`);
   assert(seatOf(lone) === null, 'the lone captain was seated BEFORE the hold ended — one captain arms the timer, it must not skip it');
 
   await until(() => seatOf(lone), holdMs + 8000, 'the lone captain seated at the deadline');
@@ -307,8 +296,9 @@ async function stepLoneCaptain() {
   assert(waited >= holdMs - 1500, `the lone captain was seated ${waited}ms after joining, before the ${holdMs}ms hold`);
   await until(() => lone.stream.ended, 3000, 'the stream ending once the seat was pushed');
   assert(lone.stream.seats.length === 1, `the lone captain was pushed ${lone.stream.seats.length} seats`);
-  const phases = lone.stream.statuses.map((x) => x.phase).join(' > ');
-  assert(phases === 'finding' || phases === 'finding > finalizing', `the lone captain's phases read "${phases}"`);
+  // A ready match is told its count once more with the countdown cleared;
+  // never anything but its own count.
+  assert(lone.stream.statuses.every((x) => x.n === 1), 'the lone captain was told another cohort’s count');
 
   await board(lone);
   await until(() => lone.welcome !== null, 10000, 'the welcome');
@@ -319,7 +309,7 @@ async function stepLoneCaptain() {
   await leaveQuietly(lone);
   return {
     holdMs,
-    line: `joined on A, streamed from B: the status is the phase alone ("${phases}"), said once while nothing changed; both copies' live counts agree (pooled 1, min 1, cap ${CAP}, one deadline); seated ${waited}ms after joining (hold ${holdMs}ms) on ${seatOf(lone).publicAddress}; the arena held ${CAP} (one human + ${CAP - 1} bots) and armed; Shift "${pick}" crossed the seat`,
+    line: `joined on A, streamed from B: n=1 min=1 cap=${CAP}, countdown ${armed.startsInMs}ms pushed ${ticks.length}x in 3.5 s; both copies' live counts agree; seated ${waited}ms after joining (hold ${holdMs}ms) on ${seatOf(lone).publicAddress}; the arena held ${CAP} (one human + ${CAP - 1} bots) and armed; Shift "${pick}" crossed the seat`,
   };
 }
 
@@ -353,15 +343,14 @@ async function stepSplitCohort(holdMs) {
   const leaver = await joinAcross('B', 'LEAVER'); // stream on A
   const late = await joinAcross('A', 'LATE'); // stream on B
   const cohort = [one, two, three, leaver, late];
-  await until(() => cohort.every((c) => phaseTold(c) === 'finding'), 5000, 'all five captains told they are finding a match');
-  await pooledOnBoth(5, 'both copies reading five pooled');
+  await until(() => cohort.every((c) => lastStatus(c)?.n === 5), 5000, 'all five captains seeing n=5, on either copy');
 
   // The leave is POSTed to the copy that does NOT hold the leaver's stream.
   const left = await post('B', '/queue/leave', { ticket: leaver.ticket });
   assert(left.status === 200 && left.body.left === true, `the leave answered ${left.status} ${JSON.stringify(left.body)}`);
   await until(() => leaver.stream.gone === 1 && leaver.stream.ended, 3000, 'the leaver’s stream ending with `gone`');
   const staying = [one, two, three, late];
-  await pooledOnBoth(4, 'both copies reading four pooled after the leave', 3000);
+  await until(() => [one, two, three].every((c) => lastStatus(c)?.n === 4), 3000, 'the captains who stayed seeing n=4');
   const again = await post('A', '/queue/leave', { ticket: leaver.ticket });
   assert(again.status === 200 && again.body.left === false, 'leaving twice was not a quiet no-op');
 
@@ -410,8 +399,7 @@ async function stepCapRush(holdMs) {
   const arena = assertOneMatch(first, 'the cap cohort');
   const surplus = rush.filter((c) => seatOf(c) === null);
   assert(surplus.every((c) => !c.stream.ended), 'a surplus captain’s stream ended without a seat');
-  await pooledOnBoth(surplus.length, 'both copies reading only the surplus pooled');
-  assert(surplus.every((c) => phaseTold(c) === 'finding'), 'a surplus captain is not told they are still finding a match');
+  await until(() => surplus.every((c) => lastStatus(c)?.n === surplus.length), 5000, 'the surplus seeing its own count');
   return { rush, first, surplus, start, line: `${total} captains joined A and B at the same instant: exactly ${CAP} seated in ${formedIn}ms (hold ${holdMs}ms ignored) in ONE arena ${arena}, ${CAP} different sessions` };
 }
 
@@ -516,25 +504,14 @@ async function stepBrowser(holdMs) {
     assert(seen.stream === 200 && seen.streamType.includes('text/event-stream'), `GET /queue/stream answered ${seen.stream} "${seen.streamType}"`);
     assert(typeof seen.streamTicket === 'string' && seen.streamTicket.length > 0, 'the browser opened its stream without the ticket header');
     assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
-    // The waiting window: one status line, a timer that counts up, CANCEL.
-    const status = page.locator('#queue-modal-status');
-    await status.waitFor({ state: 'visible', timeout: 10000 });
-    assert((await status.getAttribute('data-phase')) === 'finding', `the waiting window opened on phase "${await status.getAttribute('data-phase')}"`);
-    const shown = (await page.locator('#queue-modal-status [data-phase-line]:not([aria-hidden])').innerText()).trim();
-    assert(shown.length > 0, 'the status line shows no words');
-    await page.locator('#queue-modal-cancel').waitFor({ state: 'visible', timeout: 5000 });
-    const elapsed = async () => {
-      const [m, sec] = (await page.locator('#queue-modal-elapsed').innerText()).trim().split(':').map(Number);
-      return m * 60 + sec;
-    };
-    const t0 = await elapsed();
-    await page.waitForTimeout(2500);
-    const t1 = await elapsed();
-    assert(Number.isFinite(t0) && t1 > t0, `the timer read ${t0}s then ${t1}s — it does not count up`);
+    // The queue window, exactly as it has always read.
+    const count = page.getByText(`1/${CAP} QUEUED`, { exact: true });
+    await count.waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByRole('button', { name: 'CANCEL', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
     assert(seen.socket === null, 'the browser reached a game server before the hold ended');
     await until(() => seen.frames >= 100, holdMs + 40000, 'the browser receiving frames from a game server', 200);
-    assert((await page.locator('#queue-modal').count()) === 0, 'the waiting window is still up after the match started');
-    return `the built Portal's home screen queued through the Meta API (join 200, an event stream), showed the waiting window ("${shown}", a timer counting up ${t0}s > ${t1}s, CANCEL), and at the hold's end played on ${seen.socket} (${seen.frames} frames)`;
+    assert(!(await count.isVisible().catch(() => false)), 'the queue window is still up after the match started');
+    return `the built Portal's home screen queued through the Meta API (join 200, an event stream, the ticket in its header), showed "1/${CAP} QUEUED" with CANCEL, and at the hold's end played on ${seen.socket} (${seen.frames} frames)`;
   } finally {
     await browser.close();
   }

@@ -165,7 +165,7 @@ export function metaCopy(w: World, o: CopyOptions = {}): MetaCopy {
   });
   return {
     log, queue, lobbies, matches, line,
-    queueStreams: (s = {}) => new QueueStreams({ store: w.queueStore, push: w.push, log, ...s }),
+    queueStreams: (s = {}) => new QueueStreams({ store: w.queueStore, push: w.push, cfg: queue.cfg, log, ...s }),
     lobbyStreams: (s = {}) =>
       new LobbyStreams({
         store: w.lobbyStore, push: w.push, log,

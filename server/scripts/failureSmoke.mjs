@@ -18,12 +18,13 @@
 //   1. THE SERVERS GO AWAY: both are stopped; within their announcements' life
 //      both Meta API copies list none. `/liveness` still answers.
 //   2. SOLO WAITS: `POST /play/solo` still answers a ticket on both copies; the
-//      stream reads `finalizing` and stays open.
+//      stream stays open and silent (a solo is shown no count).
 //   3. A STARTED LOBBY WAITS: a host (copy A) and a guest (copy B) ready up; at
 //      the countdown's end the lobby is `started` on both streams, nobody is
 //      seated, nobody is failed.
 //   4. A QUEUE COHORT WAITS: two captains, one through each copy, wait out the
-//      hold; each stream turns `finalizing` and stays open.
+//      hold; each stream is told its count once more with the countdown
+//      cleared, and stays open.
 //   5. STILL WAITING: well past the time a host request is given up on, every
 //      stream is open, none carries `failed` or a seat, and both copies read
 //      the same matches in line.
@@ -96,15 +97,18 @@ const lobby = [];
 const queued = [];
 let canceller = null;
 
-const queuePhase = (c) => c.stream.last(QUEUE_EVENT.status)?.phase ?? null;
+/** A queue captain whose match is ready: told its count once more, with no
+ *  countdown (the hold is over). */
+const queueReady = (c) => c.stream.all(QUEUE_EVENT.status).length > 1 && c.stream.last(QUEUE_EVENT.status)?.startsInMs === null;
 const lobbyPhase = (m) => m.stream.last(LOBBY_EVENT.state)?.phase ?? null;
 
 async function stepSoloWaits() {
   for (const copy of COPIES) solos.push(await soloTicket(copy, `SOLO-${copy}`));
-  await until(() => solos.every((s) => queuePhase(s) === 'finalizing'), 5000, 'both solo streams reading finalizing');
   await lineReads(2, 'two solos');
+  await sleep(2000);
+  assert(solos.every((s) => !s.stream.ended && s.stream.events.length === 0), 'a waiting solo was pushed something');
   canceller = solos.pop();
-  return 'POST /play/solo answered a ticket on both copies with no game server; both streams read "finalizing" and stay open; both copies read 2 in line';
+  return 'POST /play/solo answered a ticket on both copies with no game server; both streams stay open and silent; both copies read 2 in line';
 }
 
 async function enterLobby(copy, name, code) {
@@ -140,11 +144,11 @@ async function enterQueue(copy, name) {
 
 async function stepQueueWaits() {
   queued.push(await enterQueue('A', 'FIRST'), await enterQueue('B', 'SECOND'));
-  await until(() => queued.every((c) => queuePhase(c) === 'finding'), 5000, 'both queued captains reading finding');
-  await until(() => queued.every((c) => queuePhase(c) === 'finalizing'), READY_WAIT_MS, 'the cohort turning finalizing at the hold’s end', 200);
+  await until(() => queued.every((c) => typeof c.stream.last(QUEUE_EVENT.status)?.startsInMs === 'number'), 5000, 'both queued captains told their count and countdown');
+  await until(() => queued.every(queueReady), READY_WAIT_MS, 'the cohort told its count with no countdown at the hold’s end', 200);
   assert((await pooled('A')) === 0 && (await pooled('B')) === 0, 'the cohort is still pooled after it was taken');
   await lineReads(4, 'two solos, a lobby and a queue cohort');
-  return 'two captains (one through each copy) read "finding", then "finalizing" at the hold’s end; the pool reads 0 and both copies read 4 in line';
+  return 'two captains (one through each copy) were told their count and countdown, then their count with no countdown at the hold’s end; the pool reads 0 and both copies read 4 in line';
 }
 
 function assertStillWaiting(label) {

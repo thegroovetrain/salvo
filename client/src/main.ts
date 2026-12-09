@@ -5935,7 +5935,7 @@ function enterPort(shell: Shell, autoQueue: boolean): void {
     // paint `LOBBY DISBANDED — SEARCHING FOR A NEW MATCH` onto the home's status
     // line and hold it there for a beat; that line is deleted, and the state now
     // shows where every other queue wait shows — the queue modal, reading the
-    // same status line as any ordinary join. No sentence replaces it.
+    // same `N/20 QUEUED` as any ordinary join. No sentence replaces it.
     // The fallback can only be reached if a collapse somehow preceded any
     // deploy, which the lifecycle does not allow; it takes the saved hull rather
     // than inventing one — and the queue, which is the only door a collapse can
@@ -6050,9 +6050,10 @@ async function startGame(
   // socket the player is about to hold is what counts them from now on. Counting
   // both would read `2` to somebody sitting alone in the pool.
   //
-  // The same for SOLO VS AI, which waits on the same stream (epic-13 amendment
-  // 15). No branch on mode, so nothing to keep in sync with the queue/solo
-  // split.
+  // Safe for SOLO VS AI too, which never pools: it simply spends the moment
+  // between here and the arena welcome as a reader, then the poll is stopped
+  // outright once the home is gone. No branch on mode, so nothing to keep in
+  // sync with the queue/solo split.
   startHomeLiveness(home, false);
   if (!(await claimPortForDeploy(home))) {
     startHomeLiveness(home); // another tab is at sea; this home stays live + informed
@@ -6069,29 +6070,31 @@ async function startGame(
   try {
     // Story 6.1: `connect()` now queues first and only resolves once the ARENA
     // welcome lands, so the home stays up (and the ambient keeps breathing)
-    // for the whole wait. The two hooks are that wait's entire surface,
-    // and BOTH drive the queue MODAL rather than the home's notice
+    // for the whole pooled wait. The two hooks are that wait's entire surface,
+    // and BOTH now drive the queue MODAL rather than the home's notice
     // (Eric ruling 2026-08-18): `onQueued` opens and closes it, `onQueue` feeds
-    // it the captain's phase. EVERY game type waits there (Eric 2026-12-08,
-    // epic-13 amendment 15): a SOLO VS AI deploy holds a ticket too — its match
-    // waits for a game server with room — so it gets the same hooks, the same
-    // window and the same CANCEL.
+    // it the live count. Story 6.5: a SOLO VS AI deploy never enters the pool,
+    // so it is handed NO queue hooks at all — there is no modal to open and
+    // nothing to cancel out of. Belt and braces with `connect(..., solo)`,
+    // which never joins the queue room in the first place.
     conn = await connect(
       name || undefined,
       cls,
-      {
-        onQueue: (q) => home.setQueue(q),
-        onQueued: (cancel, opens) => {
-          home.setCancel(cancel, opens);
-          // ...and hand the home back the moment the modal takes over: the
-          // server icon reads READY and the notice clears. Waiting for a seat
-          // is not "connecting" — the Meta API answered, which is exactly what
-          // holding the ticket proved. `null` (the modal closing)
-          // deliberately does NOT touch it: by then either the catch block
-          // below has spoken, or the match is starting.
-          if (cancel) handStatusBackToServer(home);
-        },
-      },
+      solo
+        ? {}
+        : {
+            onQueue: (q) => home.setQueue(q),
+            onQueued: (cancel) => {
+              home.setCancel(cancel);
+              // ...and hand the home back the moment the modal takes over: the
+              // server icon reads READY and the notice clears. Being pooled is
+              // not "connecting" — the socket is up, which is exactly what
+              // joining the queue proved. `null` (the modal closing)
+              // deliberately does NOT touch it: by then either the catch block
+              // below has spoken, or the match is starting.
+              if (cancel) handStatusBackToServer(home);
+            },
+          },
       solo,
       shift); // Story 10.4: the captain's Shift pick, frozen at queue as the seat's `shift`
   } catch (err) {

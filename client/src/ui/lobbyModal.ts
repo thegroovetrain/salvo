@@ -15,11 +15,8 @@
 // host, `START NOW` — which FORCES the countdown, so it is lit with no count and
 // during an all-ready one, and dim once forced (Eric R3), and dim while
 // ineligible with `2 CAPTAINS OR BOT-FILL REQUIRED` under the row (ruling 2).
-// Once the lobby has FORMED (phase 'started': the countdown ended and the match
-// is being made, or is waiting for a game server with room) every control but
-// LEAVE is dead and the STARTS IN line reads the queue window's finalizing
-// phrase until the seat arrives (epic-13 amendment 15 e) — in the same fixed
-// line, so nothing moves.
+// Once the lobby has FORMED (phase 'started', waiting for the seat) every
+// control but LEAVE is dead and STARTS IN keeps its last text.
 // lobbyModal.test.ts pins the whole text.
 //
 // ONE FIXED GEOMETRY (ui/lobbyLayout.ts): nothing here may resize the panel.
@@ -47,15 +44,8 @@ import {
   paintSlotEls,
   type SlotEls,
 } from './lobbyLayout.js';
-import {
-  bindModalKeys,
-  countdownMmSs,
-  makeModalButton,
-  makeModalShell,
-  paintSlot,
-  setButtonEnabled,
-} from './portModal.js';
-import { QUEUE_PHASE_LINE } from './queueModal.js';
+import { bindModalKeys, makeModalButton, makeModalShell, paintSlot, setButtonEnabled } from './portModal.js';
+import { countdownMmSs } from './queueModal.js';
 
 const LOBBY_MODAL_ID = 'lobby-modal';
 const TICK_MS = 250;
@@ -303,15 +293,8 @@ function syncRole(m: Mounted, host: boolean): void {
   else if (!host && m.guest === null) becomeGuest(m);
 }
 
-/** The countdown line: STARTS IN while the lobby is open, the finalizing
- *  phrase once it has formed. */
-export function lobbyStatusLine(v: LobbyView | null, nowMs: number): string {
-  if (!lobbyOpen(v)) return QUEUE_PHASE_LINE.finalizing;
-  return lobbyCountdownLine(v?.deadlineAt ?? null, nowMs);
-}
-
 function paintCountdown(m: Mounted): void {
-  paintSlot(m.countdown, lobbyStatusLine(m.view, Date.now()));
+  paintSlot(m.countdown, lobbyCountdownLine(m.view?.deadlineAt ?? null, Date.now()));
 }
 
 /** The local repaint tick exists only while a countdown stands in an open lobby. */
@@ -423,7 +406,8 @@ export function updateLobbyModal(v: LobbyView): void {
   if (m.wantReady === myReady(v)) m.wantReady = null; // the lobby caught up
   paintReady(m);
   setButtonEnabled(m.ready, lobbyOpen(v));
-  paintCountdown(m);
+  // Formed: the server has cleared the count — STARTS IN keeps its last text.
+  if (lobbyOpen(v)) paintCountdown(m);
   retick(m);
 }
 

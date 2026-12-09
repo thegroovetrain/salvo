@@ -55,8 +55,14 @@ function statusOf(e: SseEvent): QueueStatusMsg {
   return JSON.parse(e.data) as QueueStatusMsg;
 }
 
-function phases(stream: Reading): string[] {
-  return stream.events.filter((e) => e.event === QUEUE_EVENT.status).map((e) => statusOf(e).phase);
+function statuses(stream: Reading): QueueStatusMsg[] {
+  return stream.events.filter((e) => e.event === QUEUE_EVENT.status).map(statusOf);
+}
+
+/** The statuses that carry no countdown — with the bot fill on (one captain
+ *  arms the pool), only a READY match's. */
+function readyTold(stream: Reading): QueueStatusMsg[] {
+  return statuses(stream).filter((x) => x.startsInMs === null);
 }
 
 describe('POST /queue/join', () => {
@@ -166,16 +172,15 @@ describe('GET /queue/stream', () => {
     expect(allowed).toContain(TICKET_HEADER.toLowerCase());
   });
 
-  it('pushes the phase at once and nothing more while it does not change — whoever else joins, however long', async () => {
+  it('pushes the status at once, and the new count when a join lands on the OTHER copy', async () => {
     const s = await stack();
     const stream = await streamVia(s.b, await joinVia(s.a, 'ALPHA'));
-    const first = await stream.next(QUEUE_EVENT.status);
-    expect(statusOf(first)).toEqual({ phase: 'finding' });
+    const first = statusOf(await stream.next(QUEUE_EVENT.status));
+    expect(first.n).toBe(1);
+    expect(typeof first.startsInMs).toBe('number');
 
     await joinVia(s.a, 'BRAVO'); // POSTed to the OTHER copy
-    s.w.clock.advance(7000);
-    await new Promise((r) => setTimeout(r, TICK_MS * 6)); // several ticks of both copies
-    expect(stream.names()).toEqual([QUEUE_EVENT.status]);
+    await waitFor(() => statuses(stream).some((x) => x.n === 2), 'the new count');
   });
 
   it('join on A / stream on B, and the reverse: one match, each captain their own seat', async () => {
@@ -196,16 +201,16 @@ describe('GET /queue/stream', () => {
     expect(s.a.queueStreams.size + s.b.queueStreams.size).toBe(0);
   });
 
-  it('no room on any server: the stream says `finalizing` and stays open; a server opens and the seat follows', async () => {
+  it('no room on any server: the stream is told its count once more, countdown cleared, and stays open; a server opens and the seat follows', async () => {
     const s = await stack();
     s.w.servers = [];
     const stream = await streamVia(s.b, await joinVia(s.a, 'ALPHA'));
     await stream.next(QUEUE_EVENT.status);
     await pass(s.w, HOLD_MS, TICK_MS);
-    await waitFor(() => phases(stream).includes('finalizing'), 'the second phase');
+    await waitFor(() => readyTold(stream).length > 0, 'the ready status');
     await pass(s.w, HOLD_MS, TICK_MS); // as long again, waiting for room
-    expect(phases(stream)).toEqual(['finding', 'finalizing']);
-    expect(stream.names()).toEqual([QUEUE_EVENT.status, QUEUE_EVENT.status]);
+    expect(readyTold(stream)).toEqual([{ ...statuses(stream)[0], startsInMs: null }]);
+    expect(stream.names().every((name) => name === QUEUE_EVENT.status)).toBe(true);
     expect(s.w.former.requests).toHaveLength(0);
 
     s.w.servers = [announcement()];
@@ -220,7 +225,7 @@ describe('GET /queue/stream', () => {
     const ticket = await joinVia(s.a, 'ALPHA');
     const stream = await streamVia(s.b, ticket);
     await pass(s.w, HOLD_MS, TICK_MS);
-    await waitFor(() => phases(stream).includes('finalizing'), 'the second phase');
+    await waitFor(() => readyTold(stream).length > 0, 'the ready status');
     const res = await post(s.a.base, '/queue/leave', { ticket });
     expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
     await stream.next(QUEUE_EVENT.gone);

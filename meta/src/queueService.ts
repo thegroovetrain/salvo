@@ -43,7 +43,7 @@
 // wait for players.
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { LINK_TIMING, type HostCaptain } from '@salvo/shared';
+import { LINK_TIMING, type HostCaptain, type QueueStatusMsg } from '@salvo/shared';
 import type { FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
 import type { LogFields } from './log.js';
@@ -128,6 +128,17 @@ interface StepResult {
   changed: boolean;
   /** A batch was taken: a match is ready and in line. */
   ready: boolean;
+}
+
+/** The status a pooled captain is shown, from the pool as it stands. Pure: it
+ *  asks the policy what it WOULD decide and writes nothing. */
+export function queueStatus(snapshot: QueueSnapshot, cfg: QueueConfig): QueueStatusMsg {
+  return {
+    n: snapshot.pooled,
+    min: cfg.minHumans,
+    cap: cfg.cap,
+    startsInMs: queueStep(snapshot, cfg).startsInMs,
+  };
 }
 
 /** The live counts, from the pool as it stands. Pure. A deadline that cannot

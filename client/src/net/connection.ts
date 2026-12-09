@@ -12,11 +12,12 @@
 // ambient scene the instant it resolves, so an early resolve would drop the
 // player onto a black canvas for the whole (minutes-long) queue wait.
 //
-// SOLO VS AI (Story 6.5) has no pool to wait in — its match is ready on its
-// only captain — but a ready match waits for a game server with room (epic-13
-// amendment 15), so it holds the same ticket and stream the queue does, behind
-// the same waiting window, from its own door (`POST /play/solo`). See
-// `acquireArena`.
+// SOLO VS AI (Story 6.5) skips stage 1's pool entirely — there is no pool to
+// wait in when the match forms on its only joiner. Since Story 13.3 it asks the
+// META API for its seat (`POST /play/solo`), and since a ready match may wait
+// for a game server with room (epic-13 amendment 15 c) that seat comes down the
+// queue's own stream under a ticket — out of the player's sight, who sees
+// CONNECTING… throughout, as before (amendment 16). See `soloArena`.
 //
 // A SEAT NAMES ITS GAME SERVER (Story 13.3). Every seat carries the server's
 // address, and the browser remembers it beside the resume token so a reload
@@ -303,26 +304,47 @@ async function boardSeat(seat: LinkSeat): Promise<Room> {
  * Two independent locks keep it out of production: `import.meta.env.DEV` strips
  * the branch from the bundle (NFR17), and the server refuses the direct door
  * unless HC_DEV_OPTIONS=1, which only `npm run dev` sets.
- *
- * SOLO VS AI (Story 6.5; epic-13 amendment 15) is the same two stages from its
- * own door: `POST /play/solo` hands out the ticket, the Meta API makes a
- * private arena of one seat on a game server with room, and the seat comes
- * down the same stream. The hooks fire for it as for the queue, so the same
- * waiting window opens with CANCEL — at the door's own opening phase. It never
- * takes the dev bypass.
  */
-async function acquireArena(opts: Record<string, unknown>, hooks: ConnectHooks, solo: boolean): Promise<Room> {
-  if (!solo && import.meta.env.DEV && directArenaRequested()) {
+async function acquireArena(opts: Record<string, unknown>, hooks: ConnectHooks): Promise<Room> {
+  if (import.meta.env.DEV && directArenaRequested()) {
     saveResumeAddress(undefined); // a direct join holds no seat: the dev door's address applies
     return await new Client(wsEndpoint()).joinOrCreate('arena', opts);
   }
-  // STAGE 1 — the wait, in the Meta API (net/queue.ts). A failure to get the
-  // TICKET is a real "can't reach the server" failure and keeps the generic
-  // status copy; everything AFTER the ticket is held is a QueueError instead
-  // (see connectErrorStatus). The wait ends with the seat pushed down the
-  // stream — nothing is left open behind it.
-  const seat = await waitForSeat(solo ? SEAT_DOOR.solo : SEAT_DOOR.queue, opts, hooks);
+  // STAGE 1 — the queue, in the Meta API (net/queue.ts). A failure to JOIN it
+  // is a real "can't reach the server" failure and keeps the generic status
+  // copy; everything AFTER the join succeeds is a QueueError instead (see
+  // connectErrorStatus). The wait ends with the seat pushed down the stream —
+  // nothing is left open behind it.
+  const seat = await waitForSeat(SEAT_DOOR.queue, opts, hooks);
   // STAGE 2 — the arena, entered through the seat.
+  return await boardSeat(seat);
+}
+
+/**
+ * SOLO VS AI (Story 6.5) — the queue-free door, through the Meta API since
+ * Story 13.3: "the same path with one captain".
+ *
+ * `POST /play/solo` carries the join options (`pv` included — the protocol gate
+ * runs at the Meta API's door). It answers a ticket, and the seat — a fresh,
+ * private, locked arena of one on a game server with room — comes down the
+ * queue's stream under it, at once when a server has room and whenever one
+ * does when none has (epic-13 amendment 15 c). The seat names the game server,
+ * so the `Client` that consumes it is built for THAT address.
+ *
+ * It is handed NO queue hooks: no window opens and there is nothing to cancel
+ * out of, which keeps a queue-wait readout structurally unreachable on this
+ * path rather than merely unlikely. The player goes CONNECTING… → the ocean,
+ * for as long as the wait takes (amendment 16). And a failure reads as a failed
+ * solo always has — the plain connection line, never the queue's: a
+ * QueueError from the wait is re-thrown as an ordinary Error.
+ */
+async function soloArena(opts: Record<string, unknown>): Promise<Room> {
+  let seat: LinkSeat;
+  try {
+    seat = await waitForSeat(SEAT_DOOR.solo, opts, {});
+  } catch (err) {
+    throw err instanceof QueueError ? new Error(`solo: ${err.message}`) : err;
+  }
   return await boardSeat(seat);
 }
 
@@ -462,9 +484,9 @@ async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): P
 }
 
 /**
- * `solo: true` (Story 6.5) knocks on the solo door — see `acquireArena`.
- * Everything else is identical for both modes: the same wait, the same arena
- * room, the same welcome handshake, the same reconnect policy.
+ * `solo: true` (Story 6.5) takes the queue-free door — see `soloArena`.
+ * Everything after the room is acquired is identical for both modes: the same
+ * arena room, the same welcome handshake, the same reconnect policy.
  */
 export async function connect(
   name?: string,
@@ -476,7 +498,7 @@ export async function connect(
   const opts = joinOptions(name, cls, shift);
   // Everything below this line is the pre-6.1 flow byte for byte: `room` is the
   // ARENA room, so bindRoom/buildGame see exactly what they always did.
-  const room = await acquireArena(opts, hooks, solo);
+  const room = solo ? await soloArena(opts) : await acquireArena(opts, hooks);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -555,10 +577,9 @@ export function resumeFailedStatus(): { text: string; tone: 'info' } {
  * welcome timeout is a plain Error). Every other failure keeps the dev-friendly
  * "is the server running" hint rather than leaking a raw socket error.
  *
- * Story 6.1 adds the queue branch FIRST: once the ticket is held (the queue's
- * or, since epic-13 amendment 15, Solo vs AI's) the server is demonstrably
- * reachable, so a drop or error while waiting must stop reading as ":2567 is
- * down". A CANCEL comes through the same door (it rejects
+ * Story 6.1 adds the queue branch FIRST: once the queue has been joined the
+ * server is demonstrably reachable, so a drop or error while pooled must stop
+ * reading as ":2567 is down". A CANCEL comes through the same door (it rejects
  * `connect()`), and it is not a failure at all — the caller paints it quiet.
  */
 export function connectErrorStatus(err: unknown): string {

@@ -14,14 +14,11 @@ import type { LobbyCaptain, LobbyView } from '../net/lobby.js';
 import { CONFIG } from '@salvo/shared';
 import { LAYOUT } from '../ui/lobbyLayout.js';
 import { LOBBY_SEED_DEBOUNCE_MS } from '../config.js';
-import { countdownMmSs } from '../ui/portModal.js';
-import { QUEUE_PHASE_LINE } from '../ui/queueModal.js';
 import {
   aboardLine,
   codeLine,
   hideLobbyModal,
   lobbyCountdownLine,
-  lobbyStatusLine,
   lobbyModalVisible,
   showLobbyModal,
   startEligible,
@@ -140,27 +137,6 @@ describe('pure lines and rules', () => {
     expect(lobbyCountdownLine(NOW + 10_000, NOW).endsWith('0:10')).toBe(true);
     expect(lobbyCountdownLine(NOW - 50, NOW).endsWith('0:00')).toBe(true);
     expect(lobbyCountdownLine(null, NOW)).toBe('');
-  });
-
-  it('countdownMmSs CEILS, so it never reads 0:00 while time remains, and clamps a passed deadline', () => {
-    expect(countdownMmSs(120_000)).toBe('2:00');
-    expect(countdownMmSs(65_000)).toBe('1:05');
-    expect(countdownMmSs(1)).toBe('0:01');
-    expect(countdownMmSs(0)).toBe('0:00');
-    expect(countdownMmSs(-500)).toBe('0:00');
-    expect(countdownMmSs(-90_000)).toBe('0:00');
-  });
-
-  it('the status line is STARTS IN while the lobby is open and the finalizing phrase once it has formed', () => {
-    const counting = view({ countdownEndT: 5, deadlineAt: NOW + 9_000 });
-    expect(lobbyStatusLine(counting, NOW)).toBe(lobbyCountdownLine(NOW + 9_000, NOW));
-    expect(lobbyStatusLine(view(), NOW)).toBe('');
-    expect(lobbyStatusLine(null, NOW)).toBe('');
-    const formed = view({ countdownEndT: 0, deadlineAt: null, phase: 'started' });
-    expect(lobbyStatusLine(formed, NOW)).toBe(QUEUE_PHASE_LINE.finalizing);
-    expect(lobbyStatusLine(formed, NOW)).not.toBe(lobbyStatusLine(counting, NOW));
-    // ...whatever the deadline says: a formed lobby is past its countdown.
-    expect(lobbyStatusLine({ ...counting, phase: 'started' }, NOW)).toBe(QUEUE_PHASE_LINE.finalizing);
   });
 
   it('a start is eligible with two captains, or with bot-fill on (ruling 2)', () => {
@@ -573,21 +549,14 @@ describe('host controls', () => {
 // Review (Opus): between the lobby forming and the seat landing the server
 // clears the countdown and sets phase 'started'; the modal must not look live.
 describe("phase 'started' (formed, waiting for the seat)", () => {
-  it('disables START NOW, READY and the bot-fill pair, and the countdown line reads the finalizing phrase', () => {
+  it('disables START NOW, READY and the bot-fill pair, and the countdown line keeps its last text', () => {
     const a = actions();
     showLobbyModal(a);
     updateLobbyModal(view({ players: captains(2), countdownEndT: 6, deadlineAt: NOW + 10_000 }));
     vi.advanceTimersByTime(9_600);
-    // Counting: STARTS IN, not the finalizing phrase.
-    expect(line('countdown')).toBe(lobbyCountdownLine(NOW + 10_000, NOW + 9_600));
-    expect(line('countdown')).not.toBe(QUEUE_PHASE_LINE.finalizing);
-    const counting = geometry();
+    const last = lobbyCountdownLine(NOW + 10_000, NOW + 9_600);
+    expect(line('countdown')).toBe(last);
     updateLobbyModal(view({ players: captains(2), countdownEndT: 0, deadlineAt: null, phase: 'started' }));
-    // Formed (epic-13 amendment 15 e): the queue window's own finalizing
-    // phrase, in the same fixed line — nothing resized.
-    const last = QUEUE_PHASE_LINE.finalizing;
-    expect(role('countdown')[0].style.visibility).toBe('visible');
-    expect(geometry()).toBe(counting);
     expect(startBtn()?.disabled).toBe(true);
     expect(readyBtn().disabled).toBe(true);
     expect(yesChip().disabled).toBe(true);

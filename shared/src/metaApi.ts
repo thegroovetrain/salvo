@@ -10,8 +10,9 @@
 //                       Authorization
 // Every refusal is a PlayErrorResponse.
 //
-// SOLO VS AI (epic-13 amendment 15) waits the same way — it is a ready match of
-// one, and a ready match waits for a game server with room:
+// SOLO VS AI waits the same way, out of the player's sight (epic-13 amendments
+// 15 c and 16) — it is a ready match of one, and a ready match waits for a game
+// server with room:
 //   POST /play/solo     body: the join options, `pv` included → QueueJoinResponse
 // and then the queue's own stream and leave, with the ticket it was given.
 //
@@ -30,24 +31,22 @@
 import type { LinkSeat } from './link.js';
 
 /**
- * WHERE A WAITING CAPTAIN IS (epic-13 amendment 15 d–e) — the one thing the
- * waiting window is told.
- *   finding     pooled in the queue, waiting for players
- *   finalizing  the players are found: the match is being made, or is waiting
- *               for a game server with room. Solo vs AI starts here.
- */
-export type QueuePhase = 'finding' | 'finalizing';
-
-export const QUEUE_PHASES: readonly QueuePhase[] = ['finding', 'finalizing'];
-
-/**
- * The `status` event on `GET /queue/stream`: the captain's phase, pushed when
- * the stream opens and each time the phase changes. (The pool's count and its
- * countdown left the stream with the lines that showed them — amendment 15 d;
- * the home screen's queue numbers come from `/liveness`, as they always have.)
+ * The queue's live status (Story 6.1 — a Colyseus message until Story 13.3,
+ * the `status` event on `GET /queue/stream` since).
+ *
+ * `startsInMs` is null until the pool ARMS at `min` captains; once armed it is a
+ * hard deadline that later joins never extend. A pool below `min` therefore shows
+ * a truthful "waiting for captains" state rather than a countdown that cannot fire.
+ *
+ * A captain whose match is READY (being made, or waiting for a game server with
+ * room — epic-13 amendment 15 c) is told their cohort's count once more with
+ * `startsInMs: null`: the hold is over, so no countdown is left to show.
  */
 export interface QueueStatusMsg {
-  phase: QueuePhase;
+  n: number; // captains currently pooled
+  min: number; // captains required to arm: 1 with the queue's bot fill on, else CONFIG.match.minHumans (Story 10.11)
+  cap: number; // captains that trigger an immediate form (CONFIG.map.playerCap)
+  startsInMs: number | null; // ms until the match forms; null while unarmed
 }
 
 /**
@@ -121,7 +120,9 @@ export function isQueueTicket(v: unknown): v is string {
 
 /**
  * The events on `GET /queue/stream`.
- *   status  QueueStatusMsg — the captain's phase, at once and on each change
+ *   status  QueueStatusMsg — the pool's count and countdown, pushed when it
+ *           changes and once a second while the timer counts; once more,
+ *           countdown cleared, when the captain's match is ready
  *   seat    QueueSeatEvent — the match formed; the stream then ends
  *   failed  QueueFailedEvent — the match could not be formed; the stream ends
  *   gone    the ticket is no longer in the queue; the stream ends

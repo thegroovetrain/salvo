@@ -254,7 +254,7 @@ describe('presence and its grace', () => {
     await held.attach(ticket, new FakeStream());
     for (let i = 0; i < 12; i++) {
       w.clock.advance(GRACE / 2);
-      held.request(); // copy B's 1 Hz read
+      held.request(false); // copy B's 1 Hz read
       await held.settled();
       await stepQueue(a);
     }
@@ -269,7 +269,7 @@ describe('presence and its grace', () => {
     const stream = new FakeStream();
     await held.attach(ticket, stream);
     w.clock.advance(GRACE * 3);
-    held.request();
+    held.request(false);
     await held.settled();
     stream.close(); // the connection drops
     await Promise.resolve();

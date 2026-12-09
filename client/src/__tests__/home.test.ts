@@ -29,7 +29,6 @@ import {
   DEFAULT_HORN_ID,
   DEFAULT_SHIFT,
   HORN_IDS,
-  QUEUE_PHASES,
   SHIFT_IDS,
   SHIP_CLASS_IDS,
   type LivenessPayload,
@@ -985,22 +984,6 @@ describe('showHome — setCancel drives the QUEUE MODAL (Story 6.1 plumbing, Eri
     expect(modal()).toBeNull();
   });
 
-  it('opens the window on the phase the door names, and setQueue moves it (epic-13 amendment 15)', () => {
-    const phaseShown = (): string | undefined =>
-      document.getElementById('queue-modal-status')?.dataset.phase;
-    const handle = showHome('0.0.0-test', vi.fn());
-    for (const opens of QUEUE_PHASES) {
-      handle.setCancel(vi.fn(), opens); // the queue's door, then Solo vs AI's
-      expect(phaseShown()).toBe(opens);
-      for (const phase of QUEUE_PHASES) {
-        handle.setQueue({ phase });
-        expect(phaseShown()).toBe(phase);
-      }
-      handle.setCancel(null); // the seat arrived
-      expect(modal()).toBeNull();
-    }
-  });
-
   it('THE HOME CARRIES NO CANCEL OF ITS OWN — the underplay span is retired', () => {
     // It lived in the HOW TO PLAY row, which the modal now covers, so it could
     // never have been seen or clicked while it was meaningful. Deleted rather
@@ -1087,8 +1070,8 @@ describe('livenessLines — the global population register', () => {
 // the sub-line it fed: *"Just get rid of that text entirely instead of fixing
 // it, i changed my mind, it doesn't need to be there."* Retired rather than bent
 // onto new copy, in the standing style — there is no replacement string, so
-// there is nothing left for them to assert. (The queue MODAL's own count line
-// left with epic-13 amendment 15 d; its contract is in queueModal.test.ts.)
+// there is nothing left for them to assert. The queue MODAL's own `N/20 QUEUED`
+// is a different, ratified surface and keeps its pins in queueModal.test.ts.
 //
 // What survives them is the NEGATIVE pin (the rendered home contains neither
 // `QUEUED` nor `STARTS INSTANTLY`) and the STRUCTURAL yield-escape pin above.
@@ -1435,9 +1418,10 @@ describe('the home status surfaces are NEVER written by queue code', () => {
       expect(serverTooltip().textContent).toBe(tip);
     };
     untouched();
-    // Join, a push per phase, a poll read, then leave.
+    // Join, an unarmed push, an armed push, a poll read, then leave.
     handle.setCancel(vi.fn());
-    for (const phase of QUEUE_PHASES) handle.setQueue({ phase });
+    handle.setQueue({ n: 1, min: 2, cap: 20, startsInMs: null });
+    handle.setQueue({ n: 7, min: 2, cap: 20, startsInMs: 65_000 });
     handle.setLiveness(livePayload({ queue: { pooled: 7, min: 2, cap: 20, deadlineAt: 1_083_000 } }));
     untouched(); // untouched by every one of them
     handle.setCancel(null);
