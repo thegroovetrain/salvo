@@ -186,6 +186,8 @@ export function announcement(over: Partial<GameServerAnnouncement> = {}): GameSe
     matches: 0,
     players: 0,
     tick: { p50: 1, p95: 2, max: 3 },
+    load: { p50: 2, p95: 4, max: 6 },
+    open: true,
     modes: { standard: { players: 0, games: 0 }, soloVsAi: { players: 0, games: 0 } },
     ...over,
   };

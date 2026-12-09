@@ -43,12 +43,7 @@ import {
 import { createLogger, type LogFields, type Logger } from '../log.js';
 import { buildMatchRecord, handCount } from '../game/matchRecord.js';
 import { getAccountWriter, getGameVersion } from '../game/accountWriter.js';
-import {
-  recordMinesLive,
-  recordCloudsLive,
-  registerRoom,
-  type RoomMetricsHandle,
-} from '../metrics.js';
+import { registerRoom, type RoomMetricsHandle } from '../metrics.js';
 import { RttEstimator } from '../game/rtt.js';
 import {
   protocolVersionError,
@@ -565,7 +560,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * pruned) and malformed payloads are ignored — fail-closed, no state change.
    */
   private onPongMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     const st = this.pings.get(client.sessionId);
     const n = (raw as { n?: unknown } | null)?.n;
     if (!st || typeof n !== 'number') return;
@@ -601,12 +595,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /** Raw "i" input → World's input store (fail-closed validation lives there).
-   * Counted at the top: even a malformed message is transport pressure.
    * The input rate cap counts ARRIVALS, so it gets this room's wall clock
    * (monotonic), never the sim clock: a sim that falls behind real time must
    * not turn an honest 20 Hz stream into a flood (game/inputs.ts header). */
   private onInputMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     this.world.submitInput(client.sessionId, raw, performance.now());
   }
 
@@ -618,7 +610,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * cap — only the room-wide transport guard (maxMessagesPerSecond) applies.
    */
   private onSpendMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     this.world.spendPoint(client.sessionId, (raw as { choice?: unknown } | null)?.choice);
   }
 
@@ -1216,13 +1207,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const start = performance.now();
     try {
       this.world.step(SIM_DT_MS);
-      // The uncapped minefield's only bound is measurement (Story 8.4): report
-      // this room's live-mine count so `/metrics` can hold its process-wide
-      // peak. A count, nothing else — and read right after the step, so a
-      // cascade that cleared the water is already reflected.
-      recordMinesLive(this.world.mineCount);
-      // ...and the live COUNTERMEASURE cloud count (Story 8.18 / 9.3), on the same terms.
-      recordCloudsLive(this.world.cloudCount);
       this.match?.update();
       this.observeMatchActivation();
       this.afterStep();

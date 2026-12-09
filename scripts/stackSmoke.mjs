@@ -43,7 +43,7 @@ import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
 import { LINK_TIMING, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
-import { installDevKey, portalUrl } from '../server/scripts/stackLib.mjs';
+import { holdGates, installDevKey, portalUrl } from '../server/scripts/stackLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -384,6 +384,7 @@ async function preflight() {
 
 async function main() {
   await preflight();
+  await holdGates(0); // a flow smoke: the admission gates stay open (stackLib.mjs)
   let failed = 0;
   for (const [id, title, step, budgetMs] of STEPS) {
     try {
@@ -393,6 +394,7 @@ async function main() {
       console.log(`FAIL AC1(${id}) ${title} — ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  await holdGates(null);
   return failed;
 }
 

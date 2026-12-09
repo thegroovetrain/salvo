@@ -13,7 +13,7 @@
     "dev:down": "docker compose down -v",
     "stack:test": "HC_BUILD=${HC_BUILD:-$(git rev-parse --short HEAD)} docker compose -f compose.test.yml up --build -d --wait",
     "stack:smoke": "node scripts/stackSmoke.mjs",
-    "stack:smokes": "node scripts/stackSmoke.mjs && node server/scripts/queueSmoke.mjs && node server/scripts/lobbySmoke.mjs && node server/scripts/soloSmoke.mjs && node server/scripts/livenessSmoke.mjs && node server/scripts/metricsSmoke.mjs && node server/scripts/reconnectSmoke.mjs && HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs && WS_URL=ws://localhost:2578 node server/scripts/weaponsSmoke.mjs && node server/scripts/failureSmoke.mjs",
+    "stack:smokes": "node scripts/stackSmoke.mjs && node server/scripts/queueSmoke.mjs && node server/scripts/lobbySmoke.mjs && node server/scripts/soloSmoke.mjs && node server/scripts/livenessSmoke.mjs && node server/scripts/reconnectSmoke.mjs && HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs && WS_URL=ws://localhost:2578 node server/scripts/weaponsSmoke.mjs && node server/scripts/failureSmoke.mjs",
     "stack:test:down": "docker compose -f compose.test.yml down -v",
     "build": "npm run build -w shared && npm run build -w meta && npm run build -w client && npm run build -w server",
     "start": "node server/dist/index.js",

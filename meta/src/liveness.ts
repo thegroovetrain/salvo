@@ -1,5 +1,7 @@
 // THE LIVE COUNTS (Story 6.6; moved here by Story 13.3, AC 11) — the public
-// `GET /liveness` the home screen polls, and the operator's `GET /metrics`.
+// `GET /liveness` the home screen polls. (The operator's numbers are not public:
+// they are in the logs and behind the key-gated `/dev/servers` — epic-13
+// amendment 14 a.)
 //
 // The home screen has to answer "is anyone playing, and is a Standard match
 // about to start" BEFORE the player commits to a door. That question is about
@@ -239,61 +241,15 @@ export class LiveCounts {
   }
 }
 
-// --- /metrics -------------------------------------------------------------------
-
-/** One live game server, as `/metrics` lists it. Labels, counts and timings
- *  only — no address, nothing per-match, nothing per-ship. */
-export interface ServerMetrics {
-  id: string;
-  region: string;
-  build: string;
-  version: string;
-  capacity: number;
-  matches: number;
-  players: number;
-  tick: { p50: number; p95: number; max: number };
-}
-
-export interface MetaMetricsPayload {
-  servers: ServerMetrics[];
-  totals: {
-    servers: number;
-    capacity: number;
-    matches: number;
-    players: number;
-    /** The worst server's tick: a total has no percentile of its own. */
-    tick: { p95: number; max: number };
-  };
-}
-
-/** Fold the registry into the operator's view. Pure. */
-export function foldMetrics(servers: readonly GameServerAnnouncement[]): MetaMetricsPayload {
-  const totals = { servers: servers.length, capacity: 0, matches: 0, players: 0, tick: { p95: 0, max: 0 } };
-  const entries = servers.map((s): ServerMetrics => {
-    totals.capacity += s.capacity;
-    totals.matches += s.matches;
-    totals.players += s.players;
-    totals.tick.p95 = Math.max(totals.tick.p95, s.tick.p95);
-    totals.tick.max = Math.max(totals.tick.max, s.tick.max);
-    return {
-      id: s.id, region: s.region, build: s.build, version: s.version,
-      capacity: s.capacity, matches: s.matches, players: s.players,
-      tick: { p50: s.tick.p50, p95: s.tick.p95, max: s.tick.max },
-    };
-  });
-  return { servers: entries, totals };
-}
-
 // --- the routes -------------------------------------------------------------------
 
 export interface LiveRouteDeps {
   live: LiveCounts;
-  servers: () => Promise<GameServerAnnouncement[]>;
 }
 
-/** Both routes are OPEN (never behind the dev key) and never cached by anyone
- *  in between: every figure is live, and `queue.deadlineAt` is an ABSOLUTE
- *  epoch a held response would pin. */
+/** OPEN (never behind the dev key) and never cached by anyone in between:
+ *  every figure is live, and `queue.deadlineAt` is an ABSOLUTE epoch a held
+ *  response would pin. */
 export function liveRouter(deps: LiveRouteDeps): Router {
   const router = express.Router();
 
@@ -305,15 +261,6 @@ export function liveRouter(deps: LiveRouteDeps): Router {
     } catch {
       // The client reads any non-2xx as "unavailable" and shows no register.
       res.status(503).json({ error: 'the live counts could not be read' });
-    }
-  });
-
-  router.get('/metrics', async (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    try {
-      res.json(foldMetrics(await deps.servers()));
-    } catch {
-      res.status(503).json({ error: 'the game servers could not be read' });
     }
   });
 

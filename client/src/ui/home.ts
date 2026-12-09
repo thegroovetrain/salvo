@@ -48,8 +48,8 @@
 //
 // THE QUEUE'S OWN WAIT IS NOT HERE EITHER (Eric rulings 2026-08-18). It has
 // its own surface — ui/queueModal.ts, opened and closed by `setCancel()` — and
-// it writes nothing to the home's status surfaces. The modal keeps its own
-// `N/20 QUEUED` line (epic-6 amendment 42); that surface is untouched.
+// it writes nothing to the home's status surfaces. The modal's own lines are
+// its status line and elapsed timer (epic-13 amendment 15 d).
 //
 // THE SERVER READOUT AND THE STATUS MESSAGES ARE SPLIT (Eric 2026-11-27). The
 // top-left used to be one shared `SERVER: …` line the connect flow also wrote
@@ -91,6 +91,7 @@ import {
   type HornId,
   type ShiftId,
   type LivenessPayload,
+  type QueuePhase,
   type QueueStatusMsg,
   type ShipClassId,
 } from '@salvo/shared';
@@ -318,15 +319,15 @@ export type { ProbeState, StatusLine, StatusTone };
 // `requeueStatusLine()`. Both painted `h.statusEl` — the line beside HOW TO PLAY
 // that the SERVER PROBE owns — and Eric struck the whole practice, not just the
 // wording: *"anything that doesn't involve CHANGING THE TEXT ON THE PAGE THAT
-// SERVES ANOTHER PURPOSE."* The queue's count and countdown moved to
+// SERVES ANOTHER PURPOSE."* The queue's wait moved to
 // ui/queueModal.ts, which is a surface of its own; the collapse register
 // (`LOBBY DISBANDED — SEARCHING FOR A NEW MATCH`) is DELETED with no replacement
-// copy anywhere, because an auto-requeue now simply shows the same `N/20 QUEUED`
+// copy anywhere, because an auto-requeue now simply shows the same window
 // as any other queue join. Nothing about the queue may write to the home's
 // status surfaces — not the server icon, not the notice (Eric 2026-11-27).
 //
-// `countdownMmSs` went with them: it lives in ui/queueModal.ts now, next to the
-// only countdown left in the port.
+// `countdownMmSs` went with them: it lives in ui/portModal.ts now, beside the
+// private lobby — the only countdown left in the port.
 
 /** The liveness register's two readouts (Story 6.6). */
 export interface LivenessLines {
@@ -367,8 +368,9 @@ export interface HomeHandle {
   setBusy(busy: boolean): void;
   /**
    * OPEN or CLOSE the queue modal (Story 6.1's canceller, Eric's 2026-08-18
-   * modal). Passed a canceller while the player is POOLED in the queue, `null`
-   * the moment that stops being meaningful.
+   * modal). Passed a canceller while the player WAITS for a seat — in the
+   * queue or, since epic-13 amendment 15, on Solo vs AI — and `null` the moment
+   * that stops being meaningful. `opens` is the phase the window opens on.
    *
    * The plumbing is unchanged — `ConnectHooks.onQueued` still drives this, and
    * its `finally` fires on ALL THREE exits (the seat, an error, the player's
@@ -381,7 +383,7 @@ export interface HomeHandle {
    * HOW TO PLAY row, which the modal now covers, so it could never have been
    * seen or clicked while it was meaningful.
    */
-  setCancel(onCancel: (() => void) | null): void;
+  setCancel(onCancel: (() => void) | null, opens?: QueuePhase): void;
   /**
    * Fold one live queue status push into the open queue modal. A no-op when
    * no modal is up.
@@ -1110,9 +1112,9 @@ function makeHandle(h: Home, keyHandler: (e: KeyboardEvent) => void): HomeHandle
     // `ConnectHooks.onQueued` fires it with a canceller at the join and with
     // `null` in a `finally` that covers the seat, an error and the player's own
     // CANCEL alike. There is no second place a modal can be opened or leaked.
-    setCancel: (onCancel) => {
+    setCancel: (onCancel, opens) => {
       h.cancel = onCancel;
-      if (onCancel) showQueueModal(onCancel);
+      if (onCancel) showQueueModal(onCancel, opens);
       else hideQueueModal();
     },
     setQueue: (status) => updateQueueModal(status),

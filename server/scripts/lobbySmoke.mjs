@@ -61,7 +61,7 @@ import {
   hashSeedText,
 } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
-import { installDevKey, portalUrl } from './stackLib.mjs';
+import { holdGates, installDevKey, portalUrl } from './stackLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -495,10 +495,12 @@ async function teardown() {
   for (const m of everyone) m.stream?.close();
   await Promise.all(everyone.map((m) => post(m.via, '/lobby/leave', { ticket: m.ticket }).catch(() => null)));
   await Promise.all(everyone.map(leaveQuietly));
+  await holdGates(null);
 }
 
 async function main() {
   await preflight();
+  await holdGates(0); // a flow smoke: the admission gates stay open (stackLib.mjs)
   const done = [];
   let current = '';
   const step = async (title, budgetMs, fn) => {

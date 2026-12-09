@@ -1,7 +1,9 @@
-// THE PLAY ROUTES (Story 13.3, AC 10 / AC 18) — where a browser asks to play
-// and is handed a seat. T2 serves Solo vs AI: "the same path with one captain".
-// The queue and the lobbies join it in their own tasks, through the same
-// `MatchFormer`.
+// THE PLAY ROUTES (Story 13.3, AC 10 / AC 18; epic-13 amendment 15) — where a
+// browser asks for a Solo vs AI. A solo is a READY MATCH OF ONE: it is put in
+// the line every ready match waits in for a game server with room (line.ts),
+// and the browser is handed a TICKET — then waits on the queue's own stream
+// (`GET /queue/stream?ticket=…`) and cancels with the queue's own leave. When a
+// server has room the seat is on the stream at once.
 //
 // NOTHING A BROWSER SENDS REACHES THE LINK AS IT CAME. The body is read field
 // by field through the same sanitizers the game server runs (and runs again on
@@ -21,18 +23,20 @@ import {
   type HostCaptain,
   type PlayErrorKind,
   type PlayErrorResponse,
-  type PlaySeatResponse,
+  type QueueJoinResponse,
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
 import type { FormRequest, FormResult } from './formMatch.js';
 
-/** The one thing the play routes need from match forming. */
+/** One ask of the game servers for one match (formMatch.ts). */
 export interface Former {
   form(request: FormRequest): Promise<FormResult>;
 }
 
 export interface PlayDeps {
-  former: Former;
+  /** Put a Solo vs AI for this captain in line; resolves their ticket
+   *  (QueueService.solo). */
+  solo: (captain: HostCaptain) => Promise<string>;
   /** THE DOOR (AC 7) — runs before every play route: the dev key (door.ts). */
   door: RequestHandler;
   /** THE PER-IP CREATE THROTTLE (createThrottle.ts) — asked after the protocol
@@ -100,10 +104,7 @@ export function enterBody(raw: unknown, res: Response, notARequest: string): Bag
 async function solo(req: Request, res: Response, deps: PlayDeps): Promise<void> {
   const body = await admitCreate(req, res, deps.admitCreate, FORM_FAILED_ERROR);
   if (body === undefined) return;
-  const result = await deps.former.form({ mode: 'soloVsAi', botFill: true, captains: [captainFrom(body)] });
-  const seat = result.ok ? result.seats[0] : null;
-  if (seat === null || seat === undefined) return refuse(res, 503, 'unavailable', FORM_FAILED_ERROR);
-  const ok: PlaySeatResponse = { seat };
+  const ok: QueueJoinResponse = { ticket: await deps.solo(captainFrom(body)) };
   res.json(ok);
 }
 
@@ -112,7 +113,7 @@ function soloHandler(deps: PlayDeps) {
     try {
       await solo(req, res, deps);
     } catch {
-      // Redis being away (the throttle's count) is "could not start a match" —
+      // Redis being away (the throttle's count, the line) is "could not start a match" —
       // never an unhandled rejection, never Express's HTML page.
       if (!res.headersSent) refuse(res, 503, 'unavailable', FORM_FAILED_ERROR);
     }

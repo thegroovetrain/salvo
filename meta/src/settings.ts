@@ -11,6 +11,9 @@
 //   HC_SOLO_CREATE_LIMIT  the per-IP create throttle's limit per window; 0
 //                      turns it off; unset or unreadable = the default
 //                      (createThrottle.ts — its own parser, moved with it)
+//   HC_QUEUE_JOIN_LIMIT   the queue join's own per-IP limit per window (epic-13
+//                      amendment 14 b); the same convention: 0 turns it off,
+//                      unset or unreadable = the default
 //   HC_PROXY_HOPS      how many proxies in front of this program are OURS (the
 //                      platform's edge): Express trusts exactly that many
 //                      `X-Forwarded-For` entries, counted from the right.
@@ -27,7 +30,7 @@
 //                      uses — the game server's own dev-door convention. Never
 //                      set on a deployed service.
 
-import { resolveSoloCreateLimit } from './createThrottle.js';
+import { resolveQueueJoinLimit, resolveSoloCreateLimit } from './createThrottle.js';
 
 /** The slice of an environment this module reads. */
 export type MetaEnv = Readonly<Record<string, string | undefined>>;
@@ -46,6 +49,8 @@ export interface MetaSettings {
   devOptions: boolean;
   /** Admitted creates one address may make per window; 0 = no throttle. */
   soloCreateLimit: number;
+  /** Admitted queue joins one address may make per window; 0 = no limit. */
+  queueJoinLimit: number;
   /** Trusted proxies in front of this program; 0 = none. */
   proxyHops: number;
 }
@@ -141,6 +146,7 @@ export function parseSettings(env: MetaEnv): SettingsResult {
       region: present(env.HC_REGION) ?? DEFAULT_REGION,
       devOptions: env.HC_DEV_OPTIONS === '1',
       soloCreateLimit: resolveSoloCreateLimit(env.HC_SOLO_CREATE_LIMIT),
+      queueJoinLimit: resolveQueueJoinLimit(env.HC_QUEUE_JOIN_LIMIT),
       proxyHops,
     },
   };

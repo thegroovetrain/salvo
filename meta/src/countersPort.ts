@@ -1,7 +1,9 @@
 // THE DOOR'S AND THE REGISTER'S COUNTS, AS A PORT (Story 13.3, AC 7 / AC 11).
-// Two things the Meta API counts that are not the queue's or a lobby's: how
-// many matches an address has started lately (the per-IP create throttle), and
-// which tabs are reading the home screen (the home-viewer count). Both live in
+// Three things the Meta API counts that are not the queue's or a lobby's: how
+// many matches an address has started lately (the per-IP create throttle), how
+// many times it has joined the queue lately (the join limit — its OWN count,
+// epic-13 amendment 14 b), and which tabs are reading the home screen (the
+// home-viewer count). All live in
 // Redis so that every copy shares ONE count — a browser's requests land on
 // whichever copy the platform picks.
 //
@@ -14,13 +16,15 @@
 export const COUNTER_KEYS = {
   /** ZSET, one per address: member = one admitted create, score = when. */
   createThrottle: (address: string): string => `hc:throttle:create:${address}`,
+  /** ZSET, one per address: member = one admitted queue join, score = when. */
+  joinThrottle: (address: string): string => `hc:throttle:join:${address}`,
   /** ZSET tab id → when it last polled: the home-screen viewers. */
   homeViewers: 'hc:liveness:home',
 } as const;
 
 export interface CountersPort {
   /**
-   * One create attempt under `key`: true and RECORDED when fewer than `limit`
+   * One attempt under `key`: true and RECORDED when fewer than `limit`
    * admits are younger than `windowMs`; false and nothing recorded otherwise.
    * `member` names this admit uniquely. The key expires with its last admit.
    */

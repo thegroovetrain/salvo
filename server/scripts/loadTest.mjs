@@ -2,8 +2,10 @@
 // the load leg of AR12 / NFR10.
 //
 // A real-socket connection SPIKE against a running stack, driving real `"i"`
-// input traffic at the real 20 Hz cadence, asserting against the SAME
-// `/metrics` numbers ops will watch. Not a unit test and not a smoke — the
+// input traffic at the real 20 Hz cadence, asserting against the SAME numbers
+// ops will watch: the game servers' announcements, read from the Meta API's
+// key-gated `GET /dev/servers` (epic-13 amendment 14 a — there is no public
+// `/metrics`). Not a unit test and not a smoke — the
 // smokes prove a flow is CORRECT, this proves a game server stays INSIDE its
 // tick budget while a plausible worst-minute of arrivals lands on it at once.
 //
@@ -13,8 +15,11 @@
 //
 // Exactly a browser's: every captain asks the META API for a seat —
 // `POST /queue/join` then the pushed `GET /queue/stream` (the seat arrives as
-// the stream's `seat` event), or `POST /play/solo` (the seat is the answer) —
-// and then connects straight to the GAME SERVER the seat names. Nothing here
+// the stream's `seat` event), or `POST /play/solo` (a ticket, then the same
+// stream) — and then connects straight to the GAME SERVER the seat names. A
+// match that is ready while every game server is full or closed WAITS for
+// room (amendment 15), so a spike past the stack's capacity shows up here as
+// seats that arrive late, not as failures. Nothing here
 // knocks on a game server's own door; it has none. There is no self-boot: the
 // game server is never a stand-alone program in front of players any more, so
 // this runs against a stack that is already up.
@@ -25,7 +30,8 @@
 //   npm run stack:test:down
 //
 // HC_DEV_KEY, when set, rides every Meta API request as `Authorization: Bearer
-// <key>` (the door, AC 7). It never goes to a game server.
+// <key>` (the door, AC 7). It never goes to a game server. The Meta API must
+// run with HC_DEV_OPTIONS=1: the numbers come from its `/dev/servers`.
 //
 // ============================================================================
 // THE DECLARED THRESHOLD, AND WHY IT IS THAT NUMBER
@@ -211,7 +217,7 @@ function classifyFailure(ledger, reason) {
 // --- client harness ------------------------------------------------------------
 
 function makeCtx(id, kind, hash) {
-  return { id, kind, hash, ticket: null, stream: null, seat: null, arena: null, welcome: null, frames: 0, seq: 0, inputs: 0, arenaLeft: null, minSeen: null };
+  return { id, kind, hash, ticket: null, stream: null, seat: null, arena: null, welcome: null, frames: 0, seq: 0, inputs: 0, arenaLeft: null, failed: null };
 }
 
 function joinOptions(ctx) {
@@ -243,7 +249,6 @@ async function followQueue(cfg, ctx) {
 }
 
 function onQueueEvent(ctx, event, data) {
-  if (event === QUEUE_EVENT.status && ctx.minSeen === null) ctx.minSeen = data.min;
   if (event === QUEUE_EVENT.seat) ctx.seat = data.seat;
   if (event === QUEUE_EVENT.failed) ctx.failed = data;
 }
@@ -256,10 +261,15 @@ async function joinQueue(cfg, ctx) {
   return ctx;
 }
 
-/** One SOLO VS AI captain: `POST /play/solo` answers with the seat. */
+/** One SOLO VS AI captain: `POST /play/solo` answers a ticket; the seat is
+ *  pushed down that ticket's stream, as soon as a game server has room. */
 async function createSolo(cfg, ctx) {
   const res = await metaPost(cfg, '/play/solo', joinOptions(ctx));
-  ctx.seat = res.seat;
+  ctx.ticket = res.ticket;
+  await followQueue(cfg, ctx);
+  const start = nowMs();
+  while (ctx.seat === null && ctx.failed === null && nowMs() - start < 90000) await sleep(100);
+  if (ctx.seat === null) throw new Error(`${ctx.id}: no solo seat (${ctx.failed ? JSON.stringify(ctx.failed) : 'still waiting for room'})`);
   await board(cfg, ctx);
   return ctx;
 }
@@ -342,24 +352,29 @@ function makeInputDriver(clients) {
   };
 }
 
-// --- /metrics polling, per game server -------------------------------------------
+// --- the game servers' numbers, from the Meta API's /dev/servers -------------------
 
-/** Poll every game server the seats named, every 5 s, keeping the whole series. */
+async function metaGet(cfg, pathname) {
+  const res = await fetch(`${cfg.meta}${pathname}`, { headers: metaHeaders(), signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`${pathname} returned ${res.status}`);
+  return await res.json();
+}
+
+/** Every 5 s, keep what each game server the seats named last announced
+ *  (matches, players, the tick and whole-server load timings, open or closed). */
 function makeMetricsPoller(cfg) {
   const servers = new Set();
   const samples = [];
   const errors = [];
   let timer = null;
-  const pollOne = async (address, label) => {
+  const poll = async (label) => {
     try {
-      const res = await fetch(`${gameHttp(cfg, address)}/metrics`, { signal: AbortSignal.timeout(10000) });
-      if (!res.ok) throw new Error(`/metrics returned ${res.status}`);
-      samples.push({ t: nowMs(), label, server: address, ...(await res.json()) });
+      const body = await metaGet(cfg, '/dev/servers');
+      for (const s of body.servers) if (servers.has(s.address)) samples.push({ t: nowMs(), label, server: s.address, ...s });
     } catch (e) {
-      errors.push({ t: nowMs(), label, server: address, message: String(e?.message ?? e) });
+      errors.push({ t: nowMs(), label, message: String(e?.message ?? e) });
     }
   };
-  const poll = (label) => Promise.all([...servers].map((a) => pollOne(a, label)));
   return {
     add(address) { servers.add(address); },
     poll,
@@ -411,19 +426,18 @@ async function runSpike(cfg, ledger) {
 /**
  * How many queue seats to wait for: every captain when the queue's minimum is
  * one (its bot fill is on — the surplus forms after the hold), else whole
- * cohorts only (the surplus stays pooled). Learned from the first status the
- * queue pushed, never assumed.
+ * cohorts only (the surplus stays pooled). Learned from the queue's own live
+ * counts (`/dev/queue`), never assumed.
  */
-function expectedQueueSeats(queued) {
-  const min = queued.find((c) => c.minSeen !== null)?.minSeen ?? CAP;
+async function expectedQueueSeats(cfg, queued) {
+  const min = (await metaGet(cfg, '/dev/queue').catch(() => null))?.min ?? CAP;
   return min <= 1 ? queued.length : Math.floor(queued.length / CAP) * CAP;
 }
 
 /** Wait for the queue to hand out its seats, then board every one that landed. */
 async function boardSeats(cfg, clients, timeoutMs) {
   const queued = clients.filter((c) => c.kind === 'queue');
-  await sleep(1500); // the first statuses
-  const expected = expectedQueueSeats(queued);
+  const expected = await expectedQueueSeats(cfg, queued);
   const start = nowMs();
   while (nowMs() - start < timeoutMs && queued.filter((c) => c.seat !== null).length < expected) await sleep(200);
   const withSeats = queued.filter((c) => c.seat !== null);
@@ -468,7 +482,7 @@ function assertions(cfg, ledger, seated, activeCount, metrics, inputsSent) {
   add('every expected queue seat formed and boarded', seated.boarded >= seated.expected, `boarded=${seated.boarded} expected=${seated.expected}`);
   add('the spike drove a live simulation', activeCount > 0 && inputsSent > 0, `active clients=${activeCount}, inputs sent=${inputsSent}`);
   const rows = Object.entries(metrics);
-  add('/metrics answered throughout, on every game server', rows.length > 0 && rows.every(([, m]) => m.count >= 2),
+  add('/dev/servers listed every game server throughout', rows.length > 0 && rows.every(([, m]) => m.count >= 2),
     rows.map(([s, m]) => `${s}: ${m.count} samples`).join(', ') || 'no samples');
   const worst = rows.reduce((w, [, m]) => Math.max(w, m.peak.tick.p95), rows.length > 0 ? 0 : Infinity);
   const within = worst <= cfg.p95Ms;
@@ -487,9 +501,9 @@ function printTable(cfg, ledger, seated, activeCount, metrics, inputsSent, elaps
   console.log(`  Meta API ${cfg.meta}; attempted ${ledger.attempted}, joined ${ledger.joined}, refused ${refusedTotal} ${JSON.stringify(ledger.refused)}, errored ${ledger.errored}, dropped ${ledger.drops}`);
   console.log(`  queue seats ${seated.seats} (expected ${seated.expected}), boarded ${seated.boarded}; solo arenas ${ledger.soloArenas}; clients in an ACTIVE match ${activeCount}`);
   console.log(`TRAFFIC\n  ${inputsSent} "i" messages over ${elapsedS}s at ${Math.round(1000 / CONFIG.tick.simDtMs)} Hz`);
-  console.log('GAME SERVERS (/metrics)');
+  console.log('GAME SERVERS (the Meta API\'s /dev/servers)');
   for (const [server, m] of Object.entries(metrics)) {
-    console.log(`  ${server}: peak p50/p95/max ${m.peak.tick.p50}/${m.peak.tick.p95}/${m.peak.tick.max} ms; end rooms ${m.end.rooms}, players ${m.end.players}, samples ${m.end.tick.samples}, msgs/s ${m.end.messages.ratePerSec}`);
+    console.log(`  ${server}: peak tick p50/p95/max ${m.peak.tick.p50}/${m.peak.tick.p95}/${m.peak.tick.max} ms, whole-server load p95 ${m.peak.load.p95} ms; end matches ${m.end.matches}/${m.end.capacity}, players ${m.end.players}, ${m.end.open ? 'open' : 'CLOSED'}`);
   }
 }
 

@@ -1,75 +1,40 @@
-// The Meta API's routes over the in-memory link (Story 13.3): CORS, the solo
-// play route and the dev-only routes. No Redis, no game server.
-import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
+// The Meta API's routes over the in-memory link (Story 13.3): CORS and the
+// dev-only routes — where the operator's numbers live (epic-13 amendment 14 a:
+// no public `/metrics`). No Redis, no game server. (Solo vs AI's route is
+// solo.test.ts.)
 import { afterEach, describe, expect, it } from 'vitest';
-import { FORM_FAILED_ERROR, NAME_MAX, PROTOCOL_VERSION, type PlayErrorResponse, type PlaySeatResponse } from '@salvo/shared';
-import { createApp } from '../app.js';
+import { PROTOCOL_VERSION, type GameServerAnnouncement } from '@salvo/shared';
 import { corsHeaders } from '../cors.js';
+import { serverTotals, type ServerTotals } from '../devRoutes.js';
 import { MatchFormer } from '../formMatch.js';
-import { openGate } from '../createThrottle.js';
-import { openDoor } from '../door.js';
 import { liveServers } from '../registry.js';
 import { parseSettings } from '../settings.js';
-import { FakeLink, announcement, memoryLog, seatsEveryone } from './fakeLink.js';
+import { announcement, memoryLog, seatsEveryone } from './fakeLink.js';
+import { captain, world, type World } from './harness.js';
+import { PORTAL, bootHttp, closeAll, post, type HttpCopy } from './httpHarness.js';
 
-const PORTAL = 'http://portal.test';
-const BUILD = { version: '9.9.9-test', build: 'abc123' };
+const formers: MatchFormer[] = [];
+afterEach(async () => {
+  await closeAll();
+  await Promise.all(formers.splice(0).map((f) => f.stop()));
+});
 
-interface Stack {
-  base: string;
-  link: FakeLink;
-  close(): Promise<void>;
-}
-
-async function boot(opts: { dev?: boolean; link?: FakeLink } = {}): Promise<Stack> {
-  const link = opts.link ?? new FakeLink();
+/** One copy asking through the REAL former and reading the REAL registry. */
+function stack(w: World, opts: { dev?: boolean } = {}): Promise<HttpCopy> {
   const former = new MatchFormer({
-    port: link, metaId: 'meta-a', region: 'us', log: memoryLog(),
+    port: w.link, metaId: 'meta-a', region: 'us', log: memoryLog(),
     hostTimeoutMs: 300, hostStartByMs: 200, replyWaitSec: 0.05, retryDelayMs: 10,
   });
   former.start();
-  const app = createApp({
-    build: BUILD,
-    portalOrigins: [PORTAL],
-    play: { former, door: openDoor, admitCreate: openGate },
-    dev: opts.dev ? { former, door: openDoor, servers: () => liveServers(link), metaId: 'meta-a' } : undefined,
-  });
-  const server: Server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', () => r()));
-  return {
-    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    link,
-    close: async () => {
-      await new Promise<void>((r) => server.close(() => r()));
-      await former.stop();
-    },
-  };
+  formers.push(former);
+  return bootHttp(w, { former, servers: () => liveServers(w.link), dev: opts.dev });
 }
 
-function post(base: string, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
-  return fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  });
-}
-
-const stacks: Stack[] = [];
-async function stack(opts?: { dev?: boolean; link?: FakeLink }): Promise<Stack> {
-  const s = await boot(opts);
-  stacks.push(s);
-  return s;
-}
-afterEach(async () => {
-  await Promise.all(stacks.splice(0).map((s) => s.close()));
-});
-
-function liveLink(): FakeLink {
-  const link = new FakeLink();
+function liveWorld(): World {
+  const w = world();
   const gs = announcement({ id: 'gs1' });
-  link.addServer(gs, seatsEveryone(gs));
-  return link;
+  w.link.addServer(gs, seatsEveryone(gs));
+  return w;
 }
 
 describe('CORS — exact origins only', () => {
@@ -83,7 +48,7 @@ describe('CORS — exact origins only', () => {
   });
 
   it("answers the Portal's preflight and names it on the real answer", async () => {
-    const s = await stack({ link: liveLink() });
+    const s = await stack(liveWorld());
     const pre = await fetch(`${s.base}/play/solo`, {
       method: 'OPTIONS',
       headers: { Origin: PORTAL, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
@@ -91,12 +56,12 @@ describe('CORS — exact origins only', () => {
     expect(pre.status).toBe(204);
     expect(pre.headers.get('access-control-allow-origin')).toBe(PORTAL);
     expect(pre.headers.get('access-control-allow-headers')?.toLowerCase()).toContain('content-type');
-    const res = await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION }, { Origin: PORTAL });
+    const res = await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION });
     expect(res.headers.get('access-control-allow-origin')).toBe(PORTAL);
   });
 
   it('gives a foreign origin no allow header — on the preflight, the answer, or a refusal', async () => {
-    const s = await stack({ link: liveLink() });
+    const s = await stack(liveWorld());
     const foreign = { Origin: 'http://evil.test' };
     const pre = await fetch(`${s.base}/play/solo`, { method: 'OPTIONS', headers: { ...foreign, 'Access-Control-Request-Method': 'POST' } });
     expect(pre.headers.get('access-control-allow-origin')).toBeNull();
@@ -106,81 +71,34 @@ describe('CORS — exact origins only', () => {
   });
 });
 
-describe('POST /play/solo', () => {
-  it('hands back one seat that names the game server', async () => {
-    const s = await stack({ link: liveLink() });
-    const res = await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION, name: 'ADA', cls: 'bismarck' });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as PlaySeatResponse;
-    expect(body.seat.publicAddress).toBe('game-1.test:2567');
-    expect(body.seat.sessionId).toBeTruthy();
-    // One captain, bot-filled, in the solo mode: the same path with one captain.
-    expect(s.link.pushed[0].request).toMatchObject({ mode: 'soloVsAi', expectedCaptains: 1, botFill: true });
+describe('serverTotals — the registry added up', () => {
+  it('is all zeros with no server', () => {
+    const totals = serverTotals([]);
+    expect(totals.servers).toBe(0);
+    expect([totals.open, totals.capacity, totals.matches, totals.players]).toEqual([0, 0, 0, 0]);
+    expect(totals.tick).toEqual({ p95: 0, max: 0 });
+    expect(totals.load).toEqual({ p95: 0, max: 0 });
   });
 
-  it('refuses a stale or missing protocol version before anything is asked of a game server', async () => {
-    const s = await stack({ link: liveLink() });
-    for (const body of [{ pv: PROTOCOL_VERSION - 1 }, { name: 'ADA' }]) {
-      const res = await post(s.base, '/play/solo', body);
-      expect(res.ok).toBe(false);
-      expect(((await res.json()) as PlayErrorResponse).kind).toBe('version');
-    }
-    expect(s.link.pushed).toHaveLength(0);
-  });
-
-  it('says the form-failed sentence when no game server is live', async () => {
-    const s = await stack();
-    const res = await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION });
-    expect(res.ok).toBe(false);
-    expect(await res.json()).toEqual({ error: FORM_FAILED_ERROR, kind: 'unavailable' });
-  });
-
-  it('lets nothing a browser sent reach the link unsanitized', async () => {
-    const s = await stack({ link: liveLink() });
-    await post(s.base, '/play/solo', {
-      pv: PROTOCOL_VERSION,
-      name: '  ‮EVIL​ NAME THAT IS FAR TOO LONG  ',
-      cls: { $ne: null },
-      horn: 42,
-      shift: 'not-a-shift',
-      botFill: false,
-      mode: 'private',
-      mapSeed: 7,
-      matchOverride: { sandbox: true },
-      expectedCaptains: 99,
-      metaId: 'someone-else',
-      captains: [{}, {}, {}],
-    });
-    const { request } = s.link.pushed[0];
-    expect(request.captains).toHaveLength(1);
-    const captain = request.captains[0];
-    expect(Object.keys(captain).sort()).toEqual(['cls', 'horn', 'name', 'shift']);
-    expect(captain.name).not.toMatch(/\p{C}/u);
-    expect(Array.from(captain.name ?? '').length).toBeLessThanOrEqual(NAME_MAX);
-    for (const field of [captain.cls, captain.horn, captain.shift]) expect(typeof field).toBe('string');
-    // The match's own shape is the route's, never the body's.
-    expect(request).toMatchObject({ mode: 'soloVsAi', botFill: true, expectedCaptains: 1, metaId: 'meta-a' });
-    expect(request.mapSeed).toBeUndefined();
-    expect(request).not.toHaveProperty('matchOverride');
-  });
-
-  it('answers a body that is not JSON, or not an object, as a bad request', async () => {
-    const s = await stack({ link: liveLink() });
-    for (const body of ['{not json', '[1,2,3]']) {
-      const res = await post(s.base, '/play/solo', body);
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as PlayErrorResponse).kind).toBe('bad-request');
-    }
-    expect(s.link.pushed).toHaveLength(0);
+  it('sums the counts, counts only OPEN servers as open, and reports the worst server’s timings', () => {
+    const one = announcement({ id: 'gs1', capacity: 4, matches: 1, players: 2, tick: { p50: 1, p95: 5, max: 30 }, load: { p50: 1, p95: 3, max: 9 } });
+    const two = announcement({ id: 'gs2', capacity: 8, matches: 2, players: 4, open: false, tick: { p50: 2, p95: 9, max: 12 }, load: { p50: 2, p95: 7, max: 8 } });
+    expect(serverTotals([one, two])).toEqual({
+      servers: 2, open: 1, capacity: 12, matches: 3, players: 6,
+      tick: { p95: 9, max: 30 }, load: { p95: 7, max: 9 },
+    } satisfies ServerTotals);
   });
 });
 
 describe('the dev-only routes', () => {
   it('do not exist unless the Meta API was started with them', async () => {
-    const s = await stack({ link: liveLink() });
-    expect((await fetch(`${s.base}/dev/servers`)).status).toBe(404);
+    const w = liveWorld();
+    const s = await stack(w);
+    for (const path of ['/dev/servers', '/dev/line', '/dev/queue', '/dev/lobbies']) {
+      expect((await fetch(`${s.base}${path}`)).status, path).toBe(404);
+    }
     expect((await post(s.base, '/dev/host', { captains: 2 })).status).toBe(404);
-    expect(s.link.pushed).toHaveLength(0);
+    expect(w.link.pushed).toHaveLength(0);
   });
 
   it('are switched on by HC_DEV_OPTIONS=1 and by nothing else', () => {
@@ -193,19 +111,51 @@ describe('the dev-only routes', () => {
     }
   });
 
-  it('show the registry and host a match on a named server', async () => {
-    const link = liveLink();
-    const gs2 = announcement({ id: 'gs2', address: 'game-2.test', matches: 5 });
-    link.addServer(gs2, seatsEveryone(gs2));
-    const s = await stack({ dev: true, link });
-    const seen = (await (await fetch(`${s.base}/dev/servers`)).json()) as { servers: Array<{ id: string }> };
+  it('GET /dev/servers shows every live server’s WHOLE announcement — open or closed, capacity, matches, players, tick and load — and the totals', async () => {
+    const w = liveWorld();
+    const gs2 = announcement({ id: 'gs2', address: 'game-2.test', capacity: 7, matches: 5, players: 11, open: false });
+    w.link.addServer(gs2, seatsEveryone(gs2));
+    const s = await stack(w, { dev: true });
+    const res = await fetch(`${s.base}/dev/servers`);
+    expect(res.status).toBe(200);
+    const seen = (await res.json()) as { metaId: string; servers: GameServerAnnouncement[]; totals: ServerTotals };
+    const live = await liveServers(w.link);
+    expect(seen.metaId).toBe('meta-test');
     expect(seen.servers.map((x) => x.id).sort()).toEqual(['gs1', 'gs2']);
+    // What the route shows IS the registry: nothing dropped, nothing reshaped.
+    expect(seen.servers).toEqual(JSON.parse(JSON.stringify(live)));
+    const closed = seen.servers.find((x) => x.id === 'gs2');
+    expect(closed).toMatchObject({ open: false, capacity: 7, matches: 5, players: 11, tick: gs2.tick, load: gs2.load });
+    expect(seen.totals).toEqual(serverTotals(live));
+    expect(seen.totals.open).toBe(1);
+  });
+
+  it('GET /dev/line shows how many ready matches wait in the line', async () => {
+    const w = world(); // no live server: everything ready waits
+    const s = await stack(w, { dev: true });
+    const lineOf = async (): Promise<unknown> => (await fetch(`${s.base}/dev/line`)).json();
+    expect(await lineOf()).toEqual({ metaId: 'meta-test', held: 0 });
+    const tickets = [await s.copy.queue.solo(captain('ONE')), await s.copy.queue.solo(captain('TWO'))];
+    await s.copy.settle();
+    expect(await lineOf()).toEqual({ metaId: 'meta-test', held: 2 });
+    expect(await s.copy.queue.leave(tickets[0])).toBe(true);
+    await s.copy.settle();
+    expect(await lineOf()).toEqual({ metaId: 'meta-test', held: 1 });
+  });
+
+  it('POST /dev/host hosts a match on a named server and never waits in the line', async () => {
+    const w = liveWorld();
+    const gs2 = announcement({ id: 'gs2', address: 'game-2.test', matches: 5 });
+    w.link.addServer(gs2, seatsEveryone(gs2));
+    const s = await stack(w, { dev: true });
     // Named: the busier server, which server choice alone would not pick.
     const res = await post(s.base, '/dev/host', { captains: 2, server: 'gs2' });
     const body = (await res.json()) as { ok: boolean; serverId: string; seats: unknown[] };
     expect(body).toMatchObject({ ok: true, serverId: 'gs2' });
     expect(body.seats).toHaveLength(2);
     expect((await post(s.base, '/dev/host', { captains: 0 })).status).toBe(400);
+    // A refusal is the answer: nothing is left behind to be asked for later.
     expect((await post(s.base, '/dev/host', { captains: 2, server: 'gone' })).status).toBe(503);
+    expect(w.line.order()).toEqual([]);
   });
 });

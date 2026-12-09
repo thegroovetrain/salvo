@@ -69,6 +69,15 @@ export function paintSlot(el: HTMLElement, text: string): void {
   el.style.visibility = text === '' ? 'hidden' : 'visible';
 }
 
+/** m:ss with the seconds CEILED — the chrome bar's countdown grammar (Story
+ *  3.3). A countdown reads the time REMAINING, so it must not show 0:00 while
+ *  there is still a fraction of a second of it left. Clamped at zero, so an
+ *  overshot deadline reads `0:00` rather than going negative. */
+export function countdownMmSs(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /** A one-line text block in a register and color. */
 export function makeLine(register: 'hudReadout' | 'hudMicro' | 'label', color: string): HTMLElement {
   const el = document.createElement('div');

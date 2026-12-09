@@ -1,7 +1,7 @@
 // THE META API / MATCHMAKING — boot (Story 13.3). Settings first (a missing
 // required one exits here with one clear line), then Redis, then the link
 // (match forming and results intake), then the queue and the lobbies (each a
-// step ticker and its streams), then HTTP on 0.0.0.0 (a container must listen on every interface).
+// step ticker and its streams) and the line every ready match waits in, then HTTP on 0.0.0.0 (a container must listen on every interface).
 // SIGTERM / SIGINT close everything so a container stop is quick rather than
 // killed after the grace period.
 
@@ -9,11 +9,14 @@ import { randomUUID } from 'node:crypto';
 import { readBuildInfo } from './buildInfo.js';
 import { createApp } from './app.js';
 import { createCountersPort } from './countersRedis.js';
-import { createGate } from './createThrottle.js';
+import { createGate, joinGate } from './createThrottle.js';
 import { keyDoor } from './door.js';
 import { MatchFormer } from './formMatch.js';
+import { MatchLine } from './line.js';
+import { createLinePort } from './lineRedis.js';
 import { createMetaLinkPort } from './linkRedis.js';
 import { createLobbyPort } from './lobbyRedis.js';
+import { LobbyMatches } from './lobbyForming.js';
 import { LOBBY_TIMING, LobbyService } from './lobbyService.js';
 import { LobbyStreams } from './lobbyStreams.js';
 import { logInfo, logWarn } from './log.js';
@@ -52,14 +55,17 @@ intake.start();
 // to it. `events` is the one subscribing connection, shared by every channel.
 const push = createPushPort({ commands: redis, events: connectRedis(settings.redisUrl, 'events') });
 const queueStore = createQueuePort(redis);
+// A match that becomes ready is in the line from the same step; this only
+// makes the line look at once instead of at its next tick.
+const stepLine = (): void => line.kick();
 const queue = new QueueService({
   store: queueStore,
   push,
-  former,
   fill: queueFillSettings({ HC_QUEUE_BOT_FILL: settings.queueBotFill }),
   log,
+  onReady: stepLine,
 });
-const queueStreams = new QueueStreams({ store: queueStore, push, cfg: queue.cfg, log });
+const queueStreams = new QueueStreams({ store: queueStore, push, log });
 queue.start();
 void queueStreams.start().catch((err: unknown) => {
   // The 1 Hz read still pushes everything; only the at-once nudge is missing
@@ -70,36 +76,55 @@ void queueStreams.start().catch((err: unknown) => {
 // THE LOBBIES, the same way: state in Redis, a step ticker under the lobbies'
 // own lock, and the streams of the members connected to this copy.
 const lobbyStore = createLobbyPort(redis);
-const lobbies = new LobbyService({ store: lobbyStore, push, former, log });
-const lobbyStreams = new LobbyStreams({ store: lobbyStore, push, log, recordTtlMs: LOBBY_TIMING.recordTtlMs });
+const lobbies = new LobbyService({ store: lobbyStore, push, log, onReady: stepLine });
+const lobbyMatches = new LobbyMatches({ store: lobbyStore, push, log });
+const lobbyStreams = new LobbyStreams({
+  store: lobbyStore, push, log, recordTtlMs: LOBBY_TIMING.recordTtlMs, heldTtlMs: LOBBY_TIMING.markTtlMs,
+});
 lobbies.start();
 void lobbyStreams.start().catch((err: unknown) => {
   logWarn('lobby.subscribe', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
 });
 
+// THE LINE (epic-13 amendment 15 c): every ready match — a queue cohort, a
+// started lobby, a Solo vs AI — waits here for a game server with room. Its
+// state is in Redis; this copy adds a step ticker under the line's own lock.
+const servers = () => liveServers(port);
+const line = new MatchLine({
+  port: createLinePort(redis),
+  push,
+  former,
+  servers,
+  region: settings.region,
+  sources: { q: queue, l: lobbyMatches },
+  log,
+});
+line.start();
+
 // THE DOOR (AC 7): the dev key on every play, queue and lobby route (open when
-// no key is set), and the per-IP create throttle, counted in Redis so every
-// copy shares one count.
+// no key is set), and the two per-IP limits, counted in Redis so every copy
+// shares one count: match starts (solo and lobby create, one bucket) and queue
+// joins (their own).
 const door = keyDoor(settings.devKey);
 const counters = createCountersPort(redis);
 const admitCreate = createGate({ counters, limit: settings.soloCreateLimit, log });
+const admitJoin = joinGate({ counters, limit: settings.queueJoinLimit, log });
 
 // THE LIVE COUNTS (AC 11): the queue and the lobbies from their own state, the
 // games and players from the game servers' announcements, the home viewers
 // from Redis.
-const servers = () => liveServers(port);
 const live = new LiveCounts({ servers, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), counters });
 
 const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
   proxyHops: settings.proxyHops,
-  play: { former, door, admitCreate },
-  queue: { queue, streams: queueStreams, door },
+  play: { solo: (captain) => queue.solo(captain), door, admitCreate },
+  queue: { queue, streams: queueStreams, door, admitJoin },
   lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
-  live: { live, servers },
+  live: { live },
   dev: settings.devOptions
-    ? { former, door, servers, metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard() }
+    ? { former, door, servers, metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), line: () => line.held() }
     : undefined,
 });
 
@@ -112,6 +137,7 @@ const server = app.listen(settings.port, '0.0.0.0', () => {
     metaId,
     devKey: settings.devKey !== undefined,
     soloCreateLimit: settings.soloCreateLimit,
+    queueJoinLimit: settings.queueJoinLimit,
     proxyHops: settings.proxyHops,
     devOptions: settings.devOptions,
     portalOrigins: settings.portalOrigins,
@@ -125,7 +151,7 @@ function shutdown(signal: string): void {
   void queueStreams.stop();
   void lobbyStreams.stop();
   server.close(() => {
-    void Promise.allSettled([queue.stop(), lobbies.stop(), former.stop(), intake.stop()]).then(() => {
+    void Promise.allSettled([queue.stop(), lobbies.stop(), line.stop(), former.stop(), intake.stop()]).then(() => {
       port.close();
       push.close();
       redis.disconnect();

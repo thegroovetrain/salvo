@@ -9,26 +9,29 @@
 // split, a server icon; status messages go to the notice under CREATE | JOIN,
 // and the queue writes to neither).
 //
-// IT SAYS EXACTLY THREE THINGS AND INVENTS NOTHING. `N/cap QUEUED` (the cap is the payload's, 16 today; Eric's own
-// wording; this modal is the ONLY surface that says it now — the SOLO button's
-// sub-line shared the derivation until Eric deleted that copy on 2026-08-19), a
-// `STARTS IN m:ss` countdown that exists ONLY while the pool is genuinely armed,
-// and `CANCEL`. There is no title sentence, no explanatory prose, no
-// reassurance, and — deliberately — NOTHING AT ALL about a lobby collapse: an
-// auto-requeue arrives at this modal like any other queue join and shows the
-// same count (the retired `LOBBY DISBANDED — SEARCHING FOR A NEW MATCH`
-// register is gone with the status line it lived on).
+// IT SAYS EXACTLY THREE THINGS AND INVENTS NOTHING (Eric 2026-12-08, epic-13
+// amendment 15 d: *"Just simple. Forget the number queued and all that."*): ONE
+// status line, an ELAPSED timer counting up, and `CANCEL`. The status line reads
+// the captain's phase (`QUEUE_PHASE_LINE`) — finding while pooled, finalizing
+// once the players are found and the match is being made or is waiting for a
+// game server with room. There is no count, no countdown, no title sentence, no
+// explanatory prose, and NOTHING about a lobby collapse: an auto-requeue
+// arrives here like any other queue join.
 //
-// THE UNARMED SLOT IS EMPTY, NEVER A ZERO CLOCK (epic-6 amendment 4, ratified):
-// a pool below `min` has no deadline, so a countdown there would be a number
-// that cannot fire. The slot still holds its line (see `paintSlot`) so the
-// CANCEL button below it cannot move out from under a click when the pool arms.
+// EVERY GAME TYPE WAITS HERE. The standard queue opens it at `finding`; Solo vs
+// AI opens the same window straight at `finalizing` (net/queue.ts `SEAT_DOOR`).
+//
+// NOTHING IN IT EVER RESIZES OR MOVES. Every status phrase is laid in ONE grid
+// cell, the ones not showing hidden but still sized — so the box is as wide as
+// the longest phrase whichever shows (see `makeStatus`). The timer has a fixed
+// minimum width and tabular figures.
+//
+// THE TIMER COUNTS FROM THE MOMENT THE WINDOW OPENED and never resets on a
+// phase change: it is how long the player has waited, not how long a phase has
+// lasted.
 //
 // IT IS DRIVEN BY THE LIVE QUEUE STATUS PUSH (the Meta API's queue stream,
-// net/queue.ts), not by the 10s `/liveness` poll: once you are IN the pool the
-// queue pushes on every change, and that is
-// the authoritative count. `net/liveness.ts` is the pre-commit read for players
-// still standing in port — main.ts stands it down the moment a deploy starts.
+// net/queue.ts): the phase, at once and on each change.
 //
 // Z REGISTER. The ratified ladder is refit 1000 < settings 1050 < home 1100 <
 // class bay 1200; this takes 1150, the rung between the home it must sit ABOVE
@@ -42,77 +45,28 @@
 // Styling is 100% inline cssText over `registerCss` + `--hc-*` tokens, as the
 // rest of this UI layer is; there are no CSS classes and no colour literals.
 
-import type { QueueStatusMsg } from '@salvo/shared';
+import { QUEUE_PHASES, type QueuePhase, type QueueStatusMsg } from '@salvo/shared';
 import { registerCss } from './theme.js';
 
 const QUEUE_MODAL_ID = 'queue-modal';
+/** The local repaint tick: often enough that a late timer never skips a second. */
+const TICK_MS = 250;
 
 // --- pure copy (tested) ------------------------------------------------------
 
 /**
- * `N/cap QUEUED` (Eric wrote it as N/20) — Eric ruling 2026-08-18, verbatim: *"Just make it say 'N/20
- * Queued' where N is the number in queue."* Uppercased to match the register
- * every other readout in the port speaks in.
- *
- * The CAP comes off the payload, never a client-side literal: the cap is
- * `CONFIG.map.playerCap` (16 today), and a copy that restated it would start lying
- * the day that is retuned — the same failure the home button's retired sub-line
- * was fixed for when it stopped inventing a `min`.
- *
- * THIS MODAL IS NOW THE ONLY SURFACE THAT SAYS IT. The SOLO button's sub-line
- * shared this derivation until Eric deleted that copy outright (2026-08-19,
- * epic-6 amendment 50), so the two-surfaces-one-string argument that shaped this
- * helper is history rather than a live constraint. It keeps its `(pooled, cap)`
- * signature anyway: the one surviving caller passes `QueueStatusMsg`'s `n`, and
- * a rename to match a single caller would be churn against a helper whose whole
- * point was to be caller-agnostic.
+ * The status line, by phase — the two phrases Eric quoted (epic-13 amendment
+ * 15 d–e). THE ONE COPY: the private lobby's finalizing line reads it too.
  */
-export function queuedCountLine(pooled: number, cap: number): string {
-  return `${pooled}/${cap} QUEUED`;
-}
+export const QUEUE_PHASE_LINE: Readonly<Record<QueuePhase, string>> = {
+  finding: 'FINDING MATCH',
+  finalizing: 'FINALIZING MATCH',
+};
 
-/** m:ss with the seconds CEILED — the chrome bar's countdown grammar (Story
- *  3.3). A countdown reads the time REMAINING, so it must not show 0:00 while
- *  there is still a fraction of a second of it left. Clamped at zero, so an
- *  overshot deadline reads `0:00` rather than going negative. */
-export function countdownMmSs(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
+/** m:ss with the seconds FLOORED — the time already waited. Clamped at zero. */
+export function elapsedMmSs(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-/**
- * Is this pool genuinely ARMED — i.e. is there a deadline that can actually
- * fire?
- *
- * BOTH clauses are required. `startsInMs` being a number is the server's own
- * answer, and `n >= min` is the independent structural one: the queue (the
- * Meta API's since Story 13.3) refuses to publish a deadline below `min`, so the pair can only disagree on a
- * server we did not write — and the honest failure mode there is to say NOTHING
- * rather than count down to a match that will never start.
- */
-export function queueArmed(q: QueueStatusMsg): boolean {
-  return typeof q.startsInMs === 'number' && q.n >= q.min;
-}
-
-/** An ARMED pool's deadline as an ABSOLUTE instant in the caller's epoch, or
- *  `null` while unarmed. Derived once, at the moment the push landed (see
- *  `updateQueueModal`), which is what lets the 1Hz tick run without a second
- *  clock estimate. */
-export function queueDeadlineAt(q: QueueStatusMsg, nowMs: number): number | null {
-  return queueArmed(q) && typeof q.startsInMs === 'number' ? nowMs + q.startsInMs : null;
-}
-
-/** The countdown slot's copy: `STARTS IN m:ss` while armed, and the EMPTY
- *  string otherwise (amendment 4 — never a clock that cannot fire). `nowMs` and
- *  `deadlineAtMs` are both in the CLIENT's epoch: the absolute deadline is
- *  derived once, at the instant the push landed, so it ticks smoothly between
- *  pushes without a second clock estimate. */
-export function queueCountdownLine(
-  armed: boolean,
-  deadlineAtMs: number,
-  nowMs: number,
-): string {
-  return armed ? `STARTS IN ${countdownMmSs(deadlineAtMs - nowMs)}` : '';
 }
 
 // --- DOM ---------------------------------------------------------------------
@@ -172,52 +126,62 @@ function applyHairline(el: HTMLElement, color: string): void {
 }
 
 /**
- * Set a slot's copy WITHOUT EVER MOVING WHAT IS BELOW IT: the countdown appears
- * the moment the pool arms and goes away again if it un-arms, and the CANCEL
- * button must not jump between a click's mousedown and its mouseup.
+ * The status line — the modal's one big readout, in the port's SYSTEM register
+ * (phosphor). Never amber: amber is the ACTION register and belongs to the
+ * CANCEL button's neighbourhood.
  *
- * `visibility:hidden` keeps the box and drops it out of the accessibility tree;
- * the non-breaking space is what gives an otherwise-empty inline box a height at
- * all.
+ * A ONE-CELL GRID HOLDING EVERY PHRASE: each phrase sits in row 1 / column 1,
+ * so the cell — and with it the panel — is as wide as the LONGEST of them
+ * whichever one shows. The others are `visibility:hidden`: sized, unpainted and
+ * out of the accessibility tree.
  *
- * DO NOT CITE THIS AS PRECEDENT ON THE HOME SCREEN. The mode buttons used to
- * carry the byte-equivalent of this function, and it was a BUG: `visibility` is
- * an INHERITED property, so a descendant asserting `visible` overrides an
+ * DO NOT CITE THIS AS PRECEDENT ON THE HOME SCREEN. `visibility` is an
+ * INHERITED property, so a descendant asserting `visible` overrides an
  * ancestor's `hidden` — and the home yields to the settings overlay by setting
- * `visibility:hidden` on its ROOT, so those spans floated on top of the open
- * panel. Eric deleted that copy outright (2026-08-19, epic-6 amendment 50).
- *
- * It is safe HERE for a structural reason, not by luck: this modal is a
- * `document.body` SIBLING at z 1150, never a descendant of the home root, so no
- * ancestor is ever trying to hide it. It is also unreachable while settings is
- * open (ESC precedence hands the key to CANCEL, and the modal's own backdrop
- * covers the gear). Both of those are incidental rather than asserted — see the
- * deferred-work entry — so anything that changes this modal's parentage or its
- * ESC handling must revisit this function first.
+ * `visibility:hidden` on its ROOT. It is safe HERE for a structural reason:
+ * this modal is a `document.body` SIBLING at z 1150, never a descendant of the
+ * home root, so no ancestor is ever trying to hide it.
  */
-function paintSlot(el: HTMLElement, text: string): void {
-  el.textContent = text === '' ? ' ' : text;
-  el.style.visibility = text === '' ? 'hidden' : 'visible';
+function makeStatus(): { status: HTMLElement; lines: Record<QueuePhase, HTMLElement> } {
+  const status = document.createElement('div');
+  status.id = `${QUEUE_MODAL_ID}-status`;
+  status.style.cssText = [
+    registerCss('hudReadout'),
+    'display:grid',
+    'justify-items:center',
+    'color:var(--hc-phosphor)',
+    'letter-spacing:0.18em',
+    'text-transform:uppercase',
+    'white-space:nowrap',
+  ].join(';');
+  const lines = {} as Record<QueuePhase, HTMLElement>;
+  for (const phase of QUEUE_PHASES) {
+    const line = document.createElement('span');
+    line.dataset.phaseLine = phase;
+    line.style.cssText = 'grid-row:1;grid-column:1';
+    line.textContent = QUEUE_PHASE_LINE[phase];
+    lines[phase] = line;
+    status.appendChild(line);
+  }
+  return { status, lines };
 }
 
-/** The count — the modal's one big readout, in the port's SYSTEM register
- *  (phosphor). Never amber: amber is the ACTION register and belongs to the
- *  CANCEL button's neighbourhood, not to a number. */
-function makeCount(): HTMLElement {
+/** The elapsed timer: a fixed-width box of tabular figures. */
+function makeElapsed(): HTMLElement {
   const el = document.createElement('div');
-  el.style.cssText =
-    `${registerCss('hudReadout')};color:var(--hc-phosphor);letter-spacing:0.18em;text-transform:uppercase`;
-  return el;
-}
-
-function makeCountdown(): HTMLElement {
-  const el = document.createElement('div');
-  el.style.cssText = `${registerCss('hudMicro')};color:var(--hc-phosphor)`;
+  el.id = `${QUEUE_MODAL_ID}-elapsed`;
+  el.style.cssText = [
+    registerCss('hudMicro'),
+    'color:var(--hc-phosphor)',
+    'min-width:6ch',
+    'text-align:center',
+    'font-variant-numeric:tabular-nums',
+  ].join(';');
   return el;
 }
 
 /**
- * CANCEL — the modal's only action, and the ONLY way out of the pool that is
+ * CANCEL — the modal's only action, and the ONLY way out of the wait that is
  * not a page reload (a queue wait is legitimately minutes long).
  *
  * It wears the DENIED register, which is what the home's retired underplay
@@ -253,13 +217,13 @@ function makeCancelButton(onClick: () => void): HTMLButtonElement {
 
 interface Mounted {
   overlay: HTMLElement;
-  count: HTMLElement;
-  countdown: HTMLElement;
-  /** The absolute deadline in the CLIENT's epoch, or null while unarmed. */
-  deadlineAt: number | null;
-  /** The 1Hz local tick — live ONLY while armed, and cleared on every close
-   *  path (see `hideQueueModal`). */
-  tick: ReturnType<typeof setInterval> | null;
+  status: HTMLElement;
+  lines: Record<QueuePhase, HTMLElement>;
+  elapsed: HTMLElement;
+  /** When the player started waiting (client epoch): the window's opening. */
+  startedAt: number;
+  /** The local tick — cleared on every close path (see `hideQueueModal`). */
+  tick: ReturnType<typeof setInterval>;
 }
 
 let mounted: Mounted | null = null;
@@ -269,40 +233,33 @@ export function queueModalVisible(): boolean {
   return mounted !== null;
 }
 
-/** Repaint the countdown slot off the held absolute deadline. */
-function paintCountdown(m: Mounted): void {
-  paintSlot(
-    m.countdown,
-    queueCountdownLine(m.deadlineAt !== null, m.deadlineAt ?? 0, Date.now()),
-  );
-}
-
-/**
- * Start/stop the 1Hz tick, which exists ONLY while the pool is armed: an unarmed
- * modal has an empty slot, so ticking it would repaint nothing once a second for
- * the whole (open-ended) wait.
- */
-function retick(m: Mounted): void {
-  const armed = m.deadlineAt !== null;
-  if (armed && m.tick === null) {
-    m.tick = setInterval(() => paintCountdown(m), 1000);
-  } else if (!armed && m.tick !== null) {
-    clearInterval(m.tick);
-    m.tick = null;
+/** Show `phase`'s phrase and hide the rest. `data-phase` on the status line
+ *  names the phase showing. */
+function paintPhase(m: Mounted, phase: QueuePhase): void {
+  m.status.dataset.phase = phase;
+  for (const p of QUEUE_PHASES) {
+    const line = m.lines[p];
+    line.style.visibility = p === phase ? 'visible' : 'hidden';
+    if (p === phase) line.removeAttribute('aria-hidden');
+    else line.setAttribute('aria-hidden', 'true');
   }
 }
 
+function paintElapsed(m: Mounted): void {
+  m.elapsed.textContent = elapsedMmSs(Date.now() - m.startedAt);
+}
+
 /**
- * Open the modal. Idempotent-ish: an already-open modal simply re-binds the new
- * canceller rather than stacking a second overlay (never stack, in either
- * direction — the law every other surface here obeys).
+ * Open the modal at `phase` — never with an empty status line. An already-open
+ * modal is replaced rather than stacked (never stack, in either direction — the
+ * law every other surface here obeys).
  *
- * CANCEL closes the modal FIRST and then leaves the pool, so the press is
+ * CANCEL closes the modal FIRST and then leaves the wait, so the press is
  * instant rather than waiting on the connect flow's rejection to come back
  * around through `setCancel(null)` — which then finds nothing to close and is a
  * no-op.
  */
-export function showQueueModal(onCancel: () => void): void {
+export function showQueueModal(onCancel: () => void, phase: QueuePhase = 'finding'): void {
   hideQueueModal();
   const overlay = document.createElement('div');
   overlay.id = QUEUE_MODAL_ID;
@@ -310,11 +267,11 @@ export function showQueueModal(onCancel: () => void): void {
   const panel = document.createElement('div');
   panel.style.cssText = PANEL_CSS;
   applyHairline(panel, 'var(--hc-hairline)');
-  const count = makeCount();
-  const countdown = makeCountdown();
+  const { status, lines } = makeStatus();
+  const elapsed = makeElapsed();
   panel.append(
-    count,
-    countdown,
+    status,
+    elapsed,
     makeCancelButton(() => {
       hideQueueModal();
       onCancel();
@@ -322,43 +279,39 @@ export function showQueueModal(onCancel: () => void): void {
   );
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
-  mounted = { overlay, count, countdown, deadlineAt: null, tick: null };
-  // Nothing is known until the first queue status push lands, and the pool
-  // is never armed at join time — so both slots open empty, holding their space.
-  paintSlot(count, '');
-  paintSlot(countdown, '');
+  const m: Mounted = {
+    overlay,
+    status,
+    lines,
+    elapsed,
+    startedAt: Date.now(),
+    tick: setInterval(() => paintElapsed(m), TICK_MS),
+  };
+  mounted = m;
+  paintPhase(m, phase);
+  paintElapsed(m);
 }
 
 /**
- * Fold one live queue status push into the open modal. A no-op when no
- * modal is up, so a late push after a cancel cannot resurrect one.
- *
- * The relative `startsInMs` is converted to an ABSOLUTE client-epoch deadline
- * HERE, once, at the instant the push landed — that is what lets the 1Hz tick
- * count smoothly between pushes without any clock estimate, and it is the same
- * shape `net/liveness.ts` hands the home (which localizes the server's absolute
- * figure instead, because its payload is not push-timed).
+ * Fold one live queue status push into the open modal: the status line follows
+ * the phase; the timer is untouched. A no-op when no modal is up, so a late
+ * push after a cancel cannot resurrect one.
  */
 export function updateQueueModal(q: QueueStatusMsg): void {
-  const m = mounted;
-  if (m === null) return;
-  paintSlot(m.count, queuedCountLine(q.n, q.cap));
-  m.deadlineAt = queueDeadlineAt(q, Date.now());
-  paintCountdown(m);
-  retick(m);
+  if (mounted !== null) paintPhase(mounted, q.phase);
 }
 
 /**
  * Close the modal and clear its tick. Idempotent, and it is the ONE teardown
  * path — cancel, the seat arriving, a connect failure and `home.hide()` all
  * arrive here, so the interval can never outlive the DOM it repaints (it closes
- * over `mounted` and would otherwise run for the life of the page).
+ * over the mounted modal and would otherwise run for the life of the page).
  */
 export function hideQueueModal(): void {
   const m = mounted;
   mounted = null;
   if (m === null) return;
-  if (m.tick !== null) clearInterval(m.tick);
+  clearInterval(m.tick);
   m.overlay.remove();
   // Belt and braces for a modal built before this module was reloaded, or one
   // left behind by a torn-down home: the id is the only handle a stray overlay

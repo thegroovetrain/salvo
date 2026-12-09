@@ -21,10 +21,20 @@
 //   aboard    in an open lobby. "Last seen" is refreshed while a stream is open
 //             for it on any copy; a ticket nobody has seen for the grace
 //             leaves the lobby exactly as if its captain had left.
-//   forming   the lobby started: its captains are frozen for the match being
-//             formed. NOTHING drops one now. The lobby carries a deadline: if
-//             no outcome is written by then (the copy forming it died), the
-//             next step writes `failed` for everyone and ends the lobby.
+//   forming   the lobby STARTED: its roster is frozen for the match (a leave
+//             changes nothing — the old room's rule for a started lobby), it
+//             is in the line every ready match waits in (linePort.ts), and it
+//             is in one of two states (epic-13 amendment 15 c):
+//               HELD     waiting for a game server with room. It lives for as
+//                        long as ANY member's stream vouches for it: each
+//                        once-a-second read pushes its expiry out, and a
+//                        started lobby nobody has watched for that long simply
+//                        expires — no match is made for captains who are gone.
+//               ASKING   a game server is being asked for it. It carries a
+//                        deadline: if no outcome is written by then (the copy
+//                        asking died), the next step writes `failed` for
+//                        everyone and ends the lobby — never "held again",
+//                        because the match may exist on the game server.
 //   outcome   `seat` or `failed`, kept under the ticket for a short while so a
 //             stream that connects or reconnects just after still receives it.
 //   gone      anything else: never issued, left, dropped, or long since over.
@@ -51,8 +61,11 @@ export const LOBBY_KEYS = {
   seen: 'hc:l:seen',
   /** ZSET lobby id → when its countdown ends. */
   due: 'hc:l:due',
-  /** ZSET lobby id → the deadline its match's outcomes must be written by. */
+  /** ZSET lobby id → the deadline its match's outcomes must be written by:
+   *  the started lobbies being ASKED for. */
   forming: 'hc:l:forming',
+  /** SET of the started lobbies that are HELD (waiting for room). */
+  held: 'hc:l:held',
   /** `hc:l:batch:<id>` LIST: the tickets of a forming lobby. */
   batchPrefix: 'hc:l:batch:',
   /** The lock one lobby step is taken under. */
@@ -138,17 +151,28 @@ export interface LobbyWrite {
  *  `present` = a presence drop whose captain came back. */
 export type WriteResult = 'ok' | 'moved' | 'present';
 
-/** The start: `open` → `started`, and the captains frozen for the match. */
+/** The start: `open` → `started`, the captains frozen for the match, and the
+ *  lobby HELD and in line. */
 export interface LobbyStart {
   lobbyId: string;
   expectV: number;
   record: LobbyRecord;
+  /** How long a started lobby (its record, code and marks) lives with no
+   *  stream vouching for it. */
+  heldTtlMs: number;
+}
+
+/** HELD → ASKING. */
+export interface LobbyFreeze {
+  lobbyId: string;
   /** How long the match has to produce its outcomes. */
   formDeadlineMs: number;
-  /** How long a `forming` mark and the started lobby may live: longer than the
-   *  deadline, so the deadline — not an expiry — is what ends it. */
+  /** How long the lobby and its marks may live now: longer than the deadline,
+   *  so the deadline — not an expiry — is what ends it. */
   markTtlMs: number;
 }
+
+export type LobbyFreezeResult = { kind: 'frozen'; lobby: StoredLobby } | { kind: 'asking' } | { kind: 'gone' };
 
 export interface LobbySettle {
   lobbyId: string;
@@ -186,16 +210,22 @@ export interface LobbyPort {
   write(change: LobbyWrite): Promise<WriteResult>;
   /** False = the lobby is no longer at `expectV`. */
   start(change: LobbyStart): Promise<boolean>;
-  /** Write a started lobby's outcomes. Only a ticket still marked `forming`
-   *  takes one. Returns the tickets that took theirs. */
+  /** Freeze a held started lobby for one ask. */
+  freeze(change: LobbyFreeze): Promise<LobbyFreezeResult>;
+  /** ASKING → HELD: the ask found no room. False when the lobby is no longer
+   *  being asked for. */
+  release(lobbyId: string, heldTtlMs: number): Promise<boolean>;
+  /** Write a started lobby's outcomes and take it out of line. Only a ticket
+   *  still marked `forming` takes one. Returns the tickets that took theirs. */
   settle(change: LobbySettle): Promise<string[]>;
-  /** Fail and end every started lobby whose deadline has passed. Returns the
-   *  tickets failed. */
+  /** Fail and end every started lobby being asked for whose deadline has
+   *  passed. Returns the tickets failed. */
   failAbandoned(outcomeTtlMs: number): Promise<string[]>;
-  /** Each ticket's mark and lobby — and, for each ticket aboard an open lobby,
-   *  "a stream is open for it": its last-seen is set to now and its lobby's
-   *  expiry pushed out by `ttlMs`. */
-  attend(tickets: readonly string[], ttlMs: number): Promise<LobbyAttendance>;
+  /** Each ticket's mark and lobby — and "a stream is open for it": for a
+   *  ticket aboard an open lobby its last-seen is set to now and its lobby's
+   *  expiry pushed out by `ttlMs`; for a ticket of a started lobby the lobby's
+   *  and the mark's expiry are pushed out by `heldTtlMs`. */
+  attend(tickets: readonly string[], ttlMs: number, heldTtlMs: number): Promise<LobbyAttendance>;
   /** The tickets aboard open lobbies that nobody has seen for `graceMs`. */
   absent(graceMs: number): Promise<string[]>;
   /** Stop tracking a ticket that turned out to be aboard nothing. */

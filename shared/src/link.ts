@@ -110,8 +110,17 @@ export interface GameServerAnnouncement {
   matches: number;
   /** Captains connected now. */
   players: number;
-  /** Tick duration over the last minute, ms. */
+  /** ONE MATCH'S sim step, ms, over the last minute, across this server's
+   *  matches. An ops figure. */
   tick: { p50: number; p95: number; max: number };
+  /** THE WHOLE SERVER'S TICK, ms, over the last minute: every match's sim
+   *  steps inside one tick period, added up. Its p95 is what the server's
+   *  admission gate reads (epic-13 amendment 15). */
+  load: { p50: number; p95: number; max: number };
+  /** The server's own admission gate (amendment 15): false while its tick time
+   *  is over the line. A closed server refuses "host this match"; the Meta API
+   *  skips it. The matches it already runs are untouched. */
+  open: boolean;
   /** The operator's per-mode split of `matches` and `players` — the two
    *  buckets `LivenessPayload.modes` has always had. A private match is a
    *  match and its captains are players, in neither bucket. */
@@ -158,8 +167,27 @@ export interface LinkSeat {
   publicAddress: string;
 }
 
-/** Why a game server would not host a match. */
-export type HostRefusal = 'full' | 'bad-request' | 'failed' | 'stopping';
+/**
+ * Why a game server would not host a match.
+ *   full         it holds HC_CAPACITY matches already
+ *   closed       its tick-time gate is shut (epic-13 amendment 15)
+ *   stopping     it is shutting down
+ *   bad-request  the request itself could not be hosted by any server
+ *   failed       it took the request and the create or the seats went wrong
+ */
+export type HostRefusal = 'full' | 'closed' | 'bad-request' | 'failed' | 'stopping';
+
+export const HOST_REFUSALS: readonly HostRefusal[] = ['full', 'closed', 'bad-request', 'failed', 'stopping'];
+
+/**
+ * True for a refusal that says ONLY "no room here right now": the server
+ * created nothing and another server — or this one, later — may take the same
+ * match. The Meta API holds such a match and tries again (amendment 15 c);
+ * every other refusal is a real failure.
+ */
+export function isRoomRefusal(reason: HostRefusal): boolean {
+  return reason === 'full' || reason === 'closed' || reason === 'stopping';
+}
 
 /** The answer to a `HostMatchRequest`. `seats` lines up with the request's
  *  captains, index for index; null where that one seat was refused. */
@@ -211,6 +239,7 @@ export function sanitizeName(v: unknown): string | undefined {
 }
 
 /** What a captain is told when a match could not be formed: the arena could
- *  not be created, a seat could not be reserved, no game server was live, or
- *  the wait ran out. */
+ *  not be created, a seat could not be reserved, or the wait for the seats ran
+ *  out. NOT said for lack of room: a match no server has room for waits
+ *  (epic-13 amendment 15 c). */
 export const FORM_FAILED_ERROR = 'could not start a match — please try again';

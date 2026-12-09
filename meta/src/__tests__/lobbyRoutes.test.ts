@@ -1,11 +1,9 @@
 // The lobby's routes over HTTP (Story 13.3, AC 6 / AC 9; epic-13 amendment 13):
-// TWO Meta API copies — two Express apps, each with its own LobbyService and
+// TWO Meta API copies — two Express apps, each with its own lobbies, line and
 // its own open streams — over ONE in-memory Redis stand-in. A member's POSTs go
 // to one copy and their stream to the other, as they do behind a load balancer
 // with no sticky sessions.
 
-import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CONFIG,
@@ -13,7 +11,6 @@ import {
   LOBBY_EVENT,
   LOBBY_REFUSAL,
   PROTOCOL_VERSION,
-  drainSse,
   isLobbyTicket,
   protocolVersionError,
   type LobbyActionResponse,
@@ -22,96 +19,39 @@ import {
   type LobbySeatEvent,
   type LobbyStateEvent,
   type PlayErrorResponse,
-  type SseEvent,
 } from '@salvo/shared';
-import { createApp } from '../app.js';
-import type { FormRequest, FormResult } from '../formMatch.js';
-import { LOBBY_TIMING, LobbyService } from '../lobbyService.js';
-import { LobbyStreams } from '../lobbyStreams.js';
-import { openGate } from '../createThrottle.js';
-import { openDoor } from '../door.js';
-import type { Former } from '../play.js';
-import { memoryLog } from './fakeLink.js';
-import { FakeLobbyStore } from './fakeLobby.js';
-import { FakeClock, FakePush, seat } from './fakeQueue.js';
+import { LOBBY_TIMING } from '../lobbyService.js';
+import { announcement } from './fakeLink.js';
+import { FAILED, world, type World } from './harness.js';
+import {
+  PORTAL,
+  bootHttp,
+  closeAll,
+  pass as passClock,
+  post,
+  readStream,
+  waitFor,
+  type HttpCopy,
+  type Reading as RawReading,
+} from './httpHarness.js';
 
-const PORTAL = 'http://portal.test';
 const COUNT = CONFIG.lobby.countdownMs;
 /** The copies' tickers, fast: the tests wait on real time only for these. */
 const TICK_MS = 15;
 
-class RecordingFormer implements Former {
-  readonly requests: FormRequest[] = [];
-  fail = false;
-  async form(request: FormRequest): Promise<FormResult> {
-    this.requests.push(request);
-    if (this.fail) return { ok: false, error: FORM_FAILED_ERROR, reason: 'no-server' };
-    return {
-      ok: true, serverId: 'gs1', address: 'game-1.test:2567', roomId: 'room-1',
-      seats: request.captains.map((_c, i) => seat(i)),
-    };
-  }
-}
-
-interface Copy {
-  base: string;
-  service: LobbyService;
-  streams: LobbyStreams;
-}
+type Copy = HttpCopy;
 
 interface Stack {
-  clock: FakeClock;
-  store: FakeLobbyStore;
-  push: FakePush;
-  former: RecordingFormer;
+  w: World;
   a: Copy;
   b: Copy;
 }
 
-const open: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  await Promise.all(open.splice(0).map((close) => close()));
-});
-
-async function bootCopy(s: Omit<Stack, 'a' | 'b'>): Promise<Copy> {
-  const log = memoryLog();
-  const service = new LobbyService({
-    store: s.store, push: s.push, former: s.former, log,
-    timing: { tickMs: TICK_MS, kickRetryMs: 5 },
-  });
-  const streams = new LobbyStreams({
-    store: s.store, push: s.push, log, recordTtlMs: LOBBY_TIMING.recordTtlMs, tickMs: TICK_MS, heartbeatMs: TICK_MS,
-  });
-  service.start();
-  await streams.start();
-  const app = createApp({
-    build: { version: '9.9.9-test', build: 'abc123' },
-    portalOrigins: [PORTAL],
-    lobby: { lobbies: service, streams, door: openDoor, admitCreate: openGate },
-  });
-  const server: Server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', () => r()));
-  open.push(async () => {
-    await streams.stop();
-    await service.stop();
-    server.closeAllConnections();
-    await new Promise<void>((r) => server.close(() => r()));
-  });
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, service, streams };
-}
+afterEach(closeAll);
 
 async function stack(): Promise<Stack> {
-  const clock = new FakeClock();
-  const shared = { clock, store: new FakeLobbyStore(clock), push: new FakePush(clock), former: new RecordingFormer() };
-  return { ...shared, a: await bootCopy(shared), b: await bootCopy(shared) };
-}
-
-function post(base: string, path: string, body: unknown): Promise<Response> {
-  return fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: PORTAL },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  });
+  const w = world();
+  return { w, a: await bootHttp(w, { tickMs: TICK_MS }), b: await bootHttp(w, { tickMs: TICK_MS }) };
 }
 
 async function act(copy: Copy, path: string, body: unknown): Promise<LobbyActionResponse> {
@@ -132,73 +72,22 @@ async function joinVia(copy: Copy, code: string, name: string): Promise<LobbyEnt
   return (await res.json()) as LobbyEnterResponse;
 }
 
-interface Reading {
-  res: Response;
-  events: SseEvent[];
-  /** Resolves when the server ends the stream. */
-  ended: Promise<void>;
-  /** The first event named `event` at or after index `from`, once it arrives. */
-  next(event: string, from?: number): Promise<SseEvent>;
+interface Reading extends RawReading {
   /** The newest pushed state satisfying `test`, once one arrives. */
   state(test: (s: LobbyStateEvent) => boolean, label: string): Promise<LobbyStateEvent>;
-  abort(): void;
-}
-
-async function waitFor<T>(read: () => T | undefined | false, label: string, timeoutMs = 2000): Promise<T> {
-  const start = Date.now();
-  for (;;) {
-    const v = read();
-    if (v !== undefined && v !== false) return v;
-    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${label}`);
-    await new Promise((r) => setTimeout(r, 5));
-  }
 }
 
 /** Open a member's stream on `copy` and read it as a browser would. */
 async function streamVia(copy: Copy, ticket: string): Promise<Reading> {
-  const ctrl = new AbortController();
-  const res = await fetch(`${copy.base}/lobby/stream?ticket=${ticket}`, { signal: ctrl.signal, headers: { Origin: PORTAL } });
-  const events: SseEvent[] = [];
-  const ended = (async () => {
-    if (res.body === null) return;
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
-        buffer = drained.rest;
-        events.push(...drained.events);
-      }
-    } catch {
-      /* aborted by the test */
-    }
-  })();
-  open.push(async () => ctrl.abort());
+  const raw = await readStream(copy.base, '/lobby/stream', ticket);
   const states = (): LobbyStateEvent[] =>
-    events.filter((e) => e.event === LOBBY_EVENT.state).map((e) => JSON.parse(e.data) as LobbyStateEvent);
-  return {
-    res,
-    events,
-    ended,
-    next: (event, from = 0) => waitFor(() => events.slice(from).find((e) => e.event === event), `a "${event}" event`),
-    state: (test, label) => waitFor(() => states().reverse().find(test), label),
-    abort: () => ctrl.abort(),
-  };
+    raw.events.filter((e) => e.event === LOBBY_EVENT.state).map((e) => JSON.parse(e.data) as LobbyStateEvent);
+  return { ...raw, state: (test, label) => waitFor(() => states().reverse().find(test), label) };
 }
 
-/**
- * Let `ms` of the lobbies' clock pass the way time really does: a little at a
- * time, with the copies' tickers running in between — so an open stream keeps
- * vouching for its captain exactly as it would over real seconds.
- */
-async function pass(s: Stack, ms: number): Promise<void> {
-  for (let left = ms; left > 0; left -= 4000) {
-    s.clock.advance(Math.min(left, 4000));
-    await new Promise((r) => setTimeout(r, TICK_MS * 3));
-  }
+/** Let `ms` pass with the copies' tickers running in between (httpHarness). */
+function pass(s: Stack, ms: number): Promise<void> {
+  return passClock(s.w, ms, TICK_MS);
 }
 
 /** A lobby created on A with its host's stream on B; returns its code. */
@@ -238,7 +127,7 @@ describe('POST /lobby/create', () => {
       const body = (await res.json()) as PlayErrorResponse;
       expect(body).toEqual({ kind: 'version', error: protocolVersionError(PROTOCOL_VERSION - 1) });
     }
-    expect(await s.a.service.aboard()).toBe(0);
+    expect(await s.a.copy.lobbies.aboard()).toBe(0);
   });
 
   it('a body that is not a request is a bad request, in the API’s own shape', async () => {
@@ -280,7 +169,7 @@ describe('POST /lobby/join', () => {
     expect(await refusalOf(code)).toEqual({ status: 409, body: { kind: 'lobby', error: LOBBY_REFUSAL.full } });
 
     expect(await act(s.a, '/lobby/start', { ticket: host.ticket })).toEqual({ applied: true });
-    s.store.seen.forEach((_at, ticket) => s.store.seen.set(ticket, s.clock.now + COUNT)); // every stream open
+    s.w.lobbyStore.seen.forEach((_at, ticket) => s.w.lobbyStore.seen.set(ticket, s.w.clock.now + COUNT)); // every stream open
     await pass(s, COUNT);
     await hostStream.next(LOBBY_EVENT.seat);
     expect(await refusalOf(code)).toEqual({ status: 409, body: { kind: 'lobby', error: LOBBY_REFUSAL.started } });
@@ -369,27 +258,51 @@ describe('GET /lobby/stream', () => {
     await act(s.b, '/lobby/start', { ticket: host.ticket });
     const counting = await guestStream.state((x) => x.countdownEndT > 0, 'the countdown');
     expect(counting.forced).toBe(true);
-    expect(counting.countdownEndT).toBe(s.clock.now + COUNT);
-    expect(s.former.requests).toHaveLength(0);
+    expect(counting.countdownEndT).toBe(s.w.clock.now + COUNT);
+    expect(s.w.former.requests).toHaveLength(0);
 
     await pass(s, COUNT);
     const seats = await Promise.all(
       [hostStream, guestStream].map(async (r) => (JSON.parse((await r.next(LOBBY_EVENT.seat)).data) as LobbySeatEvent).seat),
     );
     expect(seats.map((x) => x.sessionId)).toEqual(['s0', 's1']);
-    expect(s.former.requests).toHaveLength(1);
-    expect(s.former.requests[0]).toMatchObject({ mode: 'private', botFill: false, seedText: 'bananas' });
-    expect(s.former.requests[0].captains.map((c) => c.name)).toEqual(['HOST', 'GUEST']);
+    expect(s.w.former.requests).toHaveLength(1);
+    expect(s.w.former.requests[0]).toMatchObject({ mode: 'private', botFill: false, seedText: 'bananas' });
+    expect(s.w.former.requests[0].captains.map((c) => c.name)).toEqual(['HOST', 'GUEST']);
     // The members were told the match formed before the seat, and the stream
     // ends itself once the seat is delivered.
     await hostStream.state((x) => x.phase === 'started', 'the started state');
     await Promise.all([hostStream.ended, guestStream.ended]);
-    expect(s.a.streams.size + s.b.streams.size).toBe(0);
+    expect(s.a.lobbyStreams.size + s.b.lobbyStreams.size).toBe(0);
+  });
+
+  it('no room on any server: the members are shown `started` and wait — no `failed` — then seated when one opens', async () => {
+    const s = await stack();
+    s.w.servers = [];
+    const { host, hostStream, code } = await hosted(s);
+    const guest = await joinVia(s.b, code, 'GUEST');
+    const guestStream = await streamVia(s.a, guest.ticket);
+    await act(s.a, '/lobby/start', { ticket: host.ticket });
+    await pass(s, COUNT);
+    await Promise.all([hostStream, guestStream].map((r) => r.state((x) => x.phase === 'started', 'the started state')));
+    await pass(s, LOBBY_TIMING.markTtlMs * 2); // far past an unwatched lobby's life
+    expect(s.w.former.requests).toHaveLength(0);
+    for (const stream of [hostStream, guestStream]) {
+      expect(stream.names().every((n) => n === LOBBY_EVENT.state)).toBe(true);
+    }
+    // Leaving is over once the lobby has started.
+    const leave = await post(s.b.base, '/lobby/leave', { ticket: guest.ticket });
+    expect((await leave.json()) as LobbyLeaveResponse).toEqual({ left: false });
+
+    s.w.servers = [announcement()];
+    await Promise.all([hostStream.next(LOBBY_EVENT.seat), guestStream.next(LOBBY_EVENT.seat)]);
+    expect(s.w.former.requests).toHaveLength(1);
+    expect(s.w.former.requests[0].captains.map((c) => c.name)).toEqual(['HOST', 'GUEST']);
   });
 
   it('a form that fails reaches every member as `failed`', async () => {
     const s = await stack();
-    s.former.fail = true;
+    s.w.former.answer = () => FAILED;
     const { host, hostStream, code } = await hosted(s);
     const guest = await joinVia(s.b, code, 'GUEST');
     const guestStream = await streamVia(s.a, guest.ticket);
@@ -408,7 +321,7 @@ describe('GET /lobby/stream', () => {
     const guestStream = await streamVia(s.a, guest.ticket);
     await hostStream.state((x) => x.players.length === 2, 'a roster of two');
     guestStream.abort();
-    await waitFor(() => s.a.streams.size === 0, 'the copy to notice the closed stream');
+    await waitFor(() => s.a.lobbyStreams.size === 0, 'the copy to notice the closed stream');
     await new Promise((r) => setTimeout(r, TICK_MS * 2)); // the last "seen" lands
     await pass(s, LOBBY_TIMING.presenceGraceMs + 1000);
     await hostStream.state((x) => x.players.length === 1, 'the roster without the absent member');
@@ -418,7 +331,7 @@ describe('GET /lobby/stream', () => {
 
   it('answers in the API’s shape when Redis is away', async () => {
     const s = await stack();
-    s.store.down = true;
+    s.w.lobbyStore.down = true;
     const res = await post(s.a.base, '/lobby/create', { pv: PROTOCOL_VERSION, name: 'A' });
     expect(res.status).toBe(503);
     expect((await res.json()) as PlayErrorResponse).toEqual({ kind: 'unavailable', error: FORM_FAILED_ERROR });

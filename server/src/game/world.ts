@@ -1742,7 +1742,7 @@ export class World {
    * OWNED, not on the hull: a cloud runs its full life through its owner's
    * sink, redeploy, respawn or leave (amendment 127 — everything on the water
    * outlives its owner); only resetForMatchStart clears the map (the mines
-   * precedent). Exposed read-only to perception through `cloudRecords`; the count alone feeds `/metrics` (cloudCount).
+   * precedent). Exposed read-only to perception through `cloudRecords`; the count alone is exposed beside it (cloudCount).
    */
   readonly clouds = new Map<string, StoredCloud>();
   /**
@@ -2207,7 +2207,7 @@ export class World {
    * subtracts the asking ship from the set before it weighs.
    *
    * SERVER-PRIVATE, absolutely: neither the ledger nor any weight derived from
-   * it rides a frame, the welcome, the schema, `/metrics`, the results or a log
+   * it rides a frame, the welcome, the schema, the results or a log
    * line (pinned in perception.test.ts). Another captain's picks are build
    * information.
    */
@@ -4647,16 +4647,16 @@ export class World {
     }
   }
 
-  /** How many mines are live on the water right now — the `/metrics`
-   *  `world.minesLivePeak` feed (Story 8.4). Count only: no mine identity, no
-   *  position, nothing that could become an ops-side wallhack. */
+  /** How many mines are live on the water right now (Story 8.4; the batch
+   *  sim's readouts read it). Count only: no mine identity, no position,
+   *  nothing that could become an ops-side wallhack. */
   get mineCount(): number {
     return this.mines.size;
   }
 
-  /** How many COUNTERMEASURE clouds are live right now — the `/metrics`
-   *  `world.cloudLivePeak` feed (Story 8.18 / 9.3). Count only: no owner, no
-   *  position, nothing that could become an ops-side wallhack. */
+  /** How many COUNTERMEASURE clouds are live right now (Story 8.18 / 9.3).
+   *  Count only: no owner, no position, nothing that could become an ops-side
+   *  wallhack. */
   get cloudCount(): number {
     return this.clouds.size;
   }

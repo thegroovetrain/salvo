@@ -1,6 +1,6 @@
 // THE LIVE COUNTS (Story 6.6; moved to the Meta API by Story 13.3, AC 11): the
 // pure fold and its I/O matrix, the `?c=` validator, the home viewers counted
-// across copies, the short cache, and the two open routes. No Redis and no
+// across copies, the short cache, and the open route. No Redis and no
 // game server — the fold takes plain inputs, and two apps share one set of
 // fakes exactly as two copies share one Redis.
 import type { AddressInfo } from 'node:net';
@@ -14,11 +14,9 @@ import {
   LiveCounts,
   PRESENCE_TTL_MS,
   foldLiveness,
-  foldMetrics,
   homeViewers,
   viewerIdOf,
   type LivenessSources,
-  type MetaMetricsPayload,
   type QueueBlock,
   type ServerCounts,
 } from '../liveness.js';
@@ -428,37 +426,7 @@ describe('LiveCounts — the counts are cached, the viewer count is NOT', () => 
   });
 });
 
-describe('foldMetrics — one entry per live game server, and the totals', () => {
-  it('is empty with no server', () => {
-    expect(foldMetrics([])).toEqual({
-      servers: [],
-      totals: { servers: 0, capacity: 0, matches: 0, players: 0, tick: { p95: 0, max: 0 } },
-    } satisfies MetaMetricsPayload);
-  });
-
-  it('lists each server’s labels, counts and timings, and adds the counts up', () => {
-    const one = announcement({ id: 'gs1', capacity: 8, matches: 2, players: 5, tick: { p50: 1, p95: 4, max: 30 } });
-    const two = announcement({ id: 'gs2', capacity: 4, matches: 1, players: 1, tick: { p50: 2, p95: 9, max: 12 } });
-    const m = foldMetrics([one, two]);
-    expect(m.servers.map((s) => s.id)).toEqual(['gs1', 'gs2']);
-    expect(m.servers[0]).toEqual({
-      id: 'gs1', region: one.region, build: one.build, version: one.version,
-      capacity: 8, matches: 2, players: 5, tick: { p50: 1, p95: 4, max: 30 },
-    });
-    // The totals' tick is the worst server's.
-    expect(m.totals).toEqual({ servers: 2, capacity: 12, matches: 3, players: 6, tick: { p95: 9, max: 30 } });
-  });
-
-  it('carries counts and timings only — no address, nothing per match', () => {
-    const m = foldMetrics([announcement({ address: 'game-1.test:2567' })]);
-    expect(JSON.stringify(m)).not.toContain('game-1.test');
-    expect(Object.keys(m.servers[0]).sort()).toEqual(
-      ['build', 'capacity', 'id', 'matches', 'players', 'region', 'tick', 'version'],
-    );
-  });
-});
-
-describe('GET /liveness and GET /metrics', () => {
+describe('GET /liveness', () => {
   const open: Array<() => Promise<void>> = [];
   afterEach(async () => {
     await Promise.all(open.splice(0).map((close) => close()));
@@ -468,7 +436,7 @@ describe('GET /liveness and GET /metrics', () => {
     const app = createApp({
       build: { version: '9.9.9-test', build: 'abc123' },
       portalOrigins: ['http://portal.test'],
-      live: { live: w.live, servers: async () => { if (w.fail) throw new Error('redis is down'); return w.servers; } },
+      live: { live: w.live },
     });
     const listening: Server = app.listen(0, '127.0.0.1');
     await new Promise<void>((r) => listening.once('listening', () => r()));
@@ -505,19 +473,14 @@ describe('GET /liveness and GET /metrics', () => {
     w.fail = true;
     const base = await boot(w);
     expect((await fetch(`${base}/liveness`)).status).toBe(503);
-    expect((await fetch(`${base}/metrics`)).status).toBe(503);
   });
 
-  it('serves /metrics uncacheable, from the registry', async () => {
+  it('has no public /metrics: the operator’s numbers are behind the dev routes', async () => {
     const w = liveWorld();
-    w.servers = [announcement({ id: 'gs1', matches: 2, players: 3 }), announcement({ id: 'gs2' })];
+    w.servers = [announcement({ id: 'gs1', matches: 2, players: 3 })];
     const base = await boot(w);
     const res = await fetch(`${base}/metrics`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    const body = (await res.json()) as MetaMetricsPayload;
-    expect(body.servers.map((s) => s.id)).toEqual(['gs1', 'gs2']);
-    expect(body.totals.matches).toBe(2);
-    expect(body.totals.servers).toBe(2);
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain('gs1');
   });
 });

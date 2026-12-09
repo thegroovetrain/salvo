@@ -2,10 +2,10 @@
 // is asked of the Meta API at `VITE_META_URL`; the answer to "let me play" is a
 // SEAT that names a game server, and the browser connects straight to it.
 //
-// This file is the play request and the two small address helpers around it.
+// This file is the request itself and the small address helpers around it.
 // It knows nothing of rooms or sockets — net/connection.ts consumes the seat.
 
-import type { LinkSeat, PlayErrorResponse, PlaySeatResponse } from '@salvo/shared';
+import type { LinkSeat, PlayErrorResponse } from '@salvo/shared';
 import { devKey } from './devKey.js';
 
 /** How long a play request may take. The Meta API itself waits a bounded few
@@ -116,15 +116,4 @@ export async function metaPost(path: string, body: Record<string, unknown>): Pro
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Ask the Meta API for a seat. `path` is the play route (`/play/solo`); `body`
- * is the join options, `pv` included. Resolves the seat; throws as `metaPost`
- * does.
- */
-export async function requestSeat(path: string, body: Record<string, unknown>): Promise<LinkSeat> {
-  const seat = ((await metaPost(path, body)) as Partial<PlaySeatResponse> | undefined)?.seat;
-  if (!isSeat(seat)) throw new MetaError('the play request returned no seat');
-  return seat;
 }

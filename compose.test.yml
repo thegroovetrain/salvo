@@ -69,6 +69,10 @@ x-meta-env: &meta-env
   # settable so server/scripts/doorSmoke.mjs can prove the one bucket both
   # copies share: `HC_SOLO_CREATE_LIMIT=6 npm run stack:test`.
   HC_SOLO_CREATE_LIMIT: ${HC_SOLO_CREATE_LIMIT:-0}
+  # The queue join limit (epic-13 amendment 14 b): its own bucket, off by
+  # default for the same reason, settable for the same smoke:
+  # `HC_QUEUE_JOIN_LIMIT=20 npm run stack:test`.
+  HC_QUEUE_JOIN_LIMIT: ${HC_QUEUE_JOIN_LIMIT:-0}
 
 x-game: &game
   image: hullcracker-test/game:local
@@ -91,7 +95,9 @@ x-game-env: &game-env
   HC_REGION: us
   # How many matches each server may hold at once. A local-only figure: the
   # real one is measured on the hosted server (Story 13.3, AC 3).
-  HC_CAPACITY: "8"
+  # Settable so server/scripts/admissionSmoke.mjs can fill the stack with a
+  # handful of matches: `HC_CAPACITY=2 npm run stack:test`.
+  HC_CAPACITY: ${HC_CAPACITY:-8}
   # The only origin whose pages may read a game server's HTTP answers.
   HC_PORTAL_ORIGIN: http://localhost:5183
 

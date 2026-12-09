@@ -4,23 +4,24 @@
 // match, and this server answers with the seats. So the only room defined here
 // is the arena, whose own public door is shut (ArenaRoom.static onAuth), and
 // the only HTTP this server serves is:
-//   - `/health`   `{ ok, version, region, build }`;
-//   - `/metrics`  this process's own ops snapshot (metrics.ts);
+//   - `/health`   `{ ok, version, region, build }` — the ONLY route of its own
+//     (epic-13 amendment 14 (a), "Minimum": no `/metrics`; the ops numbers go
+//     to the logs and over the link);
 //   - Colyseus's matchmake routes, of which a browser uses exactly one: the
 //     resume (`/matchmake/reconnect/...`), which never calls onAuth;
-//   - `/playground` and `/monitor`, OUTSIDE production only.
+//   - `/playground` and `/monitor`, OUTSIDE production only;
+//   - `POST /dev/tick`, ONLY under HC_DEV_OPTIONS=1 (devTick.ts).
 // No page, no queue, no lobby, no `/liveness`, no staging gate.
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '@colyseus/tools';
-import { createRouter } from 'colyseus';
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { ArenaRoom } from './rooms/ArenaRoom.js';
-import { metricsEndpoint } from './metrics.js';
 import { createAccountWriter, setAccountWriter, setGameVersion } from './game/accountWriter.js';
 import { installCors } from './cors.js';
+import { mountDevRoutes } from './devTick.js';
 import { ARENA_ROOM } from './linkHost.js';
 import { loadServerSettings } from './serverSettings.js';
 
@@ -38,8 +39,8 @@ const settings = loadServerSettings();
 // THE ACCOUNT WRITER (Story 8.21): where a finished match's server-only
 // MatchRecord goes. The NullWriter here; on a server that is on the link
 // (REDIS_URL set) index.ts replaces it, once the link is up, with the writer
-// that sends each record to the Meta API (Story 13.3). Installed at boot beside
-// the metrics wiring, with the build stamp every record carries.
+// that sends each record to the Meta API (Story 13.3). Installed at boot, with
+// the build stamp every record carries.
 setAccountWriter(createAccountWriter());
 setGameVersion(pkg.version);
 
@@ -71,14 +72,9 @@ export default config({
   // it already has).
   options: { publicAddress: settings.publicAddress },
 
-  // Typed HTTP routes (Colyseus 0.18), served alongside the default
-  // matchmaking routes: `/metrics`, this process's ops snapshot. Handed to
-  // `config({ routes })` so it becomes the server's OWN router — the object
-  // `@colyseus/playground` reads to list the server's routes
-  // (`Server.current?.router?.endpoints`, @colyseus/playground 0.18.4
-  // build/index.mjs:101). A route added any other way works over HTTP but is
-  // missing from the dev playground.
-  routes: createRouter({ getMetrics: metricsEndpoint }),
+  // NO `routes`: this server defines no typed route of its own, so Colyseus
+  // serves its default router (the matchmake routes) — which is also what
+  // `@colyseus/playground` lists (`Server.current?.router?.endpoints`).
 
   initializeGameServer: (gameServer) => {
     // Colyseus echoes ANY origin by default; only the Portal's may read this
@@ -98,5 +94,7 @@ export default config({
       app.use('/playground', devTools.playground());
       app.use('/monitor', devTools.monitor());
     }
+    // The dev-only gate mover: mounted under HC_DEV_OPTIONS=1 and never otherwise.
+    mountDevRoutes(app, process.env);
   },
 });

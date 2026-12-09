@@ -6,8 +6,13 @@
 //   WHAT IS METERED   the two requests that start something on one captain's
 //                     say-so: `POST /play/solo` (a full simulating match per
 //                     request) and `POST /lobby/create`. They share ONE bucket
-//                     per address. The queue is not metered, and neither is a
-//                     join by code or a resume.
+//                     per address. A join by code and a resume are not metered.
+//   THE QUEUE JOIN    has its OWN bucket and its own limit (epic-13 amendment
+//                     14 b, Eric 2026-12-08: "queue join should certainly be
+//                     limited" — 20 per minute per address): the same gate,
+//                     window, address rule and "a refusal records nothing",
+//                     under a different key. A match start never spends a join
+//                     and a join never spends a match start.
 //   THE LIMIT         HC_SOLO_CREATE_LIMIT admitted creates per address per
 //                     rolling window. A legitimate player starts one match per
 //                     match: the countdown, some play, the results and a trip
@@ -40,6 +45,16 @@ export const SOLO_CREATE_WINDOW_MS = 60_000;
  *  overrides it — see resolveSoloCreateLimit). */
 export const SOLO_CREATE_DEFAULT_LIMIT = 6;
 
+/** Admitted queue joins one address may make per window (HC_QUEUE_JOIN_LIMIT
+ *  overrides it — see resolveQueueJoinLimit). Epic-13 amendment 14 (b). */
+export const QUEUE_JOIN_DEFAULT_LIMIT = 20;
+
+function resolveLimit(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
 /**
  * Resolve HC_SOLO_CREATE_LIMIT. A non-negative integer is honored; `'0'`
  * DISABLES the throttle (the load test's whole job is to spike creates from
@@ -48,9 +63,13 @@ export const SOLO_CREATE_DEFAULT_LIMIT = 6;
  * never open: a typo in a setting must not silently remove the flood guard.
  */
 export function resolveSoloCreateLimit(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === '') return SOLO_CREATE_DEFAULT_LIMIT;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 0 ? n : SOLO_CREATE_DEFAULT_LIMIT;
+  return resolveLimit(raw, SOLO_CREATE_DEFAULT_LIMIT);
+}
+
+/** Resolve HC_QUEUE_JOIN_LIMIT — HC_SOLO_CREATE_LIMIT's convention exactly:
+ *  `'0'` is off; absent, empty or invalid is the default. */
+export function resolveQueueJoinLimit(raw: string | undefined): number {
+  return resolveLimit(raw, QUEUE_JOIN_DEFAULT_LIMIT);
 }
 
 /** An address as Express prints one: v4, v6, or v4-mapped v6. Anything else
@@ -71,7 +90,7 @@ export function forwardedEntryCount(header: string | string[] | undefined): numb
   return raw === undefined || raw.trim() === '' ? 0 : raw.split(',').length;
 }
 
-/** True = this create may go ahead. Rejects only when Redis cannot be asked. */
+/** True = this request may go ahead. Rejects only when Redis cannot be asked. */
 export type CreateGate = (req: Request) => Promise<boolean>;
 
 /** No throttle at all (a test of something else, or the limit set to 0). */
@@ -88,6 +107,11 @@ export interface CreateGateDeps {
   limit: number;
   log: ThrottleLog;
   windowMs?: number;
+  /** The bucket an address counts against; the default is the match-start
+   *  bucket solo and lobby create share. */
+  key?: (address: string) => string;
+  /** Names this gate in its log lines; the default is the create throttle's. */
+  event?: string;
 }
 
 /**
@@ -100,19 +124,21 @@ export function createGate(deps: CreateGateDeps): CreateGate {
   const { counters, limit, log } = deps;
   if (limit === 0) return openGate;
   const windowMs = deps.windowMs ?? SOLO_CREATE_WINDOW_MS;
+  const key = deps.key ?? COUNTER_KEYS.createThrottle;
+  const event = deps.event ?? 'door.throttle';
   let warnedNoAddress = false;
   let loggedFirstAdmit = false;
   return async (req) => {
     const address = throttleAddress(req.ip);
     if (address === null) {
       // No address to count against: let the create through, say so once.
-      if (!warnedNoAddress) log.warn('door.throttleNoAddress', { reason: 'no usable address; throttle fails open' });
+      if (!warnedNoAddress) log.warn(`${event}NoAddress`, { reason: 'no usable address; throttle fails open' });
       warnedNoAddress = true;
       return true;
     }
-    const admitted = await counters.admit(COUNTER_KEYS.createThrottle(address), limit, windowMs, randomUUID());
+    const admitted = await counters.admit(key(address), limit, windowMs, randomUUID());
     if (!admitted || !loggedFirstAdmit) {
-      log.info('door.throttleShape', {
+      log.info(`${event}Shape`, {
         entries: forwardedEntryCount(req.headers['x-forwarded-for']),
         address,
         verdict: admitted ? 'admitted' : 'refused',
@@ -121,4 +147,10 @@ export function createGate(deps: CreateGateDeps): CreateGate {
     loggedFirstAdmit ||= admitted;
     return admitted;
   };
+}
+
+/** The queue join's own gate (amendment 14 b): the same mechanism under the
+ *  join bucket. */
+export function joinGate(deps: Omit<CreateGateDeps, 'key' | 'event'>): CreateGate {
+  return createGate({ ...deps, key: COUNTER_KEYS.joinThrottle, event: 'door.joinThrottle' });
 }

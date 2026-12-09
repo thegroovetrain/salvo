@@ -72,6 +72,9 @@ services:
       # browser on this machine reaches the Meta API from one address (Docker's
       # gateway), so one bucket would meter the whole desk.
       HC_SOLO_CREATE_LIMIT: "0"
+      # The queue join limit (epic-13 amendment 14 b) is off here for the same
+      # reason.
+      HC_QUEUE_JOIN_LIMIT: "0"
     ports:
       - "${HC_META_PORT:-2570}:2570"
     volumes:

@@ -13,7 +13,14 @@
 // NOTHING A BROWSER SENDS REACHES THE POOL AS IT CAME — the join body goes
 // through the same sanitizers as the solo door (`captainFrom`): a captain is
 // exactly { name?, cls, horn, shift }. Nothing at this door can refuse a
-// captain over their options; only a stale bundle (`pv`) is turned away.
+// captain over their options; only a stale bundle (`pv`) and an address over
+// the join limit are turned away.
+//
+// THE JOIN LIMIT (epic-13 amendment 14 b): `POST /queue/join` is metered per
+// address in its OWN bucket (createThrottle.ts), asked AFTER the protocol gate
+// so a refused request spends nothing. The stream and the leave are not
+// metered. A Solo vs AI ticket (play.ts) waits on this same stream and leaves
+// by this same leave.
 
 import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
@@ -26,6 +33,7 @@ import {
   type QueueJoinResponse,
   type QueueLeaveResponse,
 } from '@salvo/shared';
+import type { CreateGate } from './createThrottle.js';
 import { captainFrom, enterBody } from './play.js';
 import type { TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
@@ -47,6 +55,9 @@ export interface QueueRouteDeps {
   streams: QueueStreamHolder;
   /** THE DOOR (AC 7) — runs before every queue route, the stream included. */
   door: RequestHandler;
+  /** THE JOIN LIMIT — asked after the protocol gate; true = this join may go
+   *  ahead. */
+  admitJoin: CreateGate;
 }
 
 /** What a request about a ticket that names nobody is told. Never shown: the
@@ -80,12 +91,15 @@ export function guarded(handler: Handler): Handler {
   };
 }
 
-function joinHandler(queue: QueueDoor): Handler {
+function joinHandler(queue: QueueDoor, admitJoin: CreateGate): Handler {
   return async (req, res) => {
-    // The protocol gate runs FIRST, as it does on every door. The queue is not
-    // metered by the create throttle: joining it starts nothing by itself.
+    // The protocol gate runs FIRST, as it does on every door; then the join's
+    // own limit. Its refusal has the throttle's shape (429, `throttled`) and
+    // the sentence every failed queue join already shows — the create
+    // throttle's own sentence speaks of matches STARTED, which a join is not.
     const body = enterBody(req.body, res, NOT_A_REQUEST);
     if (body === undefined) return;
+    if (!(await admitJoin(req))) return refuse(res, 429, 'throttled', FORM_FAILED_ERROR);
     const joined: QueueJoinResponse = { ticket: await queue.join(captainFrom(body)) };
     res.json(joined);
   };
@@ -117,7 +131,7 @@ export function queueRouter(deps: QueueRouteDeps): Router {
   router.use(deps.door);
   // A queue request is a handful of short strings.
   router.use(express.json({ limit: '4kb' }));
-  router.post('/join', guarded(joinHandler(deps.queue)));
+  router.post('/join', guarded(joinHandler(deps.queue, deps.admitJoin)));
   router.post('/leave', guarded(leaveHandler(deps.queue)));
   router.get('/stream', guarded(streamHandler(deps.streams)));
   return router;

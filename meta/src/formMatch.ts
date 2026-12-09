@@ -1,7 +1,17 @@
-// FORMING A MATCH (Story 13.3, AC 10). The Meta API picks a live game server,
-// sends it "host this match" through Redis, waits a BOUNDED time for the seats
-// and returns them. No live server, a refusal or a timeout is one outcome for
-// the captains: today's sentence, `FORM_FAILED_ERROR`.
+// FORMING A MATCH (Story 13.3, AC 10; epic-13 amendment 15). The Meta API picks
+// a live game server, sends it "host this match" through Redis, waits a BOUNDED
+// time for the seats and returns them.
+//
+// TWO WAYS IT CAN END WITHOUT SEATS, AND THEY ARE NOT THE SAME.
+//   no-room   nothing was created anywhere, for lack of room: no server is
+//             live, in the region, speaking the protocol, open and under its
+//             cap — or every server asked answered `full`, `closed` or
+//             `stopping`. The match is still good; whoever holds it (line.ts)
+//             asks again when a server has room. Nobody is told anything.
+//   a REAL failure — a server took the request and its create or its seats
+//             went wrong (`failed`), the request itself was unhostable
+//             (`bad-request`), or the bounded wait ran out. The captains hear
+//             today's sentence, `FORM_FAILED_ERROR`.
 //
 // HOW AN ASK TRAVELS.
 //   1. `hc:host:<id>:open` is set with an expiry: the request's deadline. A
@@ -11,20 +21,23 @@
 //      ask this copy has outstanding (`ReplyInbox`).
 //
 // A REFUSAL may be retried on the next-best server: a refusal is the server
-// saying it created nothing. A TIMEOUT is never retried — the first server may
-// yet have built the arena, and asking a second would risk two.
+// saying it created nothing. A TIMEOUT is never retried — not on the next
+// server and not later from the line: the first server may yet have built the
+// arena, and asking again would risk two.
 //
-// Queue and lobby forming (later tasks) call `form` exactly as solo does; the
-// lock that makes one copy form a given match belongs to them, not to this.
+// The queue, the lobbies and solo all reach `form` through the line (line.ts),
+// which is what makes one copy ask for a given match.
 
 import { randomUUID } from 'node:crypto';
 import {
   FORM_FAILED_ERROR,
+  HOST_REFUSALS,
   LINK_KEYS,
   LINK_TIMING,
   LINK_VERSION,
   PROTOCOL_VERSION,
   isLinkId,
+  isRoomRefusal,
   type GameServerAnnouncement,
   type HostCaptain,
   type HostMatchReply,
@@ -51,12 +64,19 @@ export interface FormRequest {
   serverId?: string;
 }
 
-/** Why a match was not formed — for the log; the captains hear one sentence. */
-export type FormFailure = 'no-server' | 'refused' | 'timeout' | 'error';
+/** Why a match was not formed. `no-room` is not a failure (see the header):
+ *  the match is held and asked again. The rest are, and the captains hear one
+ *  sentence for all of them. */
+export type FormFailure = 'no-room' | 'refused' | 'timeout' | 'error';
 
 export type FormResult =
   | { ok: true; serverId: string; address: string; roomId: string; seats: Array<LinkSeat | null> }
-  | { ok: false; error: string; reason: FormFailure };
+  | { ok: false; error: string; reason: FormFailure; /** What each server asked answered, in order. */ refusals: HostRefusal[] };
+
+/** True when a match that was not formed is still good and only wants room. */
+export function wantsRoom(result: FormResult): boolean {
+  return !result.ok && result.reason === 'no-room';
+}
 
 export interface FormerLog {
   info(event: string, fields?: LogFields): void;
@@ -87,8 +107,6 @@ function isSeat(v: unknown): v is LinkSeat {
   return [v.name, v.sessionId, v.roomId, v.processId, v.publicAddress].every((f) => typeof f === 'string' && f !== '');
 }
 
-const REFUSALS: readonly HostRefusal[] = ['full', 'bad-request', 'failed', 'stopping'];
-
 function parseAccepted(b: Bag, id: string, serverId: string): HostMatchReply | undefined {
   if (typeof b.roomId !== 'string' || !Array.isArray(b.seats)) return undefined;
   if (!b.seats.every((s) => s === null || isSeat(s))) return undefined;
@@ -105,7 +123,7 @@ export function parseReply(raw: string): HostMatchReply | undefined {
   }
   if (!isBag(b) || b.v !== LINK_VERSION || !isLinkId(b.id) || !isLinkId(b.serverId)) return undefined;
   if (b.ok === true) return parseAccepted(b, b.id, b.serverId);
-  const reason = REFUSALS.find((r) => r === b.reason);
+  const reason = HOST_REFUSALS.find((r) => r === b.reason);
   return b.ok === false && reason !== undefined
     ? { v: LINK_VERSION, id: b.id, ok: false, serverId: b.serverId, reason }
     : undefined;
@@ -194,7 +212,7 @@ function mayAskAnother(reason: HostRefusal): boolean {
   return reason !== 'bad-request';
 }
 
-const FAILED = (reason: FormFailure): FormResult => ({ ok: false, error: FORM_FAILED_ERROR, reason });
+const FAILED = (reason: FormFailure, refusals: HostRefusal[] = []): FormResult => ({ ok: false, error: FORM_FAILED_ERROR, reason, refusals });
 
 export class MatchFormer {
   readonly inbox: ReplyInbox;
@@ -211,8 +229,8 @@ export class MatchFormer {
     return this.inbox.stop();
   }
 
-  /** Form one match. Never rejects; always answers within the host timeout
-   *  (plus one registry read). */
+  /** Ask for one match, once. Never rejects; always answers within the host
+   *  timeout (plus one registry read). */
   async form(request: FormRequest): Promise<FormResult> {
     try {
       const result = await this.ask(request);
@@ -236,19 +254,23 @@ export class MatchFormer {
     // What a server needs AFTER it starts: the gap between the two clocks.
     const buildMs = total - startBy;
     const deadline = Date.now() + total;
-    let failure: FormFailure = 'no-server';
+    // Nobody to ask, or nobody with room, is `no-room`; one refusal that is not
+    // about room makes the whole ask a real failure.
+    let failure: FormFailure = 'no-room';
+    const refusals: HostRefusal[] = [];
     for (const server of await this.candidates(request)) {
       const left = deadline - Date.now();
       if (left <= buildMs) break; // no time for another full attempt
       const reply = await this.askOne(server, request, left - buildMs, left);
-      if (reply === null) return FAILED('timeout');
+      if (reply === null) return FAILED('timeout', refusals);
       if (reply.ok) {
         return { ok: true, serverId: server.id, address: server.address, roomId: reply.roomId, seats: reply.seats };
       }
-      failure = 'refused';
+      refusals.push(reply.reason);
+      if (!isRoomRefusal(reply.reason)) failure = 'refused';
       if (!mayAskAnother(reply.reason)) break;
     }
-    return FAILED(failure);
+    return FAILED(failure, refusals);
   }
 
   /** One ask of one server: the reply, or null on a timeout (or a reply that
@@ -285,7 +307,10 @@ export class MatchFormer {
   private logOutcome(request: FormRequest, result: FormResult): void {
     const { log } = this.deps;
     if (!result.ok) {
-      log.warn('form.failed', { reason: result.reason, mode: request.mode, captains: request.captains.length });
+      const fields = { reason: result.reason, mode: request.mode, captains: request.captains.length, refusals: result.refusals.join(',') };
+      // No room is the match waiting, not a failure: its own line, at info.
+      if (wantsRoom(result)) log.info('form.noRoom', fields);
+      else log.warn('form.failed', fields);
       return;
     }
     const seated = result.seats.filter((s) => s !== null).length;

@@ -3,66 +3,20 @@
 // per-IP create throttle, counted once for every copy. No Redis, no game
 // server: two apps share one set of fakes exactly as two copies share one
 // Redis.
-import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION, type PlayErrorResponse } from '@salvo/shared';
-import { createApp } from '../app.js';
 import { COUNTER_KEYS } from '../countersPort.js';
-import { createGate, resolveSoloCreateLimit, throttleAddress, forwardedEntryCount } from '../createThrottle.js';
-import { bearerOf, keyDoor, keyMatches } from '../door.js';
-import type { FormRequest, FormResult } from '../formMatch.js';
-import { LiveCounts } from '../liveness.js';
-import { LOBBY_TIMING, LobbyService } from '../lobbyService.js';
-import { LobbyStreams } from '../lobbyStreams.js';
-import type { Former } from '../play.js';
-import { queueFillSettings } from '../queueFill.js';
-import { QueueService } from '../queueService.js';
-import { QueueStreams } from '../queueStreams.js';
-import { FakeCounters } from './fakeCounters.js';
-import { memoryLog } from './fakeLink.js';
-import { FakeLobbyStore } from './fakeLobby.js';
-import { FakeClock, FakePush, FakeQueueStore, seat } from './fakeQueue.js';
+import { resolveSoloCreateLimit, throttleAddress, forwardedEntryCount } from '../createThrottle.js';
+import { bearerOf, keyMatches } from '../door.js';
+import type { memoryLog } from './fakeLink.js';
+import { world as shared, type World } from './harness.js';
+import { PORTAL, WINDOW, bootHttp, closeAll, post } from './httpHarness.js';
 
 const KEY = 'a-dev-key-for-the-tests';
-const PORTAL = 'http://portal.test';
-const WINDOW = 60_000;
-
-class SeatingFormer implements Former {
-  readonly requests: FormRequest[] = [];
-  async form(request: FormRequest): Promise<FormResult> {
-    this.requests.push(request);
-    return {
-      ok: true, serverId: 'gs1', address: 'game-1.test:2567', roomId: 'room-1',
-      seats: request.captains.map((_c, i) => seat(i)),
-    };
-  }
-}
-
-/** What every copy of one stack shares — its "Redis". */
-interface Shared {
-  clock: FakeClock;
-  counters: FakeCounters;
-  queueStore: FakeQueueStore;
-  lobbyStore: FakeLobbyStore;
-  push: FakePush;
-  former: SeatingFormer;
-}
-
-function shared(): Shared {
-  const clock = new FakeClock();
-  return {
-    clock,
-    counters: new FakeCounters(clock),
-    queueStore: new FakeQueueStore(clock),
-    lobbyStore: new FakeLobbyStore(clock),
-    push: new FakePush(clock),
-    former: new SeatingFormer(),
-  };
-}
 
 interface CopyOptions {
   devKey?: string;
+  /** The match-start limit. */
   limit?: number;
   proxyHops?: number;
 }
@@ -72,60 +26,20 @@ interface Copy {
   log: ReturnType<typeof memoryLog>;
 }
 
-const open: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  await Promise.all(open.splice(0).map((close) => close()));
-});
+afterEach(closeAll);
 
 /** One Meta API copy with EVERY route family mounted. The tickers are never
  *  started: nothing here waits on a step. */
-async function bootCopy(s: Shared, o: CopyOptions = {}): Promise<Copy> {
-  const log = memoryLog();
-  const queue = new QueueService({
-    store: s.queueStore, push: s.push, former: s.former, log, fill: queueFillSettings({ HC_QUEUE_BOT_FILL: '30' }),
-  });
-  const queueStreams = new QueueStreams({ store: s.queueStore, push: s.push, cfg: queue.cfg, log, heartbeatMs: 20 });
-  const lobbies = new LobbyService({ store: s.lobbyStore, push: s.push, former: s.former, log });
-  const lobbyStreams = new LobbyStreams({ store: s.lobbyStore, push: s.push, log, recordTtlMs: LOBBY_TIMING.recordTtlMs, heartbeatMs: 20 });
-  await queueStreams.start();
-  await lobbyStreams.start();
-  const door = keyDoor(o.devKey);
-  const admitCreate = createGate({ counters: s.counters, limit: o.limit ?? 0, log, windowMs: WINDOW });
-  const servers = async () => [];
-  const app = createApp({
-    build: { version: '9.9.9-test', build: 'abc123' },
-    portalOrigins: [PORTAL],
-    proxyHops: o.proxyHops,
-    play: { former: s.former, door, admitCreate },
-    queue: { queue, streams: queueStreams, door },
-    lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
-    dev: { former: s.former, door, servers, metaId: 'meta-test', queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard() },
-    live: {
-      servers,
-      live: new LiveCounts({ servers, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), counters: s.counters, now: () => s.clock.now }),
-    },
-  });
-  const server: Server = app.listen(0, '127.0.0.1');
-  await new Promise<void>((r) => server.once('listening', () => r()));
-  open.push(async () => {
-    await queueStreams.stop();
-    await lobbyStreams.stop();
-    server.closeAllConnections();
-    await new Promise<void>((r) => server.close(() => r()));
-  });
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, log };
+async function bootCopy(w: World, o: CopyOptions = {}): Promise<Copy> {
+  const http = await bootHttp(w, { devKey: o.devKey, createLimit: o.limit, proxyHops: o.proxyHops, dev: true });
+  return { base: http.base, log: http.copy.log };
 }
+
+/** How many matches were made ready behind the door (a solo is one at once). */
+const made = (w: World): number => w.queueStore.taken.length;
 
 const options = (name = 'ADA') => ({ pv: PROTOCOL_VERSION, name, cls: 'bismarck', horn: 'standard' });
 const bearer = (key: string) => ({ Authorization: `Bearer ${key}` });
-
-function post(base: string, path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
-  return fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
-}
 
 async function kindOf(res: Response): Promise<string> {
   return ((await res.json()) as PlayErrorResponse).kind;
@@ -151,6 +65,7 @@ const GATED: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [
   ['GET', '/dev/servers'],
   ['GET', '/dev/queue'],
   ['GET', '/dev/lobbies'],
+  ['GET', '/dev/line'],
   ['POST', '/dev/host', { captains: 1 }],
 ];
 
@@ -208,14 +123,14 @@ describe('the door, with a dev key set', () => {
     await post(copy.base, '/play/solo', options());
     await post(copy.base, '/queue/join', options());
     await post(copy.base, '/lobby/create', options());
-    expect(s.former.requests).toHaveLength(0);
+    expect(made(s)).toBe(0);
     expect(s.counters.admits).toBe(0);
     expect((await (await fetch(`${copy.base}/liveness`)).json()).playersOnline).toBe(0);
   });
 
-  it('leaves /health, /liveness and /metrics open', async () => {
+  it('leaves /health and /liveness open', async () => {
     const copy = await bootCopy(shared(), { devKey: KEY });
-    for (const path of ['/health', '/liveness', '/liveness?c=tab-12345678', '/metrics']) {
+    for (const path of ['/health', '/liveness', '/liveness?c=tab-12345678']) {
       expect((await fetch(`${copy.base}${path}`)).status, path).toBe(200);
     }
   });
@@ -292,7 +207,7 @@ describe('the create throttle', () => {
       expect(refused.status).toBe(429);
       expect(await kindOf(refused)).toBe('throttled');
     }
-    expect(s.former.requests).toHaveLength(LIMIT);
+    expect(made(s)).toBe(LIMIT);
   });
 
   it('rolls the window: a create is admitted again once the oldest has aged out', async () => {
@@ -332,7 +247,7 @@ describe('the create throttle', () => {
     expect((await solo(copy)).status).toBe(429);
   });
 
-  it('never meters the queue, a join by code, a stream or a lobby action', async () => {
+  it('the match-start limit never meters the queue, a join by code, a stream or a lobby action', async () => {
     const s = shared();
     const copy = await bootCopy(s, { limit: 1 });
     expect((await solo(copy)).status).toBe(200);
@@ -372,7 +287,7 @@ describe('the create throttle', () => {
       expect(res.status, path).toBe(503);
       expect(await kindOf(res), path).toBe('unavailable');
     }
-    expect(s.former.requests).toHaveLength(0);
+    expect(made(s)).toBe(0);
   });
 
   it('logs the bucket’s shape on the first admit and on every refusal, and nothing in between', async () => {

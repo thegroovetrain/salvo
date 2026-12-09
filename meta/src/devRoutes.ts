@@ -3,10 +3,18 @@
 // for the opening test (scripts/stackSmoke.mjs), which has to see the link from
 // the outside without reaching into Redis:
 //
-//   GET  /dev/servers   the registry as THIS copy sees it
-//   POST /dev/host      host a match for N scripted captains — on a NAMED game
-//                       server, or the one server choice picks — and return
-//                       the seats
+//   GET  /dev/servers   the registry as THIS copy sees it — every live game
+//                       server's whole announcement (matches, capacity,
+//                       players, open or closed, tick and load timings) and
+//                       the totals. THE OPERATOR'S NUMBERS LIVE HERE (epic-13
+//                       amendment 14 a: no public `/metrics`); the capacity
+//                       run reads this route.
+//   POST /dev/host      ask ONCE for a match for N scripted captains — on a
+//                       NAMED game server, or the one server choice picks —
+//                       and return the seats, or why not (it does not wait in
+//                       the line: a refusal is the answer)
+//   GET  /dev/line      how many ready matches are in the line (held for room,
+//                       or being asked for)
 //   GET  /dev/queue     the queue's live counts as THIS copy reads them (the
 //                       seam `/liveness` will read the queue through)
 //   GET  /dev/lobbies   how many captains are aboard open lobbies, as THIS
@@ -42,6 +50,40 @@ export interface DevDeps {
   queue?: () => Promise<object>;
   /** The lobbies' live count; absent = `/dev/lobbies` is not mounted. */
   lobbies?: () => Promise<number>;
+  /** How many ready matches are in line; absent = `/dev/line` is not mounted. */
+  line?: () => Promise<number>;
+}
+
+/** The stack's totals, beside the per-server announcements. */
+export interface ServerTotals {
+  servers: number;
+  /** Servers whose admission gate is open. */
+  open: number;
+  capacity: number;
+  matches: number;
+  players: number;
+  /** The worst server's figures: a total has no percentile of its own. */
+  tick: { p95: number; max: number };
+  load: { p95: number; max: number };
+}
+
+/** Add the registry up. Pure. */
+export function serverTotals(servers: readonly GameServerAnnouncement[]): ServerTotals {
+  const totals: ServerTotals = {
+    servers: servers.length, open: 0, capacity: 0, matches: 0, players: 0,
+    tick: { p95: 0, max: 0 }, load: { p95: 0, max: 0 },
+  };
+  for (const s of servers) {
+    totals.open += s.open ? 1 : 0;
+    totals.capacity += s.capacity;
+    totals.matches += s.matches;
+    totals.players += s.players;
+    totals.tick.p95 = Math.max(totals.tick.p95, s.tick.p95);
+    totals.tick.max = Math.max(totals.tick.max, s.tick.max);
+    totals.load.p95 = Math.max(totals.load.p95, s.load.p95);
+    totals.load.max = Math.max(totals.load.max, s.load.max);
+  }
+  return totals;
 }
 
 type Bag = Record<string, unknown>;
@@ -87,7 +129,8 @@ export function devRouter(deps: DevDeps): Router {
   router.use(express.json({ limit: '4kb' }));
 
   router.get('/servers', async (_req: Request, res: Response) => {
-    res.json({ metaId: deps.metaId, servers: await deps.servers() });
+    const servers = await deps.servers();
+    res.json({ metaId: deps.metaId, servers, totals: serverTotals(servers) });
   });
 
   router.post('/host', async (req: Request, res: Response) => {
@@ -108,6 +151,17 @@ export function devRouter(deps: DevDeps): Router {
         res.json({ metaId: deps.metaId, ...(await queue()) });
       } catch {
         res.status(503).json({ error: 'the queue could not be read' });
+      }
+    });
+  }
+
+  const line = deps.line;
+  if (line !== undefined) {
+    router.get('/line', async (_req: Request, res: Response) => {
+      try {
+        res.json({ metaId: deps.metaId, held: await line() });
+      } catch {
+        res.status(503).json({ error: 'the line could not be read' });
       }
     });
   }

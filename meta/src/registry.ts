@@ -42,7 +42,13 @@ function labelsOk(b: Bag): boolean {
 }
 
 function loadOk(b: Bag): boolean {
-  return isCount(b.capacity) && b.capacity >= 1 && isCount(b.matches) && isCount(b.players);
+  // `open` is the server's own admission gate (epic-13 amendment 15): an
+  // announcement that does not say is not believed either way.
+  return isCount(b.capacity) && b.capacity >= 1 && isCount(b.matches) && isCount(b.players) && typeof b.open === 'boolean';
+}
+
+function fieldsOk(b: Bag): boolean {
+  return identityOk(b) && labelsOk(b) && loadOk(b);
 }
 
 function readModeCount(v: unknown): LinkModeCount | undefined {
@@ -70,9 +76,10 @@ export function parseAnnouncement(raw: string | null): GameServerAnnouncement | 
   if (typeof b !== 'object' || b === null) return undefined;
   const bag = b as Bag;
   const tick = readTick(bag.tick);
+  const load = readTick(bag.load);
   const modes = readModes(bag.modes);
-  if (tick === undefined || modes === undefined) return undefined;
-  if (!identityOk(bag) || !labelsOk(bag) || !loadOk(bag)) return undefined;
+  if (tick === undefined || load === undefined || modes === undefined) return undefined;
+  if (!fieldsOk(bag)) return undefined;
   return {
     v: LINK_VERSION,
     id: bag.id as string,
@@ -85,6 +92,8 @@ export function parseAnnouncement(raw: string | null): GameServerAnnouncement | 
     matches: bag.matches as number,
     players: bag.players as number,
     tick,
+    load,
+    open: bag.open as boolean,
     modes,
   };
 }

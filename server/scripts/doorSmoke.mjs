@@ -11,32 +11,41 @@
 //   1. SHUT WITHOUT THE KEY: every play, queue and lobby request, both pushed
 //      streams and the dev routes answer 401 `unauthorized` on both copies —
 //      with no key, with a wrong key, and with the right key anywhere but the
-//      Authorization header (a URL query, a body field). `/health`,
-//      `/liveness` and `/metrics` stay open, and a browser's preflight (which
-//      can carry no key) is still answered.
-//   2. OPEN WITH IT: solo is seated, the queue and a lobby take the captain and
-//      both streams open and push — through either copy.
+//      Authorization header (a URL query, a body field). `/health` and
+//      `/liveness` — the only two public endpoints — stay open, there is no
+//      `/metrics`, and a browser's preflight (which can carry no key) is still
+//      answered.
+//   2. OPEN WITH IT: solo is given a ticket and seated down its stream, the
+//      queue and a lobby take the captain and both streams open and push —
+//      through either copy.
 //   3. THE BROWSER (AC 19): the built Portal opened at `…/#key=<key>` strips
 //      the fragment from the address bar, keeps the key, and plays solo — the
 //      Meta API call carries the key as a header and frames arrive from a game
 //      server. The key appears in NO URL the page requests and NO request to a
 //      game server. A browser WITHOUT the key is refused and reaches no game
 //      server.
-//   4. THE CREATE THROTTLE, ONE BUCKET ACROSS BOTH COPIES — only when the
+//   4. THE QUEUE JOIN LIMIT, ITS OWN BUCKET ACROSS BOTH COPIES — only when the
+//      stack was brought up with HC_QUEUE_JOIN_LIMIT > 0 (and this script is
+//      given the same value): that many joins from one address are admitted
+//      however they are spread over the copies; the next is refused on EITHER
+//      copy; a stale client is still told about its version; and a match
+//      start (solo, a lobby create) is still admitted — it keeps its own count.
+//   5. THE CREATE THROTTLE, ONE BUCKET ACROSS BOTH COPIES — only when the
 //      stack was brought up with HC_SOLO_CREATE_LIMIT > 0 (and this script is
 //      given the same value): that many creates from one address are admitted
 //      however they are spread over the copies and over solo / lobby create;
 //      the next is refused on EITHER copy with the existing words; the queue
-//      door is not metered; a refusal uses up nothing, so one create is
+//      door keeps its own count; a refusal uses up nothing, so one create is
 //      admitted again as soon as the oldest leaves the rolling window.
 import { PROTOCOL_VERSION, SOLO_CREATE_THROTTLE_ERROR } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import {
-  DEV_KEY, GAME, META, PORTAL, assert, bareFetch, follow, get, installDevKey, joinOptions, portalUrl, post, run, sleep, until,
+  DEV_KEY, GAME, META, PORTAL, assert, bareFetch, follow, get, installDevKey, joinOptions, portalUrl, post, run, sleep, soloSeat, until,
 } from './stackLib.mjs';
 
 const COPIES = ['A', 'B'];
 const LIMIT = Number.parseInt(process.env.HC_SOLO_CREATE_LIMIT ?? '0', 10) || 0;
+const JOIN_LIMIT = Number.parseInt(process.env.HC_QUEUE_JOIN_LIMIT ?? '0', 10) || 0;
 /** meta/src/createThrottle.ts SOLO_CREATE_WINDOW_MS, restated (a .mjs smoke
  *  cannot import the Meta API's TypeScript without a build). */
 const WINDOW_MS = 60_000;
@@ -44,6 +53,8 @@ const TICKET = '0'.repeat(32);
 
 /** When this run's own creates happened — the throttle step waits them out. */
 const creates = [];
+/** When this run's own queue joins happened — the join limit step waits them out. */
+const joins = [];
 
 // --- 1 ----------------------------------------------------------------------------
 
@@ -74,6 +85,7 @@ const GUARDED = [
   ['GET', `/lobby/stream?ticket=${TICKET}`],
   ['GET', '/dev/servers'],
   ['GET', '/dev/queue'],
+  ['GET', '/dev/line'],
   ['GET', '/dev/lobbies'],
   ['POST', '/dev/host', { captains: 1 }],
 ];
@@ -96,17 +108,19 @@ async function stepShut() {
       assertShut(await bare(copy, method, inQuery, { body: body === undefined ? undefined : { ...body, key: DEV_KEY } }), `${what} with the key in the URL and the body`);
       checked++;
     }
-    for (const path of ['/health', '/liveness', '/metrics']) {
+    for (const path of ['/health', '/liveness']) {
       const open = await bare(copy, 'GET', path);
       assert(open.status === 200, `GET ${path} on copy ${copy} answered ${open.status} without the key — it must stay open`);
     }
+    const metrics = await bare(copy, 'GET', '/metrics');
+    assert(metrics.status === 404, `GET /metrics on copy ${copy} answered ${metrics.status} — there is no such endpoint`);
     const preflight = await bare(copy, 'OPTIONS', '/play/solo', {
       headers: { Origin: PORTAL, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' },
     });
     assert(preflight.status < 300, `a preflight on copy ${copy} answered ${preflight.status}`);
     assert(/authorization/i.test(preflight.headers.get('access-control-allow-headers') ?? ''), `copy ${copy}: the preflight does not allow the Authorization header`);
   }
-  return `${checked} route checks (${GUARDED.length} routes x 2 copies), each 401 unauthorized with no key, a wrong key, a bare key, and the key in the URL or body; /health, /liveness and /metrics open; the browser's preflight answered and allows Authorization`;
+  return `${checked} route checks (${GUARDED.length} routes x 2 copies), each 401 unauthorized with no key, a wrong key, a bare key, and the key in the URL or body; /health and /liveness open, no /metrics; the browser's preflight answered and allows Authorization`;
 }
 
 // --- 2 ----------------------------------------------------------------------------
@@ -115,11 +129,12 @@ async function stepOpen() {
   installDevKey();
   const told = [];
   for (const copy of COPIES) {
-    const solo = await post(copy, '/play/solo', joinOptions('KEYED'));
     creates.push(Date.now());
-    assert(solo.status === 200 && GAME.includes(solo.body?.seat?.publicAddress), `copy ${copy}: solo with the key answered ${solo.status} ${JSON.stringify(solo.body)}`);
+    const soloAt = (await soloSeat(copy, 'KEYED')).publicAddress;
+    assert(GAME.includes(soloAt), `copy ${copy}: solo with the key was seated on "${soloAt}"`);
 
     const queued = await post(copy, '/queue/join', joinOptions('KEYED'));
+    joins.push(Date.now());
     assert(queued.status === 200 && typeof queued.body?.ticket === 'string', `copy ${copy}: queue join with the key answered ${queued.status}`);
     const qs = await follow(copy === 'A' ? 'B' : 'A', `/queue/stream?ticket=${queued.body.ticket}`);
     assert(qs.http === 200 && qs.type.includes('text/event-stream'), `the queue stream with the key answered ${qs.http} (${qs.type})`);
@@ -138,7 +153,7 @@ async function stepOpen() {
 
     const dev = await get(copy, '/dev/servers');
     assert(dev.status === 200, `copy ${copy}: /dev/servers with the key answered ${dev.status}`);
-    told.push(`${copy}: solo seated on ${solo.body.seat.publicAddress}, queue + lobby streams 200 and pushing`);
+    told.push(`${copy}: solo seated on ${soloAt}, queue + lobby streams 200 and pushing`);
   }
   return `with the key — ${told.join('; ')}; the dev routes answer`;
 }
@@ -226,11 +241,46 @@ async function stepBrowser() {
 
 // --- 4 ----------------------------------------------------------------------------
 
-/** One create through `copy`, alternating the two metered doors. */
+/** One create through `copy`, alternating the two metered doors; what it made
+ *  is let go at once (a solo nobody collects is cancelled or simply expires). */
 async function create(copy, n) {
   const res = n % 2 === 0 ? await post(copy, '/play/solo', joinOptions(`T${n}`)) : await post(copy, '/lobby/create', joinOptions(`T${n}`));
-  if (res.status === 200 && n % 2 === 1) await post(copy, '/lobby/leave', { ticket: res.body.ticket });
+  if (res.status === 200) await post(copy, n % 2 === 0 ? '/queue/leave' : '/lobby/leave', { ticket: res.body.ticket });
   return res;
+}
+
+// --- the queue join limit ---------------------------------------------------------
+
+async function stepJoinLimit() {
+  if (JOIN_LIMIT <= 0) return 'SKIPPED — the stack runs with the queue join limit off (HC_QUEUE_JOIN_LIMIT=0); bring it up with a limit, and give this script the same value, to run this step';
+  // This run's own earlier joins — and its creates, so the two match starts
+  // below are judged on their own bucket — must be out of the window first.
+  await sleep(Math.max(0, Math.max(0, ...joins, ...creates) + WINDOW_MS + 1500 - Date.now()));
+  for (let n = 0; n < JOIN_LIMIT; n++) {
+    const copy = COPIES[n % 2];
+    const res = await post(copy, '/queue/join', joinOptions(`J${n}`));
+    assert(res.status === 200 && typeof res.body?.ticket === 'string', `join ${n + 1} of ${JOIN_LIMIT} (copy ${copy}) answered ${res.status} ${JSON.stringify(res.body)} — is the stack's HC_QUEUE_JOIN_LIMIT really ${JOIN_LIMIT}?`);
+    // Leaving gives nothing back: the limit counts joins, not captains waiting.
+    await post(copy, '/queue/leave', { ticket: res.body.ticket });
+  }
+  for (const copy of COPIES) {
+    const over = await post(copy, '/queue/join', joinOptions('OVER'));
+    assert(over.status === 429 && over.body?.kind === 'throttled', `join ${JOIN_LIMIT + 1} on copy ${copy} answered ${over.status} ${JSON.stringify(over.body)}, not a throttle refusal`);
+    assert(typeof over.body.error === 'string' && over.body.error.length > 0 && over.body.ticket === undefined, `copy ${copy}: the join refusal is ${JSON.stringify(over.body)}`);
+  }
+  const stale = await post('A', '/queue/join', { ...joinOptions('STALE'), pv: PROTOCOL_VERSION + 1 });
+  assert(stale.body?.kind === 'version', `a stale client over the join limit was told "${stale.body?.kind}"`);
+  // A match start keeps its own count: both metered doors still admit.
+  const started = [];
+  for (const [copy, n] of [['A', 0], ['B', 1]]) {
+    const res = await create(copy, n);
+    creates.push(Date.now());
+    assert(res.status === 200, `with the joins used up, a ${n === 0 ? 'solo' : 'lobby create'} on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
+    started.push(n === 0 ? 'solo' : 'lobby create');
+  }
+  const pooled = (await get('A', '/dev/queue')).body?.pooled;
+  assert(pooled === 0, `the pool reads ${pooled} after the join limit step`);
+  return `${JOIN_LIMIT} joins spread over both copies admitted; the next refused 429 throttled on BOTH copies; the version gate still answers first; ${started.join(' and ')} still admitted — match starts keep their own count`;
 }
 
 function assertThrottled(res, what) {
@@ -258,7 +308,7 @@ async function stepThrottle() {
   // A stale client is told about its version, not about the throttle.
   const stale = await post('A', '/play/solo', { ...joinOptions('STALE'), pv: PROTOCOL_VERSION + 1 });
   assert(stale.body?.kind === 'version', `a stale client over the limit was told "${stale.body?.kind}"`);
-  // The queue door and a join by code are not metered.
+  // The queue door keeps its own count, and a join by code is not metered.
   const queued = await post('B', '/queue/join', joinOptions('QUEUED'));
   assert(queued.status === 200, `the queue door answered ${queued.status} while creates are throttled`);
   await post('B', '/queue/leave', { ticket: queued.body.ticket });
@@ -270,7 +320,7 @@ async function stepThrottle() {
   const freed = await create('B', 0);
   assert(freed.status === 200, `a create after the oldest left the window answered ${freed.status} — a refusal was counted`);
   assertThrottled(await post('A', '/play/solo', joinOptions('OVER')), 'the create after that');
-  return `${LIMIT} creates spread over both copies and both doors admitted; the next refused 429 on BOTH copies, solo and lobby create alike: "${SOLO_CREATE_THROTTLE_ERROR}"; the version gate still answers first; the queue door and a join by code unmetered; one create admitted again once the oldest left the ${WINDOW_MS / 1000} s window, then refused again`;
+  return `${LIMIT} creates spread over both copies and both doors admitted; the next refused 429 on BOTH copies, solo and lobby create alike: "${SOLO_CREATE_THROTTLE_ERROR}"; the version gate still answers first; the queue door (its own count) and a join by code still open; one create admitted again once the oldest left the ${WINDOW_MS / 1000} s window, then refused again`;
 }
 
 if (DEV_KEY === '') {
@@ -282,5 +332,6 @@ await run('DOOR SMOKE', [
   ['1 shut without the key', stepShut],
   ['2 open with it', stepOpen],
   ['3 the browser carries the key from the fragment', stepBrowser],
-  ['4 the create throttle is one bucket across both copies', stepThrottle],
+  ['4 the queue join limit is its own bucket across both copies', stepJoinLimit],
+  ['5 the create throttle is one bucket across both copies', stepThrottle],
 ]);

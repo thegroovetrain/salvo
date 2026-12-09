@@ -4,18 +4,21 @@
 //
 //   GET  /health        open — the process is up, and which build it is
 //   GET  /liveness      open — the live counts the home screen polls
-//   GET  /metrics       open — one entry per live game server, and the totals
 //                       (liveness.ts)
-//   POST /play/solo     Solo vs AI: a seat on a game server (play.ts)
+//   POST /play/solo     Solo vs AI: a ticket to wait on (play.ts)
 //   /queue/*            the standard queue: join, leave and the pushed stream
 //                       (queueRoutes.ts)
 //   /lobby/*            private lobbies: create, join by code, the members'
 //                       actions and the pushed stream (lobbyRoutes.ts)
 //   /dev/*              only under HC_DEV_OPTIONS=1 (devRoutes.ts)
 //
+// Those two open routes are the only ones (epic-13 amendment 14 a): there is
+// no public `/metrics`. The operator's numbers are in the logs and behind the
+// key-gated `/dev/servers`.
+//
 // THE DOOR (AC 7). Each of /play, /queue, /lobby and /dev is mounted behind its
 // `door` — the dev key (door.ts): open with no key set, `Authorization: Bearer`
-// with one. /health, /liveness and /metrics are never behind it.
+// with one. /health and /liveness are never behind it.
 //
 // WHOSE ADDRESS A REQUEST COMES FROM. `trust proxy` is set to the EXACT number
 // of proxies in front of this program (HC_PROXY_HOPS): Express then reads
@@ -47,7 +50,7 @@ export interface AppDeps {
   /** The dev-only routes; absent = not mounted. Present ONLY under
    *  HC_DEV_OPTIONS=1 (index.ts). */
   dev?: DevDeps;
-  /** `/liveness` and `/metrics`; absent = not mounted. */
+  /** `/liveness`; absent = not mounted. */
   live?: LiveRouteDeps;
   /** Trusted proxies in front of this program (HC_PROXY_HOPS); 0 / absent =
    *  none, and `X-Forwarded-For` is ignored. */

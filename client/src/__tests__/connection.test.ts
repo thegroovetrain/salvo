@@ -152,8 +152,14 @@ import {
   saveResumeAddress,
   saveResumeToken,
 } from '../net/resumeToken';
-import { FORM_FAILED_ERROR, QUEUE_EVENT, encodeSseEvent, protocolVersionError } from '@salvo/shared';
-import { QUEUE_STREAM } from '../net/queue';
+import {
+  FORM_FAILED_ERROR,
+  QUEUE_EVENT,
+  SOLO_CREATE_THROTTLE_ERROR,
+  encodeSseEvent,
+  protocolVersionError,
+} from '@salvo/shared';
+import { QUEUE_STREAM, SEAT_DOOR } from '../net/queue';
 
 // Reset the fake rooms and captured options before EVERY test.
 beforeEach(() => {
@@ -173,8 +179,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The seat the Meta API hands back for a solo request (Story 13.3): Colyseus's
- *  own seat fields, naming the game server that issued it. */
+/** The seat pushed for a solo request: Colyseus's own seat fields, naming the
+ *  game server that issued it. */
 const SOLO_SEAT = {
   name: 'arena',
   sessionId: 'solo-session',
@@ -182,23 +188,6 @@ const SOLO_SEAT = {
   processId: 'gs1',
   publicAddress: 'game-1.test:2567',
 };
-
-interface MetaCall {
-  url: string;
-  method: string | undefined;
-  body: Record<string, unknown>;
-}
-
-/** Stand in for the Meta API: answer every request with `status` + `payload`,
- *  and keep what was asked. */
-function stubMeta(status: number, payload: unknown): MetaCall[] {
-  const calls: MetaCall[] = [];
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-    calls.push({ url, method: init?.method, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
-    return Promise.resolve(new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } }));
-  });
-  return calls;
-}
 
 /** One open `GET /queue/stream`, as the test drives it. */
 interface FakeQueueStream {
@@ -216,6 +205,8 @@ interface FakeQueueStream {
 interface FakeMeta {
   /** The body of every `POST /queue/join`. */
   joins: Array<Record<string, unknown>>;
+  /** The body of every `POST /play/solo` — answered as a join is. */
+  solos: Array<Record<string, unknown>>;
   /** The ticket of every `POST /queue/leave`. */
   leaves: unknown[];
   /** Every other path asked for. */
@@ -275,6 +266,7 @@ function openFakeStream(fake: FakeMeta, ticket: string | null, signal: AbortSign
 function fakeMeta(): FakeMeta {
   const fake: FakeMeta = {
     joins: [],
+    solos: [],
     leaves: [],
     others: [],
     streams: [],
@@ -297,9 +289,9 @@ function fakeMeta(): FakeMeta {
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-    if (pathname === '/queue/join') {
+    if (pathname === '/queue/join' || pathname === '/play/solo') {
       if (fake.joinUnreachable) return Promise.reject(new TypeError('Failed to fetch'));
-      fake.joins.push(body);
+      (pathname === '/play/solo' ? fake.solos : fake.joins).push(body);
       return jsonAnswer(fake.joinAnswer.status, fake.joinAnswer.payload);
     }
     if (pathname === '/queue/leave') {
@@ -434,7 +426,7 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
       // the arm minimum waits indefinitely. The Meta API's heartbeat is what
       // tells a quiet stream from a dead one.
       for (let waited = 0; waited < 180_000; waited += 5000) {
-        stream.push(QUEUE_EVENT.status, { n: 1, min: 2, cap: 16, startsInMs: null });
+        stream.push(QUEUE_EVENT.status, { phase: 'finding' });
         await vi.advanceTimersByTimeAsync(5000);
       }
       expect(settled).toBe(false);
@@ -452,13 +444,19 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
   it('hands out the canceller once pooled and withdraws it once seated', async () => {
     const seen: unknown[] = [];
     const cancels: Array<(() => void) | null> = [];
+    const opens: unknown[] = [];
     await connectAndWelcome({
       onQueue: (q) => void seen.push(q),
-      onQueued: (c) => void cancels.push(c),
+      onQueued: (c, phase) => {
+        cancels.push(c);
+        opens.push(phase);
+      },
     });
     expect(cancels).toHaveLength(2);
     expect(typeof cancels[0]).toBe('function'); // handed the canceller when pooled
     expect(cancels[1]).toBeNull(); // withdrawn the moment the wait ends
+    // The window is told the phase to open on: the queue's own.
+    expect(opens).toEqual([SEAT_DOOR.queue.opens, undefined]);
     expect(seen).toEqual([]);
   });
 
@@ -466,11 +464,10 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
     const seen: unknown[] = [];
     const pending = connect('tester', undefined, { onQueue: (q) => void seen.push(q) });
     await meta.pooled();
-    const first = { n: 1, min: 2, cap: 20, startsInMs: null };
-    const second = { n: 2, min: 2, cap: 20, startsInMs: CONFIG.match.queueTimerMs };
-    meta.push(QUEUE_EVENT.status, first);
-    meta.push(QUEUE_EVENT.status, second);
-    await vi.waitFor(() => expect(seen).toEqual([first, second]));
+    // Found, then (rarely) back to finding: every change reaches the window.
+    const pushes = [{ phase: 'finding' }, { phase: 'finalizing' }, { phase: 'finding' }];
+    for (const status of pushes) meta.push(QUEUE_EVENT.status, status);
+    await vi.waitFor(() => expect(seen).toEqual(pushes));
     meta.push(QUEUE_EVENT.seat, { seat: SEAT });
     await boarding();
     room.fire(MSG.welcome, WELCOME);
@@ -481,10 +478,11 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
     const seen: unknown[] = [];
     const pending = connect('tester', undefined, { onQueue: (q) => void seen.push(q) });
     await meta.pooled();
-    meta.push(QUEUE_EVENT.status, { n: 'many' });
+    meta.push(QUEUE_EVENT.status, { phase: 'somewhere-else' });
+    meta.push(QUEUE_EVENT.status, { n: 3 });
     meta.push(QUEUE_EVENT.status, 'soon');
-    meta.push('something-new', { n: 9, min: 9, cap: 9, startsInMs: 9 });
-    const real = { n: 3, min: 2, cap: 20, startsInMs: 1000 };
+    meta.push('something-new', { phase: 'finding' });
+    const real = { phase: 'finalizing' };
     meta.push(QUEUE_EVENT.status, real);
     await vi.waitFor(() => expect(seen).toEqual([real]));
     meta.push(QUEUE_EVENT.seat, { seat: SEAT });
@@ -525,7 +523,7 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
     expect(second).not.toBe(first);
     expect(second.ticket).toBe(TICKET);
     expect(meta.joins).toHaveLength(1); // the same place in the pool: no second join
-    const status = { n: 4, min: 2, cap: 20, startsInMs: 3000 };
+    const status = { phase: 'finalizing' };
     meta.push(QUEUE_EVENT.status, status);
     await vi.waitFor(() => expect(seen).toEqual([status]));
     meta.push(QUEUE_EVENT.seat, { seat: SEAT });
@@ -629,44 +627,45 @@ describe('connect — the two-stage queue → arena join (Story 6.1; the queue i
   });
 });
 
-describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since Story 13.3)', () => {
+describe('connect — the SOLO VS AI door (Story 6.5; the same wait as the queue since epic-13 amendment 15)', () => {
   const SOLO_CLASS = SHIP_CLASS_IDS[SHIP_CLASS_IDS.length - 1];
-  /** Drive the solo path: no queue — the Meta API's seat, then the arena welcome. */
-  async function connectSolo(
-    hooks: ConnectHooks = {},
-  ): Promise<{ conn: Awaited<ReturnType<typeof connect>>; calls: MetaCall[] }> {
-    const calls = stubMeta(200, { seat: SOLO_SEAT });
+  const SOLO_WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 20 };
+
+  /** Drive the solo path: the ticket, the seat down the stream, the arena welcome. */
+  async function connectSolo(hooks: ConnectHooks = {}): Promise<Awaited<ReturnType<typeof connect>>> {
     const pending = connect('tester', SOLO_CLASS, hooks, true);
-    await vi.waitFor(() => {
-      if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
-    });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 20 });
-    return { conn: await pending, calls };
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.seat, { seat: SOLO_SEAT });
+    await boarding();
+    room.fire(MSG.welcome, SOLO_WELCOME);
+    return await pending;
   }
 
-  it('asks the META API for the seat and never asks a game server to let it in', async () => {
-    const { conn, calls } = await connectSolo();
-    expect(calls).toHaveLength(1);
-    expect(calls[0].method).toBe('POST');
-    expect(new URL(calls[0].url).pathname).toBe('/play/solo');
-    // The browser has no door on a game server any more: neither matchmake
-    // method is ever called, and the pool is never entered.
+  it('posts /play/solo, then follows the queue stream with the ticket it was given, and boards the seat', async () => {
+    const conn = await connectSolo();
+    expect(meta.solos).toHaveLength(1);
+    expect(meta.joins).toEqual([]); // never the pool
+    expect(meta.others).toEqual([]);
+    expect(meta.streams).toHaveLength(1);
+    expect(meta.streams[0].ticket).toBe(TICKET);
+    expect(lastReservation).toEqual(SOLO_SEAT);
+    // The browser has no door on a game server: neither matchmake method is called.
     expect(lastCreateRoomName).toBeUndefined();
     expect(lastCreateOpts).toBeUndefined();
     expect(lastJoinRoomName).toBeUndefined();
     expect(conn.room).toBe(room);
+    expect(meta.leaves).toEqual([]); // seated: nothing to leave
   });
 
-  it('consumes the seat it was handed, on a Client built for the game server the seat names', async () => {
+  it('consumes the seat on a Client built for the game server the seat names', async () => {
     await connectSolo();
-    expect(lastReservation).toEqual(SOLO_SEAT);
     expect(clientEndpoints).toHaveLength(1);
     expect(new URL(clientEndpoints[0]).host).toBe(SOLO_SEAT.publicAddress);
   });
 
   it('still rides the PROTOCOL_VERSION gate and the full identity options', async () => {
-    const { calls } = await connectSolo();
-    const body = calls[0].body;
+    await connectSolo();
+    const body = meta.solos[0];
     expect(body.pv).toBe(PROTOCOL_VERSION);
     expect(body.cls).toBe(SOLO_CLASS);
     expect(body.name).toBe('tester');
@@ -677,19 +676,57 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
     expect(body).not.toHaveProperty('kit'); // Story 10.5: the kit left the join
   });
 
-  it('binds NO queue channel and hands out NO canceller — there is nothing to wait for', async () => {
-    const seen: unknown[] = [];
+  it('opens the SAME waiting window: the canceller, at the solo door’s own opening phase', async () => {
     const cancels: Array<(() => void) | null> = [];
-    await connectSolo({ onQueue: (q) => void seen.push(q), onQueued: (c) => void cancels.push(c) });
-    // R4 (no lie on screen): `QUEUED n/min · AWAITING A SECOND CAPTAIN` is
-    // painted from onQueue, so a solo deploy that never binds the channel makes
-    // that line structurally unreachable rather than merely unlikely.
-    expect(seen).toEqual([]);
-    expect(cancels).toEqual([]);
+    const opens: unknown[] = [];
+    await connectSolo({
+      onQueued: (c, phase) => {
+        cancels.push(c);
+        opens.push(phase);
+      },
+    });
+    expect(typeof cancels[0]).toBe('function');
+    expect(cancels.at(-1)).toBeNull(); // withdrawn once seated
+    expect(opens[0]).toBe(SEAT_DOOR.solo.opens);
+    // A ready match is past the pool: it does not open where the queue does.
+    expect(SEAT_DOOR.solo.opens).not.toBe(SEAT_DOOR.queue.opens);
+  });
+
+  it('pushes each status through onQueue while it waits for a server', async () => {
+    const seen: unknown[] = [];
+    const pending = connect('tester', SOLO_CLASS, { onQueue: (q) => void seen.push(q) }, true);
+    await meta.pooled();
+    const status = { phase: SEAT_DOOR.solo.opens };
+    meta.push(QUEUE_EVENT.status, status);
+    await vi.waitFor(() => expect(seen).toEqual([status]));
+    meta.push(QUEUE_EVENT.seat, { seat: SOLO_SEAT });
+    await boarding();
+    room.fire(MSG.welcome, SOLO_WELCOME);
+    await pending;
+  });
+
+  it('CANCEL posts /queue/leave with the ticket and rejects as CANCELLED, not as a failure', async () => {
+    let cancel: (() => void) | null = null;
+    const pending = connect(
+      'tester',
+      SOLO_CLASS,
+      {
+        onQueued: (c) => {
+          if (c) cancel = c;
+        },
+      },
+      true,
+    ).catch((e: unknown) => e);
+    const stream = await meta.pooled();
+    (cancel as unknown as () => void)();
+    expect(isQueueCancelled(await pending)).toBe(true);
+    expect(meta.leaves).toEqual([TICKET]);
+    expect(stream.aborted).toBe(true);
+    expect(lastReservation).toBeUndefined();
   });
 
   it('sets the same arena reconnect policy as a queued join', async () => {
-    const { conn } = await connectSolo();
+    const conn = await connectSolo();
     expect(conn.room.reconnection.enabled).toBe(true);
     expect(conn.room.reconnection.maxRetries).toBe(RECONNECT_MAX_RETRIES);
   });
@@ -703,26 +740,74 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
     expect(loadResumeAddress()).toBeNull();
   });
 
-  it('a version refusal from the Meta API reads as the refresh line', async () => {
-    stubMeta(409, { error: protocolVersionError(-1), kind: 'version' });
-    const err = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
-    expect(connectErrorStatus(err)).toBe(connectErrorStatus(Object.assign(new Error('x'), { code: 525 })));
+  it('a version refusal at the door reads as the refresh line, and no window opens', async () => {
+    const cancels: unknown[] = [];
+    meta.joinAnswer = { status: 409, payload: { error: protocolVersionError(-1), kind: 'version' } };
+    const err = await connect('tester', SOLO_CLASS, { onQueued: (c) => void cancels.push(c) }, true).catch(
+      (e: unknown) => e,
+    );
+    expect(connectErrorStatus(err)).toBe(VERSION_LINE);
+    expect(cancels).toEqual([]);
+    expect(meta.streams).toEqual([]);
     expect(lastReservation).toBeUndefined();
   });
 
-  it('a match that could not be formed reads as an ordinary failed connection, never a queue line', async () => {
-    stubMeta(503, { error: FORM_FAILED_ERROR, kind: 'unavailable' });
-    const err = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(QueueError);
-    expect(connectErrorStatus(err)).toBe(connectErrorStatus(new Error('socket hang up')));
+  it('every other failure to get the ticket is an ordinary failed connection, never a queue line', async () => {
+    const refusals = [
+      { status: 429, payload: { error: SOLO_CREATE_THROTTLE_ERROR, kind: 'throttled' } },
+      { status: 401, payload: { error: 'x', kind: 'unauthorized' } },
+      { status: 503, payload: { error: FORM_FAILED_ERROR, kind: 'unavailable' } },
+      { status: 200, payload: { seat: SOLO_SEAT } }, // the old answer: a seat is not a ticket
+      { status: 200, payload: {} },
+    ];
+    for (const answer of refusals) {
+      meta = fakeMeta();
+      meta.joinAnswer = answer;
+      const err = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(QueueError);
+      expect(connectErrorStatus(err)).toBe(SERVER_DOWN_LINE);
+      expect(meta.streams).toEqual([]);
+    }
+    meta = fakeMeta();
+    meta.joinUnreachable = true;
+    const unreachable = await connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    expect(unreachable).not.toBeInstanceOf(QueueError);
+    expect(connectErrorStatus(unreachable)).toBe(SERVER_DOWN_LINE);
     expect(lastReservation).toBeUndefined();
   });
 
-  it('refuses an answer that is not a seat rather than handing it to the SDK', async () => {
-    for (const payload of [{}, { seat: { ...SOLO_SEAT, publicAddress: 'https://evil.test' } }, { seat: { roomId: 'x' } }]) {
-      stubMeta(200, payload);
-      await expect(connect('tester', SOLO_CLASS, {}, true)).rejects.toThrow();
+  it('once the ticket is held, a failed match, a dropped ticket and a lost stream all read as the queue line', async () => {
+    const failed = connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.failed, { error: FORM_FAILED_ERROR });
+    expect(connectErrorStatus(await failed)).toBe(QUEUE_LINE);
+
+    meta = fakeMeta();
+    const gone = connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    await meta.pooled();
+    meta.push(QUEUE_EVENT.gone, {});
+    expect(connectErrorStatus(await gone)).toBe(QUEUE_LINE);
+
+    meta = fakeMeta();
+    const lost = connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+    const stream = await meta.pooled();
+    meta.streamStatus = 404; // the ticket is gone by the time the stream is re-opened
+    stream.end();
+    const err = await lost;
+    expect(err).toBeInstanceOf(QueueError);
+    expect(isQueueCancelled(err)).toBe(false);
+    expect(connectErrorStatus(err)).toBe(QUEUE_LINE);
+    expect(lastReservation).toBeUndefined();
+  });
+
+  it('refuses a pushed seat that is not one rather than handing it to the SDK', async () => {
+    for (const seat of [{ ...SOLO_SEAT, publicAddress: 'https://evil.test' }, { roomId: 'x' }, undefined]) {
+      meta = fakeMeta();
+      const pending = connect('tester', SOLO_CLASS, {}, true).catch((e: unknown) => e);
+      await meta.pooled();
+      meta.push(QUEUE_EVENT.seat, { seat });
+      expect(await pending).toBeInstanceOf(QueueError);
     }
     expect(lastReservation).toBeUndefined();
   });
@@ -730,7 +815,7 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
   it('leaves the PLAY path on the queue', async () => {
     await connectAndWelcome();
     expect(meta.joins).toHaveLength(1);
-    expect(meta.others).toEqual([]); // the Meta API's solo route is the solo door only
+    expect(meta.solos).toEqual([]); // the Meta API's solo route is the solo door only
     expect(meta.joins[0].solo).toBeUndefined(); // and `solo` never rides a queue join
   });
 });

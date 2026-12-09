@@ -6,8 +6,9 @@
 //   node server/scripts/soloSmoke.mjs
 //   npm run stack:test:down
 //
-// PHASE A — THE DOOR A REAL PLAYER USES: `POST /play/solo` on the Meta API,
-// then a socket straight to the game server the seat names.
+// PHASE A — THE DOOR A REAL PLAYER USES: `POST /play/solo` on the Meta API
+// answers a ticket, the seat is pushed down that ticket's stream (epic-13
+// amendment 15), then a socket straight to the game server the seat names.
 //   A1. THE VERSION GATE RUNS FIRST, on both copies: a stale `pv` is refused
 //       as a version refusal, and a body that is not a request at all is
 //       refused too. Neither creates a match.
@@ -33,7 +34,7 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, MSG, PROTOCOL_VERSION } from '@salvo/shared';
 import {
-  GAME, assert, board, installDevKey, joinOptions, logLines, phaseOf, post, rosterOf, run, sleep, until, within,
+  GAME, assert, board, installDevKey, joinOptions, logLines, phaseOf, post, rosterOf, run, sleep, soloSeat, until, within,
 } from './stackLib.mjs';
 
 installDevKey();
@@ -55,17 +56,15 @@ async function proveVersionGate() {
     assert(stale.status >= 400 && stale.status < 500, `copy ${copy}: a stale client was answered ${stale.status}`);
     assert(stale.body?.kind === 'version', `copy ${copy}: a stale client's refusal is kind "${stale.body?.kind}", not a version refusal`);
     assert(typeof stale.body.error === 'string' && stale.body.error.length > 0, `copy ${copy}: the version refusal carries no words`);
-    assert(stale.body.seat === undefined, `copy ${copy}: a stale client was given a seat`);
+    assert(stale.body.seat === undefined && stale.body.ticket === undefined, `copy ${copy}: a stale client was given a ticket`);
     const junk = await post(copy, '/play/solo', ['not', 'a', 'request']);
-    assert(junk.status >= 400 && junk.status < 500 && junk.body?.seat === undefined, `copy ${copy}: a non-request was answered ${junk.status}`);
+    assert(junk.status >= 400 && junk.status < 500 && junk.body?.ticket === undefined, `copy ${copy}: a non-request was answered ${junk.status}`);
   }
-  return 'a stale pv is a version refusal and a non-request is refused, on both copies; neither is given a seat';
+  return 'a stale pv is a version refusal and a non-request is refused, on both copies; neither is given a ticket';
 }
 
 async function soloVia(copy, name) {
-  const res = await post(copy, '/play/solo', { ...joinOptions(name), cls: 'yamato' });
-  assert(res.status === 200 && res.body?.seat, `POST /play/solo on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
-  return await board(res.body.seat, name);
+  return await board(await soloSeat(copy, name, { cls: 'yamato' }), name);
 }
 
 function proveFullRoster(ctx) {

@@ -1,8 +1,9 @@
 // The game server's side of the link (Story 13.3, AC 16): the announcement,
 // "host this match" (sanitizing, the trusted options path, one arena per
 // request id, the stale-request drop), the record hand-over, and that a Redis
-// failure never throws out of the link. No Redis and no Colyseus process: the
-// link runs against an in-memory port and a recording matchmaker.
+// failure never throws out of the link; the hard cap and the admission gate
+// (epic-13 amendment 15). No Redis and no Colyseus process: the link runs
+// against an in-memory port and a recording matchmaker.
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CONFIG,
@@ -16,6 +17,7 @@ import {
   type HostMatchRequest,
   type MatchResultEnvelope,
 } from '@salvo/shared';
+import { ADMISSION_GATE } from '../admission.js';
 import { corsHeadersFor } from '../cors.js';
 import { SinkWriter, createAccountWriter, NullWriter } from '../game/accountWriter.js';
 import type { MatchRecord } from '../game/matchRecord.js';
@@ -29,7 +31,7 @@ import {
   type HostRequest,
 } from '../linkHost.js';
 import type { LinkPort } from '../linkRedis.js';
-import type { Logger } from '../log.js';
+import type { LogFields, Logger } from '../log.js';
 import { linkTicket } from '../rooms/linkTicket.js';
 import { sanitizeRoomOptions, type JoinOptions, type RoomOptions } from '../rooms/roomOptions.js';
 import { parseServerSettings } from '../serverSettings.js';
@@ -131,19 +133,45 @@ function okRequest(over: Partial<HostMatchRequest> = {}): HostRequest {
   return read.request;
 }
 
+/** A load reading: `matches` running, the whole server's tick p95 at `p95`. */
+function loadOf(matches: number, p95 = 1, over: Partial<LinkLoad> = {}): LinkLoad {
+  return {
+    matches,
+    players: 0,
+    tick: { p50: 1, p95: 2, max: 3 },
+    load: { p50: p95, p95, max: p95, samples: 600 },
+    ...over,
+  };
+}
+
+/** A logger that keeps what it is told. */
+function recorder(): { log: Logger; lines: Array<{ event: string; fields: LogFields }> } {
+  const lines: Array<{ event: string; fields: LogFields }> = [];
+  const keep = (event: string, fields: LogFields = {}): void => void lines.push({ event, fields });
+  return { log: { info: keep, warn: keep, error: keep, debug: keep }, lines };
+}
+
+interface LinkOver {
+  capacity?: number;
+  load?: () => LinkLoad;
+  log?: Logger;
+  loadLogEveryMs?: number;
+}
+
 const links: Link[] = [];
-function link(port: FakePort, maker: FakeMaker, over: { capacity?: number; load?: () => LinkLoad } = {}): Link {
+function link(port: FakePort, maker: FakeMaker, over: LinkOver = {}): Link {
   const l = startLink({
     port,
     maker,
-    log: quiet,
+    log: over.log ?? quiet,
     ...WHO,
     region: 'us',
     build: 'abc123',
     version: '9.9.9',
     capacity: over.capacity ?? 8,
-    load: over.load ?? (() => ({ matches: 0, players: 0, tick: { p50: 1, p95: 2, max: 3 } })),
+    load: over.load ?? (() => loadOf(0)),
     announceEveryMs: 10_000,
+    loadLogEveryMs: over.loadLogEveryMs,
     retryDelayMs: 5,
   });
   links.push(l);
@@ -346,7 +374,7 @@ describe('refusals', () => {
   it('refuses when it is at capacity, creating nothing', async () => {
     const port = new FakePort();
     const maker = new FakeMaker();
-    const l = link(port, maker, { capacity: 2, load: () => ({ matches: 2, players: 9, tick: { p50: 0, p95: 0, max: 0 } }) });
+    const l = link(port, maker, { capacity: 2, load: () => loadOf(2) });
     openFor(port, 'req-1');
     await l.handleRequest(JSON.stringify(request()));
     expect(maker.created).toHaveLength(0);
@@ -370,7 +398,9 @@ describe('refusals', () => {
 describe('the announcement', () => {
   it('carries the server\'s identity and counts, with an expiry — and nothing else', async () => {
     const port = new FakePort();
-    const l = link(port, new FakeMaker(), { load: () => ({ matches: 3, players: 40, tick: { p50: 4, p95: 9, max: 21 } }) });
+    const l = link(port, new FakeMaker(), {
+      load: () => ({ matches: 3, players: 40, tick: { p50: 4, p95: 9, max: 21 }, load: { p50: 11, p95: 14, max: 26, samples: 900 } }),
+    });
     await l.announceOnce();
     const last = port.announced[port.announced.length - 1];
     expect(last.key).toBe(LINK_KEYS.server('gs1'));
@@ -380,9 +410,12 @@ describe('the announcement', () => {
     // Counts and timings only: the whole key set, so a per-ship field or a
     // callsign cannot ride in unnoticed.
     expect(Object.keys(a).sort()).toEqual(
-      ['address', 'build', 'capacity', 'id', 'matches', 'modes', 'players', 'pv', 'region', 'tick', 'v', 'version'].sort(),
+      ['address', 'build', 'capacity', 'id', 'load', 'matches', 'modes', 'open', 'players', 'pv', 'region', 'tick', 'v', 'version'].sort(),
     );
     expect(Object.keys(a.tick).sort()).toEqual(['max', 'p50', 'p95']);
+    // The whole server's tick, and the gate — no sample count, no dev marker.
+    expect(a.load).toEqual({ p50: 11, p95: 14, max: 26 });
+    expect(a.open).toBe(true);
   });
 
   it('a stop withdraws it at once', async () => {
@@ -459,6 +492,176 @@ describe('a Redis failure never reaches a match', () => {
     const writer = createAccountWriter(l.sendRecord);
     await expect(writer.recordMatch(record('m1'))).resolves.toBeUndefined();
     await expect(writer.flush()).resolves.toBeUndefined();
+  });
+});
+
+// --- the hard cap and the admission gate (epic-13 amendment 15) -------------------
+
+const OVER = ADMISSION_GATE.closeAboveMs + 1;
+const UNDER = ADMISSION_GATE.reopenBelowMs - 1;
+const BETWEEN = (ADMISSION_GATE.closeAboveMs + ADMISSION_GATE.reopenBelowMs) / 2;
+
+function lastAnnounced(port: FakePort): GameServerAnnouncement {
+  return JSON.parse(port.announced[port.announced.length - 1].json) as GameServerAnnouncement;
+}
+
+/** Ask the link to host a fresh request; the reply it gave. */
+async function ask(l: Link, port: FakePort, id: string): Promise<HostMatchReply | undefined> {
+  openFor(port, id);
+  const before = port.replies.length;
+  await l.handleRequest(JSON.stringify(request({ id })));
+  return port.replies[before]?.reply;
+}
+
+describe('the hard cap under a burst', () => {
+  it('N concurrent requests create exactly `capacity` arenas; the rest are refused full', async () => {
+    const CAPACITY = 3;
+    const ASKED = 10;
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    // An arena takes a while to build, and counts as live once it exists.
+    let mostLive = 0;
+    const create = maker.create.bind(maker);
+    maker.create = async (options) => {
+      await new Promise((r) => setTimeout(r, 15));
+      const arena = await create(options);
+      mostLive = Math.max(mostLive, maker.created.length);
+      return arena;
+    };
+    const l = link(port, maker, { capacity: CAPACITY, load: () => loadOf(maker.created.length) });
+    const ids = Array.from({ length: ASKED }, (_v, i) => `burst-${i}`);
+    for (const id of ids) openFor(port, id);
+    await Promise.all(ids.map((id) => l.handleRequest(JSON.stringify(request({ id })))));
+    expect(maker.created).toHaveLength(CAPACITY);
+    expect(mostLive).toBe(CAPACITY);
+    const replies = port.replies.map((r) => r.reply);
+    expect(replies).toHaveLength(ASKED);
+    expect(replies.filter((r) => r.ok)).toHaveLength(CAPACITY);
+    expect(replies.filter((r) => !r.ok && r.reason === 'full')).toHaveLength(ASKED - CAPACITY);
+    // ...and it stays full afterwards.
+    expect(await ask(l, port, 'late')).toMatchObject({ ok: false, reason: 'full' });
+    expect(maker.created).toHaveLength(CAPACITY);
+  });
+
+  it('a create that fails gives its place back', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker, { capacity: 1, load: () => loadOf(maker.created.length) });
+    maker.failCreate = true;
+    expect(await ask(l, port, 'a')).toMatchObject({ ok: false, reason: 'failed' });
+    maker.failCreate = false;
+    expect(await ask(l, port, 'b')).toMatchObject({ ok: true });
+  });
+});
+
+describe('the admission gate on the link', () => {
+  it('over the line: announces closed and refuses a new match as `closed`, creating nothing', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    let p95 = OVER;
+    const l = link(port, maker, { load: () => loadOf(2, p95) });
+    await l.announceOnce();
+    expect(lastAnnounced(port)).toMatchObject({ open: false, matches: 2 });
+    expect(await ask(l, port, 'a')).toMatchObject({ ok: false, reason: 'closed', id: 'a' });
+    expect(maker.created).toHaveLength(0);
+
+    // Between the lines it stays shut...
+    p95 = BETWEEN;
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(false);
+    expect(await ask(l, port, 'b')).toMatchObject({ ok: false, reason: 'closed' });
+
+    // ...and under the lower line it reopens and hosts again.
+    p95 = UNDER;
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(true);
+    expect(await ask(l, port, 'c')).toMatchObject({ ok: true });
+    expect(maker.created).toHaveLength(1);
+
+    // Back between the lines, an OPEN gate stays open.
+    p95 = BETWEEN;
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(true);
+    expect(await ask(l, port, 'd')).toMatchObject({ ok: true });
+  });
+
+  it('a server with no match is open, whatever its last minute still holds', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    let matches = 2;
+    const l = link(port, maker, { load: () => loadOf(matches, OVER) });
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(false);
+    matches = 0;
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(true);
+    expect(await ask(l, port, 'a')).toMatchObject({ ok: true });
+  });
+
+  it('the dev override shuts an empty server too', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const forced = (p95: number): LinkLoad => loadOf(0, p95, { load: { p50: p95, p95, max: p95, samples: 1, forced: true } });
+    let load = forced(OVER);
+    const l = link(port, maker, { load: () => load });
+    await l.announceOnce();
+    expect(lastAnnounced(port)).toMatchObject({ open: false, load: { p50: OVER, p95: OVER, max: OVER } });
+    expect(await ask(l, port, 'a')).toMatchObject({ ok: false, reason: 'closed' });
+    load = loadOf(0);
+    await l.announceOnce();
+    expect(lastAnnounced(port).open).toBe(true);
+  });
+
+  it('a full server still says `full` and a stopping one `stopping`, gate shut or not', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker, { capacity: 2, load: () => loadOf(2, OVER) });
+    await l.announceOnce();
+    expect(await ask(l, port, 'a')).toMatchObject({ ok: false, reason: 'full' });
+    await l.stop();
+    expect(await ask(l, port, 'b')).toMatchObject({ ok: false, reason: 'stopping' });
+    expect(maker.created).toHaveLength(0);
+  });
+
+  it('logs each change of state once, and each refusal — counts and timings only', async () => {
+    const port = new FakePort();
+    const { log, lines } = recorder();
+    let p95 = OVER;
+    const l = link(port, new FakeMaker(), { capacity: 5, log, load: () => loadOf(2, p95) });
+    await l.announceOnce();
+    await l.announceOnce();
+    await ask(l, port, 'a');
+    p95 = UNDER;
+    await l.announceOnce();
+    const of = (event: string): LogFields[] => lines.filter((x) => x.event === event).map((x) => x.fields);
+    expect(of('link.gate')).toEqual([
+      { state: 'closed', p95: OVER, matches: 2, capacity: 5 },
+      { state: 'open', p95: UNDER, matches: 2, capacity: 5 },
+    ]);
+    expect(of('link.host.refused')).toEqual([{ requestId: 'a', reason: 'closed', matches: 2, capacity: 5 }]);
+  });
+});
+
+describe('the load line in the log', () => {
+  it('carries the ops numbers, periodically, and stops with the link', async () => {
+    const port = new FakePort();
+    const { log, lines } = recorder();
+    const l = link(port, new FakeMaker(), { capacity: 5, log, loadLogEveryMs: 5, load: () => loadOf(2, 7, { players: 9 }) });
+    await new Promise((r) => setTimeout(r, 30));
+    const loads = lines.filter((x) => x.event === 'link.load');
+    expect(loads.length).toBeGreaterThan(0);
+    expect(loads[0].fields).toEqual({
+      matches: 2,
+      capacity: 5,
+      players: 9,
+      open: true,
+      tick: { p50: 1, p95: 2, max: 3 },
+      load: { p50: 7, p95: 7, max: 7 },
+    });
+    await l.stop();
+    const after = lines.filter((x) => x.event === 'link.load').length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(lines.filter((x) => x.event === 'link.load')).toHaveLength(after);
   });
 });
 

@@ -11,6 +11,7 @@
 // moves onto a Redis Cluster.
 
 import type { Redis } from 'ioredis';
+import { LINE_ENQUEUE_LUA, LINE_KEYS, LINE_PREFIX } from './linePort.js';
 import {
   LOBBY_KEYS,
   LOBBY_MARK_PREFIX,
@@ -18,6 +19,7 @@ import {
   parseStoredLobby,
   type LobbyAttendance,
   type LobbyDue,
+  type LobbyFreezeResult,
   type LobbyPort,
   type LobbyRead,
   type LobbyRecord,
@@ -29,6 +31,7 @@ import { encodeOutcome } from './queuePort.js';
 
 const I = LOBBY_MARK_PREFIX.aboard;
 const F = LOBBY_MARK_PREFIX.forming;
+const L = LINE_PREFIX.lobby;
 
 /** Redis's clock in whole ms, and a number written the way a score is read. */
 const PRELUDE = `
@@ -112,27 +115,72 @@ else
 end
 return 'ok'`;
 
-/** KEYS lobby, seen, due, forming
- *  ARGV lobbyId, expectV, json, formDeadlineMs, markTtlMs, codePrefix,
- *       ticketPrefix, batchPrefix, tickets... → 1, or 0 when the lobby moved */
-const START = `${PRELUDE}
+/** The keys of everything a started lobby owns beside its record: pushed out
+ *  together, so they live and expire as one. */
+const TOUCH = `
+local function touch(lobbyKey, codePrefix, ticketPrefix, batchKey, id, ttl)
+  redis.call('PEXPIRE', lobbyKey, ttl)
+  local code = redis.call('HGET', lobbyKey, 'code')
+  if code and redis.call('GET', codePrefix .. code) == id then redis.call('PEXPIRE', codePrefix .. code, ttl) end
+  redis.call('PEXPIRE', batchKey, ttl)
+  for _, ticket in ipairs(redis.call('LRANGE', batchKey, 0, -1)) do
+    if redis.call('GET', ticketPrefix .. ticket) == '${F}' .. id then redis.call('PEXPIRE', ticketPrefix .. ticket, ttl) end
+  end
+end
+`;
+
+/** KEYS lobby, seen, due, held, line, lineSeq
+ *  ARGV lobbyId, expectV, json, heldTtlMs, codePrefix, ticketPrefix,
+ *       batchPrefix, tickets... → 1, or 0 when the lobby moved */
+const START = `${PRELUDE}${LINE_ENQUEUE_LUA}
 local v = redis.call('HGET', KEYS[1], 'v')
 if not v or v ~= ARGV[2] then return 0 end
 redis.call('HSET', KEYS[1], 'v', tonumber(v) + 1, 'json', ARGV[3])
-redis.call('PEXPIRE', KEYS[1], ARGV[5])
-redis.call('PEXPIRE', ARGV[6] .. (redis.call('HGET', KEYS[1], 'code') or ''), ARGV[5])
+redis.call('PEXPIRE', KEYS[1], ARGV[4])
+redis.call('PEXPIRE', ARGV[5] .. (redis.call('HGET', KEYS[1], 'code') or ''), ARGV[4])
 redis.call('ZREM', KEYS[3], ARGV[1])
-local batch = ARGV[8] .. ARGV[1]
-for i = 9, #ARGV do
-  redis.call('SET', ARGV[7] .. ARGV[i], '${F}' .. ARGV[1], 'PX', ARGV[5])
+local batch = ARGV[7] .. ARGV[1]
+for i = 8, #ARGV do
+  redis.call('SET', ARGV[6] .. ARGV[i], '${F}' .. ARGV[1], 'PX', ARGV[4])
   redis.call('ZREM', KEYS[2], ARGV[i])
   redis.call('RPUSH', batch, ARGV[i])
 end
-redis.call('PEXPIRE', batch, ARGV[5])
-redis.call('ZADD', KEYS[4], int(now() + tonumber(ARGV[4])), ARGV[1])
+redis.call('PEXPIRE', batch, ARGV[4])
+redis.call('SADD', KEYS[4], ARGV[1])
+enqueue(KEYS[5], KEYS[6], '${L}' .. ARGV[1])
 return 1`;
 
-/** KEYS forming, lobby
+/** KEYS lobby, forming, held, line
+ *  ARGV lobbyId, formDeadlineMs, markTtlMs, codePrefix, ticketPrefix, batchPrefix
+ *  → ['frozen', v, json] | ['asking'] | ['gone'] */
+const FREEZE = `${PRELUDE}${TOUCH}
+local id = ARGV[1]
+if redis.call('SISMEMBER', KEYS[3], id) == 0 then
+  if redis.call('ZSCORE', KEYS[2], id) then return { 'asking' } end
+  redis.call('ZREM', KEYS[4], '${L}' .. id)
+  return { 'gone' }
+end
+local got = redis.call('HMGET', KEYS[1], 'v', 'json')
+redis.call('SREM', KEYS[3], id)
+if not got[1] or not got[2] then
+  redis.call('ZREM', KEYS[4], '${L}' .. id)
+  return { 'gone' }
+end
+redis.call('ZADD', KEYS[2], int(now() + tonumber(ARGV[2])), id)
+touch(KEYS[1], ARGV[4], ARGV[5], ARGV[6] .. id, id, ARGV[3])
+return { 'frozen', got[1], got[2] }`;
+
+/** KEYS lobby, forming, held
+ *  ARGV lobbyId, heldTtlMs, codePrefix, ticketPrefix, batchPrefix → 1 when held again */
+const RELEASE = `${TOUCH}
+local id = ARGV[1]
+if not redis.call('ZSCORE', KEYS[2], id) or redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('ZREM', KEYS[2], id)
+redis.call('SADD', KEYS[3], id)
+touch(KEYS[1], ARGV[3], ARGV[4], ARGV[5] .. id, id, ARGV[2])
+return 1`;
+
+/** KEYS forming, lobby, held, line
  *  ARGV lobbyId, outcomeTtlMs, lingerMs, codePrefix, ticketPrefix, batchPrefix,
  *       then ticket, outcomeJson pairs → the tickets that took their outcome */
 const SETTLE = `
@@ -145,6 +193,8 @@ for i = 7, #ARGV, 2 do
   end
 end
 redis.call('ZREM', KEYS[1], ARGV[1])
+redis.call('SREM', KEYS[3], ARGV[1])
+redis.call('ZREM', KEYS[4], '${L}' .. ARGV[1])
 redis.call('DEL', ARGV[6] .. ARGV[1])
 local code = redis.call('HGET', KEYS[2], 'code')
 if code then
@@ -160,7 +210,7 @@ if code then
 end
 return settled`;
 
-/** KEYS forming · ARGV outcomeTtlMs, codePrefix, ticketPrefix, batchPrefix,
+/** KEYS forming, line · ARGV outcomeTtlMs, codePrefix, ticketPrefix, batchPrefix,
  *  lobbyPrefix, failedJson → the tickets failed */
 const FAIL_ABANDONED = `${PRELUDE}
 local failed = {}
@@ -177,17 +227,19 @@ for _, id in ipairs(redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', int(now()))) do
   redis.call('DEL', ARGV[5] .. id)
   redis.call('DEL', ARGV[4] .. id)
   redis.call('ZREM', KEYS[1], id)
+  redis.call('ZREM', KEYS[2], '${L}' .. id)
 end
 return failed`;
 
-/** KEYS seen · ARGV ttlMs, codePrefix, ticketPrefix, lobbyPrefix, tickets...
+/** KEYS seen · ARGV ttlMs, codePrefix, ticketPrefix, lobbyPrefix, heldTtlMs,
+ *  batchPrefix, tickets...
  *  → [now, ticketCount, a mark per ticket..., then (lobbyId, v, json) per lobby] */
-const ATTEND = `${PRELUDE}
+const ATTEND = `${PRELUDE}${TOUCH}
 local t = now()
-local out = { int(t), #ARGV - 4 }
+local out = { int(t), #ARGV - 6 }
 local kinds = {}
 local order = {}
-for i = 5, #ARGV do
+for i = 7, #ARGV do
   local key = ARGV[3] .. ARGV[i]
   local mark = redis.call('GET', key) or ''
   out[#out + 1] = mark
@@ -212,6 +264,9 @@ for _, id in ipairs(order) do
   if kinds[id] == '${I}' and got[3] then
     redis.call('PEXPIRE', ARGV[4] .. id, ARGV[1])
     redis.call('PEXPIRE', ARGV[2] .. got[3], ARGV[1])
+  elseif kinds[id] == '${F}' and got[1] and redis.call('EXISTS', ARGV[6] .. id) == 1 then
+    -- A started lobby still waiting for its match lives while a member watches.
+    touch(ARGV[4] .. id, ARGV[2], ARGV[3], ARGV[6] .. id, id, ARGV[5])
   end
 end
 return out`;
@@ -295,28 +350,44 @@ export function createLobbyPort(commands: Redis): LobbyPort {
     },
     async start(change) {
       const reply = await commands.eval(
-        START, 4, lobbyKey(change.lobbyId), K.seen, K.due, K.forming,
-        change.lobbyId, String(change.expectV), JSON.stringify(change.record), String(change.formDeadlineMs),
-        String(change.markTtlMs), K.codePrefix, K.ticketPrefix, K.batchPrefix, ...change.record.seats.map((s) => s.ticket),
+        START, 6, lobbyKey(change.lobbyId), K.seen, K.due, K.held, LINE_KEYS.line, LINE_KEYS.seq,
+        change.lobbyId, String(change.expectV), JSON.stringify(change.record), String(change.heldTtlMs),
+        K.codePrefix, K.ticketPrefix, K.batchPrefix, ...change.record.seats.map((s) => s.ticket),
+      );
+      return reply === 1;
+    },
+    async freeze(change): Promise<LobbyFreezeResult> {
+      const reply = (await commands.eval(
+        FREEZE, 4, lobbyKey(change.lobbyId), K.forming, K.held, LINE_KEYS.line,
+        change.lobbyId, String(change.formDeadlineMs), String(change.markTtlMs), K.codePrefix, K.ticketPrefix, K.batchPrefix,
+      )) as string[];
+      if (reply[0] === 'asking') return { kind: 'asking' };
+      const lobby = reply[0] === 'frozen' ? parseStoredLobby(reply[1], reply[2]) : null;
+      return lobby === null ? { kind: 'gone' } : { kind: 'frozen', lobby };
+    },
+    async release(lobbyId, heldTtlMs) {
+      const reply = await commands.eval(
+        RELEASE, 3, lobbyKey(lobbyId), K.forming, K.held,
+        lobbyId, String(heldTtlMs), K.codePrefix, K.ticketPrefix, K.batchPrefix,
       );
       return reply === 1;
     },
     async settle(change) {
       const pairs = change.outcomes.flatMap((o) => [o.ticket, encodeOutcome(o.outcome)]);
       return (await commands.eval(
-        SETTLE, 2, K.forming, lobbyKey(change.lobbyId),
+        SETTLE, 4, K.forming, lobbyKey(change.lobbyId), K.held, LINE_KEYS.line,
         change.lobbyId, String(change.outcomeTtlMs), String(change.lingerMs), K.codePrefix, K.ticketPrefix, K.batchPrefix, ...pairs,
       )) as string[];
     },
     async failAbandoned(outcomeTtlMs) {
       return (await commands.eval(
-        FAIL_ABANDONED, 1, K.forming,
+        FAIL_ABANDONED, 2, K.forming, LINE_KEYS.line,
         String(outcomeTtlMs), K.codePrefix, K.ticketPrefix, K.batchPrefix, K.lobbyPrefix, encodeOutcome({ k: 'failed' }),
       )) as string[];
     },
-    async attend(tickets, ttlMs) {
+    async attend(tickets, ttlMs, heldTtlMs) {
       const reply = (await commands.eval(
-        ATTEND, 1, K.seen, String(ttlMs), K.codePrefix, K.ticketPrefix, K.lobbyPrefix, ...tickets,
+        ATTEND, 1, K.seen, String(ttlMs), K.codePrefix, K.ticketPrefix, K.lobbyPrefix, String(heldTtlMs), K.batchPrefix, ...tickets,
       )) as unknown[];
       return toAttendance(reply);
     },

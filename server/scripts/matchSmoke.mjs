@@ -296,7 +296,7 @@ function killServer(proc) {
 }
 
 /** SIGKILL fallback if SIGTERM didn't free the port within the grace (mirrors
- *  metricsSmoke) — a leaked listener would fail the NEXT run's pre-boot guard. */
+ *  the old metrics smoke) — a leaked listener would fail the NEXT run's pre-boot guard. */
 function killServerHard(proc) {
   try {
     process.kill(-proc.pid, 'SIGKILL');
@@ -647,7 +647,7 @@ async function mainExternal() {
 
 async function main() {
   if (EXTERNAL) return await mainExternal();
-  // Pre-boot guard (mirrors metricsSmoke): refuse to boot when a foreign
+  // Pre-boot guard: refuse to boot when a foreign
   // listener already holds the port, so we never touch a process we didn't
   // start and never assert against someone else's room state.
   assert(!(await portOpen(PORT)), `port ${PORT} is already in use — refusing to boot (won't touch a foreign listener)`);

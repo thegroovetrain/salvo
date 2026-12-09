@@ -1,11 +1,14 @@
-// THE QUEUE, FROM THE BROWSER (Story 13.3, AC 18; epic-13 amendment 13). The
-// standard queue lives in the Meta API: the browser joins it with a POST, then
-// holds ONE pushed stream on which the Meta API sends the pool's status as it
-// changes and, when a match forms, the captain's seat.
+// THE WAIT FOR A SEAT, FROM THE BROWSER (Story 13.3, AC 18; epic-13 amendments
+// 13 and 15). The standard queue lives in the Meta API: the browser joins it
+// with a POST, then holds ONE pushed stream on which the Meta API sends the
+// captain's phase as it changes and, when their match is on a game server,
+// their seat. SOLO VS AI waits the very same way (amendment 15): it is a ready
+// match of one, and a ready match waits for a game server with room. The two
+// differ only in the door they knock on and the phase they open at — `SEAT_DOOR`.
 //
-//   POST /queue/join            → a ticket: who this captain is to the queue
-//   GET  /queue/stream?ticket=  → server-sent events: status / seat / failed / gone
-//   POST /queue/leave           → CANCEL
+//   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
+//   GET  /queue/stream?ticket=    → server-sent events: status / seat / failed / gone
+//   POST /queue/leave             → CANCEL
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and the stream loop (net/metaStream.ts)
@@ -13,21 +16,40 @@
 // formed meanwhile is waiting under the ticket. If it cannot get back in time,
 // the wait ends the way a dropped queue socket always has: a `QueueError`.
 //
-// What the player sees is unchanged: the same hooks drive the same queue
-// window (`onQueue` the count, `onQueued` the CANCEL affordance), and every
-// way out maps to the line it always did (`connectErrorStatus`).
+// The hooks drive the waiting window (ui/queueModal.ts): `onQueued` its CANCEL
+// affordance, `onQueue` its status line. Every way out maps to an existing
+// line (`connectErrorStatus`).
 
 import {
   QUEUE_EVENT,
+  QUEUE_PHASES,
   isQueueTicket,
   type LinkSeat,
   type QueueJoinResponse,
+  type QueuePhase,
   type QueueSeatEvent,
   type QueueStatusMsg,
   type SseEvent,
 } from '@salvo/shared';
 import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
 import { META_STREAM, StreamOver, followStream } from './metaStream.js';
+
+/**
+ * A DOOR TO A SEAT: the route that hands out the ticket, and the phase the
+ * captain is in the moment they hold it (what the waiting window opens on,
+ * before the stream's first `status` lands).
+ */
+export interface SeatDoor {
+  path: string;
+  opens: QueuePhase;
+}
+
+export const SEAT_DOOR = {
+  /** The standard queue: pooled, waiting for players. */
+  queue: { path: '/queue/join', opens: 'finding' },
+  /** Solo vs AI: the match is ready at once and waits only for a server. */
+  solo: { path: '/play/solo', opens: 'finalizing' },
+} as const satisfies Record<string, SeatDoor>;
 
 /**
  * A failure (or deliberate exit) that happened AFTER the queue was joined — so
@@ -45,16 +67,21 @@ export class QueueError extends Error {
 }
 
 /**
- * Callbacks the connect flow drives while the player is POOLED in the queue.
- * Both are optional so the staged/dev callers can ignore the queue entirely.
+ * Callbacks the connect flow drives while the player WAITS for a seat — on
+ * every door. Both are optional so the staged/dev callers can ignore the wait
+ * entirely.
  *
- * `onQueued` is handed the canceller the moment the queue is joined, and `null`
- * the moment the wait ends by ANY route (seat, error, cancel) — so the home's
- * CANCEL affordance is on screen exactly while cancelling is meaningful.
+ * `onQueued` is handed the canceller the moment the ticket is held — together
+ * with the door's opening phase, so the window never opens on a phase the
+ * captain is not in — and `null` the moment the wait ends by ANY route (seat,
+ * error, cancel): the home's CANCEL affordance is on screen exactly while
+ * cancelling is meaningful.
+ *
+ * `onQueue` is handed every `status` the stream pushes.
  */
 export interface ConnectHooks {
   onQueue?: (status: QueueStatusMsg) => void;
-  onQueued?: (cancel: (() => void) | null) => void;
+  onQueued?: (cancel: (() => void) | null, opens?: QueuePhase) => void;
 }
 
 /** The stream's clocks (net/metaStream.ts), under the name the queue's callers know. */
@@ -72,9 +99,7 @@ function parse(data: string): Bag | undefined {
 }
 
 function isStatus(v: Bag | undefined): v is Bag & QueueStatusMsg {
-  if (v === undefined) return false;
-  const counts = [v.n, v.min, v.cap].every((f) => typeof f === 'number');
-  return counts && (v.startsInMs === null || typeof v.startsInMs === 'number');
+  return v !== undefined && QUEUE_PHASES.some((phase) => phase === v.phase);
 }
 
 /**
@@ -84,7 +109,7 @@ function isStatus(v: Bag | undefined): v is Bag & QueueStatusMsg {
 function handleEvent(e: SseEvent, hooks: ConnectHooks): LinkSeat | undefined {
   const data = parse(e.data);
   if (e.event === QUEUE_EVENT.status) {
-    if (isStatus(data)) hooks.onQueue?.(data);
+    if (isStatus(data)) hooks.onQueue?.({ phase: data.phase });
     return undefined;
   }
   if (e.event === QUEUE_EVENT.seat) return seatFrom(data);
@@ -113,7 +138,8 @@ function queueErrorOf(over: StreamOver): QueueError {
  * Wait on the stream until the seat arrives, reconnecting with the same ticket
  * when it drops (net/metaStream.ts). No timeout on the wait itself,
  * deliberately: a pooled captain waits out the queue's hold — indefinitely,
- * while the pool is below its arm minimum. The exits are the seat, a
+ * while the pool is below its arm minimum — and a ready match waits for a game
+ * server with room for as long as that takes. The exits are the seat, a
  * QueueError from the stream, the player's CANCEL (`signal`), and a stream
  * that cannot be got back.
  */
@@ -141,22 +167,29 @@ function leaveQueue(ticket: string): void {
 }
 
 /**
- * Queue up and wait for the seat. `opts` are the join options, `pv` included.
+ * Knock on `door` and wait for the seat. `opts` are the join options, `pv`
+ * included.
  *
- * A failure to JOIN (the Meta API unreachable, or the protocol gate's refusal)
- * is thrown as it came — a real "cannot reach the server" failure, and the
- * version refusal keeps its code. Everything AFTER the join is a `QueueError`,
- * the player's own CANCEL included (`cancelled`).
+ * A failure to GET THE TICKET (the Meta API unreachable, or a refusal: the
+ * protocol gate, the throttle, the dev-key door) is thrown as it came — a real
+ * "cannot reach the server" failure, and the version refusal keeps its code.
+ * Everything AFTER the ticket is a `QueueError`, the player's own CANCEL
+ * included (`cancelled`).
  */
-export async function queueForSeat(opts: Record<string, unknown>, hooks: ConnectHooks): Promise<LinkSeat> {
-  const ticket = ((await metaPost('/queue/join', opts)) as Partial<QueueJoinResponse> | undefined)?.ticket;
+export async function waitForSeat(
+  door: SeatDoor,
+  opts: Record<string, unknown>,
+  hooks: ConnectHooks,
+): Promise<LinkSeat> {
+  const ticket = ((await metaPost(door.path, opts)) as Partial<QueueJoinResponse> | undefined)?.ticket;
   if (!isQueueTicket(ticket)) throw new MetaError('the queue returned no ticket');
   const ctrl = new AbortController();
   let cancelled = false;
-  hooks.onQueued?.(() => {
+  const cancel = (): void => {
     cancelled = true;
     ctrl.abort();
-  });
+  };
+  hooks.onQueued?.(cancel, door.opens);
   try {
     return await awaitSeat(ticket, ctrl.signal, hooks);
   } catch (err) {

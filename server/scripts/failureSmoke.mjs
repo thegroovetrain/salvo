@@ -1,40 +1,54 @@
-// FAILURE-PATH smoke (Story 13.3): what the captains hear, and what is left
-// behind, when a match cannot be formed — against real Redis, on the Compose
-// TEST stack, with BOTH game servers stopped the way an operator would stop
-// them (`docker compose stop`), then started again.
+// NO-GAME-SERVER smoke (Story 13.3; rewritten by epic-13 amendment 15): what
+// the captains see, and what is left behind, when a match is READY and there
+// is no game server to take it — against real Redis, on the Compose TEST
+// stack, with BOTH game servers stopped the way an operator would stop them
+// (`docker compose stop`), then started again.
+//
+// A READY MATCH WAITS FOR ROOM. It is not a failure: nobody is pushed `failed`,
+// every stream stays open, and the match is seated when a game server can take
+// it. (A REAL failure — a game server that answers and says it could not make
+// the match, or does not answer in time — still fails with the existing words;
+// that is proven in the Meta API's unit tests, where a server can be made to
+// answer so.)
 //
 //   npm run stack:test
 //   node server/scripts/failureSmoke.mjs     # stops and restarts game-1 and game-2
 //   npm run stack:test:down
 //
 //   1. THE SERVERS GO AWAY: both are stopped; within their announcements' life
-//      both Meta API copies list none. `/liveness` and `/metrics` still answer.
-//   2. SOLO: `POST /play/solo` is refused as unavailable, with the existing
-//      words, on both copies.
-//   3. A LOBBY START FAILS FOR EVERY MEMBER: a host (copy A) and a guest (copy
-//      B) ready up; at the countdown's end EACH is pushed `failed` with the
-//      existing words — never a seat, never silence — and each stream ends.
-//      The lobby's CODE IS RELEASED (a join by it finds no lobby) and nobody
-//      is left aboard a lobby, as either copy reads it.
-//   4. A QUEUE FORM FAILS FOR EVERY MEMBER: two captains, one through each
-//      copy, wait out the hold; each is pushed `failed` with the existing
-//      words and each stream ends; the pool reads empty on both copies and
-//      their tickets are gone.
-//   5. THE SERVERS COME BACK: both are started; both copies list them again.
-//   6. BOTH RECOVER: a new lobby's start seats its host on a game server, and
-//      a new captain in the queue is seated at the hold's end. Nothing is left
-//      in the pool or aboard a lobby afterwards.
-import { FORM_FAILED_ERROR, LOBBY_EVENT, LOBBY_REFUSAL, QUEUE_EVENT } from '@salvo/shared';
-import { assert, board, compose, follow, get, installDevKey, joinOptions, post, run, until } from './stackLib.mjs';
+//      both Meta API copies list none. `/liveness` still answers.
+//   2. SOLO WAITS: `POST /play/solo` still answers a ticket on both copies; the
+//      stream reads `finalizing` and stays open.
+//   3. A STARTED LOBBY WAITS: a host (copy A) and a guest (copy B) ready up; at
+//      the countdown's end the lobby is `started` on both streams, nobody is
+//      seated, nobody is failed.
+//   4. A QUEUE COHORT WAITS: two captains, one through each copy, wait out the
+//      hold; each stream turns `finalizing` and stays open.
+//   5. STILL WAITING: well past the time a host request is given up on, every
+//      stream is open, none carries `failed` or a seat, and both copies read
+//      the same matches in line.
+//   6. ONE CAPTAIN CANCELS: a waiting solo leaves; their stream ends with
+//      `gone` and the line is one shorter.
+//   7. THE SERVERS COME BACK: both are started; both copies list them again.
+//   8. EVERYONE STILL WAITING IS SEATED: the solo, both lobby members (one
+//      arena) and both queued captains (one arena) are each pushed one seat and
+//      board it; the captain who cancelled is not. Nothing is left in the line,
+//      the pool or aboard a lobby.
+import { LINK_TIMING, LOBBY_EVENT, QUEUE_EVENT } from '@salvo/shared';
+import { assert, board, compose, follow, get, installDevKey, joinOptions, post, run, sleep, soloTicket, until } from './stackLib.mjs';
 
 installDevKey();
 
 const COPIES = ['A', 'B'];
 const OTHER = { A: 'B', B: 'A' };
 const GAME_SERVICES = ['game-1', 'game-2'];
-/** The queue's hold on this stack is 15 s and a lobby counts down 10 s; a host
- *  request is given up on after 5 s. Generous bounds, not the figures. */
-const FORM_WAIT_MS = 45000;
+/** The queue's hold on this stack is 15 s and a lobby counts down 10 s.
+ *  Generous bounds, not the figures. */
+const READY_WAIT_MS = 45000;
+const SEAT_WAIT_MS = 45000;
+/** How long everyone is left waiting with no game server: comfortably past the
+ *  time a host request would have been given up on, had one been sent. */
+const HOLD_MS = LINK_TIMING.hostTimeoutMs * 2 + 2000;
 
 let stopped = false;
 
@@ -46,12 +60,17 @@ async function registrySize(copy) {
 
 const pooled = async (copy) => (await get(copy, '/dev/queue')).body.pooled;
 const aboardLobbies = async (copy) => (await get(copy, '/dev/lobbies')).body.aboard;
+const inLine = async (copy) => (await get(copy, '/dev/line')).body.held;
+
+async function lineReads(n, label) {
+  await until(async () => (await Promise.all(COPIES.map(inLine))).every((held) => held === n), 10000, `${label}: both copies reading ${n} in line`, 250);
+}
 
 async function nothingStranded(label) {
   await until(async () => {
-    const reads = await Promise.all(COPIES.flatMap((c) => [pooled(c), aboardLobbies(c)]));
+    const reads = await Promise.all(COPIES.flatMap((c) => [pooled(c), aboardLobbies(c), inLine(c)]));
     return reads.every((n) => n === 0);
-  }, 15000, `${label}: the pool and the lobbies reading empty on both copies`, 500);
+  }, 30000, `${label}: the pool, the lobbies and the line reading empty on both copies`, 500);
 }
 
 async function stepStop() {
@@ -62,20 +81,27 @@ async function stepStop() {
   await until(async () => (await registrySize('A')) === 0 && (await registrySize('B')) === 0, 20000, 'both copies listing no game server', 500);
   for (const copy of COPIES) {
     const live = await get(copy, '/liveness');
-    const metrics = await get(copy, '/metrics');
     assert(live.status === 200 && live.body.liveGames === 0, `copy ${copy}: /liveness answered ${live.status} with no game server`);
-    assert(metrics.status === 200 && metrics.body.totals.servers === 0, `copy ${copy}: /metrics answered ${metrics.status} with no game server`);
   }
-  return 'both game servers stopped; both copies list none; /liveness and /metrics still answer (0 games, 0 servers)';
+  return 'both game servers stopped; both copies list none; /liveness still answers (0 games)';
 }
 
-async function stepSolo() {
-  for (const copy of COPIES) {
-    const res = await post(copy, '/play/solo', joinOptions('SOLO'));
-    assert(res.status === 503 && res.body?.kind === 'unavailable', `copy ${copy}: solo answered ${res.status} ${JSON.stringify(res.body)}`);
-    assert(res.body.error === FORM_FAILED_ERROR, `copy ${copy}: solo's refusal reads "${res.body.error}"`);
-  }
-  return `POST /play/solo is refused 503 unavailable on both copies: "${FORM_FAILED_ERROR}"`;
+// --- who is waiting -----------------------------------------------------------------
+
+const solos = [];
+const lobby = [];
+const queued = [];
+let canceller = null;
+
+const queuePhase = (c) => c.stream.last(QUEUE_EVENT.status)?.phase ?? null;
+const lobbyPhase = (m) => m.stream.last(LOBBY_EVENT.state)?.phase ?? null;
+
+async function stepSoloWaits() {
+  for (const copy of COPIES) solos.push(await soloTicket(copy, `SOLO-${copy}`));
+  await until(() => solos.every((s) => queuePhase(s) === 'finalizing'), 5000, 'both solo streams reading finalizing');
+  await lineReads(2, 'two solos');
+  canceller = solos.pop();
+  return 'POST /play/solo answered a ticket on both copies with no game server; both streams read "finalizing" and stay open; both copies read 2 in line';
 }
 
 async function enterLobby(copy, name, code) {
@@ -88,35 +114,17 @@ async function enterLobby(copy, name, code) {
 
 const act = async (m, path, extra = {}) => (await post(m.via, path, { ticket: m.ticket, ...extra })).body?.applied === true;
 
-/** Every member was told `failed` with the existing words, was never seated,
- *  and their stream ended. */
-async function allFailed(members, events, label) {
-  await until(() => members.every((m) => m.stream.all(events.failed).length > 0), FORM_WAIT_MS, `${label}: every member being pushed "failed"`, 200);
-  await until(() => members.every((m) => m.stream.ended), 5000, `${label}: every stream ending`);
-  for (const m of members) {
-    const failed = m.stream.all(events.failed);
-    assert(failed.length === 1, `${label}: ${m.name} was pushed ${failed.length} failures`);
-    assert(failed[0].error === FORM_FAILED_ERROR, `${label}: ${m.name} was told "${failed[0].error}"`);
-    assert(m.stream.all(events.seat).length === 0, `${label}: ${m.name} was pushed a seat with no game server running`);
-  }
-}
-
-async function stepLobbyFails() {
+async function stepLobbyWaits() {
   const h = await enterLobby('A', 'HOST');
   const code = (await until(() => h.stream.last(LOBBY_EVENT.state), 5000, 'the host’s first state')).code;
   const g = await enterLobby('B', 'GUEST', code);
+  lobby.push(h, g);
   assert(await act(h, '/lobby/ready', { ready: true }), 'the host’s ready was not applied');
   assert(await act(g, '/lobby/ready', { ready: true }), 'the guest’s ready was not applied');
   await until(() => h.stream.last(LOBBY_EVENT.state)?.countdownEndT > 0, 5000, 'the countdown arming');
-  await allFailed([h, g], LOBBY_EVENT, 'the lobby');
-  for (const copy of COPIES) {
-    const late = await post(copy, '/lobby/join', { ...joinOptions('LATE'), code });
-    assert(late.status !== 200 && late.body?.error === LOBBY_REFUSAL.none, `copy ${copy}: the failed lobby's code answered ${late.status} ${JSON.stringify(late.body)}`);
-    const again = await post(copy, '/lobby/ready', { ticket: h.ticket, ready: true });
-    assert(again.body?.applied !== true, `copy ${copy}: a member of the failed lobby could still act`);
-  }
-  await nothingStranded('after the failed lobby');
-  return `host (A) and guest (B) were each pushed one "failed" — "${FORM_FAILED_ERROR}" — no seat, both streams ended; the code then answered "${LOBBY_REFUSAL.none}" on both copies; nobody left aboard a lobby`;
+  await until(() => lobby.every((m) => lobbyPhase(m) === 'started'), READY_WAIT_MS, 'both members being told the lobby started', 200);
+  await lineReads(3, 'two solos and a lobby');
+  return 'host (A) and guest (B) readied; at the countdown’s end both streams read phase "started" — the lobby is in line behind the solos';
 }
 
 async function enterQueue(copy, name) {
@@ -127,18 +135,42 @@ async function enterQueue(copy, name) {
   return { name, ticket: res.body.ticket, via: copy, stream };
 }
 
-async function stepQueueFails() {
-  const captains = [await enterQueue('A', 'FIRST'), await enterQueue('B', 'SECOND')];
-  await until(async () => (await pooled('A')) === 2 && (await pooled('B')) === 2, 5000, 'both copies reading two pooled');
-  await allFailed(captains, QUEUE_EVENT, 'the queue');
-  await nothingStranded('after the failed queue form');
-  for (const c of captains) {
-    const stream = await follow(c.via, `/queue/stream?ticket=${c.ticket}`);
-    const gone = stream.http !== 200 || (await until(() => stream.ended, 5000, `${c.name}'s spent ticket ending its stream`).then(() => stream.all(QUEUE_EVENT.seat).length === 0));
-    stream.close();
-    assert(gone, `${c.name}'s ticket still holds a place`);
+async function stepQueueWaits() {
+  queued.push(await enterQueue('A', 'FIRST'), await enterQueue('B', 'SECOND'));
+  await until(() => queued.every((c) => queuePhase(c) === 'finding'), 5000, 'both queued captains reading finding');
+  await until(() => queued.every((c) => queuePhase(c) === 'finalizing'), READY_WAIT_MS, 'the cohort turning finalizing at the hold’s end', 200);
+  assert((await pooled('A')) === 0 && (await pooled('B')) === 0, 'the cohort is still pooled after it was taken');
+  await lineReads(4, 'two solos, a lobby and a queue cohort');
+  return 'two captains (one through each copy) read "finding", then "finalizing" at the hold’s end; the pool reads 0 and both copies read 4 in line';
+}
+
+function assertStillWaiting(label) {
+  for (const c of [...solos, canceller, ...queued].filter(Boolean)) {
+    assert(c.stream.all(QUEUE_EVENT.failed).length === 0, `${label}: ${c.name} was pushed "failed" — a match with nowhere to go must wait`);
+    assert(c.stream.all(QUEUE_EVENT.seat).length === 0, `${label}: ${c.name} was pushed a seat with no game server running`);
+    assert(!c.stream.ended, `${label}: ${c.name}'s stream ended`);
   }
-  return `two captains (one through each copy) were each pushed one "failed" — "${FORM_FAILED_ERROR}" — no seat, both streams ended; the pool reads 0 on both copies and the tickets are spent`;
+  for (const m of lobby) {
+    assert(m.stream.all(LOBBY_EVENT.failed).length === 0, `${label}: ${m.name} was pushed "failed" — a started lobby with nowhere to go must wait`);
+    assert(m.stream.all(LOBBY_EVENT.seat).length === 0, `${label}: ${m.name} was pushed a seat with no game server running`);
+    assert(!m.stream.ended && lobbyPhase(m) === 'started', `${label}: ${m.name}'s lobby is no longer waiting`);
+  }
+}
+
+async function stepStillWaiting() {
+  await sleep(HOLD_MS);
+  assertStillWaiting(`${HOLD_MS}ms on`);
+  await lineReads(4, 'after the wait');
+  return `${HOLD_MS}ms on (a host request is given up on after ${LINK_TIMING.hostTimeoutMs}ms): every stream open, no "failed", no seat; both copies still read 4 in line`;
+}
+
+async function stepCancel() {
+  const left = await post(OTHER[canceller.via], '/queue/leave', { ticket: canceller.ticket });
+  assert(left.status === 200 && left.body?.left === true, `the waiting solo's cancel answered ${left.status} ${JSON.stringify(left.body)}`);
+  await until(() => canceller.stream.ended, 5000, 'the cancelled solo’s stream ending');
+  assert(canceller.stream.all(QUEUE_EVENT.gone).length === 1, 'the cancelled solo was not told `gone`');
+  await lineReads(3, 'after the cancel');
+  return `a waiting solo cancelled through the other copy: left, told \`gone\`, its stream ended; both copies read 3 in line`;
 }
 
 async function stepStart() {
@@ -148,31 +180,51 @@ async function stepStart() {
   return 'both game servers started; both copies list them again';
 }
 
-async function stepRecover() {
-  const h = await enterLobby('B', 'HOST');
-  assert(await act(h, '/lobby/botfill', { on: true }), 'the bot fill was not applied');
-  assert(await act(h, '/lobby/start'), 'the start was not applied');
-  const c = await enterQueue('A', 'QUEUED');
-  const lobbySeat = (await until(() => h.stream.last(LOBBY_EVENT.seat), FORM_WAIT_MS, 'the recovered lobby being seated', 200)).seat;
-  const queueSeat = (await until(() => c.stream.last(QUEUE_EVENT.seat), FORM_WAIT_MS, 'the recovered queue being seated', 200)).seat;
-  assert(h.stream.all(LOBBY_EVENT.failed).length === 0 && c.stream.all(QUEUE_EVENT.failed).length === 0, 'a recovered form still pushed a failure');
-  const [a, b] = [await board(lobbySeat, 'the host'), await board(queueSeat, 'the queued captain')];
-  await Promise.all([a.room.leave(true), b.room.leave(true)]);
+const arenaOf = (seat) => `${seat.publicAddress}/${seat.roomId}`;
+
+async function stepSeated() {
+  const [solo] = solos;
+  const soloSeat = (await until(() => solo.stream.last(QUEUE_EVENT.seat), SEAT_WAIT_MS, 'the waiting solo being seated', 200)).seat;
+  const lobbySeats = await until(() => (lobby.every((m) => m.stream.last(LOBBY_EVENT.seat)) ? lobby.map((m) => m.stream.last(LOBBY_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both lobby members being seated', 200);
+  const queueSeats = await until(() => (queued.every((c) => c.stream.last(QUEUE_EVENT.seat)) ? queued.map((c) => c.stream.last(QUEUE_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both queued captains being seated', 200);
+  assert(arenaOf(lobbySeats[0]) === arenaOf(lobbySeats[1]), 'the lobby’s two members were seated in different arenas');
+  assert(arenaOf(queueSeats[0]) === arenaOf(queueSeats[1]), 'the queue cohort was seated in different arenas');
+  assert(new Set([arenaOf(soloSeat), arenaOf(lobbySeats[0]), arenaOf(queueSeats[0])]).size === 3, 'two of the three waiting matches share an arena');
+  for (const c of [solo, ...queued]) {
+    assert(c.stream.all(QUEUE_EVENT.seat).length === 1 && c.stream.all(QUEUE_EVENT.failed).length === 0, `${c.name} was pushed ${c.stream.all(QUEUE_EVENT.seat).length} seats / ${c.stream.all(QUEUE_EVENT.failed).length} failures`);
+  }
+  for (const m of lobby) {
+    assert(m.stream.all(LOBBY_EVENT.seat).length === 1 && m.stream.all(LOBBY_EVENT.failed).length === 0, `${m.name} was pushed ${m.stream.all(LOBBY_EVENT.seat).length} seats / ${m.stream.all(LOBBY_EVENT.failed).length} failures`);
+  }
+  assert(canceller.stream.all(QUEUE_EVENT.seat).length === 0, 'the captain who cancelled was seated');
+  const aboard = [];
+  for (const [seat, name] of [[soloSeat, 'the solo'], [lobbySeats[0], 'the host'], [lobbySeats[1], 'the guest'], [queueSeats[0], 'FIRST'], [queueSeats[1], 'SECOND']]) aboard.push(await board(seat, name));
+  await Promise.all(aboard.map((a) => a.room.leave(true)));
   await nothingStranded('after the recovery');
-  return `a new lobby's start seated its host on ${lobbySeat.publicAddress} and a new queued captain was seated on ${queueSeat.publicAddress}; both boarded; the pool and the lobbies read empty on both copies`;
+  return `the solo (${soloSeat.publicAddress}), the lobby's two members (one arena on ${lobbySeats[0].publicAddress}) and the two queued captains (one arena on ${queueSeats[0].publicAddress}) were each pushed ONE seat, no failure, and boarded; the captain who cancelled was not seated; the line, the pool and the lobbies read empty on both copies`;
 }
 
 await run(
-  'FAILURE SMOKE',
+  'NO-GAME-SERVER SMOKE',
   [
     ['1 the game servers go away', stepStop],
-    ['2 solo is refused with the existing words', stepSolo],
-    ['3 a lobby start fails for every member', stepLobbyFails],
-    ['4 a queue form fails for every member', stepQueueFails],
-    ['5 the game servers come back', stepStart],
-    ['6 the lobby and the queue recover', stepRecover],
+    ['2 solo waits', stepSoloWaits],
+    ['3 a started lobby waits', stepLobbyWaits],
+    ['4 a queue cohort waits', stepQueueWaits],
+    ['5 nobody is failed while they wait', stepStillWaiting],
+    ['6 a waiting captain cancels', stepCancel],
+    ['7 the game servers come back', stepStart],
+    ['8 everyone still waiting is seated', stepSeated],
   ],
   async () => {
+    for (const c of [...solos, canceller, ...queued].filter(Boolean)) {
+      c.stream.close();
+      await post(c.via, '/queue/leave', { ticket: c.ticket }).catch(() => null);
+    }
+    for (const m of lobby) {
+      m.stream.close();
+      await post(m.via, '/lobby/leave', { ticket: m.ticket }).catch(() => null);
+    }
     // Never leave the stack without its game servers, whatever failed.
     if (stopped) await compose(['start', ...GAME_SERVICES]);
   },

@@ -8,12 +8,13 @@ import {
   PROTOCOL_VERSION,
   type HostCaptain,
   type HostMatchReply,
+  type HostRefusal,
 } from '@salvo/shared';
-import { chooseServer, rankServers } from '../chooseServer.js';
-import { MatchFormer, parseReply, type FormRequest } from '../formMatch.js';
+import { chooseServer, freeRooms, rankServers, roomOn } from '../chooseServer.js';
+import { MatchFormer, parseReply, wantsRoom, type FormRequest } from '../formMatch.js';
 import { liveServers, parseAnnouncement } from '../registry.js';
 import { ResultsIntake, parseResult } from '../results.js';
-import { FakeLink, announcement, memoryLog, seatsEveryone } from './fakeLink.js';
+import { FakeLink, announcement, memoryLog, seatsEveryone, type Responder } from './fakeLink.js';
 
 const CAPTAIN: HostCaptain = { name: 'ADA', cls: 'bismarck', horn: 'standard', shift: 'boost' };
 const SOLO: FormRequest = { mode: 'soloVsAi', botFill: true, captains: [CAPTAIN] };
@@ -35,6 +36,28 @@ describe('server choice', () => {
     const stale = announcement({ id: 'old', pv: PROTOCOL_VERSION - 1 });
     expect(chooseServer([full, elsewhere, stale], WANT)).toBeUndefined();
     expect(chooseServer([], WANT)).toBeUndefined();
+  });
+
+  it('never picks a CLOSED server, however much room it announces', () => {
+    const closed = announcement({ id: 'closed', capacity: 20, matches: 0, open: false });
+    const busy = announcement({ id: 'busy', capacity: 8, matches: 7 });
+    expect(chooseServer([closed], WANT)).toBeUndefined();
+    expect(rankServers([closed, busy], WANT).map((s) => s.id)).toEqual(['busy']);
+  });
+
+  it('free rooms are the room left on the servers a match could go to — open, in the region, on the protocol', () => {
+    const one = announcement({ id: 'one', capacity: 8, matches: 6 });
+    const two = announcement({ id: 'two', capacity: 4, matches: 1 });
+    const others = [
+      announcement({ id: 'closed', capacity: 20, open: false }),
+      announcement({ id: 'full', capacity: 2, matches: 2 }),
+      announcement({ id: 'over', capacity: 2, matches: 5 }), // over its cap: no room, never negative room
+      announcement({ id: 'eu', region: 'eu' }),
+      announcement({ id: 'old', pv: PROTOCOL_VERSION - 1 }),
+    ];
+    expect(freeRooms([], WANT)).toBe(0);
+    expect(freeRooms(others, WANT)).toBe(0);
+    expect(freeRooms([one, ...others, two], WANT)).toBe(roomOn(one) + roomOn(two));
   });
 
   it('ranks alike on any copy: a tie does not depend on the order read', () => {
@@ -77,6 +100,27 @@ describe('the registry', () => {
     expect(parseAnnouncement(JSON.stringify(noSplit))).toBeUndefined();
     expect(parseAnnouncement(JSON.stringify({ ...good, modes: { standard: modes.standard } }))).toBeUndefined();
     expect(parseAnnouncement(JSON.stringify({ ...good, modes: { ...modes, soloVsAi: { players: -1, games: 0 } } }))).toBeUndefined();
+  });
+
+  it('believes no announcement without its admission gate and its load timings', () => {
+    const good = announcement();
+    const { open: _open, ...noGate } = good;
+    const { load, ...noLoad } = good;
+    expect(parseAnnouncement(JSON.stringify(noGate))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify(noLoad))).toBeUndefined();
+    for (const open of ['yes', 1, null]) expect(parseAnnouncement(JSON.stringify({ ...good, open }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, load: { p50: load.p50, p95: load.p95 } }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, load: { ...load, max: 'slow' } }))).toBeUndefined();
+    expect(parseAnnouncement(JSON.stringify({ ...good, open: false }))).toEqual({ ...good, open: false });
+  });
+
+  it('a server announced without them is skipped, and the rest are read', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'gs1' }));
+    link.addServer(announcement({ id: 'gs2', address: 'game-2.test' }));
+    const { open: _open, ...old } = announcement({ id: 'gs2', address: 'game-2.test' });
+    link.values.set(LINK_KEYS.server('gs2'), JSON.stringify(old));
+    expect((await liveServers(link)).map((s) => s.id)).toEqual(['gs1']);
   });
 
   it('skips an announcement filed under another server id', async () => {
@@ -133,9 +177,60 @@ describe('forming a match', () => {
     expect(link.pushed.map((p) => p.request.metaId).sort()).toEqual(['meta-a', 'meta-b']);
   });
 
-  it('with no live server the captains get the form-failed sentence', async () => {
-    const result = await former(new FakeLink()).form(SOLO);
-    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'no-server' });
+  const refusing = (id: string, reason: HostRefusal): Responder =>
+    (r): HostMatchReply => ({ v: LINK_VERSION, id: r.id, ok: false, serverId: id, reason });
+
+  it('with no live server the answer is "no room" — a wait, not a failure — and nobody was asked', async () => {
+    const link = new FakeLink();
+    const result = await former(link).form(SOLO);
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'no-room', refusals: [] });
+    expect(wantsRoom(result)).toBe(true);
+    expect(link.pushed).toHaveLength(0);
+  });
+
+  it('with only closed or full servers announced, the same — and none of them is asked', async () => {
+    const link = new FakeLink();
+    const closed = announcement({ id: 'closed', open: false });
+    const full = announcement({ id: 'full', capacity: 2, matches: 2, address: 'game-2.test' });
+    link.addServer(closed, seatsEveryone(closed));
+    link.addServer(full, seatsEveryone(full));
+    const result = await former(link).form(SOLO);
+    expect(wantsRoom(result)).toBe(true);
+    expect(link.pushed).toHaveLength(0);
+  });
+
+  it('every server asked refusing for ROOM — full, closed, stopping — is "no room", with each answer recorded in order', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'a', matches: 0 }), refusing('a', 'full'));
+    link.addServer(announcement({ id: 'b', matches: 1, address: 'game-2.test' }), refusing('b', 'closed'));
+    link.addServer(announcement({ id: 'c', matches: 2, address: 'game-3.test' }), refusing('c', 'stopping'));
+    const result = await former(link).form(SOLO);
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'no-room', refusals: ['full', 'closed', 'stopping'] });
+    expect(wantsRoom(result)).toBe(true);
+    expect(link.pushed.map((p) => p.listKey)).toEqual(['a', 'b', 'c'].map((id) => LINK_KEYS.hostRequests(id)));
+  });
+
+  it('a server that FAILED to make the match makes it a real failure, even when the others only lacked room', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'a', matches: 0 }), refusing('a', 'full'));
+    link.addServer(announcement({ id: 'b', matches: 1, address: 'game-2.test' }), refusing('b', 'failed'));
+    link.addServer(announcement({ id: 'c', matches: 2, address: 'game-3.test' }), refusing('c', 'closed'));
+    const result = await former(link).form(SOLO);
+    expect(result.ok).toBe(false);
+    expect(wantsRoom(result)).toBe(false);
+    expect(!result.ok && result.reason).toBe('refused');
+    expect(!result.ok && result.refusals).toContain('failed');
+  });
+
+  it('a server that calls the request itself bad ends it: a real failure, and no other server is bothered', async () => {
+    const link = new FakeLink();
+    link.addServer(announcement({ id: 'a', matches: 0 }), refusing('a', 'bad-request'));
+    const second = announcement({ id: 'b', matches: 1, address: 'game-2.test' });
+    link.addServer(second, seatsEveryone(second));
+    const result = await former(link).form(SOLO);
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'refused', refusals: ['bad-request'] });
+    expect(wantsRoom(result)).toBe(false);
+    expect(link.pushed).toHaveLength(1);
   });
 
   it('a refusal moves on to the next-best server', async () => {
@@ -155,7 +250,8 @@ describe('forming a match', () => {
     const second = announcement({ id: 'second', matches: 3 });
     link.addServer(second, seatsEveryone(second));
     const result = await former(link).form(SOLO);
-    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'timeout' });
+    expect(result).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'timeout', refusals: [] });
+    expect(wantsRoom(result)).toBe(false);
     expect(link.pushed).toHaveLength(1);
   });
 
@@ -170,7 +266,7 @@ describe('forming a match', () => {
     const link = new FakeLink();
     const f = former(link);
     link.down = true;
-    expect(await f.form(SOLO)).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'error' });
+    expect(await f.form(SOLO)).toEqual({ ok: false, error: FORM_FAILED_ERROR, reason: 'error', refusals: [] });
   });
 
   it('reads only well-formed replies', () => {

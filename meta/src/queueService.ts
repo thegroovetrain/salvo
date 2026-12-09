@@ -20,24 +20,38 @@
 //                  copy that lost the lock mid-step cannot put a captain in two
 //                  matches: the second writer finds the pool moved and writes
 //                  nothing.
-//   forming        OUTSIDE the lock (it waits on a game server for seconds, and
-//                  the captains behind must not wait with it). The taken
-//                  captains are a BATCH with a deadline in Redis; the forming
-//                  copy writes each one's outcome (`seat` / `failed`) and
-//                  nudges. A copy that dies in between strands nobody: at the
-//                  deadline the next step, on any copy, writes `failed` — never
-//                  "back to the pool", because a match that timed out may yet
-//                  exist on the game server (formMatch.ts never retries a
-//                  timeout for the same reason).
+//   a ready match  the captains step 3 takes are a BATCH: a ready match, HELD
+//                  and in the line (line.ts) from the same atomic step. The
+//                  line asks a game server for it when one has room, and this
+//                  file answers the line's three questions about a batch —
+//                  `freeze` (held → asking, with a deadline), `release` (no
+//                  room: held again) and `settle` (the captains' outcomes).
+//                  A copy that dies while a batch is being asked for strands
+//                  nobody: at the deadline the next step, on any copy, writes
+//                  `failed` — never "back to the pool" and never "held again",
+//                  because a match that timed out may yet exist on the game
+//                  server (formMatch.ts never retries a timeout for the same
+//                  reason).
+//   Solo vs AI     is a ready match of ONE (epic-13 amendment 15): `solo` puts
+//                  it straight into a batch and the line, skipping the pool,
+//                  and the captain waits on the same ticket, stream and leave.
+//
+// WHILE A BATCH IS HELD ITS CAPTAINS CAN STILL LEAVE — by CANCEL or by not
+// being seen for the grace — and what that does to the batch is queuePort.ts's
+// "A TICKET'S LIFE". The rule for a batch that falls under the arm minimum is
+// the pool's own (queue.ts): below the minimum nothing forms, the captains
+// wait for players.
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { LINK_TIMING, type HostCaptain, type QueueStatusMsg } from '@salvo/shared';
+import { LINK_TIMING, type HostCaptain } from '@salvo/shared';
+import type { FormResult } from './formMatch.js';
+import type { FrozenMatch, LineSource } from './line.js';
 import type { LogFields } from './log.js';
-import { captainFrom, type Former } from './play.js';
+import { captainFrom } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
 import { defaultQueueConfig, queueStep, type QueueConfig } from './queue.js';
 import type { QueueFillSettings } from './queueFill.js';
-import { QUEUE_KEYS, type QueuePort, type QueueSnapshot, type TakenCaptain, type TicketOutcome } from './queuePort.js';
+import { QUEUE_KEYS, type QueuePort, type QueueSnapshot, type TicketOutcome } from './queuePort.js';
 
 /**
  * THE QUEUE'S TRANSPORT CLOCKS, in ms. Plumbing, not gameplay: the queue's hold,
@@ -61,8 +75,8 @@ export const QUEUE_TIMING = {
   /** The step's lock. A step is a handful of Redis round trips; this is safely
    *  longer, and a copy that dies holding it frees it this soon. */
   lockTtlMs: 5000,
-  /** A batch must have its outcomes this soon after it is taken: the link's
-   *  own bounded wait for the seats, and as long again for slack. */
+  /** A batch must have its outcomes this soon after an ask for it begins: the
+   *  link's own bounded wait for the seats, and as long again for slack. */
   formDeadlineMs: LINK_TIMING.hostTimeoutMs * 2,
   /** How long a `forming` mark may live: past the deadline, so the deadline's
    *  `failed` — not a silent expiry — is what a captain hears. */
@@ -100,34 +114,20 @@ export interface QueueLog {
 export interface QueueDeps {
   store: QueuePort;
   push: PushPort;
-  former: Former;
   /** The parsed HC_QUEUE_BOT_FILL (queueFill.ts). The same on every copy. */
   fill: QueueFillSettings;
   log: QueueLog;
+  /** A match just became ready and is in line: step the line now (line.ts). */
+  onReady?: () => void;
   /** Test seam; the defaults are QUEUE_TIMING. */
   timing?: Partial<QueueTiming>;
-}
-
-interface Batch {
-  id: string;
-  taken: TakenCaptain[];
 }
 
 interface StepResult {
   /** Something a waiting captain would see moved. */
   changed: boolean;
-  batch?: Batch;
-}
-
-/** The status a pooled captain is shown, from the pool as it stands. Pure: it
- *  asks the policy what it WOULD decide and writes nothing. */
-export function queueStatus(snapshot: QueueSnapshot, cfg: QueueConfig): QueueStatusMsg {
-  return {
-    n: snapshot.pooled,
-    min: cfg.minHumans,
-    cap: cfg.cap,
-    startsInMs: queueStep(snapshot, cfg).startsInMs,
-  };
+  /** A batch was taken: a match is ready and in line. */
+  ready: boolean;
 }
 
 /** The live counts, from the pool as it stands. Pure. A deadline that cannot
@@ -160,7 +160,7 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'unknown';
 }
 
-export class QueueService {
+export class QueueService implements LineSource {
   readonly cfg: QueueConfig;
   private readonly timing: QueueTiming;
   private ticker: ReturnType<typeof setInterval> | undefined;
@@ -217,7 +217,21 @@ export class QueueService {
     return ticket;
   }
 
-  /** Take a captain out of the pool. False when they were not in it. */
+  /**
+   * SOLO VS AI: a ready match of one (already sanitized). Returns the ticket
+   * the captain waits on — the queue's own stream and leave. When a server has
+   * room the seat is under the ticket before the stream is even open.
+   */
+  async solo(captain: HostCaptain): Promise<string> {
+    const ticket = randomBytes(24).toString('base64url');
+    await this.deps.store.ready({ ticket, captainJson: JSON.stringify(captain), batchId: randomUUID() });
+    this.deps.log.info('queue.solo', {});
+    this.deps.onReady?.();
+    return ticket;
+  }
+
+  /** Take a captain out of the pool, or out of a match that is waiting for
+   *  room. False when they were in neither. */
   async leave(ticket: string): Promise<boolean> {
     const left = await this.deps.store.leave(ticket);
     if (!left) return false;
@@ -291,8 +305,7 @@ export class QueueService {
     const result = await withLock(push, QUEUE_KEYS.lock, this.timing.lockTtlMs, () => this.lockedStep());
     if (!result.held) return false;
     if (result.value.changed) await this.nudge();
-    const batch = result.value.batch;
-    if (batch !== undefined) this.track(this.form(batch));
+    if (result.value.ready) this.deps.onReady?.();
     return true;
   }
 
@@ -303,7 +316,7 @@ export class QueueService {
     const abandoned = await store.failAbandoned(this.timing.outcomeTtlMs);
     if (abandoned.length > 0) log.warn('queue.formAbandoned', { affected: abandoned.length });
     const decided = await this.decide();
-    return { changed: decided.changed || dropped.length > 0 || abandoned.length > 0, batch: decided.batch };
+    return { changed: decided.changed || dropped.length > 0 || abandoned.length > 0, ready: decided.ready };
   }
 
   /** Read the pool, ask the policy, write its decision. Re-reads when the pool
@@ -313,20 +326,19 @@ export class QueueService {
     for (let attempt = 0; attempt < 3; attempt++) {
       const { snapshot } = await store.attend([]);
       const decision = queueStep(snapshot, this.cfg);
-      if (!decision.form && decision.armedAtMs === snapshot.armedAtMs) return { changed: false };
-      const batchId = randomUUID();
+      if (!decision.form && decision.armedAtMs === snapshot.armedAtMs) return { changed: false, ready: false };
       const result = await store.apply({
         expect: { pooled: snapshot.pooled, armedAtMs: snapshot.armedAtMs },
         armedAtMs: decision.armedAtMs,
         formCount: decision.formCount,
-        batchId,
-        formDeadlineMs: this.timing.formDeadlineMs,
-        markTtlMs: this.timing.markTtlMs,
+        batchId: randomUUID(),
+        min: this.cfg.minHumans,
       });
       if (!result.applied) continue;
-      return { changed: true, batch: result.taken.length > 0 ? { id: batchId, taken: result.taken } : undefined };
+      if (result.taken.length > 0) this.deps.log.info('queue.ready', { captains: result.taken.length });
+      return { changed: true, ready: result.taken.length > 0 };
     }
-    return { changed: false };
+    return { changed: false, ready: false };
   }
 
   private track(work: Promise<void>): void {
@@ -334,43 +346,53 @@ export class QueueService {
     void work.finally(() => this.work.delete(work));
   }
 
+  // --- the line's three questions (LineSource) -----------------------------------
+
   /**
-   * Form the match for one batch and write every captain's outcome. The arena
-   * is asked for exactly what the old queue room asked: the captains, in join
-   * order, a STANDARD match, and — with the queue's bot fill on — the empty
-   * seats filled with bots. Never rejects.
+   * Freeze a held batch for one ask. The arena is asked for exactly what the
+   * old queue room asked: the captains, in join order, a STANDARD match, and —
+   * with the queue's bot fill on — the empty seats filled with bots. A Solo vs
+   * AI is its one captain and a full bot roster.
    */
-  private async form(batch: Batch): Promise<void> {
-    const { former, store, fill, log } = this.deps;
-    try {
-      const askedAt = Date.now();
-      const result = await former.form({
-        mode: 'standard',
-        botFill: fill.botFill,
-        captains: batch.taken.map((t) => captainOf(t.captain)),
-      });
-      const outcomes = batch.taken.map((t, i) => {
-        const seat = result.ok ? result.seats[i] : null;
-        const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat };
-        return { ticket: t.ticket, outcome };
-      });
-      const settled = await store.settle(batch.id, outcomes, this.timing.outcomeTtlMs);
-      await this.nudge();
-      const seated = outcomes.filter((o) => o.outcome.k === 'seat').length;
-      log.info('queue.form', {
-        captains: batch.taken.length,
-        seated,
-        failed: batch.taken.length - seated,
-        // Outcomes that arrived after the batch's deadline had already failed it.
-        late: batch.taken.length - settled.length,
-        botFill: fill.botFill,
-        // How long the game server took to answer with the seats.
-        formMs: Date.now() - askedAt,
-      });
-    } catch (err) {
-      // The outcomes were not written: the batch's deadline fails its captains.
-      log.warn('queue.formError', { affected: batch.taken.length, message: messageOf(err) });
-    }
+  async freeze(batchId: string): Promise<FrozenMatch | 'asking' | 'gone'> {
+    const frozen = await this.deps.store.freeze(batchId, this.timing.formDeadlineMs, this.timing.markTtlMs);
+    if (frozen.kind !== 'frozen') return frozen.kind;
+    const { mode, members } = frozen.batch;
+    return {
+      request: {
+        mode,
+        botFill: mode === 'soloVsAi' ? true : this.deps.fill.botFill,
+        captains: members.map((m) => captainOf(m.captain)),
+      },
+      tickets: members.map((m) => m.ticket),
+    };
+  }
+
+  /** No server had room: the batch is held again, its place in line kept. */
+  async release(batchId: string): Promise<void> {
+    await this.deps.store.release(batchId);
+  }
+
+  /** Write every captain's outcome — a seat, or (a real failure) `failed`. */
+  async settle(batchId: string, match: FrozenMatch, result: FormResult): Promise<void> {
+    const { store, fill, log } = this.deps;
+    const outcomes = match.tickets.map((ticket, i) => {
+      const seat = result.ok ? result.seats[i] : null;
+      const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat };
+      return { ticket, outcome };
+    });
+    const settled = await store.settle(batchId, outcomes, this.timing.outcomeTtlMs);
+    await this.nudge();
+    const seated = outcomes.filter((o) => o.outcome.k === 'seat').length;
+    log.info('queue.form', {
+      mode: match.request.mode,
+      captains: match.tickets.length,
+      seated,
+      failed: match.tickets.length - seated,
+      // Outcomes that arrived after the batch's deadline had already failed it.
+      late: match.tickets.length - settled.length,
+      botFill: fill.botFill,
+    });
   }
 
   /** Tell every copy the queue changed. A lost nudge costs at most one tick:

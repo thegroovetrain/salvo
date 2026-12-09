@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
-import { MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, drainSse } from '@salvo/shared';
+import { MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, QUEUE_EVENT, drainSse } from '@salvo/shared';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
@@ -142,6 +142,28 @@ export async function follow(copy, pathAndQuery) {
   return stream;
 }
 
+/**
+ * SOLO VS AI as a browser plays it (epic-13 amendment 15): the door answers a
+ * TICKET, and the seat is pushed down that ticket's stream — at once when a
+ * game server has room, later when none has. The stream is opened on the
+ * OTHER copy. Returns `{ ticket, via, stream }`; the caller reads the stream.
+ */
+export async function soloTicket(copy, name, extra = {}) {
+  const res = await post(copy, '/play/solo', { ...joinOptions(name), ...extra });
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `POST /play/solo on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
+  const stream = await follow(OTHER[copy], `/queue/stream?ticket=${res.body.ticket}`);
+  assert(stream.http === 200, `the solo ticket's stream on copy ${OTHER[copy]} answered ${stream.http}`);
+  return { name, ticket: res.body.ticket, via: copy, stream };
+}
+
+/** Solo vs AI with room to be had: the ticket, then the seat it is pushed. */
+export async function soloSeat(copy, name, extra = {}, timeoutMs = 20000) {
+  const solo = await soloTicket(copy, name, extra);
+  const pushed = await until(() => solo.stream.last(QUEUE_EVENT.seat) ?? solo.stream.last(QUEUE_EVENT.failed), timeoutMs, `${name}'s solo seat`);
+  assert(pushed.seat, `${name}'s solo was told ${JSON.stringify(pushed)} instead of a seat`);
+  return pushed.seat;
+}
+
 // --- a scripted captain aboard a game server --------------------------------------
 
 /** Every room this run joined, for the teardown. */
@@ -209,6 +231,24 @@ export async function logLines(services, event) {
   return lines;
 }
 
+// --- the game servers' admission gates ----------------------------------------------
+
+/**
+ * A smoke proves a FLOW, not a machine: on a laptop's Docker VM a couple of
+ * bot-filled matches are enough to push a game server's whole-server tick past
+ * the admission gate's line, and a server that honestly closes makes the next
+ * match WAIT — which is right, and is not what a flow smoke is timing. So every
+ * smoke holds the gates open for its run through the game servers' dev-only
+ * `POST /dev/tick` (HC_DEV_OPTIONS=1): `holdGates(0)` tells each gate its tick
+ * reads 0 ms; `holdGates(null)` hands the gates back to their real readings.
+ * admissionSmoke.mjs is the one that moves a gate on purpose. Never throws.
+ */
+export async function holdGates(p95) {
+  await Promise.all(GAME.map((address) => bareFetch(`http://${address}/dev/tick`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p95 }), signal: AbortSignal.timeout(5000),
+  }).then((res) => res.body?.cancel(), () => undefined)));
+}
+
 // --- the runner -------------------------------------------------------------------
 
 /** Fail fast, with the cause, when the stack is not up (or not this one). */
@@ -227,6 +267,7 @@ export async function run(name, steps, teardown = async () => undefined) {
   let failed = false;
   try {
     await stackIsUp();
+    await holdGates(0);
     for (const [label, fn] of steps) {
       try {
         console.log(`PASS ${label} — ${await fn()}`);
@@ -242,6 +283,7 @@ export async function run(name, steps, teardown = async () => undefined) {
   } finally {
     await leaveAll();
     await teardown().catch((err) => console.log(`WARN teardown: ${err instanceof Error ? err.message : String(err)}`));
+    await holdGates(null);
   }
   console.log(failed ? `${name}: FAILED` : `${name}: all steps passed`);
   process.exit(failed ? 1 : 0);

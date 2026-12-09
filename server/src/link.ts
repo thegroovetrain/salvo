@@ -4,10 +4,14 @@
 //
 //   ANNOUNCE   every 2 s, with an expiry, so a stopped server drops out of
 //              every Meta API copy's registry by itself. Counts and timings
-//              only — nothing per-ship, no callsign.
+//              only — nothing per-ship, no callsign. Each beat first re-judges
+//              the ADMISSION GATE (admission.ts, epic-13 amendment 15) from the
+//              whole server's tick, and announces it as `open`.
 //   HOST       answer "host this match": create the arena and reserve the
 //              seats with Colyseus's own calls (linkHost.ts), reply with one
-//              seat per captain, or a refusal.
+//              seat per captain, or a refusal. A NEW match is refused when
+//              the server holds HC_CAPACITY matches (`full` — the hard cap) or
+//              its gate is shut (`closed`); running matches are never touched.
 //   REPORT     send each finished match's record (the AccountWriter seam).
 //
 // ALL OF IT RUNS OFF THE TICK. The announce beat and the request loop are
@@ -27,8 +31,10 @@ import {
   PROTOCOL_VERSION,
   type GameServerAnnouncement,
   type HostMatchReply,
+  type HostRefusal,
   type MatchResultEnvelope,
 } from '@salvo/shared';
+import { nextGate, type GateState } from './admission.js';
 import type { RecordSink } from './game/accountWriter.js';
 import type { MatchRecord } from './game/matchRecord.js';
 import {
@@ -49,7 +55,12 @@ import type { Logger } from './log.js';
 export interface LinkLoad {
   matches: number;
   players: number;
+  /** ONE MATCH'S sim step, ms. */
   tick: { p50: number; p95: number; max: number };
+  /** THE WHOLE SERVER'S TICK, ms, over `samples` tick periods — what the
+   *  admission gate reads. `forced` is the dev override (metrics.ts): a figure
+   *  that stands even with no match running. */
+  load: { p50: number; p95: number; max: number; samples: number; forced?: boolean };
 }
 
 export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
@@ -75,6 +86,7 @@ export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
   announceEveryMs?: number;
   requestWaitSec?: number;
   retryDelayMs?: number;
+  loadLogEveryMs?: number;
 }
 
 export interface Link {
@@ -91,6 +103,14 @@ export interface Link {
 
 /** Records waiting for Redis to come back. Bounded: the oldest is dropped. */
 const OUTBOX_MAX = 64;
+/** How often the server's load goes to the log (`link.load`): the ops numbers
+ *  live there, not on a route (epic-13 amendment 14 (a)). */
+const LOAD_LOG_EVERY_MS = 60_000;
+
+/** p50 / p95 / max and nothing else: what an announcement or a log line carries. */
+function timings(t: { p50: number; p95: number; max: number }): { p50: number; p95: number; max: number } {
+  return { p50: t.p50, p95: t.p95, max: t.max };
+}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'unknown';
@@ -122,7 +142,13 @@ class GameLink<H extends ArenaHandle> implements Link {
   /** Arenas being created right now — counted against capacity so a burst of
    *  requests cannot all pass the same stale count. */
   private creating = 0;
+  /** THE ADMISSION GATE (epic-13 amendment 15): re-judged on every announce
+   *  beat, read by `decide`. A server starts open. */
+  private gate: GateState = 'open';
+  /** Captains aboard, as last announced (the census is async; the log is not). */
+  private lastPlayers = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private loadTimer: ReturnType<typeof setInterval> | undefined;
   private loop: Promise<void> | undefined;
   private draining: Promise<void> | undefined;
 
@@ -131,6 +157,45 @@ class GameLink<H extends ArenaHandle> implements Link {
   start(): void {
     this.loop = this.requestLoop();
     void this.beat();
+    this.loadTimer = setInterval(() => this.logLoad(), this.deps.loadLogEveryMs ?? LOAD_LOG_EVERY_MS);
+    this.loadTimer.unref?.();
+  }
+
+  // --- the admission gate -------------------------------------------------------
+
+  /**
+   * Re-judge the gate from the whole server's tick. OFF THE TICK: the announce
+   * beat calls it. A server with no match is idle — open — whatever old samples
+   * its last minute still holds (the dev override alone stands without one).
+   */
+  private judgeGate(load: LinkLoad): void {
+    const idle = load.matches === 0 && load.load.forced !== true;
+    const next = nextGate(this.gate, { p95: load.load.p95, samples: idle ? 0 : load.load.samples });
+    if (next === this.gate) return;
+    this.gate = next;
+    this.deps.log.info('link.gate', {
+      state: next,
+      p95: load.load.p95,
+      matches: load.matches,
+      capacity: this.deps.capacity,
+    });
+  }
+
+  /** The ops numbers, about once a minute. Counts and timings only. */
+  private logLoad(): void {
+    try {
+      const load = this.deps.load();
+      this.deps.log.info('link.load', {
+        matches: load.matches,
+        capacity: this.deps.capacity,
+        players: this.lastPlayers,
+        open: this.gate === 'open',
+        tick: timings(load.tick),
+        load: timings(load.load),
+      });
+    } catch {
+      // A failed read costs one log line, never the process.
+    }
   }
 
   // --- announce ---------------------------------------------------------------
@@ -149,7 +214,11 @@ class GameLink<H extends ArenaHandle> implements Link {
   private async announcement(): Promise<GameServerAnnouncement> {
     const d = this.deps;
     const load = d.load();
+    // The gate is judged BEFORE the announcement is built: what is announced
+    // is what `decide` answers by until the next beat.
+    this.judgeGate(load);
     const census = await this.census(load.players);
+    this.lastPlayers = census.players;
     return {
       v: LINK_VERSION,
       id: d.serverId,
@@ -161,7 +230,9 @@ class GameLink<H extends ArenaHandle> implements Link {
       capacity: d.capacity,
       matches: load.matches,
       players: census.players,
-      tick: load.tick,
+      tick: timings(load.tick),
+      load: timings(load.load),
+      open: this.gate === 'open',
       modes: census.modes,
     };
   }
@@ -243,7 +314,7 @@ class GameLink<H extends ArenaHandle> implements Link {
 
   /** The answer to a request seen for the first time; null = say nothing. */
   private async decide(request: HostRequest): Promise<HostMatchReply | null> {
-    const { port, serverId, log, capacity } = this.deps;
+    const { port, serverId, log } = this.deps;
     // THE DEADLINE. The asker holds a key open for exactly as long as it will
     // wait; once it is gone nobody is listening, so no arena is created for a
     // match no captain will ever be handed a seat to.
@@ -251,8 +322,17 @@ class GameLink<H extends ArenaHandle> implements Link {
       log.info('link.host.stale', { requestId: request.id });
       return null;
     }
-    if (this.stopping) return refusal(request.id, serverId, 'stopping');
-    if (this.deps.load().matches + this.creating >= capacity) return refusal(request.id, serverId, 'full');
+    const matches = this.deps.load().matches;
+    const noRoom = this.noRoom(matches);
+    if (noRoom !== null) {
+      log.info('link.host.refused', { requestId: request.id, reason: noRoom, matches, capacity: this.deps.capacity });
+      return refusal(request.id, serverId, noRoom);
+    }
+    // THE HARD CAP HOLDS UNDER A BURST: there is no await between the check in
+    // `noRoom` and this increment, so two requests can never both pass on the
+    // same count; `creating` covers an arena from here until it is counted in
+    // `load().matches` (it registers inside the create), and a failed create
+    // gives its place back in the `finally`.
     this.creating++;
     try {
       const reply = await hostMatch(request, this.deps.maker, { serverId, address: this.deps.address }, (err) =>
@@ -263,6 +343,18 @@ class GameLink<H extends ArenaHandle> implements Link {
     } finally {
       this.creating--;
     }
+  }
+
+  /**
+   * Why this server has no room for a NEW match, or null when it has. `full`
+   * is the hard cap (HC_CAPACITY — matches running plus arenas being created);
+   * `closed` is the tick-time gate. Neither touches a running match.
+   */
+  private noRoom(matches: number): HostRefusal | null {
+    if (this.stopping) return 'stopping';
+    if (matches + this.creating >= this.deps.capacity) return 'full';
+    if (this.gate === 'closed') return 'closed';
+    return null;
   }
 
   /** Counts only: no callsign, no session id. */
@@ -339,6 +431,7 @@ class GameLink<H extends ArenaHandle> implements Link {
     if (this.stopping) return;
     this.stopping = true;
     if (this.timer !== undefined) clearTimeout(this.timer);
+    if (this.loadTimer !== undefined) clearInterval(this.loadTimer);
     const { port, serverId, log } = this.deps;
     try {
       await port.withdraw(LINK_KEYS.server(serverId), LINK_KEYS.serverIndex, serverId);

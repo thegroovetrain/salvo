@@ -40,7 +40,7 @@
 //      the figures the earlier steps assert (their own polls carry no `c`).
 import { randomUUID } from 'node:crypto';
 import { CONFIG } from '@salvo/shared';
-import { assert, board, follow, get, installDevKey, joinOptions, post, run, sleep, until } from './stackLib.mjs';
+import { assert, board, follow, get, installDevKey, joinOptions, post, run, sleep, soloSeat, until } from './stackLib.mjs';
 
 installDevKey();
 
@@ -166,9 +166,7 @@ async function proveLobby() {
 }
 
 async function proveSolo() {
-  const res = await post('A', '/play/solo', joinOptions('SOLO'));
-  assert(res.status === 200 && res.body?.seat, `POST /play/solo answered ${res.status} ${JSON.stringify(res.body)}`);
-  const ctx = await board(res.body.seat, 'SOLO');
+  const ctx = await board(await soloSeat('A', 'SOLO'), 'SOLO');
   await until(() => ctx.room.state.players.size === CONFIG.map.playerCap, 10000, 'the full roster of AI captains');
   const read = await bothRead((p) => p.liveGames === 1 && p.playersOnline === 1, 'one game, one player');
   for (const p of read) {

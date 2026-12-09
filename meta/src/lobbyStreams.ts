@@ -10,7 +10,9 @@
 //   gone               `gone`, then the stream ends
 //
 // The once-a-second read is also what keeps each captain aboard "seen", and
-// what keeps their lobby's record and code from expiring.
+// what keeps their lobby's record and code from expiring — an open lobby's,
+// and a started one's for as long as it waits for a game server with room
+// (epic-13 amendment 15 c).
 
 import { FORM_FAILED_ERROR, LOBBY_EVENT, type LobbyFailedEvent, type LobbySeatEvent } from '@salvo/shared';
 import { LOBBY_KEYS, type LobbyAttendance, type LobbyMark, type LobbyPort } from './lobbyPort.js';
@@ -23,8 +25,11 @@ export interface LobbyStreamsDeps {
   store: LobbyPort;
   push: PushPort;
   log: LobbyLog;
-  /** How long a vouched-for lobby lives on (LobbyService's `recordTtlMs`). */
+  /** How long a vouched-for OPEN lobby lives on (LOBBY_TIMING.recordTtlMs). */
   recordTtlMs: number;
+  /** How long a vouched-for STARTED lobby lives on while it waits for its
+   *  match (LOBBY_TIMING.markTtlMs). */
+  heldTtlMs: number;
   /** Test seams; the defaults are 1 Hz and the hub's heartbeat. */
   tickMs?: number;
   heartbeatMs?: number;
@@ -89,7 +94,7 @@ export class LobbyStreams {
   }
 
   private attend(tickets: readonly string[]): Promise<LobbyAttendance> {
-    return this.deps.store.attend(tickets, this.deps.recordTtlMs);
+    return this.deps.store.attend(tickets, this.deps.recordTtlMs, this.deps.heldTtlMs);
   }
 
   private async refresh(tickets: string[]): Promise<void> {

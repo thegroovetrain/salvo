@@ -2,7 +2,7 @@
 // and lobby request — the POSTs and the pushed streams alike, and the dev-only
 // routes — must carry `Authorization: Bearer <key>`; anything else is answered
 // 401 in the API's own refusal shape. With no key set the door is open: that is
-// the local stack. `/health`, `/liveness` and `/metrics` are never behind it.
+// the local stack. `/health` and `/liveness` are never behind it.
 //
 // The key rides a HEADER, never a URL: a query string ends up in logs, proxies
 // and browser history. That is also why the streams are read with `fetch`

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { QUEUE_JOIN_DEFAULT_LIMIT } from '../createThrottle.js';
 import { parseSettings, type MetaEnv, type MetaSettings } from '../settings.js';
 
 const BASE: MetaEnv = { REDIS_URL: 'redis://localhost:6379' };
@@ -104,6 +105,24 @@ describe('parseSettings — the door', () => {
     for (const v of ['', 'off', '-1', '1.5']) {
       expect(ok({ ...BASE, HC_SOLO_CREATE_LIMIT: v }).soloCreateLimit).toBe(fallback);
     }
+  });
+
+  it('carries the queue join’s own limit: a default, the one given, 0 for off, the default for a typo', () => {
+    const fallback = ok(BASE).queueJoinLimit;
+    expect(fallback).toBe(QUEUE_JOIN_DEFAULT_LIMIT);
+    expect(ok({ ...BASE, HC_QUEUE_JOIN_LIMIT: String(fallback + 3) }).queueJoinLimit).toBe(fallback + 3);
+    expect(ok({ ...BASE, HC_QUEUE_JOIN_LIMIT: '0' }).queueJoinLimit).toBe(0);
+    for (const v of ['', 'off', '-1', '1.5']) {
+      expect(ok({ ...BASE, HC_QUEUE_JOIN_LIMIT: v }).queueJoinLimit).toBe(fallback);
+    }
+  });
+
+  it('reads the two limits from two settings: neither moves the other', () => {
+    const base = ok(BASE);
+    const joinOnly = ok({ ...BASE, HC_QUEUE_JOIN_LIMIT: '0' });
+    const createOnly = ok({ ...BASE, HC_SOLO_CREATE_LIMIT: '0' });
+    expect(joinOnly.soloCreateLimit).toBe(base.soloCreateLimit);
+    expect(createOnly.queueJoinLimit).toBe(base.queueJoinLimit);
   });
 
   it('trusts no proxy unless told how many', () => {

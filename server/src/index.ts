@@ -7,7 +7,7 @@ import { ARENA_ROOM, type ArenaMaker } from './linkHost.js';
 import { foldArenaLoad } from './linkLoad.js';
 import { createLinkPort } from './linkRedis.js';
 import { createLogger } from './log.js';
-import { arenaCount, metricsPayload } from './metrics.js';
+import { arenaCount, localPlayers, roomTick, serverLoad } from './metrics.js';
 import { loadServerSettings } from './serverSettings.js';
 
 const port = Number(process.env.PORT) || 2567;
@@ -48,10 +48,9 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
     build: settings.build,
     version: getGameVersion(),
     capacity: settings.link.capacity,
-    load: () => {
-      const m = metricsPayload();
-      return { matches: arenaCount(), players: m.players, tick: { p50: m.tick.p50, p95: m.tick.p95, max: m.tick.max } };
-    },
+    // Read on the announce beat, off the tick: one match's step, and the whole
+    // server's tick — what the admission gate judges (epic-13 amendment 15).
+    load: () => ({ matches: arenaCount(), players: localPlayers(), tick: roomTick(), load: serverLoad() }),
     // The humans aboard and the per-mode split, from each arena's own listing
     // (what the Meta API's `/liveness` adds up across the stack).
     census: async () => foldArenaLoad(await matchMaker.query({ name: ARENA_ROOM })),

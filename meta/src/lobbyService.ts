@@ -22,17 +22,16 @@
 //                       policy once more and STARTED: `open` → `started` is a
 //                       compare-and-set, so it happens once however many
 //                       copies try, lock or no lock.
-//   forming        OUTSIDE the lock (it waits on a game server). A started
-//                  lobby carries a deadline in Redis; the forming copy writes
-//                  each captain's outcome (`seat` / `failed`) and nudges. A
-//                  copy that dies in between strands nobody: at the deadline
-//                  the next step, on any copy, writes `failed` — never "back to
-//                  open", because a match that timed out may yet exist on the
-//                  game server.
+//   a started      is a READY MATCH: HELD and in the line every ready match
+//   lobby          waits in (line.ts) from the same atomic step that started
+//                  it. The line asks a game server for it when one has room;
+//                  lobbyForming.ts answers the line's questions about it.
 //
-// WHAT A LOBBY DOES AFTER ITS MATCH FORMS is the old room's: it lingers
-// CONFIG.lobby.startedLingerMs holding its code (a late join is told the match
-// started), then it is gone. A form that failed ends the lobby at once.
+// WHAT A LOBBY DOES ONCE IT HAS STARTED is the old room's: its roster is frozen
+// (a leave changes nothing; the code answers MATCH STARTED), and after its
+// match forms it lingers CONFIG.lobby.startedLingerMs holding its code, then
+// it is gone. A form that really failed ends the lobby at once. While it waits
+// for room it lives for as long as any member's stream is open (lobbyPort.ts).
 
 import { randomBytes, randomInt } from 'node:crypto';
 import {
@@ -45,6 +44,7 @@ import {
   type LobbyStateEvent,
 } from '@salvo/shared';
 import { LobbyPolicy, cleanSeedText, mintCode, normalizeCode } from './lobby.js';
+import { LOBBY_TIMING, type LobbyLog, type LobbyTiming } from './lobbyForming.js';
 import {
   LOBBY_KEYS,
   type LobbyPort,
@@ -52,38 +52,9 @@ import {
   type LobbySeatRecord,
   type StoredLobby,
 } from './lobbyPort.js';
-import type { LogFields } from './log.js';
-import type { Former } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
-import type { TicketOutcome } from './queuePort.js';
-import { QUEUE_TIMING } from './queueService.js';
 
-/**
- * THE LOBBIES' TRANSPORT CLOCKS, in ms. Plumbing, not gameplay: the countdown,
- * the linger, the code's length and the seat cap are CONFIG's, never these.
- * Presence, the lock and the forming deadline are the queue's own figures —
- * one grace for a waiting captain, whichever door they wait at.
- */
-export const LOBBY_TIMING = {
-  tickMs: QUEUE_TIMING.tickMs,
-  presenceGraceMs: QUEUE_TIMING.presenceGraceMs,
-  lockTtlMs: QUEUE_TIMING.lockTtlMs,
-  formDeadlineMs: QUEUE_TIMING.formDeadlineMs,
-  markTtlMs: QUEUE_TIMING.markTtlMs,
-  outcomeTtlMs: QUEUE_TIMING.outcomeTtlMs,
-  kickRetryMs: QUEUE_TIMING.kickRetryMs,
-  deadlinePadMs: QUEUE_TIMING.deadlinePadMs,
-  /**
-   * THE CRASH BACKSTOP: how long a lobby, its code and its tickets live with
-   * no stream vouching for them and nothing written. Every open stream pushes
-   * it out once a second, and the presence grace empties a lobby long before
-   * this — it only ever fires when everything that could end a lobby properly
-   * is gone.
-   */
-  recordTtlMs: 5 * 60_000,
-} as const;
-
-export type LobbyTiming = { readonly [K in keyof typeof LOBBY_TIMING]: number };
+export { LOBBY_TIMING, type LobbyLog, type LobbyTiming };
 
 /** How many times an action is redone when another copy wrote first. A lobby
  *  holds at most the seat cap, so a rush on one lobby settles well inside this. */
@@ -91,16 +62,12 @@ const WRITE_ATTEMPTS = CONFIG.map.playerCap * 2 + 8;
 /** A fresh code that is already taken is drawn again this many times. */
 const CODE_ATTEMPTS = 16;
 
-export interface LobbyLog {
-  info(event: string, fields?: LogFields): void;
-  warn(event: string, fields?: LogFields): void;
-}
-
 export interface LobbyDeps {
   store: LobbyPort;
   push: PushPort;
-  former: Former;
   log: LobbyLog;
+  /** A lobby just started and is in line: step the line now (line.ts). */
+  onReady?: () => void;
   /** Test seams: the clocks and the code's [0, 1) source. */
   timing?: Partial<LobbyTiming>;
   rng?: () => number;
@@ -169,13 +136,13 @@ interface Boarded {
 
 interface StepResult {
   changed: boolean;
-  /** Lobbies this step started; each is formed outside the lock. */
-  started: LobbyRecord[];
+  /** How many lobbies this step started: each is a ready match, in line. */
+  started: number;
 }
 
 interface StartAttempt {
   changed: boolean;
-  record?: LobbyRecord;
+  started?: boolean;
 }
 
 export class LobbyService {
@@ -443,13 +410,13 @@ export class LobbyService {
 
   /**
    * ONE STEP, if this copy can take the lock. False = another copy is stepping
-   * right now. Forming is started here and NOT awaited (see the header).
+   * right now.
    */
   async step(): Promise<boolean> {
     const result = await withLock(this.deps.push, LOBBY_KEYS.lock, this.timing.lockTtlMs, () => this.lockedStep());
     if (!result.held) return false;
     if (result.value.changed) await this.nudge();
-    for (const record of result.value.started) this.track(this.form(record));
+    if (result.value.started > 0) this.deps.onReady?.();
     return true;
   }
 
@@ -460,11 +427,11 @@ export class LobbyService {
     }
     const abandoned = await store.failAbandoned(this.timing.outcomeTtlMs);
     if (abandoned.length > 0) log.warn('lobby.formAbandoned', { affected: abandoned.length });
-    const result: StepResult = { changed: abandoned.length > 0, started: [] };
+    const result: StepResult = { changed: abandoned.length > 0, started: 0 };
     for (const lobbyId of (await store.due()).due) {
       const attempt = await this.tryStart(lobbyId);
       result.changed ||= attempt.changed;
-      if (attempt.record !== undefined) result.started.push(attempt.record);
+      if (attempt.started === true) result.started += 1;
     }
     return result;
   }
@@ -472,7 +439,8 @@ export class LobbyService {
   /**
    * A lobby whose countdown has ended: ask the policy once more (it re-checks
    * the count's own rule at fire time) and, on `form`, START it — `open` →
-   * `started` and its captains frozen, in one compare-and-set.
+   * `started`, its captains frozen, the lobby held and in line, in one
+   * compare-and-set.
    */
   private async tryStart(lobbyId: string): Promise<StartAttempt> {
     const { store } = this.deps;
@@ -492,8 +460,10 @@ export class LobbyService {
       policy.countdownEndT = 0;
       policy.forced = false;
       const record: LobbyRecord = { ...lobby.record, phase: 'started', policy: policy.snapshot() };
-      const started = await store.start({ ...base, record, formDeadlineMs: this.timing.formDeadlineMs, markTtlMs: this.timing.markTtlMs });
-      if (started) return { changed: true, record };
+      if (await store.start({ ...base, record, heldTtlMs: this.timing.markTtlMs })) {
+        this.deps.log.info('lobby.started', { lobbyId, captains: record.seats.length });
+        return { changed: true, started: true };
+      }
     }
     return { changed: false };
   }
@@ -501,60 +471,6 @@ export class LobbyService {
   private track(work: Promise<void>): void {
     this.work.add(work);
     void work.finally(() => this.work.delete(work));
-  }
-
-  // --- forming ------------------------------------------------------------------
-
-  /**
-   * Form the match for one started lobby and write every captain's outcome.
-   * The arena is asked for exactly what the old room asked: the captains in
-   * join order, a PRIVATE match, the host's bot fill, and the host's seed TEXT
-   * when there is one — the game server turns the text into the map seed (the
-   * Meta API holds no game code and never generates a map). Never rejects.
-   */
-  private async form(record: LobbyRecord): Promise<void> {
-    const { former, store, log } = this.deps;
-    try {
-      const askedAt = Date.now();
-      const seedText = record.seedText === '' ? undefined : record.seedText;
-      const bySeat = new Map(record.seats.map((s) => [s.id, s]));
-      const seated = record.policy.captains.map((c) => bySeat.get(c.id)).filter((s): s is LobbySeatRecord => s !== undefined);
-      const result = await former.form({
-        mode: 'private',
-        botFill: record.policy.botFill,
-        seedText,
-        captains: seated.map((s) => s.captain),
-      });
-      const outcomes = seated.map((s, i) => {
-        const seat = result.ok ? result.seats[i] : null;
-        const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat };
-        return { ticket: s.ticket, outcome };
-      });
-      const settled = await store.settle({
-        lobbyId: record.id,
-        outcomes,
-        outcomeTtlMs: this.timing.outcomeTtlMs,
-        lingerMs: result.ok ? CONFIG.lobby.startedLingerMs : 0,
-      });
-      await this.nudge();
-      const seatedCount = outcomes.filter((o) => o.outcome.k === 'seat').length;
-      log.info('lobby.form', {
-        lobbyId: record.id,
-        captains: seated.length,
-        seated: seatedCount,
-        failed: seated.length - seatedCount,
-        // Outcomes that arrived after the lobby's deadline had already failed it.
-        late: seated.length - settled.length,
-        botFill: record.policy.botFill,
-        seeded: seedText !== undefined,
-        // From the start to the seats: the game server's answer (which, for a
-        // seeded lobby, includes turning the text into the map seed).
-        formMs: Date.now() - askedAt,
-      });
-    } catch (err) {
-      // The outcomes were not written: the lobby's deadline fails its captains.
-      log.warn('lobby.formError', { lobbyId: record.id, affected: record.seats.length, message: messageOf(err) });
-    }
   }
 
   /** Tell every copy a lobby changed. A lost nudge costs at most one tick:

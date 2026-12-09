@@ -7,21 +7,29 @@
 // They keep the semantics the queue leans on and nothing else of Redis: every
 // method is one atomic step; a published message reaches only the handlers
 // subscribed at that instant; a lock is released only by its owner's token.
+// The store follows queueRedis.ts script for script — a ready match is HELD or
+// being ASKED for, and is put in the line (fakeLine.ts) in the step that makes
+// it ready.
 
 import type { LinkSeat } from '@salvo/shared';
+import { lineMember } from '../linePort.js';
 import type { PushPort } from '../pushPort.js';
 import {
-  FORMING_MARK,
   encodeOutcome,
+  formingMark,
   parseTicketMark,
   type ApplyResult,
   type Attendance,
+  type FreezeResult,
   type QueueChange,
   type QueuePort,
+  type SoloEntry,
+  type StoredBatch,
   type TicketOutcome,
   type TicketState,
 } from '../queuePort.js';
 import type { SseStream } from '../sse.js';
+import { FakeLine } from './fakeLine.js';
 
 export class FakeClock {
   now = 1_700_000_000_000;
@@ -100,11 +108,19 @@ export class FakePush implements PushPort {
   }
 }
 
-interface Batch {
-  tickets: string[];
-  deadline: number;
+/** A ready match as `hold` stores it (queuePort.ts `StoredBatch`), with the
+ *  expiry a freeze puts on it. */
+interface Batch extends StoredBatch {
+  until: number;
 }
 
+const BATCH_OF = /^\{"k":"forming","b":"([\w-]+)"\}$/;
+
+/**
+ * The queue's Redis, script for script (queueRedis.ts): the pool, the READY
+ * MATCHES — held or being asked for — and each ticket's mark. It shares the
+ * line with the lobbies' stand-in, as the real scripts share `hc:line`.
+ */
 export class FakeQueueStore implements QueuePort {
   /** Set to make every call fail, as a Redis outage does. */
   down = false;
@@ -115,11 +131,20 @@ export class FakeQueueStore implements QueuePort {
   armedAtMs: number | null = null;
   readonly marks = new Map<string, Expiring>();
   readonly batches = new Map<string, Batch>();
-  /** Every batch ever taken, in order — what a test checks for a captain
+  /** The batch ids that are HELD (waiting for room). */
+  readonly held = new Set<string>();
+  /** Batch id → its deadline: the batches being ASKED for. */
+  readonly forming = new Map<string, number>();
+  /** Ticket → last seen, for the tickets in held batches. */
+  readonly heldSeen = new Map<string, number>();
+  /** Every batch ever made ready, in order — what a test checks for a captain
    *  appearing twice. */
   readonly taken: string[][] = [];
+  private joins = 0;
+  /** Ticket → the join sequence it holds in the pool. */
+  private readonly order = new Map<string, number>();
 
-  constructor(private readonly clock: FakeClock) {}
+  constructor(private readonly clock: FakeClock, readonly line: FakeLine = new FakeLine()) {}
 
   private check(): void {
     if (this.down) throw new Error('redis is down');
@@ -130,12 +155,28 @@ export class FakeQueueStore implements QueuePort {
     return m !== undefined && m.until > this.clock.now ? m.value : undefined;
   }
 
-  private stateOf(ticket: string): TicketState {
-    if (this.pool.includes(ticket)) {
-      this.seen.set(ticket, this.clock.now);
-      return { kind: 'pooled' };
-    }
-    return parseTicketMark(this.mark(ticket));
+  private batch(id: string): Batch | undefined {
+    const b = this.batches.get(id);
+    if (b !== undefined && b.until <= this.clock.now) this.batches.delete(id);
+    return this.batches.get(id);
+  }
+
+  /** The id of the ready match a ticket is in, held or asking (the tests). */
+  batchOf(ticket: string): string | undefined {
+    return BATCH_OF.exec(this.mark(ticket) ?? '')?.[1];
+  }
+
+  /** The tickets a ready match holds right now, in join order (the tests). */
+  membersOf(batchId: string): string[] {
+    return (this.batch(batchId)?.m ?? []).map((m) => m.t);
+  }
+
+  private pooled(ticket: string, seq: number, captainJson: string): void {
+    this.order.set(ticket, seq);
+    this.pool.push(ticket);
+    this.pool.sort((a, b) => (this.order.get(a) ?? 0) - (this.order.get(b) ?? 0));
+    this.seen.set(ticket, this.clock.now);
+    this.captains.set(ticket, captainJson);
   }
 
   private remove(ticket: string): boolean {
@@ -147,73 +188,166 @@ export class FakeQueueStore implements QueuePort {
     return true;
   }
 
+  /** The script's `hold`: a new batch, HELD, its tickets marked and seen, in line. */
+  private hold(id: string, batch: StoredBatch): void {
+    this.batches.set(id, { ...batch, until: Infinity });
+    this.held.add(id);
+    for (const m of batch.m) {
+      this.marks.set(m.t, { value: formingMark(id), until: Infinity });
+      this.heldSeen.set(m.t, this.clock.now);
+    }
+    this.line.enqueue(lineMember('q', id));
+    this.taken.push(batch.m.map((m) => m.t));
+  }
+
+  private endBatch(id: string): void {
+    this.batches.delete(id);
+    this.held.delete(id);
+    this.forming.delete(id);
+    this.line.drop(lineMember('q', id));
+  }
+
+  private unmark(ticket: string): void {
+    this.marks.delete(ticket);
+    this.heldSeen.delete(ticket);
+  }
+
+  /** The script's `leave_held`: one captain out of a HELD batch. */
+  private leaveHeld(ticket: string): boolean {
+    const id = this.batchOf(ticket);
+    if (id === undefined || !this.held.has(id)) return false;
+    const batch = this.batch(id);
+    if (batch === undefined) return false;
+    const rest = batch.m.filter((m) => m.t !== ticket);
+    this.unmark(ticket);
+    if (rest.length >= batch.min) {
+      batch.m = rest;
+      return true;
+    }
+    // Not a match any more: the rest go back to the pool, where they stood.
+    for (const m of rest) {
+      this.unmark(m.t);
+      this.pooled(m.t, m.s, m.c);
+    }
+    this.endBatch(id);
+    return true;
+  }
+
   async join(ticket: string, captainJson: string): Promise<void> {
     this.check();
-    this.pool.push(ticket);
-    this.seen.set(ticket, this.clock.now);
-    this.captains.set(ticket, captainJson);
+    this.pooled(ticket, ++this.joins, captainJson);
+  }
+
+  async ready({ ticket, captainJson, batchId }: SoloEntry): Promise<void> {
+    this.check();
+    this.hold(batchId, { mode: 'soloVsAi', min: 1, m: [{ t: ticket, c: captainJson, s: 0 }] });
   }
 
   async leave(ticket: string): Promise<boolean> {
     this.check();
-    return this.remove(ticket);
+    return this.remove(ticket) || this.leaveHeld(ticket);
   }
 
   async attend(tickets: readonly string[]): Promise<Attendance> {
     this.check();
-    return {
-      snapshot: { nowMs: this.clock.now, pooled: this.pool.length, armedAtMs: this.armedAtMs },
-      states: tickets.map((t) => this.stateOf(t)),
-    };
+    const snapshot = { nowMs: this.clock.now, pooled: this.pool.length, armedAtMs: this.armedAtMs };
+    const states = tickets.map((ticket): TicketState => {
+      if (this.pool.includes(ticket)) {
+        this.seen.set(ticket, this.clock.now);
+        return { kind: 'pooled' };
+      }
+      if (this.heldSeen.has(ticket)) this.heldSeen.set(ticket, this.clock.now);
+      return parseTicketMark(this.mark(ticket));
+    });
+    return { snapshot, states };
   }
 
   async dropAbsent(graceMs: number): Promise<string[]> {
     this.check();
-    const stale = this.pool.filter((t) => (this.seen.get(t) ?? 0) <= this.clock.now - graceMs);
-    for (const ticket of stale) this.remove(ticket);
-    return stale;
+    const cutoff = this.clock.now - graceMs;
+    const dropped = this.pool.filter((t) => (this.seen.get(t) ?? 0) <= cutoff);
+    for (const ticket of dropped) this.remove(ticket);
+    for (const ticket of [...this.heldSeen].filter(([, at]) => at <= cutoff).map(([t]) => t)) {
+      if (this.leaveHeld(ticket)) dropped.push(ticket);
+      else this.heldSeen.delete(ticket);
+    }
+    return dropped;
   }
 
   async apply(change: QueueChange): Promise<ApplyResult> {
     this.check();
     if (this.pool.length !== change.expect.pooled || this.armedAtMs !== change.expect.armedAtMs) return { applied: false };
     this.armedAtMs = change.armedAtMs;
-    const tickets = this.pool.slice(0, change.formCount);
-    const taken = tickets.map((ticket) => ({ ticket, captain: this.captains.get(ticket) ?? '' }));
-    for (const ticket of tickets) {
-      this.remove(ticket);
-      this.marks.set(ticket, { value: FORMING_MARK, until: this.clock.now + change.markTtlMs });
-    }
-    if (tickets.length > 0) {
-      this.batches.set(change.batchId, { tickets, deadline: this.clock.now + change.formDeadlineMs });
-      this.taken.push(tickets);
-    }
+    const taken = this.pool.slice(0, Math.max(0, change.formCount));
+    const m = taken.map((t) => ({ t, c: this.captains.get(t) ?? '', s: this.order.get(t) ?? 0 }));
+    for (const ticket of taken) this.remove(ticket);
+    if (m.length > 0) this.hold(change.batchId, { mode: 'standard', min: change.min, m });
     return { applied: true, taken };
+  }
+
+  async freeze(batchId: string, formDeadlineMs: number, markTtlMs: number): Promise<FreezeResult> {
+    this.check();
+    if (!this.held.has(batchId)) {
+      if (this.forming.has(batchId)) return { kind: 'asking' };
+      this.line.drop(lineMember('q', batchId));
+      return { kind: 'gone' };
+    }
+    const batch = this.batch(batchId);
+    if (batch === undefined) {
+      this.endBatch(batchId);
+      return { kind: 'gone' };
+    }
+    const until = this.clock.now + markTtlMs;
+    this.held.delete(batchId);
+    this.forming.set(batchId, this.clock.now + formDeadlineMs);
+    batch.until = until;
+    for (const { t } of batch.m) {
+      this.heldSeen.delete(t);
+      const mark = this.marks.get(t);
+      if (mark !== undefined) mark.until = until;
+    }
+    return { kind: 'frozen', batch: { mode: batch.mode, members: batch.m.map((x) => ({ ticket: x.t, captain: x.c })) } };
+  }
+
+  async release(batchId: string): Promise<boolean> {
+    this.check();
+    const batch = this.batch(batchId);
+    if (!this.forming.has(batchId) || batch === undefined) return false;
+    this.forming.delete(batchId);
+    this.held.add(batchId);
+    batch.until = Infinity;
+    for (const { t } of batch.m) {
+      if (this.mark(t) !== formingMark(batchId)) continue;
+      this.marks.set(t, { value: formingMark(batchId), until: Infinity });
+      this.heldSeen.set(t, this.clock.now);
+    }
+    return true;
   }
 
   async settle(batchId: string, outcomes: ReadonlyArray<{ ticket: string; outcome: TicketOutcome }>, ttlMs: number): Promise<string[]> {
     this.check();
     const settled: string[] = [];
     for (const { ticket, outcome } of outcomes) {
-      if (this.mark(ticket) !== FORMING_MARK) continue;
+      if (this.mark(ticket) !== formingMark(batchId)) continue;
       this.marks.set(ticket, { value: encodeOutcome(outcome), until: this.clock.now + ttlMs });
+      this.heldSeen.delete(ticket);
       settled.push(ticket);
     }
-    this.batches.delete(batchId);
+    this.endBatch(batchId);
     return settled;
   }
 
   async failAbandoned(ttlMs: number): Promise<string[]> {
     this.check();
     const failed: string[] = [];
-    for (const [id, batch] of [...this.batches]) {
-      if (batch.deadline > this.clock.now) continue;
-      for (const ticket of batch.tickets) {
-        if (this.mark(ticket) !== FORMING_MARK) continue;
-        this.marks.set(ticket, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + ttlMs });
-        failed.push(ticket);
+    for (const [id, deadline] of [...this.forming]) {
+      if (deadline > this.clock.now) continue;
+      for (const { t } of this.batch(id)?.m ?? []) {
+        if (this.mark(t) !== formingMark(id)) continue;
+        this.marks.set(t, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + ttlMs });
+        failed.push(t);
       }
-      this.batches.delete(id);
+      this.endBatch(id);
     }
     return failed;
   }

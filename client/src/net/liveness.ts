@@ -33,8 +33,8 @@
 // `deadlineAt`, that has no client reader at all. The localization is retained
 // because it is a property of the PAYLOAD's contract, not of one reader: the
 // field is on the wire, absolute, and in the server's epoch, and any future
-// reader that takes it raw is wrong. (The queue modal's countdown is fed by the
-// live queue status push instead, which carries a RELATIVE `startsInMs`.)
+// reader that takes it raw is wrong. (The queue modal shows no countdown since
+// epic-13 amendment 15 d; its status line is fed by the live queue status push.)
 //
 // CONSEQUENCE, LEDGERED NOT TAKEN: `parseLiveness` still fails the WHOLE payload
 // closed when `queue` is malformed (`isQueue` below), so a server that reshapes
