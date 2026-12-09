@@ -1,0 +1,88 @@
+projects:
+  - name: hullcracker
+    environments:
+      - name: dev
+        services:
+          - type: web
+            name: hullcracker-dev-portal
+            runtime: static
+            branch: development
+            autoDeployTrigger: commit
+            buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
+            staticPublishPath: ./client/dist
+            headers:
+              - path: /*
+                name: X-Robots-Tag
+                value: noindex
+            envVars:
+              - key: VITE_META_URL
+                fromService:
+                  type: web
+                  name: hullcracker-dev-meta
+                  envVarKey: RENDER_EXTERNAL_URL
+
+          - type: web
+            name: hullcracker-dev-meta
+            runtime: docker
+            dockerfilePath: ./meta/Dockerfile
+            dockerContext: .
+            plan: 1c-2g
+            region: oregon
+            branch: development
+            autoDeployTrigger: commit
+            numInstances: 1
+            healthCheckPath: /health
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-dev-kv
+                  property: connectionString
+              - key: HC_DEV_KEY
+                generateValue: true
+              - key: HC_PORTAL_ORIGIN
+                fromService:
+                  type: web
+                  name: hullcracker-dev-portal
+                  envVarKey: RENDER_EXTERNAL_URL
+              - key: HC_REGION
+                value: us
+              - key: HC_QUEUE_BOT_FILL
+                value: "60"
+              - key: HC_PROXY_HOPS
+                value: "1"
+
+          - type: web
+            name: hullcracker-dev-game-us1
+            runtime: docker
+            dockerfilePath: ./server/Dockerfile
+            dockerContext: .
+            plan: 1c-2g
+            region: oregon
+            branch: development
+            autoDeployTrigger: commit
+            numInstances: 1
+            healthCheckPath: /health
+            maxShutdownDelaySeconds: 300
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-dev-kv
+                  property: connectionString
+              - key: HC_REGION
+                value: us
+              - key: HC_PORTAL_ORIGIN
+                fromService:
+                  type: web
+                  name: hullcracker-dev-portal
+                  envVarKey: RENDER_EXTERNAL_URL
+              - key: HC_CAPACITY
+                value: "8"
+
+          - type: keyvalue
+            name: hullcracker-dev-kv
+            region: oregon
+            plan: 256mb
+            ipAllowList: []
+            maxmemoryPolicy: noeviction
