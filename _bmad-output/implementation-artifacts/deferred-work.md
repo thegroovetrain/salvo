@@ -3923,3 +3923,50 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - Eric decision - 2026-12-07
   summary: ARMOR AND POWER APPLY TO ALL DAMAGE, EVERY POINT (Eric 2026-12-07) - checked against the code: every source already passes `armorGate` (shells, bursts, torpedoes, mines, ram 'contact', 'grind' bleed, PHOSPHOR 'burn' with its weapon tier POWER) EXCEPT THE STORM: `armorDamage` returns `amount` unchanged for src 'storm' (epic-amendment 87, "storm bites land in full"). Eric to confirm whether the storm joins the gate (a ruling change), and whether phosphor's strength needs its own look, since burn already pays armor/power.
   evidence: `server/src/game/world.ts` `armorDamage` (~6225, `if (src === 'storm') return amount;`), `armorGate` (~6243), burn call (~7092 `'burn', ownerId, 'phosphorShells'`).
+
+## 2026-12-08 - Story 13.3 Three Services (build cycle and numbers at PR time; epic-13 amendments 12-15)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - task T10, with Eric - 2026-12-08
+  summary: THE RENDER DEV ENVIRONMENT IS NOT SET UP. Owed there: AC 2 (the hosted half of the opening test: link, resume, CORS and build check on Render with Key Value; host-this-match with one Meta API instance) and AC 3 (the capacity run: tickCost old vs new is done locally; the bounded live load run on the hosted game server, never more than 99 matches, until tick p95 passes 40 ms) whose number replaces the placeholder `HC_CAPACITY: "8"`. How the dev services get created while the Blueprint reads `main` is not ruled (Eric, story Open Question 2); the service names are the story's defaults until he confirms them (Open Question 4).
+  evidence: `render.yaml` dev stack; story AC 2-4, task T10.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - needs Eric's ruling - 2026-12-08
+  summary: THE CAPACITY RUN CANNOT READ PER-SERVER TICK NUMBERS ON RENDER AS BUILT. The numbers live only in the logs and the Meta API's `/dev/servers` (amendment 14 (a)); that route exists only with `HC_DEV_OPTIONS=1`, which also opens `POST /dev/host` (creates a match for whoever holds the key) and the other `/dev/*` routes. Options: set it on the dev Meta API for the run only, read the game server's logs, or a narrower key-gated read-only route. Not ruled.
+  evidence: `meta/src/devRoutes.ts`, `meta/src/app.ts`, `server/scripts/loadTest.mjs` header.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - verify at T10 - 2026-12-08
+  summary: `HC_PROXY_HOPS: "1"` ON THE DEV META API IS UNVERIFIED. Confirm from the `door.throttleShape` log line on the first match start (it logs the number of X-Forwarded-For entries). Wrong = every player shares one address, or the per-address limits can be dodged with a forged header.
+  evidence: `meta/src/createThrottle.ts`, `meta/src/app.ts`; amendment 14 (e).
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - verify at T10 - 2026-12-08
+  summary: RENDER FACTS NOT YET CONFIRMED: the Key Value plan id and price (`starter` taken as the smallest paid plan, about $10); whether a static site's `envVars` reach its build (`VITE_META_URL` is also set inline in `buildCommand` for that reason); whether each service gets its own name as its `onrender.com` host (every URL in the dev stack assumes it).
+  evidence: `render.yaml` comments marked ★; story Dev Notes "Render facts".
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - Eric decision - 2026-12-08
+  summary: LEAVE DURING A STARTED LOBBY'S WAIT FOR ROOM DOES NOTHING. A started lobby's roster is frozen (the old room's rule), so while it is held waiting for a game server with room, a member's LEAVE changes nothing; the match is still made for them. Whether a member may leave a lobby that is waiting for room is not ruled.
+  evidence: `meta/src/lobbyService.ts` header ("its roster is frozen (a leave changes nothing")); amendment 15 (c).
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - Eric's words needed - 2026-12-08
+  summary: A QUEUE JOIN REFUSED BY THE JOIN LIMIT SHOWS THE GENERIC CONNECTION-FAILED LINE, not words of its own. The limit is Eric's (amendment 14 (b)); its player-facing copy is not.
+  evidence: `meta/src/createThrottle.ts` `joinGate`; the client's queue failure path (`client/src/net/queue.ts`, `client/src/ui/queueModal.ts`).
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - low - Eric's to judge - 2026-12-08
+  summary: A SOLO VS AI FAILURE NOW SHOWS THE QUEUE'S FAILURE LINE: solo opens the queue's waiting window (amendment 15 (d)), so a real failure reads as the queue's does, not as the old solo connect failure did.
+  evidence: `client/src/ui/queueModal.ts`; amendment 15 (d).
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - low - Eric's to judge - 2026-12-08
+  summary: THE WAITING WINDOW'S ELAPSED TIMER SIZE was the dev run's choice; check it against the no-tiny-text rule when Eric sees the window (screenshots in `admission-screens/`).
+  evidence: `client/src/ui/queueModal.ts`; `admission-screens/*.png`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - low - 2026-12-08
+  summary: RESULTS CONSUMER NAMES ACCUMULATE IN THE REDIS GROUP. Each Meta API copy joins the `meta` consumer group under its boot id; a restarted copy leaves its old consumer behind (its pending entries are reclaimed after 30 s, but the consumer entry stays). Harmless at dev scale; wants a cleanup (`XGROUP DELCONSUMER` for idle consumers) before production.
+  evidence: `meta/src/results.ts`, `meta/src/linkRedis.ts`; `shared/src/link.ts` `LINK_RESULTS_GROUP`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - low (only if Redis Cluster is ever used) - 2026-12-08
+  summary: THE LUA SCRIPTS ARE NOT REDIS-CLUSTER-SAFE: several build key names inside the script from prefixes passed as arguments, so the keys they touch are not declared and may sit in different slots. Fine on a single Redis (Render Key Value, Compose).
+  evidence: `meta/src/lobbyRedis.ts` (READ and the action scripts take `codePrefix` / `ticketPrefix` / `batchPrefix`), `meta/src/queueRedis.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - WANTED BY ERIC, own story - 2026-12-09
+  summary: DRAIN BEFORE DEPLOY. Eric 2026-12-09, verbatim: "What I want is to be able to let running games finish and pause the queue so no one can join, then once all games finish, run the deploy. That's fine if it needs to be its own story, but that's what I want." Today a game server told to stop ends every running match at once (Colyseus's default; the same before 13.3), and Render kills a service at most 300 s after asking it to stop, which is shorter than a match. The mechanism is not ruled.
+  evidence: `server/src/index.ts` (the shutdown comment); `render.yaml` `maxShutdownDelaySeconds: 300`; 13.3 already lets a game server announce itself closed and the Meta API hold ready matches in the line.

@@ -3,18 +3,18 @@
 // Colyseus room needed to exercise every branch.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, DEFAULT_SHIFT, SHIFT_IDS, mapRadius } from '@salvo/shared';
+import { CONFIG, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
 import {
   DEV_LIST_MAX,
   NAME_MAX,
   sanitizeShift,
   sanitizeName,
+  sanitizeExpectedCaptains,
   sanitizeRoomOptions,
-  type JoinOptions,
   type RoomOptions,
 } from '../rooms/roomOptions.js';
-import { sanitizeArenaOptions, seatAuth } from '../rooms/formArena.js';
-import { lobbyTicket } from '../rooms/lobbyTicket.js';
+import { sanitizeHostRequest } from '../linkHost.js';
+import { linkTicket } from '../rooms/linkTicket.js';
 
 const MATCH_OVERRIDE = { sandbox: true, minHumans: 1, countdownMs: 1, resultsMs: 1, joinWindowMs: 0, mulligan: true };
 const ZONE_OVERRIDE = { beatMs: 1000, ringSteps: [1 / 3, 2 / 3], offsetCap: 0.5, terminalSightFactor: 1 };
@@ -328,21 +328,32 @@ describe('sanitizeName — options.name is client-supplied and untrusted', () =>
 // and can never refuse a join.
 
 // THE LEGACY KIT OPTION (Story 10.5, 2026-11-05, epic-10 amendment 11): the
-// seat's consumable kit is gone with the kit. A client still sending `kit`
+// seat's consumable kit is gone with the kit. A captain still carrying `kit`
 // (a saved `hullracker.kit`) is silently IGNORED — never refused, no log —
-// exactly as the legacy `gun` option: the front door drops it from the
-// travelling options and the seat's server-only auth carries the Shift alone.
+// exactly as the legacy `gun` option: the "host this match" reader keeps only
+// the identity options a seat travels with, and the seat's server-only auth
+// carries the Shift alone.
 describe('a legacy `kit` join option is ignored (Story 10.5)', () => {
-  it('sanitizeArenaOptions drops it like any unknown key, without a throw', () => {
-    const bag = { name: 'ANNE', kit: ['hullRepair', 'countermeasure', 'shieldBlock', 'radarBuoy'] } as unknown as JoinOptions;
-    const out = sanitizeArenaOptions(bag);
-    expect(Object.hasOwn(out, 'kit')).toBe(false);
-    expect(out).toEqual(sanitizeArenaOptions({ name: 'ANNE' }));
+  const kitted = { name: 'ANNE', cls: 'bismarck', horn: 'standard', kit: ['hullRepair', 'countermeasure'] };
+  const hostRequest = (captain: Record<string, unknown>) => ({
+    v: LINK_VERSION,
+    id: 'req-kit',
+    metaId: 'meta-a',
+    expectedCaptains: 1,
+    botFill: false,
+    mode: 'standard',
+    captains: [captain],
   });
 
-  it("the seat's auth carries the Shift and no kit", () => {
-    const client = { auth: undefined } as unknown as Parameters<typeof seatAuth>[0];
-    expect(seatAuth(client, DEFAULT_SHIFT)).toEqual({ shift: DEFAULT_SHIFT });
+  it('a "host this match" captain drops it like any unknown key, without a refusal', () => {
+    const read = sanitizeHostRequest(hostRequest(kitted));
+    expect(read.kind).toBe('ok');
+    if (read.kind !== 'ok') return;
+    const [captain] = read.request.captains;
+    expect(Object.hasOwn(captain.options, 'kit')).toBe(false);
+    const { kit: _kit, ...plain } = kitted;
+    const bare = sanitizeHostRequest(hostRequest(plain));
+    expect(bare.kind === 'ok' && bare.request.captains[0]).toEqual(captain);
   });
 
   it('sanitizeShift is untouched by a kit riding the same bag', () => {
@@ -404,24 +415,24 @@ describe('the retired deck keys are dropped like any unknown option', () => {
   });
 });
 
-// THE LOBBY TRUST TICKET (private lobbies, cycle 167). A private lobby forms
-// its arena from SERVER code with a per-process ticket; only a bag carrying
-// that exact ticket may pin the map, ask for bot fill or tag the arena
-// private. Every client bag — including one carrying a GUESSED ticket — is
-// stripped exactly as before.
+// THE LINK TICKET (Story 13.3 — the lobby trust ticket's successor, cycle
+// 167). "Host this match" builds its arena's bag in SERVER code with a
+// per-process ticket; only a bag carrying that exact ticket may pin the map,
+// ask for bot fill or tag the arena private. Every other bag — including one
+// carrying a GUESSED ticket — is stripped exactly as before.
 
-describe('sanitizeRoomOptions — the lobby trust ticket', () => {
+describe('sanitizeRoomOptions — the link ticket', () => {
   const PRIVATE = { mapSeed: 1234, botFill: true, mode: 'private' } as const;
 
   it('an untrusted bag naming botFill/mode/mapSeed with a WRONG ticket is stripped and reported', () => {
     for (const dev of [false, true]) {
-      const opts: RoomOptions = { ...PRIVATE, lobbyTicket: 'not-the-ticket' };
+      const opts: RoomOptions = { ...PRIVATE, linkTicket: 'not-the-ticket' };
       const { sanitized, rejectedKeys } = sanitizeRoomOptions(opts, dev);
       expect(sanitized.botFill, String(dev)).toBeUndefined();
       expect(sanitized.mode, String(dev)).toBeUndefined();
       // Dev keeps its own mapSeed door; production never pins a map.
       expect(sanitized.mapSeed, String(dev)).toBe(dev ? 1234 : undefined);
-      const expected = dev ? ['botFill', 'mode', 'lobbyTicket'] : ['mapSeed', 'botFill', 'mode', 'lobbyTicket'];
+      const expected = dev ? ['botFill', 'mode', 'linkTicket'] : ['mapSeed', 'botFill', 'mode', 'linkTicket'];
       expect(rejectedKeys, String(dev)).toEqual(expected);
     }
   });
@@ -433,7 +444,7 @@ describe('sanitizeRoomOptions — the lobby trust ticket', () => {
   });
 
   it('a bag with the REAL ticket admits mapSeed, botFill and mode in production', () => {
-    const { sanitized, rejectedKeys } = sanitizeRoomOptions({ ...PRIVATE, lobbyTicket: lobbyTicket() }, false);
+    const { sanitized, rejectedKeys } = sanitizeRoomOptions({ ...PRIVATE, linkTicket: linkTicket() }, false);
     expect(sanitized.mapSeed).toBe(1234);
     expect(sanitized.botFill).toBe(true);
     expect(sanitized.mode).toBe('private');
@@ -441,13 +452,13 @@ describe('sanitizeRoomOptions — the lobby trust ticket', () => {
   });
 
   it('never echoes the ticket into the sanitized result', () => {
-    const { sanitized } = sanitizeRoomOptions({ ...PRIVATE, lobbyTicket: lobbyTicket() }, false);
-    expect(JSON.stringify(sanitized)).not.toContain(lobbyTicket());
-    expect(Object.hasOwn(sanitized, 'lobbyTicket')).toBe(false);
+    const { sanitized } = sanitizeRoomOptions({ ...PRIVATE, linkTicket: linkTicket() }, false);
+    expect(JSON.stringify(sanitized)).not.toContain(linkTicket());
+    expect(Object.hasOwn(sanitized, 'linkTicket')).toBe(false);
   });
 
   it('the ticket opens ONLY the map seed among the dev keys', () => {
-    const opts: RoomOptions = { matchOverride: MATCH_OVERRIDE, zoneOverride: ZONE_OVERRIDE, mapSeed: 7, lobbyTicket: lobbyTicket() };
+    const opts: RoomOptions = { matchOverride: MATCH_OVERRIDE, zoneOverride: ZONE_OVERRIDE, mapSeed: 7, linkTicket: linkTicket() };
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(opts, false);
     expect(sanitized.matchOverride).toBeUndefined();
     expect(sanitized.zoneOverride).toBeUndefined();
@@ -456,7 +467,7 @@ describe('sanitizeRoomOptions — the lobby trust ticket', () => {
   });
 
   it('values are coerced strictly even when trusted', () => {
-    const opts = { botFill: 'yes', mode: 'public', mapSeed: -1, lobbyTicket: lobbyTicket() } as unknown as RoomOptions;
+    const opts = { botFill: 'yes', mode: 'public', mapSeed: -1, linkTicket: linkTicket() } as unknown as RoomOptions;
     const { sanitized } = sanitizeRoomOptions(opts, false);
     expect(sanitized.botFill).toBeUndefined();
     expect(sanitized.mode).toBeUndefined();
@@ -489,5 +500,48 @@ describe('sanitizeRoomOptions — matchOverride.statRoll (the dev no-level-roll 
     const out = sanitizeRoomOptions({ matchOverride: { statRoll: false } }, false);
     expect(out.sanitized.matchOverride).toBeUndefined();
     expect(out.rejectedKeys).toEqual(['matchOverride']);
+  });
+});
+
+const CAP = CONFIG.map.playerCap;
+
+// --- expectedCaptains (Eric ruling 2026-08-14: the boarding handshake) -------
+
+describe('sanitizeExpectedCaptains', () => {
+  it('passes a legitimate group size through unchanged', () => {
+    for (const n of [CONFIG.match.minHumans, 3, CAP - 1, CAP]) expect(sanitizeExpectedCaptains(n)).toBe(n);
+  });
+
+  // THE FLOOR MOVED minHumans -> 1 (Story 6.5): clamping to the CONFIG
+  // constant made `1` silently become `2`, which is exactly the value a Solo
+  // vs AI room must be able to express. The ceiling did not move.
+  it('clamps a forged value into [1, playerCap]', () => {
+    expect(sanitizeExpectedCaptains(0)).toBe(1);
+    expect(sanitizeExpectedCaptains(-99)).toBe(1);
+    expect(sanitizeExpectedCaptains(10_000)).toBe(CAP);
+  });
+
+  it('passes a ONE-captain cohort through unpromoted (the solo room, Story 6.5)', () => {
+    expect(sanitizeExpectedCaptains(1)).toBe(1);
+    expect(sanitizeRoomOptions({ expectedCaptains: 1 }, false).sanitized.expectedCaptains).toBe(1);
+  });
+
+  it('rejects non-integers and non-numbers outright (no boarding expectation)', () => {
+    for (const bad of [undefined, null, NaN, Infinity, 2.5, '5', {}, []]) {
+      expect(sanitizeExpectedCaptains(bad)).toBeUndefined();
+    }
+  });
+
+  it('survives sanitizeRoomOptions WITHOUT the dev gate — the link always sets it', () => {
+    const prod = sanitizeRoomOptions({ expectedCaptains: CAP }, false);
+    expect(prod.sanitized.expectedCaptains).toBe(CAP);
+    expect(prod.rejectedKeys).toEqual([]);
+    const dev = sanitizeRoomOptions({ expectedCaptains: CAP }, true);
+    expect(dev.sanitized.expectedCaptains).toBe(CAP);
+  });
+
+  it('is absent for a directly-created arena that never passed one', () => {
+    expect(sanitizeRoomOptions({}, false).sanitized.expectedCaptains).toBeUndefined();
+    expect(sanitizeRoomOptions({}, true).sanitized.expectedCaptains).toBeUndefined();
   });
 });

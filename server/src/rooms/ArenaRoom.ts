@@ -7,7 +7,7 @@
 // match.end/match.abort telemetry, tick-error containment, metrics feeds,
 // and the JOINING-deadline kick — all adapter-side (game/ stays pure).
 
-import { ClientState, CloseCode, ErrorCode, Room, ServerError, generateId, type AuthContext, type Client } from 'colyseus';
+import { ClientState, CloseCode, ErrorCode, Room, ServerError, generateId, type Client } from 'colyseus';
 import {
   CONFIG,
   MSG,
@@ -43,12 +43,7 @@ import {
 import { createLogger, type LogFields, type Logger } from '../log.js';
 import { buildMatchRecord, handCount } from '../game/matchRecord.js';
 import { getAccountWriter, getGameVersion } from '../game/accountWriter.js';
-import {
-  recordMinesLive,
-  recordCloudsLive,
-  registerRoom,
-  type RoomMetricsHandle,
-} from '../metrics.js';
+import { registerRoom, type RoomMetricsHandle } from '../metrics.js';
 import { RttEstimator } from '../game/rtt.js';
 import {
   protocolVersionError,
@@ -60,11 +55,6 @@ import {
   type SanitizedRoomOptions,
   type SpawnPose,
 } from './roomOptions.js';
-import { stagingGateError } from '../stagingGate.js';
-import { assertSoloCreateAllowed, resetSoloCreateThrottle } from './createThrottle.js';
-
-/** TEST SEAM, re-exported from createThrottle.ts (its home since cycle 167). */
-export { resetSoloCreateThrottle };
 
 const SIM_DT_MS = CONFIG.tick.simDtMs; // 50ms fixed step (20Hz)
 const INTERVAL_MS = 1000 / 60; // setTimestep cadence
@@ -80,12 +70,13 @@ const MAX_OUTSTANDING_PINGS = 16;
 const MODE = 'arena';
 
 /**
- * The listing-metadata block this room publishes for `GET /liveness` (Story
- * 6.6): which door created it, and how many humans are aboard RIGHT NOW (see
- * publishListing for why the driver's own `clients` count cannot answer that).
+ * The listing-metadata block this room publishes (Story 6.6): which door
+ * created it, and how many humans are aboard RIGHT NOW (see publishListing for
+ * why the driver's own `clients` count cannot answer that). Read by the link's
+ * census (linkLoad.ts), which the Meta API's `/liveness` adds up (Story 13.3).
  */
 export interface ArenaListingMeta {
-  /** 'private' (cycle 167): formed by a private lobby — the trust-ticketed
+  /** 'private' (cycle 167): formed by a private lobby — the link-ticketed
    *  create path, never a client bag (see sanitizeRoomOptions). */
   mode: 'standard' | 'soloVsAi' | 'private';
   humans: number;
@@ -93,10 +84,10 @@ export interface ArenaListingMeta {
 /** The zeroed "unrevealed" next-ring mirror (r 0 = no reveal — see ArenaState). */
 const ZERO_RING = Object.freeze({ cx: 0, cy: 0, r: 0 });
 /**
- * Rejection message for a direct `joinOrCreate('arena')` (Story 6.1). Every
- * production captain arrives through StandardQueueRoom's seat reservation
- * instead; the direct door is dev-only (HC_DEV_OPTIONS=1) so the headless
- * smokes can keep driving an arena without a queue in front of it.
+ * Rejection message for a direct create or join (Story 6.1; every public door
+ * since Story 13.3). Every captain arrives on a seat this server reserved at
+ * the Meta API's request instead; the direct door is dev-only
+ * (HC_DEV_OPTIONS=1) so the headless smokes can keep driving an arena straight.
  */
 export const ARENA_DIRECT_JOIN_ERROR = 'this room is not joinable directly — use the queue';
 /**
@@ -188,64 +179,29 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   maxMessagesPerSecond = CONFIG.net.maxMessagesPerSecond;
 
   /**
-   * The arena's DIRECT door (story 0.2's PROTOCOL_VERSION gate + Story 6.1's
-   * closure). Static onAuth runs at matchmake time — BEFORE room lookup, seat
-   * reservation, or any socket work (verified in @colyseus/core
-   * MatchMaker.joinOrCreate → callOnAuth) — so a stale bundle is rejected with
-   * a message the menu renders instead of failing later at schema decode.
-   * matchMaker.reconnect() never calls onAuth, so a mid-match resume is not
-   * re-gated (the reconnection token is the auth). The thrown ServerError
-   * surfaces to the SDK's joinOrCreate promise as a MatchMakeError carrying
-   * this exact message + code.
+   * THE ARENA HAS NO PUBLIC DOOR (Story 13.3, AC 15). A captain reaches a
+   * match one of two ways, and neither calls this method:
+   *   - a SEAT this server reserved when the Meta API asked it to host the
+   *     match ("host this match", linkHost.ts) — matchMaker
+   *     .reserveMultipleSeatsFor calls the room's `_reserveSeat` directly and
+   *     never invokes callOnAuth;
+   *   - a RESUME — matchMaker.reconnect() never calls onAuth either (the
+   *     reconnection token is the auth).
+   * So everything that DOES arrive here — Colyseus's `/matchmake/create`,
+   * `joinOrCreate`, `join` and `joinById` alike — is refused, the old
+   * `solo: true` door included (solo vs AI is the Meta API's since Story 13.3).
    *
-   * Story 6.1 — this method now runs ONLY on a direct `joinOrCreate('arena')`.
-   * matchMaker.reserveSeatFor / reserveMultipleSeatsFor call the room's
-   * `_reserveSeat` directly and never invoke callOnAuth, so a queue-routed
-   * captain never reaches here at all. That asymmetry cuts both ways: the PV
-   * gate had to be re-implemented on StandardQueueRoom's door (or it would
-   * silently stop running for every real player), and closing this door costs
-   * queue traffic nothing. Only the smokes (HC_DEV_OPTIONS=1) still join an
-   * arena directly.
+   * The one exception is the DEV DOOR: with HC_DEV_OPTIONS=1 a direct create
+   * or join is let in, so the headless smokes can drive an arena straight.
+   * Static onAuth runs at matchmake time — BEFORE room lookup or any socket
+   * work (verified in @colyseus/core MatchMaker → callOnAuth) — and the PV gate
+   * runs first, so a stale smoke bundle is told to refresh rather than told it
+   * used the wrong door. A thrown ServerError surfaces to the SDK's matchmake
+   * promise as a MatchMakeError carrying this exact message + code.
    */
-  static async onAuth(
-    _token: string,
-    options?: JoinOptions,
-    context?: AuthContext,
-  ): Promise<boolean> {
+  static async onAuth(_token: string, options?: JoinOptions): Promise<boolean> {
     const error = protocolVersionError(options?.pv);
     if (error) throw new ServerError(ErrorCode.AUTH_FAILED, error);
-    // STAGING PASSWORD (cycle 127). Runs BEFORE the solo door below, which is
-    // the whole point of gating this room at all: SOLO VS AI reaches the game
-    // through `client.create('arena', {solo:true})` and returns true right
-    // past the HC_DEV_OPTIONS check, so gating only the queue would leave a
-    // fully open production path onto the staging host.
-    // Inert in production (HC_STAGING_KEY unset).
-    const gate = stagingGateError(context?.headers?.get('cookie') ?? undefined);
-    if (gate) throw new ServerError(ErrorCode.AUTH_FAILED, gate);
-    // THE SOLO DOOR (Story 6.5). The PV gate above still runs FIRST and is
-    // unchanged — a stale bundle is refused here whichever door it knocks on.
-    //
-    // Why a client-supplied flag may open this one: the solo client calls
-    // `client.create('arena', {solo:true})`, and create() ALWAYS mints a fresh
-    // room, so the asker gets a private room of its own. Every production arena
-    // — queue-formed or solo — is LOCKED AT BIRTH (see finishCreate), and
-    // @colyseus/core refuses a locked room to both of the doors that could
-    // reach an existing one (joinById throws "room is locked"; joinOrCreate's
-    // driver query filters `locked: false`). So the only thing `solo:true` can
-    // buy a hostile client is its own 20-hull room — the same cost as any
-    // legitimate solo player — and never a seat, or a bot, in someone else's
-    // match. Everything else about this door is untouched: a non-solo direct
-    // join is still refused unless the process opted in with HC_DEV_OPTIONS=1.
-    if (options?.solo === true) {
-      // PER-IP CREATE THROTTLE (Story 7-8, ruled): the solo door is the ONE
-      // unauthenticated path that mints a full simulating room per request, so
-      // it is the one door metered. The queue stays unthrottled (socket-gated,
-      // cohort-formed — a flood there holds sockets, not rooms) and reconnects
-      // are never re-gated (matchMaker.reconnect() skips onAuth entirely).
-      // Refusing HERE means refusing before any room exists.
-      assertSoloCreateAllowed(context);
-      return true;
-    }
     if (process.env.HC_DEV_OPTIONS !== '1') {
       throw new ServerError(ErrorCode.AUTH_FAILED, ARENA_DIRECT_JOIN_ERROR);
     }
@@ -299,7 +255,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private matchId = '';
   /** Bound room logger; rebuilt in onCreate with {roomId, matchId, mode} + tick. */
   private log: Logger = createLogger({ mode: MODE });
-  /** Which door created this room — the /liveness per-mode split (Story 6.6). */
+  /** Which door created this room — the census's per-mode split (Story 6.6). */
   private mode: ArenaListingMeta['mode'] = 'standard';
   /** The listing metadata last written, so an unchanged room writes nothing. */
   private publishedListing: ArenaListingMeta | null = null;
@@ -335,8 +291,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
     // mapSeed pins the deterministic map: dev-only (HC_DEV_OPTIONS-gated like
     // the other overrides) for latency-harness smokes, OR the private lobby's
-    // host seed (cycle 167, ruling 3), admitted only under the server's lobby
-    // trust ticket. Every other room rolls a random seed.
+    // host seed (cycle 167, ruling 3), admitted only under the server's link
+    // ticket. Every other room rolls a random seed.
     const seed = sanitized.mapSeed ?? (Math.random() * 0xffffffff) >>> 0;
     this.world = this.buildWorld(seed, sanitized);
 
@@ -419,9 +375,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /**
-   * Publish this room's listing metadata for `GET /liveness` — ONLY WHEN A
-   * VALUE CHANGED, the same discipline (and the same un-latching `.catch`)
-   * StandardQueueRoom.publishListing uses. Never on a tick: setMetadata
+   * Publish this room's listing metadata (read by the link's census,
+   * linkLoad.ts) — ONLY WHEN A VALUE CHANGED. Never on a tick: setMetadata
    * persists to the matchmaker driver, and a 20 Hz room would turn that into a
    * write storm.
    *
@@ -435,9 +390,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    *      promise settles. This room grants CONFIG.net.reconnectGraceSeconds
    *      (60), so a captain who closes their tab was still being counted as
    *      ONLINE a full minute later. That is the ordinary way a player leaves.
-   *   2. `#_incrementClientCount()` runs inside `_reserveSeat` — the moment the
-   *      queue reserves a seat, while the captain is still holding their queue
-   *      socket — so every seat handoff double-counted a cohort.
+   *   2. `#_incrementClientCount()` runs inside `_reserveSeat` — the moment a
+   *      seat is reserved, before its captain has connected — so every seat
+   *      handoff counted a cohort early.
    *
    * `this.clients` answers both: core pushes into it in `_onJoin` and deletes
    * from it at the TOP of `_onLeave` (before onDrop/onLeave run), and a
@@ -457,7 +412,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * around it. `setMetadata` dereferences core's `_listing`, which only the
    * matchmaker creates — so every unit test that constructs an ArenaRoom
    * directly (solo.test.ts et al) hits it — and against a remote driver a
-   * persist can legitimately fail. A missing listing tag degrades /liveness's
+   * persist can legitimately fail. A missing listing tag degrades the census's
    * per-mode split to 'standard' and its human count to the seat ledger; it
    * must never take the room down with it. Clearing the mirror on failure is
    * what makes the next change RETRY instead of believing it already published.
@@ -488,19 +443,20 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     if (!sanitized.matchOverride?.sandbox) {
       this.match = new Match(this.world, this.timings(sanitized), this.matchHooks());
     }
-    // A QUEUE-FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more
-    // late arrivals"). expectedCaptains is set only by StandardQueueRoom, and it
-    // means the cohort was fixed at the instant the queue formed — so the room is
-    // locked here rather than at startCountdown, and Match never unlocks it again.
+    // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
+    // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
+    // it means the cohort was fixed at the instant the match formed — so the
+    // room is locked here rather than at startCountdown, and Match never
+    // unlocks it again.
     //
-    // Locking does NOT interfere with the seats the queue is about to reserve:
+    // Locking does NOT interfere with the seats the link is about to reserve:
     // _reserveSeat checks maxClients and never consults `locked`, and the join
     // path consumes a reservation without testing it either. Verified against
     // @colyseus/core 0.18.13 (Room.mjs:1302-1304 — the only gate is
     // hasReachedMaxClients()).
     //
     // In production this is defence in depth — ArenaRoom.onAuth already refuses
-    // every direct join without HC_DEV_OPTIONS — but it makes the guarantee
+    // every direct create or join without HC_DEV_OPTIONS — but it makes the guarantee
     // STRUCTURAL rather than a property of one door being shut.
     if (sanitized.expectedCaptains !== undefined) void this.lock();
 
@@ -520,15 +476,15 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // makes "before activate" structural rather than a race.
     //
     // TRUSTED BOT FILL — a bot-filled private lobby (cycle 167, ruling 4) or a
-    // bot-filled standard queue (Story 10.11, epic-10 amendment 20): fill the
+    // bot-filled standard match (Story 10.11, epic-10 amendment 20): fill the
     // seats the formed cohort does not take, to CONFIG.map.playerCap — at the
     // SAME point as solo, so the bots are in the water before activate() for
     // the same reason. Keyed on `botFill` alone, never on a mode:
-    // sanitizeRoomOptions admits it only under the server's trust ticket.
+    // sanitizeRoomOptions admits it only under the server's link ticket.
     if (sanitized.solo) this.buildBotFleet(CONFIG.map.playerCap - 1);
     else if (sanitized.botFill) this.buildBotFleet(CONFIG.map.playerCap - (sanitized.expectedCaptains ?? 1));
 
-    // LISTING metadata for /liveness (Story 6.6). This is the ONLY place the
+    // LISTING metadata for the link's census (Story 6.6). This is the ONLY place the
     // arena's mode is written down, and it goes on the ROOM LISTING — never
     // into the World, the Match or anything under game/, which still never
     // learns what kind of door created it (Story 6.5's boundary).
@@ -604,7 +560,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * pruned) and malformed payloads are ignored — fail-closed, no state change.
    */
   private onPongMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     const st = this.pings.get(client.sessionId);
     const n = (raw as { n?: unknown } | null)?.n;
     if (!st || typeof n !== 'number') return;
@@ -640,12 +595,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /** Raw "i" input → World's input store (fail-closed validation lives there).
-   * Counted at the top: even a malformed message is transport pressure.
    * The input rate cap counts ARRIVALS, so it gets this room's wall clock
    * (monotonic), never the sim clock: a sim that falls behind real time must
    * not turn an honest 20 Hz stream into a flood (game/inputs.ts header). */
   private onInputMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     this.world.submitInput(client.sessionId, raw, performance.now());
   }
 
@@ -657,7 +610,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * cap — only the room-wide transport guard (maxMessagesPerSecond) applies.
    */
   private onSpendMessage(client: Client, raw: unknown): void {
-    this.metrics?.recordMessage();
     this.world.spendPoint(client.sessionId, (raw as { choice?: unknown } | null)?.choice);
   }
 
@@ -704,7 +656,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     return sanitized.botFill ? 1 : undefined;
   }
 
-  /** The listing tag for /liveness: which door formed this room. */
+  /** The listing tag for the census: which door formed this room. */
   private static listingModeOf(sanitized: SanitizedRoomOptions): ArenaListingMeta['mode'] {
     if (sanitized.solo) return 'soloVsAi';
     return sanitized.mode === 'private' ? 'private' : 'standard';
@@ -919,7 +871,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // 13): the socket is the proof. Story 6.4's AI captains never reach this
     // door either.
     // `devFit` (Story 8.10, amendment 65) is EMPTY on every production path —
-    // the dev gate strips `fitOverride` and the queue never forwards it — so
+    // the dev gate strips `fitOverride` and the link never forwards it — so
     // this is the shipped spawn unless a smoke asked for a pre-fitted weapon.
     // `devPose` (Story 9.15) likewise: undefined unless a smoke posed the hull.
     this.world.addShip(client.sessionId, name, 'captain', classId, horn, undefined, shift, devFit, devPose);
@@ -943,7 +895,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // ops-only, and a captain's OWN pick — never another client's.
     this.log.info('client.join', { sessionId: client.sessionId, shift });
     this.armJoiningDeadline(client);
-    // /liveness (Story 6.6): the population moved. Publish-on-change, so a room
+    // The census (Story 6.6): the population moved. Publish-on-change, so a room
     // whose roster is stable never writes to the driver again.
     this.publishListing();
   }
@@ -952,13 +904,13 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * THE SEAT'S SHIFT AT THE ARENA DOOR (Story 10.4 — the seat gun's door,
    * Story 8.14 amendment 95, re-pointed), in precedence order:
    *
-   *   1. THE SEAT'S `auth.shift` — the value StandardQueueRoom / LobbyRoom
-   *      sanitized and FROZE when it seated this captain. It rides the
+   *   1. THE SEAT'S `auth.shift` — the value "host this match" (linkHost.ts)
+   *      sanitized and FROZE when it reserved this captain's seat. It rides the
    *      server-only `auth` payload (core surfaces it as `client.auth` in
-   *      onJoin), so a queued captain's Shift is one a client cannot reshape
-   *      between the queue and the arena.
-   *   2. THE JOIN OPTION, sanitized here — the Solo vs AI door and the dev
-   *      direct join, neither of which carries a seat.
+   *      onJoin), so a seated captain's Shift is one a client cannot reshape
+   *      between the Meta API and the arena.
+   *   2. THE JOIN OPTION, sanitized here — the dev direct door, which carries
+   *      no seat.
    *   3. `DEFAULT_SHIFT`, which is what both of the above fail open to anyway.
    *
    * NOTHING REFUSES. `sanitizeShift` coerces rather than throwing; a malformed
@@ -977,7 +929,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * 8.14 when the deck door was deleted). `sanitizeRoomOptions` owns the dev
    * gate and the shape check, so this is the same admission every other dev
    * knob gets — and EMPTY on every production path, because the env is unset
-   * and the queue never forwards the key.
+   * and the link never forwards the key.
    *
    * THE REJECTIONS ARE LOGGED (Story 8.14 review, F6), once, on the same
    * `devOptionsRejected` event `onCreate` writes for the ROOM's options — the
@@ -1255,13 +1207,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const start = performance.now();
     try {
       this.world.step(SIM_DT_MS);
-      // The uncapped minefield's only bound is measurement (Story 8.4): report
-      // this room's live-mine count so `/metrics` can hold its process-wide
-      // peak. A count, nothing else — and read right after the step, so a
-      // cascade that cleared the water is already reflected.
-      recordMinesLive(this.world.mineCount);
-      // ...and the live COUNTERMEASURE cloud count (Story 8.18 / 9.3), on the same terms.
-      recordCloudsLive(this.world.cloudCount);
       this.match?.update();
       this.observeMatchActivation();
       this.afterStep();

@@ -15,10 +15,10 @@
 //       let a stale bundle in to fail later at decode.
 //   (c) setMetadata IS NOW A FULL REPLACE. 0.17 shallow-merged into
 //       `_listing.metadata`; 0.18 assigns over it wholesale (@colyseus/core
-//       0.18.13 Room.mjs:663-669). Both rooms already write whole objects, so
+//       0.18.13 Room.mjs:663-669). The arena already writes whole objects, so
 //       nothing had to change — but a future "just publish the one key that
-//       moved" edit is now a SILENT WIPE of every other key, and /liveness
-//       reads those keys. Pinned from both sides: the runtime write must carry
+//       moved" edit is now a SILENT WIPE of every other key, and the link's
+//       census (linkLoad.ts) reads those keys. Pinned from both sides: the runtime write must carry
 //       every key, and the key list must stay complete as the type grows.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -27,7 +27,6 @@ import { PROTOCOL_VERSION } from '@salvo/shared';
 import * as schemaModule from '../rooms/schema/ArenaState.js';
 import { ArenaState, PlayerMeta } from '../rooms/schema/ArenaState.js';
 import { ArenaRoom, type ArenaListingMeta } from '../rooms/ArenaRoom.js';
-import { StandardQueueRoom, type QueueListingMeta } from '../rooms/StandardQueueRoom.js';
 import { protocolVersionError } from '../rooms/roomOptions.js';
 
 // =============================================================================
@@ -175,27 +174,25 @@ describe('the PV join gate admits exactly the current protocol', () => {
 });
 
 // =============================================================================
-// (c) both rooms write EVERY listing-metadata key on every call
+// (c) the arena writes EVERY listing-metadata key on every call
 // =============================================================================
 
 /**
- * Compile-time completeness: if `ArenaListingMeta` / `QueueListingMeta` gains a
+ * Compile-time completeness: if `ArenaListingMeta` gains a
  * field that is not added to the key arrays below, `Exclude<...>` stops being
  * `never` and this file fails to type-check. That is the half a runtime
  * assertion cannot cover — a runtime check only sees what the code DID write.
  */
 type AssertNever<T extends never> = T;
 type _ArenaKeysComplete = AssertNever<Exclude<keyof ArenaListingMeta, (typeof ARENA_META_KEYS)[number]>>;
-type _QueueKeysComplete = AssertNever<Exclude<keyof QueueListingMeta, (typeof QUEUE_META_KEYS)[number]>>;
 
 const ARENA_META_KEYS = ['mode', 'humans'] as const;
-const QUEUE_META_KEYS = ['pooled', 'min', 'cap', 'deadlineAt'] as const;
 
 interface MetaRoom extends Record<string, unknown> {
   setMetadata: ReturnType<typeof vi.fn>;
 }
 
-/** Every object either room handed to `setMetadata`, in call order. */
+/** Every object the room handed to `setMetadata`, in call order. */
 function writes(r: MetaRoom): Array<Record<string, unknown>> {
   return r.setMetadata.mock.calls.map((c) => c[0] as Record<string, unknown>);
 }
@@ -214,28 +211,6 @@ function bareArena(options: Record<string, unknown> = {}): MetaRoom {
   r.allowReconnection = vi.fn(() => new Promise(() => undefined));
   (r.onCreate as (o: unknown) => void)(options);
   return r;
-}
-
-function bareQueue(): { r: MetaRoom; tick: () => void } {
-  const ticks: Array<() => void> = [];
-  const r = new StandardQueueRoom() as unknown as MetaRoom;
-  r.clients = [];
-  r.clock = {
-    currentTime: 0,
-    setInterval: (fn: () => void) => {
-      ticks.push(fn);
-      return 0;
-    },
-    setTimeout: () => 0,
-  };
-  r.setMetadata = vi.fn(() => Promise.resolve());
-  (r.onCreate as () => void)();
-  return {
-    r,
-    tick: () => {
-      for (const fn of ticks) fn();
-    },
-  };
 }
 
 describe('0.18 setMetadata REPLACES: every listing write carries every key', () => {
@@ -259,24 +234,5 @@ describe('0.18 setMetadata REPLACES: every listing write carries every key', () 
     expect(all.length).toBeGreaterThan(0);
     for (const meta of all) expect(Object.keys(meta).sort()).toEqual([...ARENA_META_KEYS].sort());
     expect(all[all.length - 1].mode).toBe('soloVsAi');
-  });
-
-  it('StandardQueueRoom writes exactly QueueListingMeta, every time', () => {
-    const { r, tick } = bareQueue();
-    tick();
-    tick();
-    const all = writes(r);
-    expect(all.length).toBeGreaterThan(0);
-    for (const meta of all) expect(Object.keys(meta).sort()).toEqual([...QUEUE_META_KEYS].sort());
-  });
-
-  it('a null deadlineAt is still WRITTEN, never omitted', () => {
-    // The trap this pin exists for: `deadlineAt` is null while the pool is
-    // unarmed, and the natural "skip the null" edit is exactly the partial
-    // write 0.18 turns into a wipe of pooled/min/cap.
-    const { r } = bareQueue();
-    const first = writes(r)[0];
-    expect(first).toHaveProperty('deadlineAt');
-    expect(first.deadlineAt).toBeNull();
   });
 });

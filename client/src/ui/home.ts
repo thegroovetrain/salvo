@@ -383,7 +383,7 @@ export interface HomeHandle {
    */
   setCancel(onCancel: (() => void) | null): void;
   /**
-   * Fold one live `MSG.queueStatus` push into the open queue modal. A no-op when
+   * Fold one live queue status push into the open queue modal. A no-op when
    * no modal is up.
    *
    * This is the AUTHORITATIVE queue read: once you are in the pool the room

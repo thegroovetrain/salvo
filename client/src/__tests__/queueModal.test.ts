@@ -177,7 +177,7 @@ describe('showQueueModal — the surface, and ONLY the three ruled parts', () =>
   });
 });
 
-describe('updateQueueModal — the live MSG.queueStatus push', () => {
+describe('updateQueueModal — the live queue status push', () => {
   beforeEach(() => hideQueueModal());
 
   it('paints the count on every push', () => {

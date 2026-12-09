@@ -3,6 +3,17 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  118 — 2026-12-08 THREE SERVICES (Story 13.3, AC 20; epic-13 amendment 12).
+ *  The queue and the private lobby leave the Colyseus wire: they are the Meta
+ *  API's HTTP routes now (metaApi.ts). Gone from MSG: `queueStatus` ('q'),
+ *  `seat`, `lobbyReady` ('lr'), `lobbySeed` ('ls'), `lobbyBotFill` ('lb'),
+ *  `lobbyStart` ('lg'); gone from the contract: LobbyReadyMsg, LobbySeedMsg,
+ *  LobbyBotFillMsg, LobbyResolveResponse and the lobby room's schema
+ *  (LobbyState). QueueStatusMsg and LobbyPhase live on as HTTP shapes
+ *  (metaApi.ts). The arena's own wire is unchanged; its public door is shut
+ *  (a captain enters only on a seat the Meta API asked for, or by resuming),
+ *  and the `pv` gate a real captain passes is the Meta API's.
+ *  Perception exception count stays SIX.
  *  117 — 2026-11-27 HULL REPAIR COOLDOWN 75 → 60 s (Eric; cycle 257,
  *  0.20.15, epic-13 amendment 6). No wire shape changes. CONFIG the client
  *  reads: `hullRepair.cooldownMs` 75000 → 60000 (the ability's cooldown
@@ -1181,11 +1192,22 @@
  *  (torpedoBoat/battleship/mineLayer classes; Contact.cls widened to HullId
  *  with droneSmall/droneMedium/droneLarge).
  *  3: Colyseus 0.17 / @colyseus/schema 4.x serializer wire break. NOTE: this
- *  constant IS a runtime join gate (since 1.4): the server rejects a
- *  mismatched-or-missing client `pv` at matchmake time with a clean version
- *  error (server/src/rooms/roomOptions.ts protocolVersionError), before any
- *  seat is reserved. */
-export const PROTOCOL_VERSION = 117;
+ *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
+ *  `pv` is refused with a clean version error (protocolVersionError, below)
+ *  before any seat is reserved — at the Meta API's door since Story 13.3. */
+export const PROTOCOL_VERSION = 118;
+
+/**
+ * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`
+ * matches, else the sentence the menu status line renders. A MISSING pv is
+ * refused too. Pure, and here beside the constant because two programs run it:
+ * the Meta API at its door, and the game server on its own (Story 13.3).
+ */
+export function protocolVersionError(pv: unknown): string | null {
+  return pv === PROTOCOL_VERSION
+    ? null
+    : `version mismatch — please refresh the page (server expects v${PROTOCOL_VERSION})`;
+}
 
 // Tunables
 export * from './constants.js';
@@ -1258,3 +1280,8 @@ export * from './sim/zone.js';
 export * from './sim/supplyDrops.js';
 export * from './sim/levelRoll.js';
 export * from './sim/drops.js';
+
+// The link between the Meta API and the game servers, and the Meta API's HTTP
+// shapes (Story 13.3)
+export * from './link.js';
+export * from './metaApi.js';

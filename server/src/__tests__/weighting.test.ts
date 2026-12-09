@@ -17,7 +17,7 @@
 // weapon (amendment 92) — draw.test.ts owns that half.
 //
 // SERVER-PRIVATE, ABSOLUTELY: neither the ledger nor a derived weight rides any
-// frame, the welcome, the schema, `/metrics` or a log line. perception.test.ts
+// frame, the welcome, the schema or a log line. perception.test.ts
 // pins the wire half over random worlds.
 
 import { describe, it, expect } from 'vitest';

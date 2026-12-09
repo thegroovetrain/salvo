@@ -49,9 +49,9 @@
 // sets for the server it boots; the real client never sends any of them.
 //
 // SCOPE SINCE STORY 6.1 — THIS SMOKE COVERS THE DEV DOOR. A production client
-// queues into StandardQueueRoom and arrives on a seat reservation (see
-// queueSmoke.mjs); `joinOrCreate('arena')` survives only behind
-// HC_DEV_OPTIONS=1. The step-1 gathering window and the "a locked room
+// queues at the Meta API (Story 13.3) and arrives on a seat the game server
+// reserved for it (see queueSmoke.mjs); `joinOrCreate('arena')` survives only
+// behind HC_DEV_OPTIONS=1. The step-1 gathering window and the "a locked room
 // scatters a late joiner into a FRESH room" behavior are literally true OF THE
 // DEV DOOR; in production CONFIG.match.joinWindow is 0 and the queue owns the
 // wait (epic-6 amendments 1, 2 and 7).
@@ -70,7 +70,12 @@ import {
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT = 2599;
-const endpoint = `ws://localhost:${PORT}`;
+// HC_SMOKE_ENDPOINT (Story 13.3, AC 23): point the smoke at a game server that
+// is ALREADY RUNNING with its dev door open — one in the Compose stack, e.g.
+//   HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs
+// It then boots nothing and kills nothing. Unset, it boots its own as before.
+const EXTERNAL = (process.env.HC_SMOKE_ENDPOINT ?? '').trim();
+const endpoint = EXTERNAL || `ws://localhost:${PORT}`;
 /** Hoisted so a failure prints how far the scenario got (weaponsSmoke's TRACE). */
 const TRACE = [];
 
@@ -291,7 +296,7 @@ function killServer(proc) {
 }
 
 /** SIGKILL fallback if SIGTERM didn't free the port within the grace (mirrors
- *  metricsSmoke) — a leaked listener would fail the NEXT run's pre-boot guard. */
+ *  the old metrics smoke) — a leaked listener would fail the NEXT run's pre-boot guard. */
 function killServerHard(proc) {
   try {
     process.kill(-proc.pid, 'SIGKILL');
@@ -632,8 +637,17 @@ async function scenario() {
   return a.room.roomId;
 }
 
+/** The scenario against a server somebody else runs: nothing booted, nothing killed. */
+async function mainExternal() {
+  const started = Date.now();
+  const roomId = await scenario();
+  console.log('MATCH SMOKE OK:', { endpoint, room: roomId, wallMs: Date.now() - started, trace: TRACE });
+  process.exit(0);
+}
+
 async function main() {
-  // Pre-boot guard (mirrors metricsSmoke): refuse to boot when a foreign
+  if (EXTERNAL) return await mainExternal();
+  // Pre-boot guard: refuse to boot when a foreign
   // listener already holds the port, so we never touch a process we didn't
   // start and never assert against someone else's room state.
   assert(!(await portOpen(PORT)), `port ${PORT} is already in use — refusing to boot (won't touch a foreign listener)`);

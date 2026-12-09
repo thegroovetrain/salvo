@@ -1,324 +1,540 @@
-// Private-lobby smoke (cycle 167, Eric rulings 2026-10-02): self-boots the
-// colyseus server on PORT 2613 (never the dev server's 2567) WITHOUT
-// HC_DEV_OPTIONS — the private door is a production path, so it must work on a
-// production-shaped server — and proves the whole lobby -> arena handshake over
-// real sockets, which no unit test can reach (two rooms, the matchMaker, an
-// HTTP resolve, and a seat reservation):
+#!/usr/bin/env node
+// THE PRIVATE-LOBBY SMOKE (cycle 167; rewritten by Story 13.3) — private
+// lobbies end to end on the Compose TEST stack, through the Meta API, with BOTH
+// Meta API copies taking requests. A lobby is no longer a room on a game
+// server: it is HTTP actions plus one pushed stream per member, its state is in
+// Redis, and a member's stream and their POSTs land on DIFFERENT copies. This
+// is the proof no unit test can give: real Redis scripts, two real copies, a
+// real game server issuing the seats.
 //
-//   0. PV GATE — create('lobby') with no `pv` is refused with "refresh".
-//   A. TWO CAPTAINS BY CODE —
-//      1. the host creates a lobby and reads its 6-letter code off the schema;
-//         a bogus code resolves 404 NO SUCH LOBBY;
-//      2. a guest resolves the code typed in LOWERCASE -> roomId, joinById;
-//         both clients see the host in slot 0 and the guest in slot 1;
-//      3. both READY -> countdownEndT > 0; the guest UNREADY -> 0; READY again;
-//      4. the countdown fires: both receive MSG.seat; the old code now answers
-//         409 MATCH STARTED (the lobby lingers);
-//      5. both consume their seats into the SAME arena, which holds exactly
-//         the two captains (bot fill off) and shows up in /liveness as a live
-//         game in NEITHER operator bucket — the observable trace of
-//         mode 'private' (the welcome carries no mode).
-//   B. LONE HOST, BOT FILL, SEED, START NOW — bot fill on, seed 'bananas',
-//      'lg' ARMS the countdown (countdownEndT > 0, forced === true — Eric
-//      2026-10-02: START NOW triggers the countdown, never an instant start;
-//      no seat before it elapses) -> a seat ~10 s later -> an arena with 20
-//      roster rows (1 + 19 bots) whose
-//      mapSeed is hashSeedText(the lobby's seedResolved) and whose resolved
-//      text is 'bananas' or 'bananas' + a retry suffix — resolved only at
-//      form time (seedResolved is still '' before START NOW).
+//   npm run stack:test                       # Redis, two Meta APIs, two game servers, the Portal
+//   node server/scripts/lobbySmoke.mjs       # this script
+//   npm run stack:test:down
 //
-// Run: node server/scripts/lobbySmoke.mjs
-import { spawn } from 'node:child_process';
-import net from 'node:net';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, hashSeedText } from '@salvo/shared';
+// THE STEPS (one PASS / FAIL line each; the first FAIL ends the run)
+//   0. THE DOORS — on each copy: a create and a join with no `pv` are refused
+//      with the "refresh" sentence; a code that names no lobby (and one that is
+//      no code) is refused as the join window words it; a malformed ticket is a
+//      bad request; a ticket that names nobody gets no stream.
+//   1. CREATE ON A, JOIN BY CODE ON B — the host's stream (on B) carries a
+//      six-letter code and the host in slot 0; a guest joins on B with the code
+//      typed in lowercase and streams from A; both streams show both captains,
+//      host slot 0, guest slot 1. A second lobby holds a different code.
+//   2. THE CONTROLS, FROM DIFFERENT COPIES — a guest's seed / bot fill / start
+//      are ignored; ready + ready arms the countdown; an unready clears it; the
+//      host's seed text is pushed to the guest; ready again re-arms.
+//   3. THE START — no seat before the countdown ends; then each member is
+//      pushed their own seat, and the code answers "match started" while it
+//      lingers. Both board ONE arena holding exactly the two captains (bot fill
+//      off), on the map the host's seed text names.
+//   4. A LONE HOST, BOT FILL, START NOW — bot fill on (POSTed to the other
+//      copy), START NOW arms a forced countdown (never an instant start), a
+//      seat when it ends, an arena filled to the cap.
+//   5. THE LAST SEAT, UNDER A RUSH — cap + 2 captains join one lobby through
+//      both copies at the same instant: the lobby holds exactly the cap, and
+//      everyone else is told it is full.
+//   6. A LEAVER, A NEW HOST, A DROPPED TAB — a member's leave (POSTed to the
+//      copy that does not hold their stream) ends their stream and every other
+//      member sees them go; the host leaves and the longest-present captain is
+//      host; a member whose stream closes stays aboard inside the grace and is
+//      gone after it; the last captains leave and the code names no lobby.
+//   7. THE REAL SCREENS — the built Portal in two headless, MUTED Chromium
+//      contexts: one presses CREATE, the other JOIN and types the code off the
+//      first one's lobby window; both READY; both land in the same match.
+//
+// It reaches the stack only the way a browser or an operator could: HTTP to the
+// Meta APIs, WebSockets to the game servers, the Portal's page — never Redis.
+// Every wait is bounded; the whole run takes about a minute and a half.
+//
+// env: HC_SMOKE_HEADFUL=1 — show the browser; HC_SMOKE_NO_BROWSER=1 — skip step 7.
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const PORT = 2613; // free: queue 2603, metrics 2631, 2607/2609/2611 taken
-const endpoint = `ws://localhost:${PORT}`;
-const http = `http://localhost:${PORT}`;
+import { Client } from '@colyseus/sdk';
+import {
+  CONFIG,
+  DEFAULT_CLASS_ID,
+  DEFAULT_SHIFT,
+  LOBBY_EVENT,
+  LOBBY_REFUSAL,
+  MSG,
+  PROTOCOL_VERSION,
+  TICKET_HEADER,
+  drainSse,
+  hashSeedText,
+} from '@salvo/shared';
+import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
+import { holdGates, installDevKey, portalUrl } from './stackLib.mjs';
+
+// With HC_DEV_KEY set (a stack brought up behind the door) every request to a
+// Meta API below carries it, and the browser gets it in the page's fragment.
+installDevKey();
+
+const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
+const OTHER = { A: 'B', B: 'A' };
+const GAME = ['localhost:2577', 'localhost:2578'];
+const PORTAL = 'http://localhost:5183';
+
 const CAP = CONFIG.map.playerCap;
+const COUNT_MS = CONFIG.lobby.countdownMs;
+/** The lobbies' presence grace (meta/src/lobbyService.ts — the queue's own).
+ *  Restated here only to time the dropped-tab step. */
+const GRACE_MS = 10000;
+const SEED_TEXT = 'bananas';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// --- server lifecycle (queueSmoke's pattern) ---------------------------------
-
-function bootServer() {
-  const tsx = path.join(REPO, 'node_modules/.bin/tsx');
-  return spawn(tsx, ['src/index.ts'], {
-    cwd: path.join(REPO, 'server'),
-    detached: true, // own process group, so we can kill tsx + its node child
-    // NO HC_DEV_OPTIONS: the lobby, the trust ticket and the private arena are
-    // production paths and are proven on a production-shaped server.
-    env: { ...process.env, NODE_ENV: 'development', PORT: String(PORT), HC_DEV_OPTIONS: '' },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-}
-
-function portOpenOn(port, host) {
-  return new Promise((resolve) => {
-    const sock = net.connect(port, host);
-    sock.once('connect', () => { sock.destroy(); resolve(true); });
-    sock.once('error', () => resolve(false));
-  });
-}
-
-async function portOpen(port) {
-  return (await portOpenOn(port, '127.0.0.1')) || portOpenOn(port, '::1');
-}
-
-async function waitForServer(timeoutMs) {
+async function until(fn, timeoutMs, label, everyMs = 50) {
   const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (await portOpen(PORT)) return;
-    await sleep(200);
-  }
-  throw new Error('server did not open the port in time');
-}
-
-function killServer(proc, signal) {
-  try {
-    process.kill(-proc.pid, signal); // whole group — our own PID only
-  } catch {
-    // already gone
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out: ${label}`);
+    await sleep(everyMs);
   }
 }
 
-// --- harness -------------------------------------------------------------------
-
-async function waitFor(pred, timeoutMs, label) {
-  const start = Date.now();
-  while (!pred()) {
-    if (Date.now() - start > timeoutMs) throw new Error(`timeout: ${label}`);
-    await sleep(50);
-  }
-}
-
-async function step(label, ms, fn) {
-  process.stderr.write(`[lobbySmoke] ${label}...\n`);
+function within(promise, ms, label) {
   let timer;
-  const line = await Promise.race([
-    fn(),
-    new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`step timed out after ${ms}ms: ${label}`)), ms); }),
-  ]).finally(() => clearTimeout(timer));
-  console.log(`PASS ${label}: ${line}`);
-  return line;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out: ${label}`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
-async function leaveQuietly(room) {
-  if (!room) return;
-  let timer;
-  await Promise.race([
-    room.leave().catch(() => undefined),
-    new Promise((res) => { timer = setTimeout(res, 1500); }),
-  ]).finally(() => clearTimeout(timer));
+// --- the Meta API, as a browser speaks to it -------------------------------------
+
+async function post(copy, path, body) {
+  const res = await fetch(`${META[copy]}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
 }
 
-const joinOptions = (name) => ({ name, pv: PROTOCOL_VERSION, cls: DEFAULT_CLASS_ID, horn: 'standard', shift: DEFAULT_SHIFT });
-
-/** Wrap a lobby room: capture its seat as soon as it is sent. */
-function track(name, client, lobby) {
-  const ctx = { name, client, lobby, seat: null, arena: null, welcome: null };
-  lobby.onMessage(MSG.seat, (s) => { ctx.seat = s; });
-  return ctx;
+/** How many captains are aboard open lobbies, as one copy reads it (dev route). */
+async function aboard(copy) {
+  const res = await fetch(`${META[copy]}/dev/lobbies`, { signal: AbortSignal.timeout(15000) });
+  assert(res.status === 200, `GET /dev/lobbies on copy ${copy} answered ${res.status} — is the test stack up with HC_DEV_OPTIONS=1?`);
+  return (await res.json()).aboard;
 }
 
-async function createLobby(name) {
-  const client = new Client(endpoint);
-  const lobby = await client.create('lobby', joinOptions(name));
-  return track(name, client, lobby);
+const options = (name) => ({ pv: PROTOCOL_VERSION, name, cls: DEFAULT_CLASS_ID, horn: 'standard', shift: DEFAULT_SHIFT });
+
+/** Every captain this run boarded, for the teardown. */
+const everyone = [];
+
+function member(name, copy, entered) {
+  const m = { name, ticket: entered.ticket, you: entered.you, via: copy, stream: null, room: null, welcome: null };
+  everyone.push(m);
+  return m;
 }
 
-async function resolve(code) {
-  const res = await fetch(`${http}/lobby/resolve?code=${encodeURIComponent(code)}`);
-  return { status: res.status, body: await res.json() };
+async function create(copy, name) {
+  const res = await post(copy, '/lobby/create', options(name));
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `create via ${copy} failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return member(name, copy, res.body);
 }
 
-/** Consume the seat into the arena, then drop the lobby socket (what the
- *  client does). */
-async function board(ctx) {
-  ctx.arena = await ctx.client.consumeSeatReservation(ctx.seat);
-  ctx.arena.onMessage(MSG.welcome, (w) => { ctx.welcome = w; });
-  ctx.arena.onMessage(MSG.frame, () => undefined);
-  ctx.arena.onMessage(MSG.results, () => undefined);
-  ctx.arena.onMessage(MSG.requeue, () => undefined);
-  ctx.arena.onMessage(MSG.ping, (m) => ctx.arena.send(MSG.ping, { n: m.n }));
-  await leaveQuietly(ctx.lobby);
+/** Join by code through `copy`: the member, or the refusal. */
+async function join(copy, code, name) {
+  const res = await post(copy, '/lobby/join', { ...options(name), code });
+  if (res.status !== 200) return { refused: res };
+  return member(name, copy, res.body);
 }
 
-// --- proofs ----------------------------------------------------------------------
+/** Open a member's stream on `copy` and read it the way the browser does. */
+async function follow(m, copy) {
+  const ctrl = new AbortController();
+  const res = await fetch(`${META[copy]}/lobby/stream`, { headers: { [TICKET_HEADER]: m.ticket }, signal: ctrl.signal });
+  const stream = { copy, http: res.status, states: [], seats: [], seatAt: 0, failed: [], gone: 0, ended: false, close: () => ctrl.abort() };
+  m.stream = stream;
+  if (res.status !== 200) {
+    await res.body?.cancel().catch(() => {});
+    stream.ended = true;
+    return stream;
+  }
+  void (async () => {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
+        buffer = drained.rest;
+        for (const e of drained.events) record(stream, e);
+      }
+    } catch {
+      /* closed by this script */
+    }
+    stream.ended = true;
+  })();
+  return stream;
+}
 
-async function provePvGate() {
-  const client = new Client(endpoint);
-  let rejected = null;
+function record(stream, e) {
+  const data = JSON.parse(e.data);
+  if (e.event === LOBBY_EVENT.state) stream.states.push(data);
+  else if (e.event === LOBBY_EVENT.seat) {
+    stream.seats.push(data.seat);
+    stream.seatAt = Date.now();
+  } else if (e.event === LOBBY_EVENT.failed) stream.failed.push(data);
+  else if (e.event === LOBBY_EVENT.gone) stream.gone++;
+}
+
+const state = (m) => m.stream?.states.at(-1) ?? null;
+const seatOf = (m) => m.stream?.seats[0] ?? null;
+/** Wait for a pushed state satisfying `test` on every listed member's stream. */
+const allSee = (members, test, label, ms = 5000) =>
+  until(() => members.every((m) => state(m) !== null && test(state(m))), ms, label);
+
+/** POST one control as `m` through `copy`; resolves whether it was applied. */
+async function act(copy, path, m, extra = {}) {
+  const res = await post(copy, path, { ticket: m.ticket, ...extra });
+  assert(res.status === 200 && typeof res.body?.applied === 'boolean', `${path} as ${m.name} via ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.applied;
+}
+
+/** A lobby created through `copy`, its host streaming from the other copy. */
+async function host(copy, name) {
+  const h = await create(copy, name);
+  await follow(h, OTHER[copy]);
+  assert(h.stream.http === 200, `${name}: the stream on copy ${OTHER[copy]} answered ${h.stream.http}`);
+  const first = await until(() => state(h), 3000, `${name}'s first state`);
+  return { h, code: first.code };
+}
+
+// --- a scripted captain aboard a game server -------------------------------------
+
+async function board(m) {
+  const seat = seatOf(m);
+  assert(GAME.includes(seat.publicAddress), `${m.name}: the seat names "${seat.publicAddress}", not one of this stack's game servers`);
+  const room = await within(new Client(`ws://${seat.publicAddress}`).consumeSeatReservation(seat), 10000, `${m.name} consuming the seat`);
+  m.room = room;
+  room.onMessage(MSG.welcome, (w) => { m.welcome = w; });
+  room.onMessage(MSG.ping, (p) => room.send(MSG.ping, { n: p.n }));
+  room.onMessage('*', () => {});
+  return m;
+}
+
+const roster = (m) => m.room?.state?.players?.size ?? 0;
+
+async function leaveQuietly(m) {
+  if (!m.room) return;
+  await within(m.room.leave(), 2000, 'leave').catch(() => {});
+  m.room = null;
+}
+
+/** When the pushed seat landed against the countdown's own end (ms; both read
+ *  off this machine's clock, the stack's Redis being on the same machine). */
+const seatLag = (m, endT) => m.stream.seatAt - endT;
+
+// --- the steps -------------------------------------------------------------------
+
+async function stepDoors() {
+  for (const copy of ['A', 'B']) {
+    for (const path of ['/lobby/create', '/lobby/join']) {
+      const stale = await post(copy, path, { name: 'STALE', code: 'ABCDEF' }); // no pv on purpose
+      assert(stale.status === 409 && stale.body?.kind === 'version', `copy ${copy}: a pv-less ${path} answered ${stale.status} ${JSON.stringify(stale.body)}`);
+      assert(/refresh/.test(stale.body.error ?? ''), `copy ${copy}: the pv refusal lacks the refresh sentence (got: ${stale.body.error})`);
+    }
+    for (const code of ['ZZZZZZ', 'abc']) {
+      const none = await post(copy, '/lobby/join', { ...options('NOBODY'), code });
+      assert(none.status === 404 && none.body?.error === LOBBY_REFUSAL.none, `copy ${copy}: joining "${code}" answered ${none.status} ${JSON.stringify(none.body)}`);
+    }
+    const malformed = await post(copy, '/lobby/ready', { ticket: 'nope', ready: true });
+    assert(malformed.status === 400, `copy ${copy}: a malformed ticket answered ${malformed.status}`);
+    const nobody = await fetch(`${META[copy]}/lobby/stream`, { headers: { [TICKET_HEADER]: '0'.repeat(32) }, signal: AbortSignal.timeout(15000) });
+    assert(nobody.status === 404, `copy ${copy}: a stream for a ticket that names nobody answered ${nobody.status}`);
+    await nobody.body?.cancel();
+  }
+  return `both copies refuse a pv-less create and join with the refresh sentence, an unknown and a malformed code ("${LOBBY_REFUSAL.none}", 404), a malformed ticket (400) and a stream for a ticket that names nobody (404)`;
+}
+
+async function stepCreateAndJoin() {
+  const { h, code } = await host('A', 'ALPHA');
+  assert(new RegExp(`^[A-Z]{${CONFIG.lobby.codeLength}}$`).test(code), `the code reads "${code}"`);
+  assert(state(h).hostId === h.you && state(h).you === h.you, 'the creator is not the host of their own lobby');
+  const other = await host('B', 'OTHER');
+  assert(other.code !== code, 'two lobbies hold the same code');
+  await post('A', '/lobby/leave', { ticket: other.h.ticket });
+
+  const g = await join('B', code.toLowerCase(), 'BRAVO');
+  assert(!g.refused, `joining "${code.toLowerCase()}" via B was refused: ${JSON.stringify(g.refused?.body)}`);
+  await follow(g, 'A');
+  await allSee([h, g], (s) => s.players.length === 2, 'both streams showing two captains');
+  for (const m of [h, g]) {
+    const s = state(m);
+    const slots = Object.fromEntries(s.players.map((p) => [p.id, p.slot]));
+    assert(slots[h.you] === 0 && slots[g.you] === 1, `${m.name} sees slots host=${slots[h.you]} guest=${slots[g.you]} (want 0/1)`);
+    assert(s.hostId === h.you && s.you === m.you && s.code === code, `${m.name}'s state names the wrong host, captain or code`);
+  }
+  await until(async () => (await aboard('A')) === 2 && (await aboard('B')) === 2, 5000, 'both copies counting two captains aboard');
+  return { h, g, code, line: `created on A (stream on B): code ${code}, creator host in slot 0; a second lobby held a different code (${other.code}); '${code.toLowerCase()}' joined on B (stream on A): both streams show 2/${CAP}, host slot 0 + guest slot 1; both copies count 2 aboard` };
+}
+
+async function stepControls({ h, g }) {
+  const before = JSON.stringify(state(h));
+  const ignored = [
+    await act('A', '/lobby/seed', g, { text: 'mine' }),
+    await act('B', '/lobby/botfill', g, { on: true }),
+    await act('A', '/lobby/start', g),
+  ];
+  assert(ignored.every((x) => x === false), `a guest's host-only controls were applied: ${ignored}`);
+  await sleep(1200);
+  assert(JSON.stringify(state(h)) === before, 'a guest’s host-only control changed the lobby');
+
+  assert(await act('A', '/lobby/ready', h, { ready: true }), 'the host’s ready was not applied');
+  assert(await act('B', '/lobby/ready', g, { ready: true }), 'the guest’s ready was not applied');
+  await allSee([h, g], (s) => s.countdownEndT > 0, 'the countdown arming');
+  const armed = state(h).countdownEndT - Date.now();
+  assert(armed > 0 && armed <= COUNT_MS + 1000, `the countdown ends ${armed}ms out`);
+  assert(state(h).forced === false, 'an all-ready countdown reads as forced');
+  await act('A', '/lobby/ready', g, { ready: false });
+  await allSee([h, g], (s) => s.countdownEndT === 0, 'the unready clearing the countdown');
+  assert(await act('B', '/lobby/seed', h, { text: `  ${SEED_TEXT}  ` }), 'the host’s seed was not applied');
+  await allSee([h, g], (s) => s.seedText === SEED_TEXT, 'the seed text reaching both streams');
+  assert(seatOf(h) === null && seatOf(g) === null, 'a seat arrived although the countdown was cleared');
+  await act('B', '/lobby/ready', g, { ready: true });
+  await allSee([h, g], (s) => s.countdownEndT > 0, 'the countdown re-arming');
+  return `a guest's seed / bot fill / start were ignored on both copies; ready (A) + ready (B) armed ~${Math.round(armed / 1000)} s; an unready (A) cleared it; the host's seed "${SEED_TEXT}" (B) reached the guest's stream; ready again re-armed`;
+}
+
+async function stepStart({ h, g, code }) {
+  const endT = state(h).countdownEndT;
+  await sleep(Math.max(0, endT - Date.now() - 1500));
+  assert(seatOf(h) === null && seatOf(g) === null, 'a seat arrived before the countdown ended');
+  await until(() => seatOf(h) && seatOf(g), 12000, 'both members being pushed a seat');
+  await until(() => h.stream.ended && g.stream.ended, 3000, 'both streams ending once the seat was pushed');
+  assert(h.stream.seats.length === 1 && g.stream.seats.length === 1, 'a member was pushed more than one seat');
+  assert(state(h).phase === 'started', 'the members were not told the match formed');
+  const [sh, sg] = [seatOf(h), seatOf(g)];
+  assert(sh.roomId === sg.roomId && sh.publicAddress === sg.publicAddress, 'the two members were seated in different arenas');
+  assert(sh.sessionId !== sg.sessionId, 'the two members hold the same seat');
+  for (const copy of ['A', 'B']) {
+    const late = await join(copy, code, 'LATE');
+    assert(late.refused?.status === 409 && late.refused.body?.error === LOBBY_REFUSAL.started, `the started lobby's code answered ${JSON.stringify(late.refused ?? 'a seat')} on copy ${copy}`);
+  }
+  await Promise.all([board(h), board(g)]);
+  await until(() => h.welcome && g.welcome, 10000, 'both welcomes');
+  await until(() => roster(h) === 2, 10000, 'the arena’s roster reading two');
+  await sleep(2000);
+  assert(roster(h) === 2, `the arena holds ${roster(h)} ships — bot fill was off`);
+  const seeds = [SEED_TEXT, ...Array.from({ length: 10 }, (_v, i) => `${SEED_TEXT}${i}`)].map(hashSeedText);
+  assert(h.welcome.mapSeed === g.welcome.mapSeed, 'the two captains were welcomed onto different maps');
+  assert(seeds.includes(h.welcome.mapSeed), `the map seed ${h.welcome.mapSeed} is not the one "${SEED_TEXT}" names`);
+  const lags = [seatLag(h, endT), seatLag(g, endT)];
+  await Promise.all([leaveQuietly(h), leaveQuietly(g)]);
+  return `no seat before the countdown ended; seats pushed ${lags[0]} / ${lags[1]}ms after it; the code then answered "${LOBBY_REFUSAL.started}" on both copies; both boarded ONE arena ${sh.publicAddress}/${sh.roomId} holding exactly 2 ships (bot fill off) on the map "${SEED_TEXT}" names (seed ${h.welcome.mapSeed})`;
+}
+
+async function stepLoneHost() {
+  const { h } = await host('B', 'SOLO');
+  assert((await act('B', '/lobby/start', h)) === false, 'a lone host with bot fill off could start');
+  assert(await act('A', '/lobby/botfill', h, { on: true }), 'the bot fill was not applied');
+  assert(await act('B', '/lobby/start', h), 'START NOW was not applied');
+  const s = await until(() => (state(h).countdownEndT > 0 ? state(h) : null), 3000, 'START NOW arming the countdown');
+  assert(s.forced === true && s.botFill === true, 'the forced countdown or the bot fill is missing from the pushed state');
+  const endT = s.countdownEndT;
+  const armedMs = endT - Date.now();
+  assert(armedMs > COUNT_MS - 2000, `START NOW armed only ${armedMs}ms — it must be the full countdown, never an instant start`);
+  await sleep(Math.max(0, endT - Date.now() - 1500));
+  assert(seatOf(h) === null, 'the seat arrived before the forced countdown ended');
+  await until(() => seatOf(h), 12000, 'the lone host being pushed a seat');
+  await board(h);
+  await until(() => h.welcome, 10000, 'the welcome');
+  await until(() => roster(h) === CAP, 15000, `the arena's roster reaching ${CAP}`);
+  const lag = seatLag(h, endT);
+  await leaveQuietly(h);
+  return `a lone host could not start with bot fill off; bot fill on (A) + START NOW (B) armed a forced ~${Math.round(armedMs / 1000)} s countdown; the seat came ${lag}ms after it; the arena held ${CAP} (one captain + ${CAP - 1} bots)`;
+}
+
+async function stepRush() {
+  const { h, code } = await host('A', 'HOST');
+  const results = await Promise.all(
+    Array.from({ length: CAP + 1 }, (_v, i) => join(i % 2 === 0 ? 'A' : 'B', code, `RUSH-${i + 1}`)),
+  );
+  const inside = results.filter((r) => !r.refused);
+  const refused = results.filter((r) => r.refused);
+  assert(inside.length === CAP - 1, `${inside.length} captains joined a lobby with ${CAP - 1} free seats`);
+  assert(refused.every((r) => r.refused.status === 409 && r.refused.body?.error === LOBBY_REFUSAL.full), `a captain beyond the cap was answered ${JSON.stringify(refused.map((r) => r.refused.body))}`);
+  await Promise.all(inside.map((m) => follow(m, OTHER[m.via])));
+  await allSee([h, ...inside], (s) => s.players.length === CAP, `every stream showing ${CAP} captains`);
+  // The rush's joins land in whatever order the copies took them, not array
+  // order. With no leave before it, slot order IS join order: sort by it so
+  // members[1] really is the longest-present captain after the host.
+  const slotOf = new Map(state(h).players.map((p) => [p.id, p.slot]));
+  const members = [h, ...inside.sort((a, b) => slotOf.get(a.you) - slotOf.get(b.you))];
+  const slots = new Set(state(h).players.map((p) => p.slot));
+  assert(slots.size === CAP, `${CAP} captains hold only ${slots.size} different slots`);
+  assert(new Set(members.map((m) => m.you)).size === CAP, 'two captains were given the same id');
+  return { h, members, code, line: `${CAP + 1} captains joined one lobby through A and B at the same instant: exactly ${CAP - 1} boarded (${CAP}/${CAP}, ${CAP} different slots) and the other ${refused.length} were told "${LOBBY_REFUSAL.full}"` };
+}
+
+async function stepLeaveAndDrop({ h, members, code }) {
+  const leaver = members[1]; // the longest-present captain after the host
+  const next = members[2];
+  const left = await post(leaver.stream.copy === 'A' ? 'B' : 'A', '/lobby/leave', { ticket: leaver.ticket });
+  assert(left.status === 200 && left.body.left === true, `the leave answered ${left.status} ${JSON.stringify(left.body)}`);
+  await until(() => leaver.stream.gone === 1 && leaver.stream.ended, 3000, 'the leaver’s stream ending with `gone`');
+  let staying = members.filter((m) => m !== leaver);
+  await allSee(staying, (s) => s.players.length === CAP - 1 && !s.players.some((p) => p.id === leaver.you), 'every other member seeing the leaver go');
+
+  await post('B', '/lobby/leave', { ticket: h.ticket });
+  staying = staying.filter((m) => m !== h);
+  await allSee(staying, (s) => s.hostId === next.you, 'the longest-present captain becoming host');
+  assert(await act('A', '/lobby/botfill', next, { on: true }), 'the new host’s control was not applied');
+  assert((await act('A', '/lobby/botfill', staying[1], { on: false })) === false, 'a captain who is not the new host could set bot fill');
+
+  const ghost = staying.at(-1);
+  ghost.stream.close(); // the tab is gone: no leave, just a closed stream
+  const closedAt = Date.now();
+  const watchers = staying.filter((m) => m !== ghost);
+  await sleep(GRACE_MS - 3000);
+  assert(state(next).players.some((p) => p.id === ghost.you), `a member was dropped ${Date.now() - closedAt}ms after their stream closed — INSIDE the grace`);
+  await allSee(watchers, (s) => !s.players.some((p) => p.id === ghost.you), 'the absent member leaving after the grace', 7000);
+  const droppedAfter = Date.now() - closedAt;
+  const back = await follow(ghost, 'A');
+  assert(back.http === 404, `the dropped member's ticket still opens a stream (${back.http})`);
+
+  await Promise.all(watchers.map((m) => post(m.via, '/lobby/leave', { ticket: m.ticket })));
+  await until(async () => (await join('B', code, 'LATE')).refused?.body?.error === LOBBY_REFUSAL.none, 5000, 'the emptied lobby’s code naming no lobby');
+  await until(async () => (await aboard('A')) === 0 && (await aboard('B')) === 0, 5000, 'both copies counting nobody aboard');
+  return `a leave POSTed to the copy not holding the stream ended it with \`gone\` and all ${CAP - 1} others saw it; the host left and the longest-present captain became host (their bot fill applied, another captain's ignored); a closed stream stayed aboard ${GRACE_MS - 3000}ms into the ${GRACE_MS}ms grace and was gone by ${droppedAfter}ms (ticket: 404); once the rest left, the code named no lobby and both copies counted 0 aboard`;
+}
+
+// --- the real screens ------------------------------------------------------------
+
+/** A page on the built Portal's home with a callsign and a hull chosen. */
+async function captainPage(browser, name, seen) {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  page.on('response', (res) => {
+    const path = new URL(res.url()).pathname;
+    if (path.startsWith('/lobby/')) seen.calls.push(`${path} ${res.status()}`);
+  });
+  page.on('websocket', (ws) => {
+    const address = GAME.find((x) => ws.url().startsWith(`ws://${x}/`));
+    if (!address) return;
+    seen.arena = `${address}/${new URL(ws.url()).pathname.split('/').filter(Boolean).at(-1)}`;
+    ws.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') seen.frames++;
+    });
+  });
+  await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+  await page.waitForTimeout(2000);
+  await page.locator('input').first().fill(name);
+  await page.locator('[title="Open the class-select layer"]').click();
+  await page.waitForTimeout(700);
+  await page.getByText('CONFIRM SELECTION').click();
+  await page.waitForTimeout(700);
+  return page;
+}
+
+async function stepBrowser() {
+  const pw = await loadPlaywright();
+  assert(pw, 'playwright-core is not installed (npm install; npx playwright-core install chromium)');
+  const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
-    await client.create('lobby', { name: 'STALE' });
-  } catch (e) {
-    rejected = e;
-  }
-  assert(rejected, "create('lobby') without pv was NOT rejected");
-  assert(/refresh/.test(rejected.message ?? ''), `lobby pv rejection lacks "refresh" (got: ${rejected.message})`);
-  return `create('lobby') without pv refused: "${rejected.message}"`;
-}
+    const seenA = { calls: [], arena: null, frames: 0 };
+    const seenB = { calls: [], arena: null, frames: 0 };
+    const hostPage = await captainPage(browser, 'hostsmoke', seenA);
+    const guestPage = await captainPage(browser, 'guestsmoke', seenB);
 
-async function proveCreateAndJoin(a) {
-  await waitFor(() => /^[A-Z]{6}$/.test(a.lobby.state?.code ?? ''), 5000, 'host sees a code');
-  const code = a.lobby.state.code;
-  assert(a.lobby.state.hostId === a.lobby.sessionId, 'the creator is not host');
-  const bogusCode = code === 'ZZZZZZ' ? 'YYYYYY' : 'ZZZZZZ';
-  const bogus = await resolve(bogusCode);
-  assert(bogus.status === 404 && bogus.body.reason === 'NO SUCH LOBBY', `bogus code answered ${bogus.status} ${JSON.stringify(bogus.body)}`);
-  const malformed = await resolve('abc');
-  assert(malformed.status === 404 && malformed.body.reason === 'NO SUCH LOBBY', `malformed code answered ${malformed.status}`);
-  const ok = await resolve(code.toLowerCase());
-  assert(ok.status === 200 && ok.body.roomId === a.lobby.roomId, `lowercase code answered ${ok.status} ${JSON.stringify(ok.body)}`);
-  const client = new Client(endpoint);
-  const lobby = await client.joinById(ok.body.roomId, joinOptions('BRAVO'));
-  const b = track('BRAVO', client, lobby);
-  await waitFor(() => a.lobby.state.players.size === 2 && b.lobby.state?.players?.size === 2, 5000, 'both rosters show 2');
-  // Seating (Eric 2026-10-02): the server assigns the lowest free slot, so
-  // BOTH clients — including the joiner, who got the full state at once —
-  // see the host in slot 0 and the joiner in slot 1.
-  for (const view of [a, b]) {
-    const host = view.lobby.state.players.get(a.lobby.sessionId);
-    const guest = view.lobby.state.players.get(b.lobby.sessionId);
-    assert(host?.slot === 0 && guest?.slot === 1, `${view.name} sees slots host=${host?.slot} joiner=${guest?.slot} (want 0/1)`);
-  }
-  return { b, line: `code ${code}; bogus -> 404 NO SUCH LOBBY; '${code.toLowerCase()}' -> roomId ${ok.body.roomId}; both rosters 2/${CAP}; host slot 0 + joiner slot 1 on both clients` };
-}
+    await hostPage.getByRole('button', { name: 'CREATE', exact: true }).click();
+    const codeLine = hostPage.getByText(new RegExp(`^CODE [A-Z]{${CONFIG.lobby.codeLength}}$`));
+    await codeLine.waitFor({ state: 'visible', timeout: 15000 });
+    const code = (await codeLine.textContent()).trim().split(' ')[1];
+    await hostPage.getByText(`1/${CAP} ABOARD`, { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
 
-async function proveReadyCountdown(a, b) {
-  a.lobby.send(MSG.lobbyReady, { ready: true });
-  b.lobby.send(MSG.lobbyReady, { ready: true });
-  await waitFor(() => a.lobby.state.countdownEndT > 0 && b.lobby.state.countdownEndT > 0, 5000, 'countdown arms');
-  const armed = a.lobby.state.countdownEndT - Date.now();
-  assert(armed > 0 && armed <= CONFIG.lobby.countdownMs + 1000, `countdown ends ${armed}ms out`);
-  b.lobby.send(MSG.lobbyReady, { ready: false });
-  await waitFor(() => a.lobby.state.countdownEndT === 0 && b.lobby.state.countdownEndT === 0, 5000, 'unready cancels');
-  assert(a.seat === null && b.seat === null, 'a seat arrived although the countdown was cancelled');
-  b.lobby.send(MSG.lobbyReady, { ready: true });
-  await waitFor(() => a.lobby.state.countdownEndT > 0, 5000, 'countdown re-arms');
-  const start = Date.now();
-  await waitFor(() => a.seat !== null && b.seat !== null, CONFIG.lobby.countdownMs + 5000, 'both seats');
-  return `ready+ready armed ~${Math.round(armed / 1000)}s; unready cleared it; re-ready re-armed; both seats after ${Date.now() - start}ms`;
-}
+    await guestPage.getByRole('button', { name: 'JOIN', exact: true }).click();
+    await guestPage.getByText('ENTER CODE', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    await guestPage.locator('input').last().fill(code.toLowerCase());
+    await guestPage.getByRole('button', { name: 'JOIN', exact: true }).last().click();
+    for (const page of [hostPage, guestPage]) {
+      await page.getByText(`2/${CAP} ABOARD`, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+      await page.getByText(`CODE ${code}`, { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    }
+    assert(seenA.arena === null && seenB.arena === null, 'a browser reached a game server before the lobby started');
 
-async function proveStartedAndArena(a, b, code) {
-  const started = await resolve(code);
-  assert(started.status === 409 && started.body.reason === 'MATCH STARTED', `old code during linger answered ${started.status} ${JSON.stringify(started.body)}`);
-  await board(a);
-  await board(b);
-  assert(a.arena.roomId === b.arena.roomId, `captains landed in different arenas (${a.arena.roomId} vs ${b.arena.roomId})`);
-  await waitFor(() => a.welcome !== null && b.welcome !== null, 10000, 'welcomes');
-  await waitFor(() => a.arena.state?.players?.size === 2, 10000, 'arena roster 2');
-  await sleep(500);
-  assert(a.arena.state.players.size === 2, `bot fill was OFF but the arena holds ${a.arena.state.players.size} roster rows`);
-  // /liveness: a private arena is a live game in neither operator bucket. The
-  // route caches for 2 s, so poll until the arena is in it.
-  let live = null;
-  const deadline = Date.now() + 8000;
-  while (Date.now() < deadline) {
-    live = await (await fetch(`${http}/liveness`)).json();
-    if (live.liveGames - live.modes.standard.games - live.modes.soloVsAi.games >= 1) break;
-    await sleep(500);
-  }
-  const privateGames = live.liveGames - live.modes.standard.games - live.modes.soloVsAi.games;
-  assert(privateGames === 1, `liveness shows ${privateGames} private games (payload ${JSON.stringify(live)})`);
-  return `old code -> 409 MATCH STARTED; both in arena ${a.arena.roomId} (2 roster rows, no bots); /liveness liveGames=${live.liveGames} with 1 in neither bucket (mode private)`;
-}
-
-async function proveLoneHostBotFill() {
-  const h = await createLobby('SOLO');
-  try {
-    await waitFor(() => /^[A-Z]{6}$/.test(h.lobby.state?.code ?? ''), 5000, 'code');
-    h.lobby.send(MSG.lobbyStart); // not eligible yet: dropped
-    await sleep(1200);
-    assert(h.seat === null, 'a lone host without bot fill was seated by START NOW');
-    h.lobby.send(MSG.lobbyBotFill, { on: true });
-    h.lobby.send(MSG.lobbySeed, { text: 'bananas' });
-    await waitFor(() => h.lobby.state.botFill && h.lobby.state.seedText === 'bananas', 5000, 'seed text shown');
-    // The seed is resolved ONCE, at form time (never per keystroke/tick).
-    assert(h.lobby.state.seedResolved === '', `seed resolved before the form ('${h.lobby.state.seedResolved}')`);
-    const pressed = Date.now();
-    h.lobby.send(MSG.lobbyStart);
-    await waitFor(() => h.lobby.state.countdownEndT > 0, 5000, 'START NOW arms the countdown');
-    assert(h.lobby.state.forced === true, `START NOW armed a countdown that is not forced (forced=${h.lobby.state.forced})`);
-    const armed = h.lobby.state.countdownEndT - pressed;
-    assert(armed > CONFIG.lobby.countdownMs - 1000 && armed <= CONFIG.lobby.countdownMs + 1000, `START NOW countdown ends ${armed}ms out`);
-    await sleep(1500);
-    assert(h.seat === null, 'a seat arrived before the START NOW countdown elapsed (instant teleport)');
-    await waitFor(() => h.seat !== null && h.lobby.state.seedResolved !== '', CONFIG.lobby.countdownMs + 15000, 'seat + seed resolved at form');
-    const seatedAfter = Date.now() - pressed;
-    assert(seatedAfter >= CONFIG.lobby.countdownMs - 1000, `seat arrived ${seatedAfter}ms after START NOW (< countdown)`);
-    const resolved = h.lobby.state.seedResolved;
-    assert(/^bananas\d*$/.test(resolved), `seedResolved '${resolved}' is not bananas[+suffix]`);
-    await board(h);
-    await waitFor(() => h.welcome !== null, 15000, 'welcome');
-    await waitFor(() => h.arena.state?.players?.size === CAP, 15000, `arena roster ${CAP}`);
-    const want = hashSeedText(resolved);
-    assert(h.arena.state.mapSeed === want, `arena mapSeed ${h.arena.state.mapSeed} != hashSeedText('${resolved}') ${want}`);
-    assert(h.welcome.mapSeed === want, `welcome mapSeed ${h.welcome.mapSeed} != ${want}`);
-    return `lone host: START NOW dropped without bot fill; bot fill + seed 'bananas' + START NOW armed a forced ~${Math.round(armed / 1000)}s countdown, seat after ${seatedAfter}ms (resolved '${resolved}') -> ${CAP} roster rows (1 + ${CAP - 1} bots), mapSeed ${want} = hashSeedText('${resolved}')`;
+    await hostPage.getByRole('button', { name: 'READY', exact: true }).click();
+    await guestPage.getByRole('button', { name: 'READY', exact: true }).click();
+    await hostPage.getByText(/^STARTS IN \d:\d\d$/).waitFor({ state: 'visible', timeout: 5000 });
+    await guestPage.getByText(/^STARTS IN \d:\d\d$/).waitFor({ state: 'visible', timeout: 5000 });
+    await until(() => seenA.frames >= 60 && seenB.frames >= 60, COUNT_MS + 40000, 'both browsers receiving frames from a game server', 200);
+    assert(seenA.arena === seenB.arena, `the two browsers are in different matches: ${seenA.arena} vs ${seenB.arena}`);
+    for (const page of [hostPage, guestPage]) {
+      assert(!(await page.getByText(`CODE ${code}`, { exact: true }).isVisible().catch(() => false)), 'the lobby window is still up after the match started');
+    }
+    const bad = [...seenA.calls, ...seenB.calls].filter((c) => !c.endsWith(' 200'));
+    assert(bad.length === 0, `a lobby request from the real screens did not answer 200: ${bad.join(', ')}`);
+    const routes = (seen) => [...new Set(seen.calls.map((c) => c.split(' ')[0]))].join(' ');
+    return `two browser contexts on the built Portal: CREATE showed "CODE ${code}" and "1/${CAP} ABOARD"; JOIN + the code typed in lowercase showed "2/${CAP} ABOARD" on both; READY + READY showed STARTS IN on both; both then played in ONE match ${seenA.arena} (${seenA.frames} / ${seenB.frames} frames). host: ${routes(seenA)}; guest: ${routes(seenB)}`;
   } finally {
-    await leaveQuietly(h.arena);
-    await leaveQuietly(h.lobby);
+    await browser.close();
   }
 }
 
-// --- main ----------------------------------------------------------------------
+// --- run -------------------------------------------------------------------------
+
+async function preflight() {
+  for (const url of [`${META.A}/health`, `${META.B}/health`, ...GAME.map((g) => `http://${g}/health`), `${PORTAL}/`]) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+    assert(res && res.status === 200, `${url} is not answering — is the test stack up? (npm run stack:test)`);
+  }
+  assert(Number.isInteger(PROTOCOL_VERSION), 'shared is not built (npm run build -w shared)');
+  const [a, b] = await Promise.all([aboard('A'), aboard('B')]);
+  assert(a === 0 && b === 0, `lobbies are in use (aboard ${a}/${b}) — this smoke needs none`);
+}
+
+async function teardown() {
+  for (const m of everyone) m.stream?.close();
+  await Promise.all(everyone.map((m) => post(m.via, '/lobby/leave', { ticket: m.ticket }).catch(() => null)));
+  await Promise.all(everyone.map(leaveQuietly));
+  await holdGates(null);
+}
 
 async function main() {
-  assert(!(await portOpen(PORT)), `port ${PORT} is already in use — refusing to boot (won't touch a foreign listener)`);
-  const server = bootServer();
-  let leaked = false;
-  let failed = null;
-  const all = [];
+  await preflight();
+  await holdGates(0); // a flow smoke: the admission gates stay open (stackLib.mjs)
+  const done = [];
+  let current = '';
+  const step = async (title, budgetMs, fn) => {
+    current = title;
+    const result = await within(fn(), budgetMs, `step "${title}"`);
+    console.log(`PASS ${title} — ${typeof result === 'string' ? result : result.line}`);
+    done.push(title);
+    return result;
+  };
   try {
-    await waitForServer(20000);
-    await step('0 pv gate', 15000, () => provePvGate());
-    const a = await createLobby('ALPHA');
-    all.push(a);
-    let code = '';
-    await step('A1 create + resolve + join by code', 20000, async () => {
-      const { b, line } = await proveCreateAndJoin(a);
-      all.push(b);
-      code = a.lobby.state.code;
-      return line;
-    });
-    await step('A2 ready / unready / countdown -> seats', 40000, () => proveReadyCountdown(all[0], all[1]));
-    await step('A3 MATCH STARTED + one private arena', 40000, () => proveStartedAndArena(all[0], all[1], code));
-    await step('B lone host bot fill + seed + START NOW countdown', 75000, () => proveLoneHostBotFill());
-    console.log('LOBBY SMOKE OK');
+    await step('0 the doors', 30000, stepDoors);
+    const lobby = await step('1 create on A, join by code on B', 30000, stepCreateAndJoin);
+    await step('2 the controls, from different copies', 30000, () => stepControls(lobby));
+    await step('3 the start: one arena, the lobby’s seed, no bots', 60000, () => stepStart(lobby));
+    await step('4 a lone host, bot fill, START NOW', 60000, stepLoneHost);
+    const full = await step('5 the last seat, under a rush on both copies', 30000, stepRush);
+    await step('6 a leaver, a new host, a dropped tab', 60000, () => stepLeaveAndDrop(full));
+    if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 7 the real screens (HC_SMOKE_NO_BROWSER=1)');
+    else await step('7 the real screens: create, join by code, one match', 150000, stepBrowser);
+    console.log(`LOBBY SMOKE OK: ${done.length} steps`);
+    return 0;
   } catch (err) {
-    failed = err;
+    console.log(`FAIL ${current} — ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
   } finally {
-    for (const c of all) {
-      await leaveQuietly(c.arena);
-      await leaveQuietly(c.lobby);
-    }
-    killServer(server, 'SIGTERM');
-    await sleep(600);
-    leaked = await portOpen(PORT);
-    if (leaked) {
-      killServer(server, 'SIGKILL');
-      await sleep(600);
-      leaked = await portOpen(PORT);
-      if (leaked) console.error(`ERROR: port ${PORT} still open after SIGTERM+SIGKILL (leaked listener)`);
-    }
+    await teardown();
   }
-  if (failed) {
-    console.error('LOBBY SMOKE FAILED:', failed.message);
-    process.exit(1);
-  }
-  process.exit(leaked ? 1 : 0);
 }
 
-main().catch((err) => {
-  console.error('LOBBY SMOKE FAILED:', err.message);
-  process.exit(1);
-});
+main().then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(`lobbySmoke could not run: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  },
+);

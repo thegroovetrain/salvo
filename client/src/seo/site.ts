@@ -13,7 +13,7 @@ export const SITE_ORIGIN = 'https://hullcracker.io';
 export type SitePageKey = 'home' | 'howToPlay' | 'privacy';
 
 /** One served document: its key, its served path (the trailing-slash form
- *  `express.static` answers with 200), and its Rollup entry's path under
+ *  the Portal's static site answers with 200), and its Rollup entry's path under
  *  `client/`. */
 export interface SitePage {
   key: SitePageKey;

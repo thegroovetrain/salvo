@@ -223,6 +223,7 @@ import {
   type HomeHandle,
 } from './ui/home.js';
 import { servedHome } from './ui/homeStatic.js';
+import { adoptDevKey } from './net/devKey.js';
 import { startLivenessPoll, type LivenessPoll } from './net/liveness.js';
 import { AmbientScene } from './render/ambient.js';
 import { injectTheme } from './ui/theme.js';
@@ -5748,7 +5749,7 @@ let homeRef: HomeHandle | null = null;
  * player has not committed to a deploy (Story 6.6).
  *
  * It stops the moment a deploy starts — no polling during a match, and none
- * while pooled either: from the join onward the live `MSG.queueStatus` push
+ * while pooled either: from the join onward the live queue status push
  * owns the queue's status, and a second, slower, cruder copy of the same number
  * on the button behind it would just contradict it. A failed or cancelled
  * connect puts the player back in front of a live home, so it restarts there.
@@ -6437,6 +6438,10 @@ function buildPortal(audioAt: () => Audio | null): PortalAdapter {
 }
 
 async function main(): Promise<void> {
+  // A tester's link carries the dev stack's key in its fragment (`#key=…`):
+  // take it and strip it from the address bar before anything else runs, so no
+  // later code can read it off the URL or send it anywhere (net/devKey.ts).
+  adoptDevKey();
   // Design tokens first: inject the --hc-* CSS custom properties + type registers
   // before any DOM chrome (the menu below) builds, so every overlay resolves its
   // colors/fonts from the single token source (Story 1.11).

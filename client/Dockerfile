@@ -1,0 +1,67 @@
+# syntax=docker/dockerfile:1
+#
+# THE WEB PORTAL IMAGE (Story 13.3, AC 21) — LOCAL ONLY. On Render the Portal is
+# a Static Site built from the same `npm run build -w client`; this image stands
+# in for it on the Compose test profile. Context: the repo root
+#   docker build -f client/Dockerfile --build-arg VITE_META_URL=http://localhost:2570 .
+#
+# Stages: `manifests` -> `deps` -> `dev` (compose.yml's Vite dev server) ->
+# `build` -> `runtime` (the default target: the built site behind nginx, no Node).
+
+FROM node:22.23.5-slim AS manifests
+WORKDIR /app
+COPY package.json package-lock.json ./
+# Every workspace's manifest, so `npm ci` sees the lockfile's whole workspace set;
+# only the workspaces named with -w are installed.
+COPY shared/package.json shared/
+COPY meta/package.json meta/
+COPY server/package.json server/
+COPY client/package.json client/
+
+FROM manifests AS deps
+RUN npm ci -w shared -w client --include-workspace-root
+
+FROM deps AS source
+COPY tsconfig.base.json ./
+COPY shared/ shared/
+COPY client/ client/
+# The client type-checks against shared's emitted declarations.
+RUN npm run build -w shared
+
+# Everyday dev (compose.yml): src is bind-mounted over the image's; Vite serves
+# it on 0.0.0.0:5173 with HMR (shared is aliased to its source, so a shared edit
+# reloads the page too).
+FROM source AS dev
+WORKDIR /app/client
+EXPOSE 5173
+CMD ["npx", "vite", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+
+FROM source AS build
+# Where the browser finds the Meta API. Baked in at build time, as Vite does
+# with every VITE_ variable.
+ARG VITE_META_URL
+ENV VITE_META_URL=${VITE_META_URL}
+# The commit this site was built from, when the builder passes it: the build
+# writes it to /build.txt, beside the bundle (vite.config.ts `hc-build-stamp`).
+ARG HC_BUILD
+ENV HC_BUILD=${HC_BUILD}
+RUN npm run build -w client
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+ENV NODE_ENV=production
+# `absolute_redirect off`: nginx's directory redirect (/privacy -> /privacy/)
+# would otherwise name the container's own port, not the one the host maps.
+COPY <<'EOF' /etc/nginx/conf.d/default.conf
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    absolute_redirect off;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+EOF
+COPY --from=build /app/client/dist /usr/share/nginx/html
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]

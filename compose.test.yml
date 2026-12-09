@@ -1,0 +1,157 @@
+# THE LOCAL STACK — TEST PROFILE (Story 13.3, AC 22). Production-shaped: each
+# program runs its Dockerfile's default `runtime` stage (compiled, production
+# dependencies only, no reload). Redis, TWO Meta API instances, TWO game
+# servers and the Portal as the built static site. AC 1 and the smokes run here.
+#
+#   npm run stack:test        docker compose -f compose.test.yml up --build -d --wait
+#                             (stamped with the current commit unless HC_BUILD is set)
+#   npm run stack:smoke       node scripts/stackSmoke.mjs — the opening test (AC 1)
+#   npm run stack:smokes      the opening test, then every smoke that runs on this
+#                             stack as it comes up (doorSmoke needs HC_DEV_KEY and
+#                             HC_SOLO_CREATE_LIMIT set at `stack:test`; run it alone)
+#   npm run stack:test:down   docker compose -f compose.test.yml down -v
+#
+# Its own Compose project (`name:` below) on its own host ports, so it never
+# touches — and can run beside — the everyday dev stack in compose.yml:
+#   Meta API      http://localhost:2580  and  http://localhost:2581
+#   game servers  http://localhost:2577  and  http://localhost:2578
+#   Portal        http://localhost:5183
+#   Redis         not published (reach it with: docker compose -f compose.test.yml exec redis redis-cli)
+#
+# The game servers keep the dev door open (HC_DEV_OPTIONS=1) because the
+# direct-join smokes (matchSmoke, weaponsSmoke) run against them here.
+# HC_BUILD stamps every image — the Meta API's and the game servers' /health
+# and the Portal's /build.txt all name it. `npm run stack:test` passes the
+# current commit; a bare `docker compose` leaves it "local".
+
+name: hullcracker-test
+
+x-node-health: &node-health
+  interval: 3s
+  timeout: 3s
+  retries: 20
+  start_period: 10s
+
+x-meta: &meta
+  image: hullcracker-test/meta:local
+  build:
+    context: .
+    dockerfile: meta/Dockerfile
+    args:
+      HC_BUILD: ${HC_BUILD:-local}
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    <<: *node-health
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2570/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+x-meta-env: &meta-env
+  PORT: "2570"
+  REDIS_URL: redis://redis:6379
+  HC_PORTAL_ORIGIN: http://localhost:5183
+  HC_REGION: us
+  # The dev-only /dev/* routes: scripts/stackSmoke.mjs sees the link through
+  # them, so it never needs to reach Redis from the host.
+  HC_DEV_OPTIONS: "1"
+  # The queue's bot fill ON with a FIFTEEN-second hold (the same on both
+  # copies, always): short enough for server/scripts/queueSmoke.mjs to wait
+  # out, and longer than the queue's 10 s presence grace so the smoke can watch
+  # a captain whose stream stayed closed be dropped BEFORE the hold would have
+  # seated them.
+  HC_QUEUE_BOT_FILL: "15"
+  # THE DOOR (AC 7). Unset (the default) leaves it open, as the everyday stack
+  # is. `HC_DEV_KEY=<key> npm run stack:test` shuts it on BOTH copies; run the
+  # smokes with the same HC_DEV_KEY and they send it (server/scripts/stackLib.mjs).
+  HC_DEV_KEY: ${HC_DEV_KEY:-}
+  # The per-address create throttle: OFF by default here (every smoke reaches
+  # the Meta API from ONE address, Docker's gateway, and would trip it), and
+  # settable so server/scripts/doorSmoke.mjs can prove the one bucket both
+  # copies share: `HC_SOLO_CREATE_LIMIT=6 npm run stack:test`.
+  HC_SOLO_CREATE_LIMIT: ${HC_SOLO_CREATE_LIMIT:-0}
+  # The queue join limit (epic-13 amendment 14 b): its own bucket, off by
+  # default for the same reason, settable for the same smoke:
+  # `HC_QUEUE_JOIN_LIMIT=20 npm run stack:test`.
+  HC_QUEUE_JOIN_LIMIT: ${HC_QUEUE_JOIN_LIMIT:-0}
+
+x-game: &game
+  image: hullcracker-test/game:local
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+    args:
+      HC_BUILD: ${HC_BUILD:-local}
+  depends_on:
+    redis:
+      condition: service_healthy
+  healthcheck:
+    <<: *node-health
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2567/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+x-game-env: &game-env
+  PORT: "2567"
+  HC_DEV_OPTIONS: "1"
+  REDIS_URL: redis://redis:6379
+  HC_REGION: us
+  # How many matches each server may hold at once. A local-only figure: the
+  # real one is measured on the hosted server (Story 13.3, AC 3).
+  # Settable so server/scripts/admissionSmoke.mjs can fill the stack with a
+  # handful of matches: `HC_CAPACITY=2 npm run stack:test`.
+  HC_CAPACITY: ${HC_CAPACITY:-8}
+  # The only origin whose pages may read a game server's HTTP answers.
+  HC_PORTAL_ORIGIN: http://localhost:5183
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  meta-a:
+    <<: *meta
+    environment:
+      <<: *meta-env
+    ports:
+      - "2580:2570"
+
+  meta-b:
+    <<: *meta
+    environment:
+      <<: *meta-env
+    ports:
+      - "2581:2570"
+
+  game-1:
+    <<: *game
+    environment:
+      <<: *game-env
+      HC_PUBLIC_ADDRESS: localhost:2577
+    ports:
+      - "2577:2567"
+
+  game-2:
+    <<: *game
+    environment:
+      <<: *game-env
+      HC_PUBLIC_ADDRESS: localhost:2578
+    ports:
+      - "2578:2567"
+
+  portal:
+    image: hullcracker-test/portal:local
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+      args:
+        VITE_META_URL: http://localhost:2580
+        HC_BUILD: ${HC_BUILD:-local}
+    ports:
+      - "5183:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

@@ -13,6 +13,9 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     passWithNoTests: true,
+    // The Meta API's URL is required at build (vite.config.ts, Story 13.3); the
+    // tests get a stand-in, and nothing under test ever reaches it.
+    env: { VITE_META_URL: 'http://meta.test' },
   },
   resolve: {
     alias: [

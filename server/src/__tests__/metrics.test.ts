@@ -1,16 +1,15 @@
-// Story 0.3 — unit tests for the process-local metrics registry + payload.
-//
-// The HTTP route is proven over a real socket by metricsSmoke.mjs (a later
-// wave); here we test the pure math, ring-buffer capping, multi-room
-// aggregation, message-bucket windowing/rate, register/unregister lifecycle,
-// the degraded matchMaker payload path, and a direct endpoint-handler shape.
+// The game server's own measurements (metrics.ts): the pure percentile math,
+// the per-room step ring, the register / unregister lifecycle, the players
+// count, and THE WHOLE SERVER'S TICK — every room's steps inside one tick
+// period added up, over a rolling minute — which is what the admission gate
+// reads (epic-13 amendment 15). There is no HTTP route to test: `/metrics` is
+// gone (amendment 14 (a)).
 //
 // `matchMaker.stats.local` is a mutable-let export we cannot reassign from a
-// test, so we mock `colyseus` with importActual + a controllable stats getter
-// (createEndpoint/createRouter still come from the real module so metrics.ts
-// loads its endpoint at import time).
+// test, so we mock `colyseus` with importActual + a controllable stats getter.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { CONFIG } from '@salvo/shared';
 
 const { fakeStats } = vi.hoisted(() => ({
   fakeStats: { mode: 'ok' as 'ok' | 'throw', local: { roomCount: 0, ccu: 0 } },
@@ -33,23 +32,34 @@ vi.mock('colyseus', async (importActual) => {
 });
 
 import {
+  SERVER_LOAD_PERIODS,
+  arenaCount,
   registerRoom,
   resetMetrics,
-  metricsPayload,
-  metricsEndpoint,
-  recordMinesLive,
-  recordCloudsLive,
+  roomTick,
+  serverLoad,
+  setDevTickOverride,
+  localPlayers,
   nearestRank,
   computeTickPercentiles,
   round2,
   __setNowSource,
 } from '../metrics.js';
 
+const PERIOD = CONFIG.tick.simDtMs;
+/** Where the hand-moved clock starts: well past zero, so "a minute ago" is a
+ *  real period and not a negative one. */
+const START = 10 * SERVER_LOAD_PERIODS;
+
+let clock = 0;
+const atPeriod = (n: number, offsetMs = 0): void => {
+  clock = n * PERIOD + offsetMs;
+};
+
 beforeEach(() => {
   resetMetrics();
-  // Default the monotonic clock source back to real time before each test; the
-  // message-rate suite overrides it with a controllable fake in its own setup.
-  __setNowSource(() => performance.now());
+  atPeriod(START);
+  __setNowSource(() => clock);
   fakeStats.mode = 'ok';
   fakeStats.local = { roomCount: 0, ccu: 0 };
 });
@@ -105,127 +115,49 @@ describe('computeTickPercentiles', () => {
   });
 });
 
-describe('tick ring buffer', () => {
-  it('caps at 1200 samples, dropping the oldest', () => {
+describe("one room's step ring", () => {
+  it('is bounded: past its capacity the newest samples replace the oldest', () => {
     const room = registerRoom('r1');
-    for (let i = 1; i <= 1300; i++) room.recordTick(i);
-    const { tick } = metricsPayload();
-    expect(tick.samples).toBe(1200);
-    // oldest 100 (values 1..100) were overwritten; surviving set is 101..1300
-    expect(tick.max).toBe(1300);
-    // p50: ceil(0.5*1200)=600 -> 600th smallest of 101..1300 = 700
-    expect(tick.p50).toBe(700);
+    // Fill until the count stops growing — that is the ring's capacity.
+    let cap = 0;
+    for (let i = 1; i <= 100_000; i++) {
+      room.recordTick(1);
+      const n = roomTick().samples;
+      if (n === cap) break;
+      cap = n;
+    }
+    expect(cap).toBeGreaterThan(0);
+    expect(cap).toBeLessThan(100_000);
+    // A whole ring of newer, larger values pushes every old one out.
+    for (let i = 0; i < cap; i++) room.recordTick(500 + i);
+    const tick = roomTick();
+    expect(tick.samples).toBe(cap);
+    expect(tick.max).toBe(500 + cap - 1);
+    expect(tick.p50).toBeGreaterThanOrEqual(500);
   });
-});
 
-describe('multi-room tick aggregation', () => {
-  it('combines samples across all registered rooms for percentiles', () => {
+  it('combines samples across all registered rooms', () => {
     const a = registerRoom('a');
     const b = registerRoom('b');
     a.recordTick(10);
     a.recordTick(20);
     b.recordTick(30);
     b.recordTick(40);
-    const { tick } = metricsPayload();
-    expect(tick.samples).toBe(4);
-    expect(tick.max).toBe(40);
-    // combined sorted [10,20,30,40]; p50 ceil(0.5*4)=2 -> value 20
-    expect(tick.p50).toBe(20);
-    // p95 ceil(0.95*4)=4 -> value 40
-    expect(tick.p95).toBe(40);
-  });
-});
-
-describe('message rate — windowed sum over covered seconds', () => {
-  // A controllable monotonic clock (ms) so time is fully deterministic without
-  // depending on whether this vitest version fakes performance.now.
-  let clockMs = 0;
-  const atSec = (s: number) => {
-    clockMs = s * 1000;
-  };
-
-  beforeEach(() => {
-    resetMetrics();
-    clockMs = 0;
-    __setNowSource(() => clockMs);
-  });
-
-  it('divides the windowed sum by covered seconds and tracks total since start', () => {
-    atSec(100);
-    const room = registerRoom('r');
-    room.recordMessage();
-    room.recordMessage();
-    room.recordMessage(); // 3 in second 100 (also stamps firstRecordSec=100)
-    atSec(101);
-    room.recordMessage();
-    room.recordMessage(); // 2 in second 101
-    atSec(102); // query 2s after first record
-    const { messages } = metricsPayload();
-    expect(messages.total).toBe(5);
-    // covered = 102 - 100 = 2; windowed sum = 5 -> 2.5
-    expect(messages.ratePerSec).toBe(2.5);
-  });
-
-  it('averages a lone burst over the elapsed window, not the single active second', () => {
-    atSec(0);
-    const room = registerRoom('r');
-    for (let i = 0; i < 300; i++) room.recordMessage(); // 300 messages in second 0
-    atSec(30); // 30s later, otherwise idle
-    const { messages } = metricsPayload();
-    expect(messages.total).toBe(300);
-    // OLD (bug): average over active seconds -> 300. NEW: 300 / min(60, 30) = 10.
-    expect(messages.ratePerSec).toBe(10);
-  });
-
-  it('drops buckets older than the 60s window from the rate (total unaffected)', () => {
-    atSec(0);
-    const room = registerRoom('r');
-    room.recordMessage();
-    room.recordMessage(); // 2 in second 0
-    atSec(61); // second 0 now outside the 60s window
-    room.recordMessage(); // 1 in second 61
-    const { messages } = metricsPayload();
-    expect(messages.total).toBe(3); // since-start total, unaffected by window
-    // windowed sum = 1 (only second 61); covered = min(60, 61) = 60 -> 1/60
-    expect(messages.ratePerSec).toBe(0.02);
-  });
-
-  it('aggregates message counts across rooms in the windowed sum', () => {
-    atSec(0);
-    const a = registerRoom('a');
-    const b = registerRoom('b');
-    a.recordMessage();
-    a.recordMessage(); // 2
-    b.recordMessage(); // 1 -> combined 3 in second 0
-    atSec(1);
-    const { messages } = metricsPayload();
-    expect(messages.total).toBe(3);
-    // covered = 1; windowed sum 3 -> 3
-    expect(messages.ratePerSec).toBe(3);
-  });
-});
-
-describe('message total — retained across unregister (since process start)', () => {
-  it('keeps a retired room\'s messages in the total after unregister', () => {
-    const room = registerRoom('r');
-    for (let i = 0; i < 5; i++) room.recordMessage();
-    room.unregister();
-    // Without the retiredMessageTotal fold, totalMessages() sums only live rooms
-    // and this reads 0 — the "since process start" total would shrink on dispose.
-    expect(metricsPayload().messages.total).toBe(5);
+    // combined sorted [10,20,30,40]: p50 is the 2nd, p95 the 4th
+    expect(roomTick()).toEqual({ p50: 20, p95: 40, max: 40, samples: 4 });
   });
 });
 
 describe('register / unregister lifecycle', () => {
-  it('removes a room\'s samples on unregister', () => {
+  it("counts the arenas registered, and removes a room's samples on unregister", () => {
     const a = registerRoom('a');
     const b = registerRoom('b');
+    expect(arenaCount()).toBe(2);
     a.recordTick(10);
     b.recordTick(20);
     a.unregister();
-    const { tick } = metricsPayload();
-    expect(tick.samples).toBe(1);
-    expect(tick.max).toBe(20);
+    expect(arenaCount()).toBe(1);
+    expect(roomTick()).toMatchObject({ samples: 1, max: 20 });
   });
 
   it('unregister is a no-op after the id was re-registered', () => {
@@ -234,117 +166,150 @@ describe('register / unregister lifecycle', () => {
     const second = registerRoom('a'); // re-register resets samples
     second.recordTick(99);
     first.unregister(); // stale handle must not evict the live room
-    const { tick } = metricsPayload();
-    expect(tick.samples).toBe(1);
-    expect(tick.max).toBe(99);
+    expect(arenaCount()).toBe(1);
+    expect(roomTick()).toMatchObject({ samples: 1, max: 99 });
   });
 });
 
-describe('metricsPayload counts', () => {
-  it('reads rooms/players from matchMaker.stats.local when available', () => {
+describe('localPlayers', () => {
+  it('reads the connection count from matchMaker.stats.local', () => {
     fakeStats.local = { roomCount: 3, ccu: 7 };
-    registerRoom('a'); // registry.size differs from stats to prove the source
-    const payload = metricsPayload();
-    expect(payload.rooms).toBe(3);
-    expect(payload.players).toBe(7);
+    expect(localPlayers()).toBe(7);
   });
 
-  it('degrades to registered-room count and zero players when matchMaker throws', () => {
+  it('answers zero, never throws, when the matchmaker is unavailable', () => {
     fakeStats.mode = 'throw';
-    registerRoom('a');
-    registerRoom('b');
-    const payload = metricsPayload();
-    expect(payload.rooms).toBe(2);
-    expect(payload.players).toBe(0);
-  });
-
-  it('has the full documented shape when idle', () => {
-    fakeStats.mode = 'throw'; // degraded, no rooms
-    const payload = metricsPayload();
-    expect(payload).toEqual({
-      rooms: 0,
-      players: 0,
-      tick: { p50: 0, p95: 0, max: 0, samples: 0 },
-      messages: { ratePerSec: 0, total: 0 },
-      world: { minesLivePeak: 0, cloudLivePeak: 0 },
-    });
+    expect(localPlayers()).toBe(0);
   });
 });
 
-// Story 8.4 — the live-mine high-water mark. Story 8.4 deleted every mine cap
-// (FR57/AR48), so "how much water an uncapped minefield actually covers" stopped
-// having an answer in CONFIG and has to be measured. A COUNT AND NOTHING ELSE:
-// no owner, no position, nothing an ops endpoint could turn into a wallhack.
-describe('world.minesLivePeak gauge', () => {
-  it('starts at zero and keeps the MAXIMUM, never the latest', () => {
-    expect(metricsPayload().world.minesLivePeak).toBe(0);
-    recordMinesLive(7);
-    expect(metricsPayload().world.minesLivePeak).toBe(7);
-    recordMinesLive(61); // past every cap the game used to carry
-    expect(metricsPayload().world.minesLivePeak).toBe(61);
-    recordMinesLive(2); // a cascade cleared the water — the PEAK does not fall
-    expect(metricsPayload().world.minesLivePeak).toBe(61);
+describe("the whole server's tick", () => {
+  it('an idle server reads no samples', () => {
+    expect(serverLoad()).toEqual({ p50: 0, p95: 0, max: 0, samples: 0 });
   });
 
-  it('is process-wide: it survives a room dispose and a fresh room', () => {
-    const room = registerRoom('a');
-    recordMinesLive(12);
-    room.unregister();
-    expect(metricsPayload().world.minesLivePeak).toBe(12);
-    registerRoom('b');
-    expect(metricsPayload().world.minesLivePeak).toBe(12);
+  it('ADDS UP the steps of every room that land in one tick period', () => {
+    const a = registerRoom('a');
+    const b = registerRoom('b');
+    const c = registerRoom('c');
+    atPeriod(START, 1);
+    a.recordTick(4);
+    atPeriod(START, PERIOD / 4);
+    b.recordTick(5);
+    atPeriod(START, PERIOD / 2);
+    c.recordTick(6);
+    atPeriod(START + 1);
+    const load = serverLoad();
+    expect(load.samples).toBe(1);
+    expect(load.max).toBe(15);
+    // ...while one match's step is still one match's step.
+    expect(roomTick().max).toBe(6);
   });
 
-  it('resetMetrics() zeroes it', () => {
-    recordMinesLive(5);
-    expect(metricsPayload().world.minesLivePeak).toBe(5);
+  it('keeps separate periods separate', () => {
+    const a = registerRoom('a');
+    const b = registerRoom('b');
+    atPeriod(START);
+    a.recordTick(2);
+    b.recordTick(3);
+    atPeriod(START + 1);
+    a.recordTick(10);
+    b.recordTick(20);
+    atPeriod(START + 2);
+    a.recordTick(1);
+    atPeriod(START + 3);
+    // Three periods: 5, 30 and 1.
+    expect(serverLoad()).toEqual({ p50: 5, p95: 30, max: 30, samples: 3 });
+  });
+
+  it('leaves out the period still being filled until it is over', () => {
+    const a = registerRoom('a');
+    atPeriod(START);
+    a.recordTick(7);
+    expect(serverLoad().samples).toBe(0);
+    atPeriod(START + 1);
+    expect(serverLoad()).toMatchObject({ samples: 1, max: 7 });
+  });
+
+  it('ages out what is older than the window, so the figure recovers once load drops', () => {
+    const a = registerRoom('a');
+    // A heavy stretch...
+    for (let i = 0; i < 100; i++) {
+      atPeriod(START + i);
+      a.recordTick(80);
+    }
+    // ...then a light one, long enough to push the heavy one out of the window.
+    for (let i = 100; i < 100 + SERVER_LOAD_PERIODS; i++) {
+      atPeriod(START + i);
+      a.recordTick(2);
+    }
+    atPeriod(START + 100 + SERVER_LOAD_PERIODS);
+    expect(serverLoad()).toEqual({ p50: 2, p95: 2, max: 2, samples: SERVER_LOAD_PERIODS });
+  });
+
+  it('a server that stops stepping reads idle once its last minute has passed', () => {
+    const a = registerRoom('a');
+    for (let i = 0; i < 40; i++) {
+      atPeriod(START + i);
+      a.recordTick(80);
+    }
+    atPeriod(START + 40);
+    expect(serverLoad().samples).toBe(40);
+    // Nothing more is recorded: only the clock moves.
+    atPeriod(START + 20 + SERVER_LOAD_PERIODS);
+    expect(serverLoad().samples).toBe(20);
+    atPeriod(START + 40 + SERVER_LOAD_PERIODS);
+    expect(serverLoad()).toEqual({ p50: 0, p95: 0, max: 0, samples: 0 });
+  });
+
+  it('wraps past its capacity: only the newest window of periods is ever read', () => {
+    const a = registerRoom('a');
+    const total = SERVER_LOAD_PERIODS * 2 + 37;
+    // Each period's sum is its own ordinal, so the survivors are known.
+    for (let i = 0; i < total; i++) {
+      atPeriod(START + i);
+      a.recordTick(i + 1);
+    }
+    atPeriod(START + total);
+    const survivors = Array.from({ length: SERVER_LOAD_PERIODS }, (_v, k) => total - SERVER_LOAD_PERIODS + 1 + k);
+    expect(serverLoad()).toEqual(computeTickPercentiles(survivors));
+  });
+
+  it("survives a room leaving: the period sums are the server's, not a room's", () => {
+    const a = registerRoom('a');
+    atPeriod(START);
+    a.recordTick(9);
+    a.unregister();
+    atPeriod(START + 1);
+    expect(serverLoad()).toMatchObject({ samples: 1, max: 9 });
+  });
+
+  it('resetMetrics() clears it', () => {
+    const a = registerRoom('a');
+    atPeriod(START);
+    a.recordTick(9);
+    atPeriod(START + 1);
     resetMetrics();
-    expect(metricsPayload().world.minesLivePeak).toBe(0);
+    expect(serverLoad().samples).toBe(0);
   });
 });
 
-// Story 8.18 / 9.3 — the live COUNTERMEASURE cloud high-water mark, the mine
-// peak's twin: every live cloud is one delivery-gate check per observer per
-// tick, so the peak is what the perception pass paid for. A
-// COUNT AND NOTHING ELSE — no owner, no position.
-describe('world.cloudLivePeak gauge (Story 8.18 / 9.3)', () => {
-  it('keeps the MAX ever recorded, never falls, and rides the payload beside minesLivePeak', () => {
-    expect(metricsPayload().world.cloudLivePeak).toBe(0);
-    recordCloudsLive(4);
-    expect(metricsPayload().world.cloudLivePeak).toBe(4);
-    recordCloudsLive(40); // many stacked clouds on the water
-    expect(metricsPayload().world.cloudLivePeak).toBe(40);
-    recordCloudsLive(0); // every cloud expired — the PEAK does not fall
-    expect(metricsPayload().world.cloudLivePeak).toBe(40);
-    expect(metricsPayload().world).toEqual({ minesLivePeak: 0, cloudLivePeak: 40 }); // independent of the mine peak
+describe('the dev tick override', () => {
+  it('replaces the figure — p50 = p95 = max, marked forced — until it is cleared', () => {
+    const a = registerRoom('a');
+    atPeriod(START);
+    a.recordTick(3);
+    atPeriod(START + 1);
+    setDevTickOverride(44);
+    expect(serverLoad()).toEqual({ p50: 44, p95: 44, max: 44, samples: 1, forced: true });
+    setDevTickOverride(null);
+    expect(serverLoad()).toEqual({ p50: 3, p95: 3, max: 3, samples: 1 });
   });
 
-  it('resetMetrics() zeroes it', () => {
-    recordCloudsLive(9);
-    expect(metricsPayload().world.cloudLivePeak).toBe(9);
+  it('stands on a server that has measured nothing, and resetMetrics() clears it', () => {
+    setDevTickOverride(12);
+    expect(serverLoad()).toMatchObject({ p95: 12, forced: true });
     resetMetrics();
-    expect(metricsPayload().world.cloudLivePeak).toBe(0);
-  });
-});
-
-// THE `deck` GROUP IS GONE (Story 8.14, epic-8 amendment 94). Decks are
-// retired, nothing can exhaust, and Eric ruled the pick and mulligan counters
-// out with them — "level counts already say how many cards were picked". The
-// idle-shape test above is the pin that keeps it gone: it is an exact `toEqual`
-// over the whole payload, so re-adding a card-economy group under ANY name
-// fails there. Deliberately no replacement describe block.
-
-describe('metricsEndpoint direct invocation', () => {
-  it('resolves to the payload JSON when called as a function', async () => {
-    fakeStats.local = { roomCount: 1, ccu: 2 };
-    const room = registerRoom('a');
-    room.recordTick(5);
-    const body = await metricsEndpoint({});
-    expect(body).toMatchObject({
-      rooms: 1,
-      players: 2,
-      tick: { samples: 1, max: 5 },
-      messages: { total: 0 },
-    });
+    expect(serverLoad().samples).toBe(0);
   });
 });
