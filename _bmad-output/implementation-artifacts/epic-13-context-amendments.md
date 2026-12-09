@@ -148,3 +148,8 @@ Format: numbered, dated, source-attributed. "Supersedes" names the exact plannin
 ## Build cycle 259 — Story 13.3 Three Services (0.20.17, PV 117 → 118; `spec-13-3-three-services.md`)
 
 Rulings for this cycle are amendments 13–15 above. Local works; the Render dev environment (story AC 2–3) is open with Eric; production is frozen and nothing here goes to `main`.
+
+16. **13.3 CHANGES NO SCREEN: THE WAITING-WINDOW CHANGE IS WITHDRAWN.** Eric 2026-12-09, after PR #405 was opened, verbatim: *"Hey wait. Okay. I was mistaken. All of this frontend will change in a future story. What matters right now is that everything we had now works just as it did before."*
+   - (a) **Withdrawn:** amendment 15 (d) and (e) — the `FINDING MATCH` / `FINALIZING MATCH` window, the elapsed timer, solo opening the queue window, the lobby's `FINALIZING MATCH` line. The story's own rule stands again: every screen looks and reads exactly as before 13.3 (the queue window's `N/16 QUEUED` + `STARTS IN m:ss` + CANCEL; Solo vs AI's `CONNECTING…`; the lobby screen; every failure line where it was).
+   - (b) **Kept (the dev run's reading of "works just as it did before" — these are behind the screens; veto welcome):** amendments 13, 14 and 15 (a)–(c) — pushed state, minimum endpoints, the queue join limit, the hard cap and tick gate, a ready match waits for room. While a match waits for room the old screens simply stay up as they are.
+   - (c) **Parked for the play-flow story (13.5), not decided:** what a wait for server room, a refused join, a failed start and a leave during a lobby's wait should look like. Eric, same day, on draining: see `deferred-work.md` (drain before deploy, its own story).
