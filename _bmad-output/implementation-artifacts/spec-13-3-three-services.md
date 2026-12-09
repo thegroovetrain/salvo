@@ -33,7 +33,7 @@ The story file (`13-3-three-services.md`) holds the ACs; epic-13 amendments 12�
 - **T7 The game server only hosts games.** Deleted from `server/`: `StandardQueueRoom`, `LobbyRoom` + `LobbyState`, `formArena`, `lobbyTicket`, `createThrottle`, `soloThrottle`, `liveness`, `lobbyResolve`, `stagingGate`, `robots`, static serving. `ArenaRoom.static onAuth` refuses every public create / join except the dev door under `HC_DEV_OPTIONS=1`. `serverSettings.ts`, `cors.ts`. `PROTOCOL_VERSION` 117 → 118.
 - **T8 Smokes** rewritten to go through the Meta API on the test stack (below). `loadTest.mjs` likewise. `metricsSmoke` deleted (amendment 14 (a)); its "result taken once" proof moved to `soloSmoke` B2.
 - **Amendments 14–15 (after T8).** Both `/metrics` routes deleted; queue join limit; `admission.ts` (the tick gate), the hard cap in `link.ts`, `devTick.ts`; `meta/src/line.ts` + `lineRedis.ts` (one line for every ready match); the waiting window (`client/src/ui/queueModal.ts`; solo opens it; the lobby shows the finalizing line); `admissionSmoke.mjs`; `failureSmoke.mjs` rewritten (no server = wait, not fail).
-- **T9 Records** (this file, `docs/deploy.md`, `project-context.md`, `render.yaml`'s dev stack).
+- **T9 Records** (this file, `docs/deploy.md`, `project-context.md`, `render.dev.yaml`, the dev environment's own Blueprint file (Eric 2026-12-09); `render.yaml` is unchanged by the story).
 
 ## Rulings taken during the run
 

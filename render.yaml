@@ -1,35 +1,17 @@
 # THIS FILE IS LIVE CONFIGURATION, NOT DOCUMENTATION. Render Blueprint
 # `salvobp` (exs-d6vln4sr85hc73beab80) has autoSync ON against this path on
-# `main`, so whatever lands there is reconciled onto the real services. Adding a
+# `main`, so whatever lands here is reconciled onto the real services. Adding a
 # service here CREATES it (and starts billing it); changing `plan` here changes
 # the instance you are paying for. Nothing is "applied later by hand".
 #
-# PRODUCTION IS FROZEN (Eric 2026-12-07, epic-13 amendment 12 (i)): "This needs
-# to work LOCALLY, then we get my render dev environment set up, then by the
-# time this goes to production we are ready to swap servers." THIS VERSION OF
-# THE FILE, AND THE CODE BESIDE IT, MUST NOT BE MERGED TO `main` OR DEPLOYED TO
-# PRODUCTION until Eric does the swap. The `hullcracker` block below is the old
-# all-in-one service and is left exactly as it was; the code on `development`
-# can no longer run as that service.
+# TWO ENVIRONMENTS, ONE FILE (cycle 127):
+#   hullcracker      <- branch `main`         -> https://hullcracker.io    (pro)
+#   hullcracker-dev  <- branch `development`  -> *.onrender.com            (starter)
 #
-# NOTHING BELOW THE PRODUCTION BLOCK IS CREATED OR BILLED BY THIS FILE YET.
-# Render reads the Blueprint only from `main`, and this file does not go there
-# until the swap. How the dev services get created before then (a second
-# Blueprint pointed at `development`, or another way) is not ruled: Eric decides
-# it when the Render dev environment is set up (Story 13.3, task T10).
-#
-# TWO ENVIRONMENTS, ONE FILE:
-#   hullcracker               <- `main`         -> https://hullcracker.io  (production, frozen)
-#   hullcracker-dev-*         <- `development`  -> *.onrender.com          (the dev stack, Story 13.3)
-#
-# The dev stack is three separate programs (epic-13 amendment 12):
-#   hullcracker-dev-portal    the Web Portal: a static site, the pages and the game client
-#   hullcracker-dev-meta      the Meta API / Matchmaking: the door, the queue, lobbies, match forming
-#   hullcracker-dev-game-us1  a game server: it hosts games and nothing else
-#   hullcracker-dev-kv        Render Key Value (Redis): the link between them
-# The service names are the story's defaults (Story 13.3, Open Question 4):
-# Eric confirms or renames them at the Render step. A renamed service is a NEW
-# service to Render, and every `onrender.com` URL below follows the name.
+# The flow is feature -> development -> manual QA on the dev host -> main.
+# Note the asymmetry that follows from the Blueprint tracking `main`: an edit to
+# THIS FILE only takes effect once it reaches `main`, even though the service it
+# describes deploys from `development`.
 #
 # Every setting declared for `hullcracker` below was read back from the live
 # service and matches it, so syncing this file changes nothing about production.
@@ -157,193 +139,121 @@ services:
       # - key: VITE_SUBREDDIT
       #   value: "<paste the subreddit name, without r/>"
 
-  # ===========================================================================
-  # THE DEV STACK (Story 13.3) — every service from `development`, in `oregon`.
-  # It replaces the old `hullcracker-dev` staging block. Removing that block
-  # does NOT delete the old service (Render never deletes a service dropped
-  # from a Blueprint): Eric deletes `hullcracker-dev` when he is ready.
+  # THE STAGING HOST (cycle 127). A byte-identical build of the `development`
+  # branch, on its own hostname, so a feature can be played before it reaches
+  # hullcracker.io. Same runtime, same buildCommand, same startCommand as
+  # production ON PURPOSE — a staging host that builds differently tests the
+  # wrong artifact.
   #
-  # The URLs below assume Render gives each service its own name as its
-  # `onrender.com` host. If a name is taken Render adds a suffix: check every
-  # URL here against the dashboard when the services exist.
-  # ===========================================================================
-
-  # THE WEB PORTAL — a Render Static Site: the pages and the game client, no
-  # server code. Shared builds first (the client type-checks against its
-  # emitted declarations), then the client.
+  # PLAN IS THE ONE KNOB WORTH RECONSIDERING. `starter` is the cheapest tier
+  # that does not spin down (a spun-down host is useless for QA: the first
+  # request eats a cold boot, and an idle Colyseus room dies with the process).
+  # It is 0.5 CPU / 512 MB against production's 2 CPU / 4 GB, which is fine for
+  # functional QA and NOT representative for performance QA — a 20-hull SOLO VS
+  # AI match is the case that will feel the difference. Raise to `standard` or
+  # `pro` if a cycle needs to trust its own frame timings.
+  #
+  # This tier does NOT govern the build. Render runs builds on a separate build
+  # instance (`buildPlan`), and production already builds this exact tree on the
+  # `starter` build tier while serving on `pro` — so "can a starter box finish
+  # the three-workspace tsc plus the Pixi bundle" is answered yes by every
+  # production deploy to date, not assumed here.
   - type: web
-    name: hullcracker-dev-portal
-    runtime: static
-    branch: development
-    autoDeployTrigger: commit
-    # VITE_META_URL is REQUIRED at build: the client build refuses to run
-    # without it (client/vite.config.ts), because the bundle has no other way
-    # to find the Meta API. It is set INLINE here as well as in envVars below:
-    # whether a static site's build-time envVars reach its build is not spelled
-    # out in Render's docs (★ unconfirmed), and the inline value always does.
-    # Keep the two the same.
-    buildCommand: npm install --include=dev && npm run build -w shared && VITE_META_URL=https://hullcracker-dev-meta.onrender.com npm run build -w client
-    staticPublishPath: ./client/dist
-    # KEEP THE DEV PORTAL OUT OF SEARCH. Its pages carry canonical URLs naming
-    # hullcracker.io; without this header they would be indexed as duplicates.
-    headers:
-      - path: /*
-        name: X-Robots-Tag
-        value: noindex
-    envVars:
-      - key: VITE_META_URL
-        value: https://hullcracker-dev-meta.onrender.com
-      # Deliberately ABSENT here, as on the old staging host: VITE_GA_MEASUREMENT_ID
-      # and VITE_ADSENSE_CLIENT (so dev traffic never reaches the production GA4
-      # property and no `ads.txt` is served from a domain AdSense never saw),
-      # and VITE_DISCORD_INVITE / VITE_SUBREDDIT (no community links).
-
-  # THE META API / MATCHMAKING — a Docker image (meta/Dockerfile builds shared +
-  # meta only). Everything before a match: the door, the queue, private
-  # lobbies, forming a match and choosing its game server, the live counts,
-  # match results. It keeps nothing in its own memory between requests (all of
-  # it is in Redis), so more copies are safe; how many, and whether Render
-  # autoscales it, is not ruled (Eric).
-  - type: web
-    name: hullcracker-dev-meta
-    runtime: docker
-    dockerfilePath: ./meta/Dockerfile
-    dockerContext: .
-    plan: standard
+    name: hullcracker-dev
+    runtime: node
+    plan: starter
     region: oregon
     branch: development
-    autoDeployTrigger: commit
-    numInstances: 1
-    healthCheckPath: /health
+    autoDeployTrigger: commit # see the note on the production service above
+    numInstances: 1 # AR1 again — same reason, and staging must mirror it
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: echo "[hullcracker-dev] Checking build artifacts..." && ls server/dist/index.js shared/dist/types.js client/dist/index.html && echo "[hullcracker-dev] Starting server..." && npm start
     envVars:
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hullcracker-dev-kv
-          property: connectionString
-      # THE DOOR. Render generates the key once and keeps it on the service; it
-      # is never in this file. Every play, queue and lobby request must carry
-      # it as `Authorization: Bearer <key>`. A tester gets it as a link ending
-      # `#key=<key>` (the browser keeps it and strips it from the address bar).
-      - key: HC_DEV_KEY
-        generateValue: true
-      # The only origin whose pages may call this API (CORS, exact match).
-      - key: HC_PORTAL_ORIGIN
-        value: https://hullcracker-dev-portal.onrender.com
-      - key: HC_REGION
-        value: us
-      # The queue's bot fill: SECONDS one captain waits before AI captains fill
-      # the match. "0" or unset = off. Quoted: a bare 60 is a YAML number.
+      # LOAD-BEARING, NOT COSMETIC. `app.config.ts` gates `express.static` on
+      # NODE_ENV === 'production'; anything else serves no client at all (the
+      # site 404s) and mounts /playground and /monitor publicly, unauthenticated.
+      # Staging runs the production code path and is differentiated by the two
+      # absences below, never by this.
+      - key: NODE_ENV
+        value: production
+      # KEEP THIS HOST OUT OF SEARCH. The build carries a robots.txt that allows
+      # everything and canonical URLs naming hullcracker.io (Story 13.1), but no
+      # noindex, so without this the staging host is indexable and duplicates
+      # hullcracker.io's three pages against the domain AdSense approval is
+      # tied to. `X-Robots-Tag` rather than a robots.txt
+      # because robots.txt only asks a crawler not to FETCH a URL — one
+      # discovered elsewhere can still be indexed from that alone. Unset in
+      # production, where the middleware is never even mounted.
+      #
+      # NEVER ADD THIS KEY TO THE `hullcracker` BLOCK ABOVE, and never set it on
+      # that service by hand. It would de-index the real game, and a Blueprint
+      # sync does not appear to remove a key once the service has it (see the
+      # orphaned HC_RADAR_* pair in deferred-work.md) — so backing it out would
+      # need a manual API call plus a production redeploy.
+      - key: HC_NOINDEX
+        value: "1"
+      # THE STANDARD QUEUE'S BOT-FILL SWITCH — the same key, with the same
+      # meaning, as on the production service above (read the note there). Its
+      # own line here so staging can be given a different wait, or "0" to QA the
+      # no-bots queue, without touching production.
       - key: HC_QUEUE_BOT_FILL
         value: "60"
-      # How many proxies in front of this program are Render's own, so the
-      # per-address limits read the player's real address. "1" is UNVERIFIED on
-      # Render: confirm it from the `door.throttleShape` log line written on
-      # the first match start (it logs how many X-Forwarded-For entries
-      # arrived). Too low and every player shares one address (one player's
-      # starts lock out everyone); too high and a player can dodge the limits
-      # with a forged header.
-      - key: HC_PROXY_HOPS
-        value: "1"
-      # LEFT UNSET ON PURPOSE, so the code's defaults apply
-      # (meta/src/createThrottle.ts):
-      #   HC_SOLO_CREATE_LIMIT  6 match starts (Solo vs AI + lobby create, one
-      #                         count) per address per rolling minute
-      #   HC_QUEUE_JOIN_LIMIT   20 queue joins per address per rolling minute
-      #                         (epic-13 amendment 14 b)
-      # "0" turns either off; that is for the local stack only.
+      # THE STAGING PASSWORD. One shared secret, no accounts. Setting it turns
+      # on BOTH halves of the gate: a password page in front of everything
+      # express.static serves, and a check in both rooms' `static onAuth` so
+      # matchmaking and the socket are covered too. An Express-only gate would
+      # be a facade — /matchmake/* never enters Express (see stagingGate.ts).
       #
-      # HC_DEV_OPTIONS is NOT set: "1" opens the `/dev/*` routes, and
-      # `/dev/host` creates a match for whoever holds the key. How the capacity
-      # run reads per-server numbers here without it is an open question for
-      # Eric (deferred-work.md).
-
-  # THE GAME SERVER — a Docker image (server/Dockerfile builds shared + server
-  # only). It hosts games and nothing else: no queue, no lobby, no public door,
-  # no page. One instance, NEVER autoscaled and never raised: a match lives in
-  # one process, and Render balances a multi-instance service at random with no
-  # sticky sessions, so a captain could land on a copy that does not hold their
-  # match. More capacity = another named server (the commented block below).
-  - type: web
-    name: hullcracker-dev-game-us1
-    runtime: docker
-    dockerfilePath: ./server/Dockerfile
-    dockerContext: .
-    plan: standard
-    region: oregon
-    branch: development
-    autoDeployTrigger: commit
-    numInstances: 1
-    healthCheckPath: /health
-    # A deploy or restart sends SIGTERM: the server stops taking new matches at
-    # once and lets the running ones finish, but Render kills it after this
-    # many seconds (300 is Render's maximum). A DEPLOY ENDS EVERY MATCH STILL
-    # RUNNING AFTER 5 MINUTES.
-    maxShutdownDelaySeconds: 300
-    envVars:
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hullcracker-dev-kv
-          property: connectionString
-      - key: HC_REGION
-        value: us
-      # The only origin whose pages may read this server's HTTP answers.
-      - key: HC_PORTAL_ORIGIN
-        value: https://hullcracker-dev-portal.onrender.com
-      # THE HARD CAP: how many matches this server may hold at once. The server
-      # refuses to boot without it. "8" IS A PLACEHOLDER until the capacity run
-      # on this server (Story 13.3, AC 3) gives the real number.
-      - key: HC_CAPACITY
-        value: "8"
-      # Its public address (the host every seat names) is NOT set here: with no
-      # HC_PUBLIC_ADDRESS the server uses Render's RENDER_EXTERNAL_HOSTNAME —
-      # its own `onrender.com` host (server/src/serverSettings.ts).
+      # ROTATION: change this value and save. Every issued cookie is a digest of
+      # the old key, so all of them stop matching at once — everyone is
+      # re-prompted and anyone mid-session is refused at their next join. No
+      # code redeploy, nothing per-person to clean up.
       #
-      # HC_DEV_OPTIONS is NOT set: "1" opens the direct dev door into a match,
-      # client-supplied room overrides and `POST /dev/tick`.
-
-  # A SECOND GAME SERVER, when one is needed: uncomment, and it announces
-  # itself to the Meta API through Redis with no other change. Its own name,
-  # its own host, its own HC_CAPACITY.
-  # - type: web
-  #   name: hullcracker-dev-game-us2
-  #   runtime: docker
-  #   dockerfilePath: ./server/Dockerfile
-  #   dockerContext: .
-  #   plan: standard
-  #   region: oregon
-  #   branch: development
-  #   autoDeployTrigger: commit
-  #   numInstances: 1
-  #   healthCheckPath: /health
-  #   maxShutdownDelaySeconds: 300
-  #   envVars:
-  #     - key: REDIS_URL
-  #       fromService:
-  #         type: keyvalue
-  #         name: hullcracker-dev-kv
-  #         property: connectionString
-  #     - key: HC_REGION
-  #       value: us
-  #     - key: HC_PORTAL_ORIGIN
-  #       value: https://hullcracker-dev-portal.onrender.com
-  #     - key: HC_CAPACITY
-  #       value: "8"
-
-  # THE LINK — Render Key Value (Redis). The queue, the lobbies, the line of
-  # ready matches, the per-address counts and the game servers' announcements
-  # all live here. Reachable only from inside Render (empty allow list).
-  # `noeviction`: when full, Redis refuses writes rather than silently
-  # dropping a queue or a lobby.
-  - type: keyvalue
-    name: hullcracker-dev-kv
-    region: oregon
-    # ★ UNCONFIRMED: `starter` is taken to be the smallest paid Key Value plan
-    # (about $10 a month, per the story's Render notes). Confirm the plan id
-    # and price at the Render step.
-    plan: starter
-    ipAllowList: []
-    maxmemoryPolicy: noeviction
-
-  # No Postgres: the Meta API's database arrives with Story 14.1.
+      # `sync: false` means the VALUE IS NOT IN THIS FILE — Render stores it on
+      # the service instead. That is deliberate: a password committed to a
+      # public repo is not a password. Set it in the Render dashboard, then hand
+      # it to whoever is playtesting.
+      #
+      # OBSERVED AT FIRST SYNC (2026-08-22), so nobody re-diagnoses it: an
+      # UNATTENDED auto-sync cannot resolve `sync: false`, because that setting
+      # means "prompt for a value in the dashboard" and a Blueprint sync
+      # triggered by a push has nobody to prompt. The sync therefore reports
+      # `error` and this ONE key is skipped — while every other field in this
+      # file applies normally, which is exactly what happened: the service was
+      # created with the correct plan/region/branch/trigger/instances and
+      # HC_NOINDEX, and only this key was missing. THE GATE IS INERT UNTIL THE
+      # VALUE EXISTS, so the host is open in the window between the service
+      # being created and someone setting it. Set the value and the next sync
+      # goes green. Not a reason to commit the password.
+      #
+      # Leave it UNSET to run staging wide open; the whole gate is inert then.
+      - key: HC_STAGING_KEY
+        sync: false
+      #
+      # WHAT IS DELIBERATELY ABSENT HERE IS THE POINT, and it is the same
+      # argument the two production blocks above make for themselves:
+      #
+      # VITE_GA_MEASUREMENT_ID is unset, so `isGaConfigured()` is false, no
+      # gtag.js is injected and staging traffic cannot land in the production
+      # GA4 property and skew it.
+      #
+      # VITE_ADSENSE_CLIENT is unset, so the build injects no loader and emits
+      # no `dist/ads.txt`, and the null portal adapter is selected. This one is
+      # not merely tidy: with it set, the dev host would serve an `ads.txt`
+      # claiming the production publisher ID from a domain that was never
+      # submitted for AdSense approval.
+      #
+      # VITE_WS_URL is unset on BOTH services, which is what lets one build
+      # serve two hosts — `wsEndpoint()` falls through to `wss://{location.host}`
+      # and each host talks to its own server. Setting it here would point dev
+      # clients at whatever it names, production included.
+      #
+      # VITE_DISCORD_INVITE and VITE_SUBREDDIT are unset, so staging's home
+      # screen shows no community links at all. Nothing is being protected here
+      # — they are public values — it is simply that production has none set
+      # either yet (Eric ruling 2026-08-28). Set them here to QA the row before
+      # the real invite code and subreddit name reach the production block.
+      #
+      # HC_DEV_OPTIONS is unset. It is tempting on a QA box, but on '1' it opens
+      # direct arena joins and honours client-supplied room overrides — QA must
+      # exercise the same gate production runs.
