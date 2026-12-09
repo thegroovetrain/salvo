@@ -10,6 +10,7 @@ import {
   FORM_FAILED_ERROR,
   PROTOCOL_VERSION,
   QUEUE_EVENT,
+  TICKET_HEADER,
   isQueueTicket,
   protocolVersionError,
   type PlayErrorResponse,
@@ -22,7 +23,7 @@ import {
 import { announcement } from './fakeLink.js';
 import { seat } from './fakeQueue.js';
 import { FAILED, HOLD_MS, world, type World } from './harness.js';
-import { bootHttp, closeAll, pass, post, readStream, waitFor, type HttpCopy, type Reading } from './httpHarness.js';
+import { askStream, bootHttp, closeAll, pass, post, readStream, waitFor, type HttpCopy, type Reading } from './httpHarness.js';
 
 /** The copies' tickers, fast: the tests wait on real time only for these. */
 const TICK_MS = 15;
@@ -140,13 +141,29 @@ describe('GET /queue/stream', () => {
 
   it('refuses a malformed ticket, and one that names nobody, before any stream opens', async () => {
     const s = await stack();
-    const bad = await fetch(`${s.a.base}/queue/stream?ticket=nope`);
+    const bad = await askStream(s.a.base, '/queue/stream', 'nope');
     expect(bad.status).toBe(400);
     const none = await fetch(`${s.a.base}/queue/stream`);
     expect(none.status).toBe(400);
-    const unknown = await fetch(`${s.a.base}/queue/stream?ticket=${'x'.repeat(32)}`);
+    const unknown = await askStream(s.a.base, '/queue/stream', 'x'.repeat(32));
     expect(unknown.status).toBe(404);
     expect(((await unknown.json()) as PlayErrorResponse).kind).toBe('gone');
+  });
+
+  it('takes the ticket from its header and never from the URL, where logs and proxies would keep it', async () => {
+    const s = await stack();
+    const ticket = await joinVia(s.a, 'ALPHA');
+    const inUrl = await fetch(`${s.b.base}/queue/stream?ticket=${ticket}`);
+    expect(inUrl.status).toBe(400);
+    const stream = await streamVia(s.b, ticket);
+    expect(stream.res.status).toBe(200);
+  });
+
+  it('lets a browser on the Portal send the ticket header (CORS)', async () => {
+    const s = await stack();
+    const pre = await fetch(`${s.a.base}/queue/stream`, { method: 'OPTIONS', headers: { Origin: 'http://portal.test' } });
+    const allowed = (pre.headers.get('access-control-allow-headers') ?? '').toLowerCase().split(/\s*,\s*/);
+    expect(allowed).toContain(TICKET_HEADER.toLowerCase());
   });
 
   it('pushes the phase at once and nothing more while it does not change — whoever else joins, however long', async () => {
@@ -263,7 +280,7 @@ describe('GET /queue/stream', () => {
     s.w.clock.advance(HOLD_MS / 2); // past the grace, short of the hold
     await waitFor(() => s.w.queueStore.pool.length === 0, 'the drop');
     expect(s.w.former.requests).toHaveLength(0);
-    const back = await fetch(`${s.a.base}/queue/stream?ticket=${ticket}`);
+    const back = await askStream(s.a.base, '/queue/stream', ticket);
     expect(back.status).toBe(404);
   });
 });

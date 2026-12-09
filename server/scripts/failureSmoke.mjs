@@ -34,8 +34,11 @@
 //      arena) and both queued captains (one arena) are each pushed one seat and
 //      board it; the captain who cancelled is not. Nothing is left in the line,
 //      the pool or aboard a lobby.
+//   9. NO GHOST: a pooled captain whose stream requests are all abandoned
+//      mid-connect is dropped at the presence grace — no copy keeps vouching
+//      for a connection that is gone.
 import { LINK_TIMING, LOBBY_EVENT, QUEUE_EVENT } from '@salvo/shared';
-import { assert, board, compose, follow, get, installDevKey, joinOptions, post, run, sleep, soloTicket, until } from './stackLib.mjs';
+import { askStream, assert, board, compose, follow, get, installDevKey, joinOptions, post, run, sleep, soloTicket, until } from './stackLib.mjs';
 
 installDevKey();
 
@@ -107,7 +110,7 @@ async function stepSoloWaits() {
 async function enterLobby(copy, name, code) {
   const res = await post(copy, code === undefined ? '/lobby/create' : '/lobby/join', { ...joinOptions(name), ...(code === undefined ? {} : { code }) });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not board a lobby via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(OTHER[copy], `/lobby/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(OTHER[copy], '/lobby/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s lobby stream answered ${stream.http}`);
   return { name, ticket: res.body.ticket, via: copy, stream };
 }
@@ -130,7 +133,7 @@ async function stepLobbyWaits() {
 async function enterQueue(copy, name) {
   const res = await post(copy, '/queue/join', joinOptions(name));
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not join the queue via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(OTHER[copy], `/queue/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s queue stream answered ${stream.http}`);
   return { name, ticket: res.body.ticket, via: copy, stream };
 }
@@ -204,6 +207,43 @@ async function stepSeated() {
   return `the solo (${soloSeat.publicAddress}), the lobby's two members (one arena on ${lobbySeats[0].publicAddress}) and the two queued captains (one arena on ${queueSeats[0].publicAddress}) were each pushed ONE seat, no failure, and boarded; the captain who cancelled was not seated; the line, the pool and the lobbies read empty on both copies`;
 }
 
+/** The queue's hold on this stack (compose.test.yml HC_QUEUE_BOT_FILL), and
+ *  the presence grace (meta/src/queueService.ts presenceGraceMs), restated: a
+ *  .mjs smoke cannot import the Meta API's TypeScript. A dropped captain
+ *  leaves the pool before the hold; a ghost stays pooled until it. */
+const QUEUE_HOLD_MS = 15_000;
+const PRESENCE_GRACE_MS = 10_000;
+
+async function stepNoGhost() {
+  const res = await post('A', '/queue/join', joinOptions('GHOST'));
+  const joinedAt = Date.now();
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `the queue join answered ${res.status}`);
+  const { ticket } = res.body;
+  // A browser that leaves while its stream is being opened, again and again,
+  // at every moment of the request — some land between the route's read of
+  // the ticket and the stream opening.
+  for (let i = 0; i < 40; i++) {
+    const ctrl = new AbortController();
+    const asked = askStream('B', '/queue/stream', ticket, { signal: ctrl.signal }).catch(() => null);
+    setTimeout(() => ctrl.abort(), i % 20);
+    const answered = await asked;
+    await answered?.body?.cancel().catch(() => undefined);
+    ctrl.abort();
+  }
+  const lastTry = Date.now();
+  assert(lastTry - joinedAt + PRESENCE_GRACE_MS < QUEUE_HOLD_MS - 1500, `the abandoned requests took ${lastTry - joinedAt}ms — too long to tell a drop from the hold`);
+  // With no stream open the captain is dropped at the grace's end — BEFORE
+  // the queue's hold (a ghost would sit pooled until the hold took it). Read
+  // through /dev/queue: asking for the ticket's stream would vouch for it.
+  await until(async () => (await Promise.all(COPIES.map(pooled))).every((n) => n === 0), QUEUE_HOLD_MS - (Date.now() - joinedAt) - 500, 'the captain whose every stream was abandoned leaving the pool before the hold', 250);
+  const droppedIn = Date.now() - lastTry;
+  const back = await askStream('A', '/queue/stream', ticket, { signal: AbortSignal.timeout(5000) });
+  await back.body?.cancel().catch(() => undefined);
+  assert(back.status === 404, `the dropped captain's ticket answered ${back.status}, not 404`);
+  await nothingStranded('after the abandoned streams');
+  return `40 stream requests abandoned mid-connect: the captain left the pool ${droppedIn}ms after the last one (grace ${PRESENCE_GRACE_MS}ms, before the ${QUEUE_HOLD_MS}ms hold) and its ticket names nobody; nothing left pooled or in line on either copy`;
+}
+
 await run(
   'NO-GAME-SERVER SMOKE',
   [
@@ -215,6 +255,7 @@ await run(
     ['6 a waiting captain cancels', stepCancel],
     ['7 the game servers come back', stepStart],
     ['8 everyone still waiting is seated', stepSeated],
+    ['9 a stream abandoned mid-connect leaves no ghost', stepNoGhost],
   ],
   async () => {
     for (const c of [...solos, canceller, ...queued].filter(Boolean)) {

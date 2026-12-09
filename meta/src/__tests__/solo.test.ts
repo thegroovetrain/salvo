@@ -26,7 +26,7 @@ import { liveServers } from '../registry.js';
 import { announcement, memoryLog, seatsEveryone } from './fakeLink.js';
 import { FakeStream, seat } from './fakeQueue.js';
 import { FAILED, FILL_OFF, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
-import { bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
+import { askStream, bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
 
 const FINALIZING: QueueStatusMsg = { phase: 'finalizing' };
 const TICK_MS = 15;
@@ -253,7 +253,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     liveServer(w);
     await new Promise((r) => setTimeout(r, TICK_MS * 8));
     expect(w.link.pushed).toHaveLength(0);
-    expect((await fetch(`${s.b.base}/queue/stream?ticket=${ticket}`)).status).toBe(404);
+    expect((await askStream(s.b.base, '/queue/stream', ticket)).status).toBe(404);
   });
 
   it('refuses a stale or missing protocol version before anything is put in line', async () => {

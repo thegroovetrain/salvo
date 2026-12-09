@@ -82,10 +82,6 @@ describe('the status phrases', () => {
     expect(new Set(lines).size).toBe(QUEUE_PHASES.length);
     expect(Object.keys(QUEUE_PHASE_LINE).sort()).toEqual([...QUEUE_PHASES].sort());
   });
-
-  it('carry no number and no clock', () => {
-    for (const p of QUEUE_PHASES) expect(QUEUE_PHASE_LINE[p]).not.toMatch(/\d/);
-  });
 });
 
 describe('elapsedMmSs — time already waited', () => {

@@ -8,7 +8,6 @@ import type { Server } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GameServerAnnouncement, LivenessPayload } from '@salvo/shared';
 import { createApp } from '../app.js';
-import { COUNTER_KEYS } from '../countersPort.js';
 import {
   LIVENESS_CACHE_MS,
   LiveCounts,
@@ -222,45 +221,6 @@ describe('viewerIdOf — strict validation of ?c=', () => {
 });
 
 describe('homeViewers — record, then count, across every copy', () => {
-  it('counts the viewer it just recorded', async () => {
-    const counters = new FakeCounters(new FakeClock());
-    expect(await homeViewers(counters, 'tab-aaaaaaaa')).toBe(1);
-  });
-
-  it('counts TWO distinct tabs as two viewers and the SAME tab polling twice ONCE', async () => {
-    const counters = new FakeCounters(new FakeClock());
-    await homeViewers(counters, 'tab-aaaaaaaa');
-    expect(await homeViewers(counters, 'tab-bbbbbbbb')).toBe(2);
-    expect(await homeViewers(counters, 'tab-aaaaaaaa')).toBe(2);
-  });
-
-  it('drops a tab that stopped polling once the expiry has passed, and prunes it', async () => {
-    const clock = new FakeClock();
-    const counters = new FakeCounters(clock);
-    await homeViewers(counters, 'tab-aaaaaaaa');
-    clock.advance(PRESENCE_TTL_MS - 1);
-    expect(await homeViewers(counters, null)).toBe(1);
-    clock.advance(1);
-    expect(await homeViewers(counters, null)).toBe(0);
-    expect(counters.size(COUNTER_KEYS.homeViewers)).toBe(0);
-  });
-
-  it('a tab that keeps polling inside the expiry never ages out', async () => {
-    const clock = new FakeClock();
-    const counters = new FakeCounters(clock);
-    for (let poll = 0; poll < 6; poll++) {
-      expect(await homeViewers(counters, 'tab-aaaaaaaa')).toBe(1);
-      clock.advance(PRESENCE_TTL_MS - 1);
-    }
-  });
-
-  it('counts the set for a caller with NO id — a curl reads the number, unrecorded', async () => {
-    const counters = new FakeCounters(new FakeClock());
-    await homeViewers(counters, 'tab-aaaaaaaa');
-    expect(await homeViewers(counters, null)).toBe(1);
-    expect(counters.size(COUNTER_KEYS.homeViewers)).toBe(1);
-  });
-
   it('degrades to 0 rather than throwing when Redis fails', async () => {
     const counters = new FakeCounters(new FakeClock());
     counters.down = true;

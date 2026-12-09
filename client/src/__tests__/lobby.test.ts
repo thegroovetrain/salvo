@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CONFIG,
+  TICKET_HEADER,
   DEFAULT_SHIFT,
   FORM_FAILED_ERROR,
   LOBBY_EVENT,
@@ -242,8 +243,10 @@ function fakeMeta(): FakeMeta {
   };
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (fake.unreachable) throw new TypeError('Failed to fetch');
-    const { pathname, searchParams } = new URL(url);
-    if (pathname === '/lobby/stream') return openFakeStream(fake, searchParams.get('ticket'), init?.signal);
+    const { pathname, search } = new URL(url);
+    // The ticket rides its header; a stream URL carrying anything is no ticket at all.
+    const ticket = search === '' ? new Headers(init?.headers).get(TICKET_HEADER) : null;
+    if (pathname === '/lobby/stream') return openFakeStream(fake, ticket, init?.signal);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
     if (ENTER.has(pathname)) {
       fake.posts.push({ path: pathname, body, keepalive: init?.keepalive === true });

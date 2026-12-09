@@ -91,6 +91,17 @@ describe('serverTotals — the registry added up', () => {
 });
 
 describe('the dev-only routes', () => {
+  it('answer 503 when Redis cannot be read — never an unhandled rejection', async () => {
+    const w = liveWorld();
+    const s = await bootHttp(w, {
+      dev: true,
+      servers: () => Promise.reject(new Error('redis is down')),
+      former: { form: () => Promise.reject(new Error('redis is down')) },
+    });
+    expect((await fetch(`${s.base}/dev/servers`)).status).toBe(503);
+    expect((await post(s.base, '/dev/host', { captains: 2 })).status).toBe(503);
+  });
+
   it('do not exist unless the Meta API was started with them', async () => {
     const w = liveWorld();
     const s = await stack(w);

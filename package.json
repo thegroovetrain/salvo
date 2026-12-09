@@ -9,7 +9,7 @@
     "client"
   ],
   "scripts": {
-    "dev": "docker compose up --build",
+    "dev": "docker compose up --build --renew-anon-volumes",
     "dev:down": "docker compose down -v",
     "stack:test": "HC_BUILD=${HC_BUILD:-$(git rev-parse --short HEAD)} docker compose -f compose.test.yml up --build -d --wait",
     "stack:smoke": "node scripts/stackSmoke.mjs",

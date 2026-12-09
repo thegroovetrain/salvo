@@ -7,7 +7,8 @@
 // differ only in the door they knock on and the phase they open at — `SEAT_DOOR`.
 //
 //   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
-//   GET  /queue/stream?ticket=    → server-sent events: status / seat / failed / gone
+//   GET  /queue/stream            → server-sent events: status / seat / failed / gone
+//                                   (the ticket rides a header, never the URL)
 //   POST /queue/leave             → CANCEL
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
@@ -146,7 +147,8 @@ function queueErrorOf(over: StreamOver): QueueError {
 async function awaitSeat(ticket: string, signal: AbortSignal, hooks: ConnectHooks): Promise<LinkSeat> {
   try {
     return await followStream({
-      path: `/queue/stream?ticket=${encodeURIComponent(ticket)}`,
+      path: '/queue/stream',
+      ticket,
       signal,
       onEvent: (event) => handleEvent(event, hooks),
     });

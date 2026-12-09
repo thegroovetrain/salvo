@@ -1471,30 +1471,6 @@ describe('main.ts stands liveness down at the deploy door (F3)', () => {
     expect(mainSrc()).not.toMatch(/function stopHomeLiveness\(/);
   });
 
-  it('the queue hooks drive the MODAL, never the notice (Eric 2026-08-18)', () => {
-    const body = bodyOf(mainSrc(), 'async function startGame(');
-    expect(body).toMatch(/onQueue: \(q\) => home\.setQueue\(q\)/);
-    expect(body).toMatch(/onQueued: \(cancel, opens\) => \{/);
-    expect(body).toMatch(/home\.setCancel\(cancel, opens\)/);
-    // Entering the pool hands the home BACK to a live port rather than leaving
-    // CONNECTING… parked there for the whole two-minute wait. Being pooled is
-    // not "connecting" — joining the queue is itself the proof the socket is
-    // up. The queue's own numbers live in the modal.
-    expect(body).toMatch(/if \(cancel\) handStatusBackToServer\(home\)/);
-    // ...and a CANCEL likewise writes no queue copy onto it.
-    expect(body).toMatch(/if \(cancelled\) handStatusBackToServer\(home\)/);
-    expect(body).not.toMatch(/connectErrorStatus\(err\), cancelled \?/);
-    // The retired reducers, and the status-hold machinery that existed ONLY to
-    // arbitrate between them on the home's single register. Matched as CODE
-    // rather than as text — main.ts's own RETIRED comment names all four, and a
-    // bare source search would trip on the explanation of the deletion.
-    const src = mainSrc();
-    expect(src).not.toMatch(/^\s*(queueStatusLine|requeueStatusLine),$/m); // the import
-    expect(src).not.toMatch(/function makeStatusHold\(/);
-    expect(src).not.toMatch(/const REQUEUE_STATUS_HOLD_MS/);
-    expect(src).not.toMatch(/hold\.(paint|cancel)\(/);
-  });
-
   it('the hand-back marks the probe ready and clears the notice, writing no text (Eric 2026-11-27)', () => {
     const body = bodyOf(mainSrc(), 'function handStatusBackToServer(');
     expect(body).toMatch(/home\.setServerProbe\('ready'\)/);

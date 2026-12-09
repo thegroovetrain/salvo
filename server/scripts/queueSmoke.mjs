@@ -63,7 +63,7 @@
 // env: HC_SMOKE_HEADFUL=1 — show the browser; HC_SMOKE_NO_BROWSER=1 — skip step 8.
 
 import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIFT_IDS, drainSse } from '@salvo/shared';
+import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey, logLines, portalUrl } from './stackLib.mjs';
 
@@ -149,7 +149,7 @@ async function join(copy, name, extra = {}) {
  */
 async function follow(captain, copy) {
   const ctrl = new AbortController();
-  const res = await fetch(`${META[copy]}/queue/stream?ticket=${captain.ticket}`, { signal: ctrl.signal });
+  const res = await fetch(`${META[copy]}/queue/stream`, { headers: { [TICKET_HEADER]: captain.ticket }, signal: ctrl.signal });
   const stream = {
     copy, http: res.status, type: res.headers.get('content-type') ?? '',
     statuses: [], seats: [], failed: [], gone: 0, ended: false,
@@ -265,7 +265,7 @@ async function stepDoors() {
     assert(/refresh/.test(stale.body.error ?? ''), `copy ${copy}: the pv refusal lacks the refresh sentence (got: ${stale.body.error})`);
     const malformed = await post(copy, '/queue/leave', { ticket: 'nope' });
     assert(malformed.status === 400, `copy ${copy}: a malformed ticket answered ${malformed.status}`);
-    const nobody = await fetch(`${META[copy]}/queue/stream?ticket=${'0'.repeat(32)}`, { signal: AbortSignal.timeout(15000) });
+    const nobody = await fetch(`${META[copy]}/queue/stream`, { headers: { [TICKET_HEADER]: '0'.repeat(32) }, signal: AbortSignal.timeout(15000) });
     assert(nobody.status === 404, `copy ${copy}: a stream for a ticket that names nobody answered ${nobody.status}`);
     await nobody.body?.cancel();
   }
@@ -482,11 +482,15 @@ async function stepBrowser(holdMs) {
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    const seen = { join: null, stream: null, streamType: '', socket: null, frames: 0 };
+    const seen = { join: null, stream: null, streamType: '', streamTicket: null, socket: null, frames: 0, ticketInUrl: false };
+    page.on('request', (req) => {
+      if (/[?&]ticket=/.test(req.url())) seen.ticketInUrl = true;
+      if (new URL(req.url()).pathname === '/queue/stream') seen.streamTicket = req.headers()[TICKET_HEADER.toLowerCase()] ?? null;
+    });
     page.on('response', (res) => {
       const url = res.url();
       if (url.endsWith('/queue/join')) seen.join = res.status();
-      if (url.includes('/queue/stream?')) {
+      if (new URL(url).pathname === '/queue/stream') {
         seen.stream = res.status();
         seen.streamType = res.headers()['content-type'] ?? '';
       }
@@ -510,6 +514,8 @@ async function stepBrowser(holdMs) {
     await until(() => seen.join !== null && seen.stream !== null, 20000, 'the browser joining the queue and opening its stream');
     assert(seen.join === 200, `POST /queue/join answered ${seen.join}`);
     assert(seen.stream === 200 && seen.streamType.includes('text/event-stream'), `GET /queue/stream answered ${seen.stream} "${seen.streamType}"`);
+    assert(typeof seen.streamTicket === 'string' && seen.streamTicket.length > 0, 'the browser opened its stream without the ticket header');
+    assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
     // The waiting window: one status line, a timer that counts up, CANCEL.
     const status = page.locator('#queue-modal-status');
     await status.waitFor({ state: 'visible', timeout: 10000 });

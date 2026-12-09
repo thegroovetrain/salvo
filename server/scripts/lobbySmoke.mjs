@@ -57,6 +57,7 @@ import {
   LOBBY_REFUSAL,
   MSG,
   PROTOCOL_VERSION,
+  TICKET_HEADER,
   drainSse,
   hashSeedText,
 } from '@salvo/shared';
@@ -149,7 +150,7 @@ async function join(copy, code, name) {
 /** Open a member's stream on `copy` and read it the way the browser does. */
 async function follow(m, copy) {
   const ctrl = new AbortController();
-  const res = await fetch(`${META[copy]}/lobby/stream?ticket=${m.ticket}`, { signal: ctrl.signal });
+  const res = await fetch(`${META[copy]}/lobby/stream`, { headers: { [TICKET_HEADER]: m.ticket }, signal: ctrl.signal });
   const stream = { copy, http: res.status, states: [], seats: [], seatAt: 0, failed: [], gone: 0, ended: false, close: () => ctrl.abort() };
   m.stream = stream;
   if (res.status !== 200) {
@@ -249,7 +250,7 @@ async function stepDoors() {
     }
     const malformed = await post(copy, '/lobby/ready', { ticket: 'nope', ready: true });
     assert(malformed.status === 400, `copy ${copy}: a malformed ticket answered ${malformed.status}`);
-    const nobody = await fetch(`${META[copy]}/lobby/stream?ticket=${'0'.repeat(32)}`, { signal: AbortSignal.timeout(15000) });
+    const nobody = await fetch(`${META[copy]}/lobby/stream`, { headers: { [TICKET_HEADER]: '0'.repeat(32) }, signal: AbortSignal.timeout(15000) });
     assert(nobody.status === 404, `copy ${copy}: a stream for a ticket that names nobody answered ${nobody.status}`);
     await nobody.body?.cancel();
   }

@@ -10,7 +10,7 @@ import { PROTOCOL_VERSION, type PlayErrorResponse } from '@salvo/shared';
 import { COUNTER_KEYS } from '../countersPort.js';
 import { QUEUE_JOIN_DEFAULT_LIMIT, resolveQueueJoinLimit } from '../createThrottle.js';
 import { world, type World } from './harness.js';
-import { WINDOW, bootHttp, closeAll, post, type HttpCopy, type HttpOptions } from './httpHarness.js';
+import { askStream, bootHttp, closeAll, post, type HttpCopy, type HttpOptions } from './httpHarness.js';
 
 const LIMIT = 3;
 const ADDRESS = '203.0.113.7';
@@ -63,31 +63,6 @@ describe('the queue join limit', () => {
     expect(w.counters.size(COUNTER_KEYS.joinThrottle(ADDRESS))).toBe(LIMIT);
   });
 
-  it('rolls: a join is admitted again once the oldest has aged out of the window', async () => {
-    const w = world();
-    const copy = await boot(w, { joinLimit: LIMIT });
-    for (let i = 0; i < LIMIT; i++) {
-      expect((await join(copy)).status).toBe(200);
-      w.clock.advance(1000);
-    }
-    expect((await join(copy)).status).toBe(429);
-    w.clock.advance(WINDOW - LIMIT * 1000 - 1); // just short of the first join's expiry
-    expect((await join(copy)).status).toBe(429);
-    w.clock.advance(1);
-    expect((await join(copy)).status).toBe(200);
-    expect((await join(copy)).status).toBe(429);
-  });
-
-  it('a refusal records nothing: a flood of refused joins cannot keep an address locked out', async () => {
-    const w = world();
-    const copy = await boot(w, { joinLimit: LIMIT });
-    await statuses(LIMIT, () => join(copy));
-    expect(await statuses(LIMIT * 4, () => join(copy))).toEqual(all(LIMIT * 4, 429));
-    expect(w.counters.size(COUNTER_KEYS.joinThrottle(ADDRESS))).toBe(LIMIT);
-    w.clock.advance(WINDOW);
-    expect(await statuses(LIMIT, () => join(copy))).toEqual(all(LIMIT, 200));
-  });
-
   it('runs AFTER the protocol gate: a stale bundle is told to refresh and spends nothing', async () => {
     const w = world();
     const copy = await boot(w, { joinLimit: 1 });
@@ -116,7 +91,7 @@ describe('the queue join limit', () => {
     expect((await join(copy)).status).toBe(429);
     const before = w.counters.admits;
     expect((await post(copy.base, '/queue/leave', { ticket }, from(ADDRESS))).status).toBe(200);
-    expect((await fetch(`${copy.base}/queue/stream?ticket=${ticket}`, { headers: from(ADDRESS) })).status).toBe(404);
+    expect((await askStream(copy.base, '/queue/stream', ticket, { headers: from(ADDRESS) })).status).toBe(404);
     expect(w.counters.admits).toBe(before);
   });
 

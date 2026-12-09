@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CONFIG,
+  TICKET_HEADER,
   DEFAULT_HORN_ID,
   HORN_IDS,
   DEFAULT_SHIFT,
@@ -287,7 +288,7 @@ function fakeMeta(): FakeMeta {
     },
   };
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-    const { pathname, searchParams } = new URL(url);
+    const { pathname, search } = new URL(url);
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
     if (pathname === '/queue/join' || pathname === '/play/solo') {
       if (fake.joinUnreachable) return Promise.reject(new TypeError('Failed to fetch'));
@@ -298,7 +299,9 @@ function fakeMeta(): FakeMeta {
       fake.leaves.push(body.ticket);
       return jsonAnswer(200, { left: true });
     }
-    if (pathname === '/queue/stream') return openFakeStream(fake, searchParams.get('ticket'), init?.signal);
+    // The ticket rides its header; a stream URL carrying anything is no ticket at all.
+    const ticket = search === '' ? new Headers(init?.headers).get(TICKET_HEADER) : null;
+    if (pathname === '/queue/stream') return openFakeStream(fake, ticket, init?.signal);
     fake.others.push(pathname);
     return jsonAnswer(404, {});
   });

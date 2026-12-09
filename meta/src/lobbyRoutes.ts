@@ -10,8 +10,9 @@
 //   POST /lobby/botfill   body: { ticket, on }         → { applied }  (host)
 //   POST /lobby/start     body: { ticket }             → { applied }  (host)
 //   POST /lobby/leave     body: { ticket }             → { left }
-//   GET  /lobby/stream?ticket=…   server-sent events: `state`, `seat`,
-//                         `failed`, `gone` (shared/src/metaApi.ts)
+//   GET  /lobby/stream    header TICKET_HEADER: the ticket (never the URL)
+//                         → server-sent events: `state`, `seat`, `failed`,
+//                         `gone` (shared/src/metaApi.ts)
 //
 // Any copy answers any of them: nothing here is kept in this process but the
 // open stream itself (lobbyStreams.ts).
@@ -39,7 +40,7 @@ import {
 import type { LobbyActionResult, LobbyJoinResult } from './lobbyService.js';
 import type { CreateGate } from './createThrottle.js';
 import { admitCreate, captainFrom, enterBody } from './play.js';
-import { guarded, isBag, refuse, type Bag, type Handler } from './queueRoutes.js';
+import { guarded, isBag, refuse, streamTicket, type Bag, type Handler } from './queueRoutes.js';
 import { openSse, type SseStream } from './sse.js';
 
 /** The slice of LobbyService the routes use. */
@@ -132,7 +133,7 @@ function leaveHandler(lobbies: LobbyDoor): Handler {
 
 function streamHandler(streams: LobbyStreamHolder): Handler {
   return async (req, res) => {
-    const ticket: unknown = req.query.ticket;
+    const ticket = streamTicket(req);
     if (!isLobbyTicket(ticket)) return refuse(res, 400, 'bad-request', NOT_A_REQUEST);
     // A ticket that names nobody is refused as an ordinary answer, before any
     // stream is opened.

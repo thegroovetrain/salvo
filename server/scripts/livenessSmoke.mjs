@@ -107,7 +107,7 @@ async function proveIdle() {
 async function queueUp(joinCopy, name) {
   const res = await post(joinCopy, '/queue/join', joinOptions(name));
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `join via ${joinCopy} failed: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(joinCopy === 'A' ? 'B' : 'A', `/queue/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(joinCopy === 'A' ? 'B' : 'A', '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `the queue stream answered ${stream.http}`);
   return { ticket: res.body.ticket, stream, via: joinCopy };
 }
@@ -149,7 +149,7 @@ async function proveQueued() {
 async function proveLobby() {
   const res = await post('B', '/lobby/create', joinOptions('HOST'));
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `lobby create failed: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow('A', `/lobby/stream?ticket=${res.body.ticket}`);
+  const stream = await follow('A', '/lobby/stream', res.body.ticket);
   try {
     assert(stream.http === 200, `the lobby stream answered ${stream.http}`);
     const read = await bothRead((p) => p.playersOnline === 1, 'the lobby captain counted');

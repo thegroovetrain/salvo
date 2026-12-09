@@ -10,12 +10,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LINK_VERSION, type HostMatchReply, type HostRefusal } from '@salvo/shared';
 import { MatchFormer } from '../formMatch.js';
-import { LINE_TIMING } from '../line.js';
+import { LINE_TIMING, MatchLine, type LineSource } from '../line.js';
 import { LINE_KEYS, lineMember, parseLineMember } from '../linePort.js';
 import { LOBBY_TIMING } from '../lobbyService.js';
 import { QUEUE_TIMING } from '../queueService.js';
 import { liveServers } from '../registry.js';
 import { announcement, memoryLog, seatsEveryone, type Responder } from './fakeLink.js';
+import { FakeLine } from './fakeLine.js';
+import { FakeClock, FakePush } from './fakeQueue.js';
 import {
   FAILED,
   HOLD_MS,
@@ -448,5 +450,68 @@ describe('the step itself', () => {
     a.line.kick();
     await a.settle();
     expect(await queueState(w, ticket)).toBe('seat');
+  });
+});
+
+// --- one step's walk, against stub stores ----------------------------------------
+
+describe('one step’s walk down the line', () => {
+  /** A line of `refs` queue matches, a server with room for all of them, and
+   *  stores whose freeze runs `onFreeze` first. What ONE step asks for is
+   *  recorded: an ask never ends, so no later step runs. */
+  function walk(refs: string[], onFreeze: (ref: string, clock: FakeClock) => void) {
+    const clock = new FakeClock();
+    const push = new FakePush(clock);
+    const port = new FakeLine();
+    for (const ref of refs) port.enqueue(lineMember('q', ref));
+    const asked: string[] = [];
+    const log = memoryLog();
+    const source: LineSource = {
+      async freeze(ref) {
+        onFreeze(ref, clock);
+        return { request: { mode: 'standard', botFill: false, captains: [captain(ref)] }, tickets: [ref] };
+      },
+      async release() {},
+      async settle() {},
+    };
+    const line = new MatchLine({
+      port,
+      push,
+      former: {
+        form: (request) => {
+          asked.push(request.captains[0].name ?? '');
+          return new Promise(() => undefined);
+        },
+      },
+      servers: async () => [announcement({ capacity: 8, matches: 0 })],
+      region: 'us',
+      sources: { q: source, l: source },
+      log,
+    });
+    return { line, asked, log };
+  }
+
+  it('a Redis error part-way keeps what was already frozen: that match is still asked for', async () => {
+    const w = walk(['m1', 'm2', 'm3'], (ref) => {
+      if (ref === 'm2') throw new Error('redis is down');
+    });
+    expect(await w.line.step()).toBe(true);
+    expect(w.asked).toEqual(['m1']);
+    expect(w.log.lines.filter((l) => l.event === 'line.walkError')).toHaveLength(1);
+  });
+
+  it('stops walking once its lock is lost: a step that outlived the lock freezes nothing more', async () => {
+    const w = walk(['m1', 'm2', 'm3'], (ref, clock) => {
+      // The first freeze stalls past the lock's whole life.
+      if (ref === 'm1') clock.advance(LINE_TIMING.lockTtlMs + 1);
+    });
+    expect(await w.line.step()).toBe(true);
+    expect(w.asked).toEqual(['m1']);
+  });
+
+  it('renews its lock as it walks: a long walk that keeps it freezes everything there is room for', async () => {
+    const w = walk(['m1', 'm2', 'm3'], (_ref, clock) => clock.advance(LINE_TIMING.lockTtlMs - 1));
+    expect(await w.line.step()).toBe(true);
+    expect(w.asked).toEqual(['m1', 'm2', 'm3']);
   });
 });

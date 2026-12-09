@@ -25,6 +25,7 @@ import { announcement } from './fakeLink.js';
 import { FAILED, world, type World } from './harness.js';
 import {
   PORTAL,
+  askStream,
   bootHttp,
   closeAll,
   pass as passClock,
@@ -242,9 +243,9 @@ describe('the members’ actions', () => {
 describe('GET /lobby/stream', () => {
   it('refuses a malformed ticket and one that names nobody, before any stream is opened', async () => {
     const s = await stack();
-    const malformed = await fetch(`${s.a.base}/lobby/stream?ticket=nope`);
+    const malformed = await askStream(s.a.base, '/lobby/stream', 'nope');
     expect(malformed.status).toBe(400);
-    const nobody = await fetch(`${s.a.base}/lobby/stream?ticket=${'x'.repeat(32)}`);
+    const nobody = await askStream(s.a.base, '/lobby/stream', 'x'.repeat(32));
     expect(nobody.status).toBe(404);
     expect(((await nobody.json()) as PlayErrorResponse).kind).toBe('gone');
   });
@@ -325,7 +326,7 @@ describe('GET /lobby/stream', () => {
     await new Promise((r) => setTimeout(r, TICK_MS * 2)); // the last "seen" lands
     await pass(s, LOBBY_TIMING.presenceGraceMs + 1000);
     await hostStream.state((x) => x.players.length === 1, 'the roster without the absent member');
-    const back = await fetch(`${s.b.base}/lobby/stream?ticket=${guest.ticket}`);
+    const back = await askStream(s.b.base, '/lobby/stream', guest.ticket);
     expect(back.status).toBe(404);
   });
 

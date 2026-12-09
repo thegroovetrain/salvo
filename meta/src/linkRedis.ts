@@ -16,6 +16,14 @@ if redis.call('exists', KEYS[1]) == 0 then
 end
 return 0`;
 
+/** Delete a consumer from the results group — only when it has no pending
+ *  (taken, unacknowledged) entry: XGROUP DELCONSUMER would orphan those. */
+const DROP_CONSUMER_LUA = `
+local pending = redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[2])
+if #pending > 0 then return 0 end
+redis.call('XGROUP', 'DELCONSUMER', KEYS[1], ARGV[1], ARGV[2])
+return 1`;
+
 type StreamFields = string[];
 type StreamEntry = [id: string, fields: StreamFields | null];
 
@@ -92,8 +100,14 @@ export function createMetaLinkPort(conn: LinkConnections): MetaLinkPort {
     async ackResult(streamKey, group, entryId) {
       await commands.xack(streamKey, group, entryId);
     },
+    async isSeen(key) {
+      return (await commands.exists(key)) === 1;
+    },
     async markSeen(key, ttlMs) {
       return (await commands.set(key, '1', 'PX', ttlMs, 'NX')) === 'OK';
+    },
+    async dropConsumer(streamKey, group, consumer) {
+      return (await commands.eval(DROP_CONSUMER_LUA, 1, streamKey, group, consumer)) === 1;
     },
 
     close() {

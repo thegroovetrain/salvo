@@ -49,7 +49,8 @@ export const LINE_TIMING = {
   /** How often every copy tries a step. A server that opens announces it
    *  within two seconds; this is how soon after that the line moves. */
   tickMs: 1000,
-  /** The step's lock: a registry read and a handful of round trips. */
+  /** The step's lock: a registry read and a handful of round trips. The walk
+   *  renews it before each match it freezes, and stops if it was lost. */
   lockTtlMs: 5000,
   /** A step that found the lock taken tries once more this soon. */
   kickRetryMs: 150,
@@ -176,34 +177,53 @@ export class MatchLine {
    * right now. The asks are started here and NOT awaited (see the header).
    */
   async step(): Promise<boolean> {
-    const result = await withLock(this.deps.push, LINE_KEYS.lock, this.timing.lockTtlMs, () => this.lockedStep());
+    const result = await withLock(this.deps.push, LINE_KEYS.lock, this.timing.lockTtlMs, (renew) => this.lockedStep(renew));
     if (!result.held) return false;
     for (const claimed of result.value) this.track(this.ask(claimed));
     return true;
   }
 
-  private async lockedStep(): Promise<Claimed[]> {
+  private async lockedStep(renew: () => Promise<boolean>): Promise<Claimed[]> {
     const { port, region } = this.deps;
     const members = await port.head(LINE_SCAN);
     if (members.length === 0) {
       this.note(false, 0);
       return [];
     }
-    let room = freeRooms(await this.deps.servers(), { region, pv: PROTOCOL_VERSION });
+    const room = freeRooms(await this.deps.servers(), { region, pv: PROTOCOL_VERSION });
     this.note(room <= 0, members.length);
     const claimed: Claimed[] = [];
+    try {
+      await this.walk(members, room, renew, claimed);
+    } catch (err) {
+      // What was frozen before the error IS asking now: it must be asked for
+      // here, or nothing asks and its deadline fails it. The rest wait for
+      // the next step.
+      this.deps.log.warn('line.walkError', { claimed: claimed.length, message: messageOf(err) });
+    }
+    return claimed;
+  }
+
+  /**
+   * Walk the line from the front, freezing matches into `claimed` until the
+   * `room` is spoken for. Before each freeze the lock is renewed; a renewal
+   * that fails means the lock was lost (another copy may be stepping), and
+   * the walk stops with what it has.
+   */
+  private async walk(members: string[], room: number, renew: () => Promise<boolean>, claimed: Claimed[]): Promise<void> {
+    let left = room;
     for (const member of members) {
-      if (room <= 0) break;
+      if (left <= 0) return;
+      if (!(await renew())) return;
       const taken = await this.claim(member);
       if (taken === 'gone') {
-        await port.remove(member);
+        await this.deps.port.remove(member);
         continue;
       }
       // An ask already in flight is on its way to a room too.
-      room -= 1;
+      left -= 1;
       if (taken !== 'asking') claimed.push(taken);
     }
-    return claimed;
   }
 
   private async claim(member: string): Promise<Claimed | 'asking' | 'gone'> {

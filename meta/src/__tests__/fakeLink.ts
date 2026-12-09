@@ -29,6 +29,8 @@ export class FakeLink implements MetaLinkPort {
   readonly index = new Set<string>();
   readonly lists = new Map<string, string[]>();
   readonly seen = new Set<string>();
+  /** The group's consumers: every name that has read, until it is deleted. */
+  readonly consumers = new Set<string>();
   /** Every request pushed, by the list it went to — what crossed the link. */
   readonly pushed: Array<{ listKey: string; request: HostMatchRequest }> = [];
   /** Set to make every call fail, as a Redis outage does. */
@@ -136,6 +138,7 @@ export class FakeLink implements MetaLinkPort {
 
   async readResults(_s: string, _g: string, consumer: string, _blockMs: number, count: number): Promise<ResultEntry[]> {
     this.check();
+    this.consumers.add(consumer);
     const out = this.stream.slice(this.delivered, this.delivered + count);
     this.delivered += out.length;
     for (const e of out) this.pending.set(e.entryId, { consumer, takenAt: Date.now() });
@@ -160,11 +163,24 @@ export class FakeLink implements MetaLinkPort {
     this.pending.delete(entryId);
   }
 
+  async isSeen(key: string): Promise<boolean> {
+    this.check();
+    return this.seen.has(key);
+  }
+
   async markSeen(key: string): Promise<boolean> {
     this.check();
     if (this.seen.has(key)) return false;
     this.seen.add(key);
     return true;
+  }
+
+  /** `XGROUP DELCONSUMER`, but only for a consumer with nothing pending — as
+   *  the real script does. */
+  async dropConsumer(_s: string, _g: string, consumer: string): Promise<boolean> {
+    this.check();
+    if ([...this.pending.values()].some((p) => p.consumer === consumer)) return false;
+    return this.consumers.delete(consumer);
   }
 
   close(): void {

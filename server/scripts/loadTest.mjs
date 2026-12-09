@@ -80,7 +80,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
-import { CONFIG, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, drainSse } from '@salvo/shared';
+import { CONFIG, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EVIDENCE_DIR = path.join(REPO, '_bmad-output/implementation-artifacts/perf-gate');
@@ -228,7 +228,7 @@ function joinOptions(ctx) {
 async function followQueue(cfg, ctx) {
   const ctrl = new AbortController();
   ctx.stream = ctrl;
-  const res = await fetch(`${cfg.meta}/queue/stream?ticket=${ctx.ticket}`, { headers: metaHeaders(), signal: ctrl.signal });
+  const res = await fetch(`${cfg.meta}/queue/stream`, { headers: { ...metaHeaders(), [TICKET_HEADER]: ctx.ticket }, signal: ctrl.signal });
   if (res.status !== 200) throw refusal(res.status, await res.json().catch(() => null));
   void (async () => {
     const reader = res.body.getReader();

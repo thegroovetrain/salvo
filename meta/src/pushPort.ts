@@ -39,20 +39,23 @@ export type LockResult<T> = { held: true; value: T } | { held: false };
 
 /**
  * Run `work` only if this caller can take `key`; release it afterwards. The
- * lock is NOT renewed: `ttlMs` must be safely longer than `work`, and `work`
- * must still be correct if the lock is lost under it (its own writes are
- * compare-and-set). A failed release is harmless — the expiry frees the key.
+ * lock is renewed only when `work` asks — `renew()` holds it for another
+ * `ttlMs` and answers false once it is no longer this caller's (it expired
+ * under a stall, and another copy may hold it now). Work that never renews
+ * must fit inside `ttlMs`; any `work` must still be correct if the lock is
+ * lost under it (its own writes are compare-and-set). A failed release is
+ * harmless — the expiry frees the key.
  */
 export async function withLock<T>(
   port: PushPort,
   key: string,
   ttlMs: number,
-  work: () => Promise<T>,
+  work: (renew: () => Promise<boolean>) => Promise<T>,
 ): Promise<LockResult<T>> {
   const owner = randomUUID();
   if (!(await port.acquire(key, owner, ttlMs))) return { held: false };
   try {
-    return { held: true, value: await work() };
+    return { held: true, value: await work(() => port.renew(key, owner, ttlMs)) };
   } finally {
     await port.release(key, owner).catch(() => false);
   }

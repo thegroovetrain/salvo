@@ -7,10 +7,11 @@
 // is simply served.
 
 import type { NextFunction, Request, Response } from 'express';
+import { TICKET_HEADER } from '@salvo/shared';
 
 /** What the browser may send once an origin is allowed. `Authorization`
- *  carries the dev key (AC 7). */
-const ALLOW_HEADERS = 'Content-Type, Authorization';
+ *  carries the dev key (AC 7); TICKET_HEADER a stream's ticket. */
+const ALLOW_HEADERS = `Content-Type, Authorization, ${TICKET_HEADER}`;
 const ALLOW_METHODS = 'GET, POST, OPTIONS';
 /** How long a browser may remember a preflight answer, seconds. */
 const PREFLIGHT_MAX_AGE_S = '600';

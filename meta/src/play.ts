@@ -2,8 +2,8 @@
 // browser asks for a Solo vs AI. A solo is a READY MATCH OF ONE: it is put in
 // the line every ready match waits in for a game server with room (line.ts),
 // and the browser is handed a TICKET — then waits on the queue's own stream
-// (`GET /queue/stream?ticket=…`) and cancels with the queue's own leave. When a
-// server has room the seat is on the stream at once.
+// (`GET /queue/stream`, the ticket in its header) and cancels with the queue's
+// own leave. When a server has room the seat is on the stream at once.
 //
 // NOTHING A BROWSER SENDS REACHES THE LINK AS IT CAME. The body is read field
 // by field through the same sanitizers the game server runs (and runs again on

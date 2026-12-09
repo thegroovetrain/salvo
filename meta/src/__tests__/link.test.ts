@@ -282,8 +282,8 @@ describe('results intake', () => {
   const result = (matchId: string): string =>
     JSON.stringify({ v: LINK_VERSION, serverId: 'gs1', matchId, mode: 'standard', participants: 16, durationS: 300, record: { hands: 'opaque' } });
 
-  function intake(link: FakeLink, metaId: string, log = memoryLog()) {
-    return { log, intake: new ResultsIntake({ port: link, metaId, log, blockMs: 0, reclaimEveryMs: 0, reclaimIdleMs: 0 }) };
+  function intake(link: FakeLink, metaId: string, log = memoryLog(), reclaimIdleMs = 0) {
+    return { log, intake: new ResultsIntake({ port: link, metaId, log, blockMs: 0, reclaimEveryMs: 0, reclaimIdleMs }) };
   }
   const logged = (log: ReturnType<typeof memoryLog>): string[] =>
     log.lines.filter((l) => l.event === 'match.result').map((l) => String(l.fields.matchId));
@@ -291,8 +291,11 @@ describe('results intake', () => {
   it('two copies take each record exactly once between them', async () => {
     const link = new FakeLink();
     for (let i = 0; i < 20; i++) link.addResult(result(`m${i}`));
-    const a = intake(link, 'meta-a');
-    const b = intake(link, 'meta-b');
+    // An entry another copy is still working on is not "orphaned" (the real
+    // reclaim waits LINK_TIMING.resultReclaimMs): the group alone hands each
+    // entry to one copy.
+    const a = intake(link, 'meta-a', memoryLog(), 60_000);
+    const b = intake(link, 'meta-b', memoryLog(), 60_000);
     await Promise.all([a.intake.turn(), b.intake.turn(), a.intake.turn(), b.intake.turn()]);
     const all = [...logged(a.log), ...logged(b.log)].sort();
     expect(all).toEqual(Array.from({ length: 20 }, (_, i) => `m${i}`).sort());
@@ -328,6 +331,33 @@ describe('results intake', () => {
     await a.intake.turn();
     const line = a.log.lines.find((l) => l.event === 'match.result');
     expect(Object.keys(line?.fields ?? {}).sort()).toEqual(['durationS', 'matchId', 'mode', 'participants', 'serverId']);
+  });
+
+  it('a copy that dies between taking a record and logging it loses no line: the next copy logs it', async () => {
+    const link = new FakeLink();
+    link.addResult(result('m1'));
+    // Copy A takes the entry and dies at the log line (it never gets further).
+    const dying = memoryLog();
+    dying.info = () => {
+      throw new Error('the process died here');
+    };
+    const a = new ResultsIntake({ port: link, metaId: 'meta-a', log: dying, blockMs: 0, reclaimEveryMs: 0, reclaimIdleMs: 0 });
+    await a.turn().catch(() => undefined);
+    expect(link.unacked).toBe(1);
+    // Copy B takes the orphan over.
+    const b = intake(link, 'meta-b');
+    await b.intake.turn();
+    expect(logged(b.log)).toEqual(['m1']);
+    expect(link.unacked).toBe(0);
+  });
+
+  it('a clean stop takes this copy out of the group, so a restart leaves no dead consumer behind', async () => {
+    const link = new FakeLink();
+    const a = intake(link, 'meta-a');
+    await a.intake.turn();
+    expect(link.consumers.has('meta-a')).toBe(true);
+    await a.intake.stop();
+    expect(link.consumers.has('meta-a')).toBe(false);
   });
 
   it('acknowledges an entry it cannot read rather than re-reading it forever', async () => {

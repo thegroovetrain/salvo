@@ -8,7 +8,7 @@
 //   typed 6-letter code beside them — one request that either boards the
 //   captain or answers with the refusal to show. Either way the answer is a
 //   TICKET (who this captain is to the lobby), and the captain then holds ONE
-//   pushed stream (`GET /lobby/stream?ticket=`) on which the Meta API sends the
+//   pushed stream (`GET /lobby/stream`, the ticket in a header) on which the Meta API sends the
 //   lobby's whole state every time it changes and, when the match forms, their
 //   seat. Every control (ready, seed, bot fill, start, leave) is a plain POST
 //   naming the ticket.
@@ -238,7 +238,8 @@ async function sitInLobby(s: Session, hooks: LobbyHooks): Promise<Outcome> {
   const anchor = makeDeadlineAnchor();
   try {
     const seat = await followStream<LinkSeat>({
-      path: `/lobby/stream?ticket=${encodeURIComponent(s.ticket)}`,
+      path: '/lobby/stream',
+      ticket: s.ticket,
       signal: s.ctrl.signal,
       onEvent: (e) => handleEvent(e, s, hooks, anchor),
     });

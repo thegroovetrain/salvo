@@ -62,7 +62,7 @@ const s = { a: null, b: null, address: null, token: null, preDropPos: null, seqA
 async function queueCaptain(copy, name) {
   const joined = await post(copy, '/queue/join', joinOptions(name));
   assert(joined.status === 200 && typeof joined.body?.ticket === 'string', `${name}: POST /queue/join on copy ${copy} answered ${joined.status} ${JSON.stringify(joined.body)}`);
-  const stream = await follow(copy, `/queue/stream?ticket=${joined.body.ticket}`);
+  const stream = await follow(copy, '/queue/stream', joined.body.ticket);
   assert(stream.http === 200, `${name}: the queue stream answered ${stream.http}`);
   s.streams.push(stream);
   return stream;

@@ -3,6 +3,7 @@
 // header on every Meta API call and stream — and never anywhere else: not to a
 // game server, not in a URL.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TICKET_HEADER } from '@salvo/shared';
 import { probeServer, resumeConnection } from '../net/connection.js';
 import { DEV_KEY_STORAGE, __resetDevKey, adoptDevKey, devKey } from '../net/devKey.js';
 import { fetchLiveness } from '../net/liveness.js';
@@ -21,6 +22,7 @@ function landOn(url: string): void {
 interface Seen {
   url: string;
   authorization: string | null;
+  ticket: string | null;
   body: string;
 }
 
@@ -32,6 +34,7 @@ function watchFetch(answer: () => Response = () => new Response('{}', { status: 
     seen.push({
       url: input instanceof Request ? input.url : String(input),
       authorization: headers.get('authorization'),
+      ticket: headers.get(TICKET_HEADER),
       body: typeof init?.body === 'string' ? init.body : '',
     });
     return Promise.resolve(answer());
@@ -156,17 +159,19 @@ describe('sending the key', () => {
     }
   });
 
-  it('rides a pushed stream’s request too', async () => {
+  it('rides a pushed stream’s request too, beside the ticket — neither in the URL', async () => {
     landOn(`/#key=${KEY}`);
     const seen = watchFetch(() => new Response('', { status: 404 }));
     await followStream({
-      path: '/queue/stream?ticket=abc',
+      path: '/queue/stream',
+      ticket: 'abc',
       signal: new AbortController().signal,
       onEvent: () => undefined,
     }).catch(() => undefined);
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen[0].url).toBe(`${metaUrl()}/queue/stream?ticket=abc`);
+    expect(seen[0].url).toBe(`${metaUrl()}/queue/stream`);
     expect(seen[0].authorization).toBe(`Bearer ${KEY}`);
+    expect(seen[0].ticket).toBe('abc');
   });
 
   it('keeps the caller’s own headers beside it', async () => {

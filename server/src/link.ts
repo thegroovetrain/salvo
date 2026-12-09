@@ -51,16 +51,22 @@ import type { LinkPort } from './linkRedis.js';
 import type { SeedResolver } from './linkSeed.js';
 import type { Logger } from './log.js';
 
-/** The load figures an announcement carries, read fresh on every beat. */
+/** p50 / p95 / max, ms. */
+export interface Timings {
+  p50: number;
+  p95: number;
+  max: number;
+}
+
+/** The load figures an announcement carries, read fresh on every beat — each
+ *  one cheap to read: none grows with the number of matches. */
 export interface LinkLoad {
   matches: number;
   players: number;
-  /** ONE MATCH'S sim step, ms. */
-  tick: { p50: number; p95: number; max: number };
   /** THE WHOLE SERVER'S TICK, ms, over `samples` tick periods — what the
    *  admission gate reads. `forced` is the dev override (metrics.ts): a figure
    *  that stands even with no match running. */
-  load: { p50: number; p95: number; max: number; samples: number; forced?: boolean };
+  load: Timings & { samples: number; forced?: boolean };
 }
 
 export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
@@ -75,6 +81,11 @@ export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
   version: string;
   capacity: number;
   load: () => LinkLoad;
+  /** ONE MATCH'S sim step, ms, across every match's recent steps. Its cost
+   *  grows with the number of matches, so it is read only for the once-a-
+   *  minute `link.load` line (and once at start); the announcement carries
+   *  that reading until the next. */
+  roomTick: () => Timings;
   /** Who is aboard this server's matches, and the per-mode split (linkLoad.ts).
    *  Absent, or failing: the announcement carries `load().players` and an
    *  empty split. */
@@ -106,9 +117,13 @@ const OUTBOX_MAX = 64;
 /** How often the server's load goes to the log (`link.load`): the ops numbers
  *  live there, not on a route (epic-13 amendment 14 (a)). */
 const LOAD_LOG_EVERY_MS = 60_000;
+/** How long a stopping server keeps answering what is still on its request
+ *  list (with `stopping`), so a Meta API copy that had not yet seen the
+ *  withdrawal holds its match instead of timing out and failing it. */
+const STOP_DRAIN_MS = 3000;
 
 /** p50 / p95 / max and nothing else: what an announcement or a log line carries. */
-function timings(t: { p50: number; p95: number; max: number }): { p50: number; p95: number; max: number } {
+function timings(t: Timings): Timings {
   return { p50: t.p50, p95: t.p95, max: t.max };
 }
 
@@ -147,6 +162,8 @@ class GameLink<H extends ArenaHandle> implements Link {
   private gate: GateState = 'open';
   /** Captains aboard, as last announced (the census is async; the log is not). */
   private lastPlayers = 0;
+  /** One match's step, as last read for the `link.load` line. */
+  private lastTick: Timings = { p50: 0, p95: 0, max: 0 };
   private timer: ReturnType<typeof setTimeout> | undefined;
   private loadTimer: ReturnType<typeof setInterval> | undefined;
   private loop: Promise<void> | undefined;
@@ -155,6 +172,7 @@ class GameLink<H extends ArenaHandle> implements Link {
   constructor(private readonly deps: LinkDeps<H>) {}
 
   start(): void {
+    this.readRoomTick();
     this.loop = this.requestLoop();
     void this.beat();
     this.loadTimer = setInterval(() => this.logLoad(), this.deps.loadLogEveryMs ?? LOAD_LOG_EVERY_MS);
@@ -181,16 +199,26 @@ class GameLink<H extends ArenaHandle> implements Link {
     });
   }
 
+  /** One match's step, read now — off the tick, about once a minute. */
+  private readRoomTick(): void {
+    try {
+      this.lastTick = timings(this.deps.roomTick());
+    } catch {
+      // Keep the last reading.
+    }
+  }
+
   /** The ops numbers, about once a minute. Counts and timings only. */
   private logLoad(): void {
     try {
+      this.readRoomTick();
       const load = this.deps.load();
       this.deps.log.info('link.load', {
         matches: load.matches,
         capacity: this.deps.capacity,
         players: this.lastPlayers,
         open: this.gate === 'open',
-        tick: timings(load.tick),
+        tick: this.lastTick,
         load: timings(load.load),
       });
     } catch {
@@ -230,7 +258,8 @@ class GameLink<H extends ArenaHandle> implements Link {
       capacity: d.capacity,
       matches: load.matches,
       players: census.players,
-      tick: timings(load.tick),
+      // As of the last `link.load` line: reading it is not cheap (see deps).
+      tick: this.lastTick,
       load: timings(load.load),
       open: this.gate === 'open',
       modes: census.modes,
@@ -297,7 +326,7 @@ class GameLink<H extends ArenaHandle> implements Link {
       const request = read.request;
       // ONE ARENA PER REQUEST ID: a second delivery of the same id waits on the
       // first one's answer and re-sends it.
-      const reply = await this.ledger.once(request.id, () => this.decide(request));
+      const reply = await this.ledger.once(request.id, () => this.decideInTime(request));
       if (reply !== null) await this.answer(request.metaId, reply);
     } catch (err) {
       log.warn('link.host.failed', { message: errorText(err) });
@@ -335,14 +364,51 @@ class GameLink<H extends ArenaHandle> implements Link {
     // gives its place back in the `finally`.
     this.creating++;
     try {
-      const reply = await hostMatch(request, this.deps.maker, { serverId, address: this.deps.address }, (err) =>
-        log.error('link.host.createFailed', { requestId: request.id, message: errorText(err) }),
-      this.deps.resolveSeed);
+      const reply = await hostMatch(
+        request,
+        this.deps.maker,
+        { serverId, address: this.deps.address },
+        (err) => log.error('link.host.createFailed', { requestId: request.id, message: errorText(err) }),
+        this.deps.resolveSeed,
+        // A seed text that does not resolve: the match is hosted on a random
+        // map, as the old lobby room did (its `lobby.seedFailed`).
+        (err) => log.error('link.host.seedFailed', { requestId: request.id, message: errorText(err) }),
+      );
       this.logHosted(request, reply);
       return reply;
     } finally {
       this.creating--;
     }
+  }
+
+  /**
+   * `decide`, and then THE DEADLINE ONCE MORE. The asker may have given up
+   * while the arena was being made (its bounded wait ended, and it told the
+   * captains the match failed — a timeout is never asked again). Seats handed
+   * to nobody must not hold a place under the hard cap: the arena is ended at
+   * once and nothing is sent. (Should the re-check itself fail, the reply
+   * would most likely fail too, so the arena is ended all the same.)
+   *
+   * An arena whose seats WERE handed over but never claimed needs nothing
+   * here: Colyseus ends it by itself when the seats lapse. @colyseus/core
+   * 0.18.13 Room.mjs:1316-1321 — each reserved seat expires after
+   * `seatReservationTimeout` (15 s, Room.mjs:43 / :137) and re-arms the
+   * auto-dispose timer for the same span; Room.mjs:1350-1356 — at that timer a
+   * room with no clients and no reserved seats is disposed (bots are not
+   * clients). ArenaRoom keeps `autoDispose = true` and its onDispose takes it
+   * out of `arenaCount()` (metrics.ts), which is what the hard cap counts.
+   */
+  private async decideInTime(request: HostRequest): Promise<HostMatchReply | null> {
+    const reply = await this.decide(request);
+    if (reply === null || !reply.ok) return reply;
+    const open = await this.deps.port.isOpen(LINK_KEYS.hostOpen(request.id)).catch(() => false);
+    if (open) return reply;
+    const seated = reply.seats.filter((seat) => seat !== null).length;
+    this.deps.log.warn('link.host.late', { requestId: request.id, seated });
+    await this.deps.maker.dispose(reply.roomId).catch((err: unknown) => {
+      this.deps.log.error('link.host.disposeFailed', { requestId: request.id, message: errorText(err) });
+    });
+    return null;
   }
 
   /**
@@ -440,6 +506,25 @@ class GameLink<H extends ArenaHandle> implements Link {
       log.warn('link.stop', { message: errorText(err) });
     }
     await this.loop;
+    await this.answerLeftovers().catch((err: unknown) => log.warn('link.stop', { message: errorText(err) }));
+  }
+
+  /**
+   * A Meta API copy reads the registry a beat behind, so a request can still
+   * land on this server's list after it withdrew. Each one is answered — with
+   * `stopping`, since `noRoom` says so from here on (or not at all, past its
+   * deadline) — so its asker holds the match for the next server instead of
+   * waiting out its timeout and failing it. Bounded: until the list stays
+   * empty for one blocking pop, or STOP_DRAIN_MS.
+   */
+  private async answerLeftovers(): Promise<void> {
+    const key = LINK_KEYS.hostRequests(this.deps.serverId);
+    const until = Date.now() + STOP_DRAIN_MS;
+    while (Date.now() < until) {
+      const raw = await this.deps.port.nextRequest(key, this.deps.requestWaitSec ?? 1);
+      if (raw === null) return;
+      await this.handleRequest(raw);
+    }
   }
 }
 

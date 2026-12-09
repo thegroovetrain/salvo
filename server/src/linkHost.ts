@@ -169,7 +169,8 @@ export interface BuiltSeat {
   processId?: string;
 }
 
-/** The three matchmaker calls, and the session id mint. */
+/** The three matchmaker calls, the session id mint, and the one way an arena
+ *  nobody will board is ended at once. */
 export interface ArenaMaker<H extends ArenaHandle = ArenaHandle> {
   create(options: RoomOptions): Promise<H>;
   reserve(
@@ -178,6 +179,9 @@ export interface ArenaMaker<H extends ArenaHandle = ArenaHandle> {
   ): Promise<boolean[]>;
   seat(arena: H, sessionId: string): BuiltSeat;
   newSessionId(): string;
+  /** End the arena `roomId` now (its asker gave up before the seats could be
+   *  handed over), freeing its place under the hard cap. */
+  dispose(roomId: string): Promise<void>;
 }
 
 /** Who is answering, stamped on every reply and every seat. */
@@ -208,6 +212,11 @@ function linkSeat(built: BuiltSeat, who: HostIdentity): LinkSeat {
  * is null in its captain's slot (reserveMultipleSeatsFor answers per seat);
  * a throw from the create or the reservation is a `failed` refusal.
  * Never rejects.
+ *
+ * A seed text that cannot be resolved is reported to `onSeedError` (by default
+ * `onError`) and the match is hosted on a random map — exactly what the old
+ * LobbyRoom did (`lobby.seedFailed`, then no seed): a started lobby still gets
+ * its match.
  */
 export async function hostMatch<H extends ArenaHandle>(
   request: HostRequest,
@@ -215,11 +224,12 @@ export async function hostMatch<H extends ArenaHandle>(
   who: HostIdentity,
   onError: (err: unknown) => void = () => undefined,
   resolveSeed: SeedResolver = seedResolver(),
+  onSeedError: (err: unknown) => void = onError,
 ): Promise<HostMatchReply> {
   try {
     // The host's seed text names the map; a request with none keeps whatever
     // seed it pinned (the dev route) or lets the arena roll one.
-    const mapSeed = mapSeedFromText(request.seedText, resolveSeed, onError) ?? request.mapSeed;
+    const mapSeed = mapSeedFromText(request.seedText, resolveSeed, onSeedError) ?? request.mapSeed;
     const arena = await maker.create(createOptionsFor(request, mapSeed));
     const sessionIds = request.captains.map(() => maker.newSessionId());
     const reserved = await maker.reserve(

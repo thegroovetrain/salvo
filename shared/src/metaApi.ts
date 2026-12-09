@@ -4,8 +4,10 @@
 // THE QUEUE (AC 8; epic-13 amendment 13 — pushed, not polled):
 //   POST /queue/join    body: the join options, `pv` included → QueueJoinResponse
 //   POST /queue/leave   body: QueueLeaveRequest                → QueueLeaveResponse
-//   GET  /queue/stream?ticket=…   a server-sent-events stream (QUEUE_EVENT),
-//                       read with `fetch` so a header can ride the request
+//   GET  /queue/stream  a server-sent-events stream (QUEUE_EVENT), read with
+//                       `fetch` so headers can ride the request: the ticket in
+//                       TICKET_HEADER (never the URL), the dev key in
+//                       Authorization
 // Every refusal is a PlayErrorResponse.
 //
 // SOLO VS AI (epic-13 amendment 15) waits the same way — it is a ready match of
@@ -22,7 +24,8 @@
 //   POST /lobby/botfill  body: LobbyBotFillRequest (host only)   → LobbyActionResponse
 //   POST /lobby/start    body: LobbyTicketRequest (host only)    → LobbyActionResponse
 //   POST /lobby/leave    body: LobbyTicketRequest                → LobbyLeaveResponse
-//   GET  /lobby/stream?ticket=…   server-sent events (LOBBY_EVENT)
+//   GET  /lobby/stream   server-sent events (LOBBY_EVENT); the ticket in
+//                        TICKET_HEADER, as on the queue's stream
 
 import type { LinkSeat } from './link.js';
 
@@ -100,6 +103,13 @@ export interface QueueLeaveRequest {
 export interface QueueLeaveResponse {
   left: boolean;
 }
+
+/**
+ * THE HEADER A STREAM'S TICKET RIDES. A ticket is a bearer capability — whoever
+ * holds it acts as its captain — so it never goes in a URL, where access logs,
+ * proxies and browser history keep it. The POSTs carry it in their JSON body.
+ */
+export const TICKET_HEADER = 'X-HC-Ticket';
 
 const QUEUE_TICKET = /^[A-Za-z0-9_-]{16,64}$/;
 

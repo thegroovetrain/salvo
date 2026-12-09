@@ -6,7 +6,7 @@
 
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { drainSse, type SseEvent } from '@salvo/shared';
+import { TICKET_HEADER, drainSse, type SseEvent } from '@salvo/shared';
 import { createApp } from '../app.js';
 import { SOLO_CREATE_WINDOW_MS, createGate, joinGate } from '../createThrottle.js';
 import { keyDoor } from '../door.js';
@@ -147,10 +147,17 @@ async function drain(res: Response, events: SseEvent[]): Promise<void> {
   }
 }
 
-/** Open `GET <path>?ticket=…` on a copy and read it as a browser would. */
+/** `GET <path>` with the ticket in its header — how a browser asks for a
+ *  stream. Answered with whatever the copy says; nothing is read. */
+export function askStream(base: string, path: string, ticket: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<Response> {
+  return fetch(`${base}${path}`, { ...init, headers: { [TICKET_HEADER]: ticket, ...init.headers } });
+}
+
+/** Open `GET <path>` with the ticket in its header on a copy and read it as a
+ *  browser would. */
 export async function readStream(base: string, path: string, ticket: string, headers: Record<string, string> = {}): Promise<Reading> {
   const ctrl = new AbortController();
-  const res = await fetch(`${base}${path}?ticket=${ticket}`, { signal: ctrl.signal, headers: { Origin: PORTAL, ...headers } });
+  const res = await askStream(base, path, ticket, { signal: ctrl.signal, headers: { Origin: PORTAL, ...headers } });
   const events: SseEvent[] = [];
   const ended = drain(res, events);
   open.push(async () => ctrl.abort());

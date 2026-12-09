@@ -18,39 +18,72 @@ export interface SseStream {
   comment(): void;
   /** End the stream from this side. */
   close(): void;
-  /** Called once when the stream is over, whichever side ended it. */
+  /** Called once when the stream is over, whichever side ended it — on the
+   *  next microtask when it is over already. */
   onClose(listener: () => void): void;
+}
+
+/**
+ * HOW MUCH UNREAD OUTPUT ONE STREAM MAY HOLD, bytes. A browser that stops
+ * reading (a stalled connection) makes every write wait in this process's
+ * memory; past this the stream is cut, and the browser's reconnect loop — with
+ * the outcome waiting in Redis under its ticket — picks the wait back up.
+ * Everything a stream normally carries is a few hundred bytes.
+ */
+export const SSE_MAX_BUFFERED_BYTES = 64 * 1024;
+
+/** True when the browser is already gone: the route's own Redis read ran
+ *  while it left, and the response's `close` has fired before anyone listened. */
+function alreadyClosed(res: Response): boolean {
+  return res.destroyed || res.writableEnded || res.socket === null || res.socket.destroyed;
 }
 
 /** Start a stream on `res`. Nothing else may write to `res` afterwards. */
 export function openSse(res: Response): SseStream {
-  let closed = false;
+  // A browser that left before the stream opened is a stream that is over from
+  // the start: nothing is written, and every close listener runs at once — so
+  // whoever holds the stream lets go of it and no captain is vouched for by a
+  // connection that no longer exists.
+  let closed = alreadyClosed(res);
   const listeners: Array<() => void> = [];
-  res.status(200).set({
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    'X-Accel-Buffering': 'no',
-    Connection: 'keep-alive',
-  });
-  res.flushHeaders();
-  res.write(SSE_HEARTBEAT);
-  res.on('close', () => {
+  const over = (): void => {
     if (closed) return;
     closed = true;
     for (const listener of listeners) listener();
-  });
+  };
+  const write = (chunk: string): void => {
+    if (closed) return;
+    res.write(chunk);
+    // A reader that stopped reading: cut it, and it is over from here.
+    if (res.writableLength > SSE_MAX_BUFFERED_BYTES) {
+      res.destroy();
+      over();
+    }
+  };
+  if (!closed) {
+    res.status(200).set({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+      Connection: 'keep-alive',
+    });
+    res.flushHeaders();
+    res.write(SSE_HEARTBEAT);
+    res.on('close', over);
+  }
   return {
     send(event, data) {
-      if (!closed) res.write(encodeSseEvent(event, data));
+      write(encodeSseEvent(event, data));
     },
     comment() {
-      if (!closed) res.write(SSE_HEARTBEAT);
+      write(SSE_HEARTBEAT);
     },
     close() {
       if (!closed) res.end();
     },
     onClose(listener) {
-      listeners.push(listener);
+      if (closed) queueMicrotask(listener);
+      else listeners.push(listener);
     },
   };
 }

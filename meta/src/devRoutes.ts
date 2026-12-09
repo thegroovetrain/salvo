@@ -129,8 +129,12 @@ export function devRouter(deps: DevDeps): Router {
   router.use(express.json({ limit: '4kb' }));
 
   router.get('/servers', async (_req: Request, res: Response) => {
-    const servers = await deps.servers();
-    res.json({ metaId: deps.metaId, servers, totals: serverTotals(servers) });
+    try {
+      const servers = await deps.servers();
+      res.json({ metaId: deps.metaId, servers, totals: serverTotals(servers) });
+    } catch {
+      res.status(503).json({ error: 'the registry could not be read' });
+    }
   });
 
   router.post('/host', async (req: Request, res: Response) => {
@@ -140,8 +144,12 @@ export function devRouter(deps: DevDeps): Router {
       res.status(400).json({ error: 'not a /dev/host request' });
       return;
     }
-    const result = await deps.former.form(request);
-    res.status(result.ok ? 200 : 503).json({ metaId: deps.metaId, ...result });
+    try {
+      const result = await deps.former.form(request);
+      res.status(result.ok ? 200 : 503).json({ metaId: deps.metaId, ...result });
+    } catch {
+      res.status(503).json({ error: 'the match could not be asked for' });
+    }
   });
 
   const queue = deps.queue;

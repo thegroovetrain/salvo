@@ -384,9 +384,12 @@ async function preflight() {
 
 async function main() {
   await preflight();
-  await holdGates(0); // a flow smoke: the admission gates stay open (stackLib.mjs)
   let failed = 0;
   for (const [id, title, step, budgetMs] of STEPS) {
+    // A flow smoke: the admission gates stay open (stackLib.mjs). Re-applied
+    // before EVERY step, because step (a) restarts a game server and a
+    // restarted server comes back judging its gate from its real tick.
+    await holdGates(0);
     try {
       console.log(`PASS AC1(${id}) ${title} — ${await within(step(), budgetMs, `step (${id})`)}`);
     } catch (err) {

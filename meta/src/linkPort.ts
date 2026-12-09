@@ -40,8 +40,14 @@ export interface MetaLinkPort {
    *  acknowledged. */
   reclaimResults(streamKey: string, group: string, consumer: string, minIdleMs: number, count: number): Promise<ResultEntry[]>;
   ackResult(streamKey: string, group: string, entryId: string): Promise<void>;
+  /** Is `key` set? */
+  isSeen(key: string): Promise<boolean>;
   /** Set `key` if it is not set. True = this caller was first. */
   markSeen(key: string, ttlMs: number): Promise<boolean>;
+  /** Delete `consumer` from the group — only when it holds no unacknowledged
+   *  entry (deleting one that does would orphan those for good). True = it
+   *  was deleted. */
+  dropConsumer(streamKey: string, group: string, consumer: string): Promise<boolean>;
 
   close(): void;
 }

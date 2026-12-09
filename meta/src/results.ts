@@ -8,11 +8,19 @@
 //   consumer group: Redis hands each entry to one reader. An entry a copy took
 //   and never acknowledged (it died mid-way) is taken over by another after
 //   `resultReclaimMs`.
-//   A MATCH IS COUNTED ONCE. A game server that could not tell whether its
-//   send landed sends again, and a taken-over entry is processed twice; so
-//   before logging, the match id is claimed with a set-if-absent key. Only the
-//   first claim logs. The claim comes BEFORE the line: a crash between the two
-//   loses one log line, it never prints two.
+//   A MATCH IS LOGGED ONCE — AS NEAR AS A LOG LINE CAN BE. A game server that
+//   could not tell whether its send landed sends again, and a taken-over entry
+//   is processed twice; so the match id's seen-marker is checked first, and a
+//   match already marked is not logged again. Then, in this order: the line is
+//   logged, the marker written, the entry acknowledged. A log line cannot be
+//   exactly-once, and this order prefers never LOSING one: a copy that dies
+//   after the line and before the marker leaves the entry unacknowledged, and
+//   the copy that takes it over logs it again — at worst one duplicate line,
+//   never a missing one. (Two sends of one match read at the same instant by
+//   two copies can likewise both log.)
+//
+//   A clean stop deletes this copy's consumer from the group (when it holds
+//   nothing unacknowledged), so restarts do not pile up dead consumers.
 
 import { LINK_KEYS, LINK_RESULTS_GROUP, LINK_TIMING, LINK_VERSION, isLinkId } from '@salvo/shared';
 import type { MetaLinkPort, ResultEntry } from './linkPort.js';
@@ -88,6 +96,8 @@ export class ResultsIntake {
   async stop(): Promise<void> {
     this.stopping = true;
     await this.loop;
+    const { port, metaId } = this.deps;
+    await port.dropConsumer(LINK_KEYS.results, LINK_RESULTS_GROUP, metaId).catch(() => false);
   }
 
   /** Take one entry: claim its match id, log the first claim, acknowledge. */
@@ -96,8 +106,12 @@ export class ResultsIntake {
     const header = parseResult(entry.body);
     if (header === undefined) {
       log.warn('match.result.unreadable', {});
-    } else if (await port.markSeen(LINK_KEYS.resultSeen(header.matchId), LINK_TIMING.resultSeenTtlMs)) {
-      log.info('match.result', { ...header });
+    } else {
+      const seenKey = LINK_KEYS.resultSeen(header.matchId);
+      if (!(await port.isSeen(seenKey))) {
+        log.info('match.result', { ...header });
+        await port.markSeen(seenKey, LINK_TIMING.resultSeenTtlMs);
+      }
     }
     // Acknowledged either way: an unreadable entry would otherwise come back
     // forever, and a duplicate has nothing left to do.

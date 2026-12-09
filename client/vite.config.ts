@@ -9,6 +9,7 @@ import { adsTxtContent, injectAdsHead, isGameIndexPath } from './src/ads/adsHead
 // client files would join this config's dependency graph (see `crawlablePlugin`).
 // Types only — erased, so they load nothing.
 import type { CrawlableOptions } from './src/seo/crawlable.js';
+import { isMetaUrl } from './src/net/metaUrlRule.js';
 import { robotsTxt, sitemapXml } from './src/seo/robots.js';
 import { communityLinks } from './src/ui/communityLinks.js';
 
@@ -176,12 +177,12 @@ export default defineConfig(({ mode }) => {
    * site with no server of its own: everything before a match is asked of the
    * Meta API, and its address is baked into the bundle. There is no fallback to
    * guess — the same-host path is gone — so a build (or a dev server) without
-   * it stops here with one clear line instead of shipping a site that cannot
-   * reach anything.
+   * it, or with anything but an absolute http(s) URL, stops here with one
+   * clear line instead of shipping a site that cannot reach anything.
    */
-  if (!(loadEnv(mode, __dirname, 'VITE_').VITE_META_URL ?? '').trim()) {
+  if (!isMetaUrl(loadEnv(mode, __dirname, 'VITE_').VITE_META_URL)) {
     throw new Error(
-      'VITE_META_URL is required: the Meta API\'s URL, e.g. VITE_META_URL=http://localhost:2570 (docker compose sets it; see compose.yml)',
+      'VITE_META_URL must be the Meta API\'s absolute http(s) URL, e.g. VITE_META_URL=http://localhost:2570 (docker compose sets it; see compose.yml)',
     );
   }
 

@@ -66,6 +66,7 @@ class RecordingMaker implements ArenaMaker {
   newSessionId(): string {
     return `session-${Math.random()}`;
   }
+  async dispose(): Promise<void> {}
 }
 
 /** A generator that refuses the listed seeds the way the real one does. */
@@ -267,7 +268,8 @@ describe('the announcement carries the census', () => {
       build: 'abc123',
       version: '9.9.9',
       capacity: 8,
-      load: () => ({ matches: 3, players: 11, tick: { p50: 1, p95: 2, max: 3 }, load: { p50: 3, p95: 4, max: 5, samples: 60 } }),
+      load: () => ({ matches: 3, players: 11, load: { p50: 3, p95: 4, max: 5, samples: 60 } }),
+      roomTick: () => ({ p50: 1, p95: 2, max: 3 }),
       census,
       announceEveryMs: 10_000,
       retryDelayMs: 5,

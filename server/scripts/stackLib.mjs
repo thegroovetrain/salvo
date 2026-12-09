@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
-import { MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, QUEUE_EVENT, drainSse } from '@salvo/shared';
+import { MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, QUEUE_EVENT, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
@@ -103,14 +103,20 @@ export async function post(copy, pathname, body, init = {}) {
 /** Today's join options, as the client sends them. */
 export const joinOptions = (name) => ({ pv: PROTOCOL_VERSION, name, cls: DEFAULT_CLASS_ID, horn: 'standard', shift: DEFAULT_SHIFT });
 
+/** `GET <path>` on a Meta API copy with `ticket` in its header — how a browser
+ *  asks for a pushed stream (a ticket never rides a URL). */
+export function askStream(copy, streamPath, ticket, init = {}) {
+  return fetch(`${META[copy]}${streamPath}`, { ...init, headers: { [TICKET_HEADER]: ticket, ...(init.headers ?? {}) } });
+}
+
 /**
  * Open one pushed stream and keep everything it carries: `events` is every
  * event in order as `{ event, data, at }`; `ended` turns true when the stream
  * closes from either side; `close()` lets it go.
  */
-export async function follow(copy, pathAndQuery) {
+export async function follow(copy, streamPath, ticket) {
   const ctrl = new AbortController();
-  const res = await fetch(`${META[copy]}${pathAndQuery}`, { signal: ctrl.signal });
+  const res = await askStream(copy, streamPath, ticket, { signal: ctrl.signal });
   const stream = {
     copy, http: res.status, type: res.headers.get('content-type') ?? '', events: [], ended: false,
     close: () => ctrl.abort(),
@@ -151,7 +157,7 @@ export async function follow(copy, pathAndQuery) {
 export async function soloTicket(copy, name, extra = {}) {
   const res = await post(copy, '/play/solo', { ...joinOptions(name), ...extra });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `POST /play/solo on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(OTHER[copy], `/queue/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `the solo ticket's stream on copy ${OTHER[copy]} answered ${stream.http}`);
   return { name, ticket: res.body.ticket, via: copy, stream };
 }

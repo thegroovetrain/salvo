@@ -84,6 +84,7 @@ export class FakePush implements PushPort {
 
   async renew(key: string, owner: string, ttlMs: number): Promise<boolean> {
     this.check();
+    if (this.broken) return true; // every taker still believes it holds it
     if (this.holder(key) !== owner) return false;
     this.locks.set(key, { value: owner, until: this.clock.now + ttlMs });
     return true;

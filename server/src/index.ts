@@ -26,6 +26,11 @@ const arenaMaker: ArenaMaker<RoomCache> = {
   reserve: (arena, seats) => matchMaker.reserveMultipleSeatsFor(arena, seats),
   seat: (arena, sessionId) => matchMaker.buildSeatReservation(arena, sessionId),
   newSessionId: () => generateId(),
+  // By id, through the matchmaker: the room's own disconnect(), which with no
+  // client aboard disposes it at once.
+  dispose: async (roomId) => {
+    await matchMaker.remoteRoomCall(roomId, 'disconnect');
+  },
 };
 
 const server = await listen(appConfig, port);
@@ -48,9 +53,11 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
     build: settings.build,
     version: getGameVersion(),
     capacity: settings.link.capacity,
-    // Read on the announce beat, off the tick: one match's step, and the whole
-    // server's tick — what the admission gate judges (epic-13 amendment 15).
-    load: () => ({ matches: arenaCount(), players: localPlayers(), tick: roomTick(), load: serverLoad() }),
+    // Read on the announce beat, off the tick: the whole server's tick — what
+    // the admission gate judges (epic-13 amendment 15).
+    load: () => ({ matches: arenaCount(), players: localPlayers(), load: serverLoad() }),
+    // One match's step: read once a minute, for the `link.load` line.
+    roomTick,
     // The humans aboard and the per-mode split, from each arena's own listing
     // (what the Meta API's `/liveness` adds up across the stack).
     census: async () => foldArenaLoad(await matchMaker.query({ name: ARENA_ROOM })),
@@ -58,11 +65,21 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
   // Every finished match's record now goes over the link.
   const writer = createAccountWriter(link.sendRecord);
   setAccountWriter(writer);
-  // A stop (SIGTERM): leave the registry at once so no new match is sent here,
-  // let Colyseus run the matches out, then send what is left and hang up.
+  // A stop (SIGTERM): leave the registry at once so no new match is sent here
+  // and answer what is already on the way with `stopping`; then Colyseus ENDS
+  // EVERY RUNNING MATCH AT ONCE — it does not run them out. Its shutdown
+  // (@colyseus/core 0.18.13 Server.mjs:174-190 → MatchMaker.mjs:383-405,
+  // lockAndDisposeAll :358-381) calls each room's onBeforeShutdown, whose
+  // default (Room.mjs:423-428) is disconnect(SERVER_SHUTDOWN); ArenaRoom does
+  // not override it. Then the records already finished are sent and the link
+  // hangs up.
   server.onBeforeShutdown(() => link.stop());
   server.onShutdown(async () => {
     await writer.flush();
     linkPort.close();
   });
+} else {
+  // Booting with no REDIS_URL is allowed — the smokes that boot their own
+  // server use it — but such a server is in no registry: say so once.
+  createLogger({}).warn('link.off', { reason: 'REDIS_URL is not set: this game server is not linked and will host no match' });
 }

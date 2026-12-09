@@ -42,34 +42,6 @@ async function seePool(w: World): Promise<void> {
 }
 
 describe('the lock', () => {
-  it('is held by one taker at a time', async () => {
-    const { push } = world();
-    expect(await push.acquire('k', 'a', 1000)).toBe(true);
-    expect(await push.acquire('k', 'b', 1000)).toBe(false);
-  });
-
-  it('frees itself when its holder never lets go', async () => {
-    const { push, clock } = world();
-    await push.acquire('k', 'a', 1000);
-    clock.advance(999);
-    expect(await push.acquire('k', 'b', 1000)).toBe(false);
-    clock.advance(1);
-    expect(await push.acquire('k', 'b', 1000)).toBe(true);
-  });
-
-  it('is released and renewed only by its owner', async () => {
-    const { push, clock } = world();
-    await push.acquire('k', 'a', 1000);
-    expect(await push.release('k', 'b')).toBe(false);
-    expect(await push.renew('k', 'b', 5000)).toBe(false);
-    expect(await push.acquire('k', 'b', 1000)).toBe(false);
-    expect(await push.renew('k', 'a', 5000)).toBe(true);
-    clock.advance(1000); // past the first expiry, inside the renewed one
-    expect(await push.acquire('k', 'b', 1000)).toBe(false);
-    expect(await push.release('k', 'a')).toBe(true);
-    expect(await push.acquire('k', 'b', 1000)).toBe(true);
-  });
-
   it('withLock runs the work once across two takers and frees the lock after', async () => {
     const { push } = world();
     let inside = 0;

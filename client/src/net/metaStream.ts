@@ -2,17 +2,18 @@
 // 13). The queue and a private lobby each hold ONE server-sent-events stream on
 // which the Meta API pushes what the captain is waiting on. This is the loop
 // both share: open it, hand each event to the caller, and re-open it with the
-// same URL when it drops.
+// same path and ticket when it drops.
 //
-// The stream is read with `fetch`, not `EventSource`, so a header can ride it
-// (the dev key, AC 19).
+// The stream is read with `fetch`, not `EventSource`, so headers can ride it:
+// the captain's ticket (TICKET_HEADER — a bearer capability, so never in the
+// URL, where logs and proxies keep it) and the dev key (AC 19).
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and this loop reconnects — to whichever
 // Meta API copy answers; whatever happened meanwhile (a seat, most of all) is
 // waiting under their ticket. If it cannot get back in time, the wait is over.
 
-import { drainSse, type SseEvent } from '@salvo/shared';
+import { TICKET_HEADER, drainSse, type SseEvent } from '@salvo/shared';
 import { metaFetch } from './meta.js';
 
 /**
@@ -53,8 +54,10 @@ export class StreamOver extends Error {
 }
 
 export interface FollowOptions<T> {
-  /** The stream's path and query on the Meta API. */
+  /** The stream's path on the Meta API. */
   path: string;
+  /** The captain's ticket: sent in TICKET_HEADER on every (re)connect. */
+  ticket: string;
   /** Aborting it ends the wait with `StreamOver('aborted')`. */
   signal: AbortSignal;
   /**
@@ -110,7 +113,7 @@ async function followOnce<T>(o: FollowOptions<T>, alive: () => void): Promise<T 
     alive();
   };
   try {
-    const res = await metaFetch(o.path, { signal: ctrl.signal });
+    const res = await metaFetch(o.path, { signal: ctrl.signal, headers: { [TICKET_HEADER]: o.ticket } });
     if (res.status === 404 || res.status === 400) throw new Final(new StreamOver('refused'));
     if (!res.ok || res.body === null) return null;
     beat(); // the stream answered: it is open

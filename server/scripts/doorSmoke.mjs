@@ -22,7 +22,8 @@
 //      the fragment from the address bar, keeps the key, and plays solo — the
 //      Meta API call carries the key as a header and frames arrive from a game
 //      server. The key appears in NO URL the page requests and NO request to a
-//      game server. A browser WITHOUT the key is refused and reaches no game
+//      game server, and no ticket appears in any URL (a stream's ticket rides
+//      its header). A browser WITHOUT the key is refused and reaches no game
 //      server.
 //   4. THE QUEUE JOIN LIMIT, ITS OWN BUCKET ACROSS BOTH COPIES — only when the
 //      stack was brought up with HC_QUEUE_JOIN_LIMIT > 0 (and this script is
@@ -37,7 +38,7 @@
 //      the next is refused on EITHER copy with the existing words; the queue
 //      door keeps its own count; a refusal uses up nothing, so one create is
 //      admitted again as soon as the oldest leaves the rolling window.
-import { PROTOCOL_VERSION, SOLO_CREATE_THROTTLE_ERROR } from '@salvo/shared';
+import { PROTOCOL_VERSION, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import {
   DEV_KEY, GAME, META, PORTAL, assert, bareFetch, follow, get, installDevKey, joinOptions, portalUrl, post, run, sleep, soloSeat, until,
@@ -58,11 +59,14 @@ const joins = [];
 
 // --- 1 ----------------------------------------------------------------------------
 
-/** One request with exactly the headers given — no key unless the caller adds it. */
+/** One request with exactly the headers given — no key unless the caller adds
+ *  it. A stream request carries its ticket the way a browser sends it: in its
+ *  header. */
 async function bare(copy, method, pathAndQuery, { headers = {}, body } = {}) {
+  const stream = new URL(pathAndQuery, META[copy]).pathname.endsWith('/stream') ? { [TICKET_HEADER]: TICKET } : {};
   const res = await bareFetch(`${META[copy]}${pathAndQuery}`, {
     method,
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...stream, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
@@ -74,7 +78,7 @@ const GUARDED = [
   ['POST', '/play/solo', joinOptions('NOKEY')],
   ['POST', '/queue/join', joinOptions('NOKEY')],
   ['POST', '/queue/leave', { ticket: TICKET }],
-  ['GET', `/queue/stream?ticket=${TICKET}`],
+  ['GET', '/queue/stream'],
   ['POST', '/lobby/create', joinOptions('NOKEY')],
   ['POST', '/lobby/join', { ...joinOptions('NOKEY'), code: 'ABCDEF' }],
   ['POST', '/lobby/ready', { ticket: TICKET, ready: true }],
@@ -82,7 +86,7 @@ const GUARDED = [
   ['POST', '/lobby/botfill', { ticket: TICKET, on: true }],
   ['POST', '/lobby/start', { ticket: TICKET }],
   ['POST', '/lobby/leave', { ticket: TICKET }],
-  ['GET', `/lobby/stream?ticket=${TICKET}`],
+  ['GET', '/lobby/stream'],
   ['GET', '/dev/servers'],
   ['GET', '/dev/queue'],
   ['GET', '/dev/line'],
@@ -136,7 +140,7 @@ async function stepOpen() {
     const queued = await post(copy, '/queue/join', joinOptions('KEYED'));
     joins.push(Date.now());
     assert(queued.status === 200 && typeof queued.body?.ticket === 'string', `copy ${copy}: queue join with the key answered ${queued.status}`);
-    const qs = await follow(copy === 'A' ? 'B' : 'A', `/queue/stream?ticket=${queued.body.ticket}`);
+    const qs = await follow(copy === 'A' ? 'B' : 'A', '/queue/stream', queued.body.ticket);
     assert(qs.http === 200 && qs.type.includes('text/event-stream'), `the queue stream with the key answered ${qs.http} (${qs.type})`);
     await until(() => qs.events.length > 0, 5000, 'the queue stream pushing');
     await post(copy, '/queue/leave', { ticket: queued.body.ticket });
@@ -145,7 +149,7 @@ async function stepOpen() {
     const lobby = await post(copy, '/lobby/create', joinOptions('KEYED'));
     creates.push(Date.now());
     assert(lobby.status === 200 && typeof lobby.body?.ticket === 'string', `copy ${copy}: lobby create with the key answered ${lobby.status} ${JSON.stringify(lobby.body)}`);
-    const ls = await follow(copy === 'A' ? 'B' : 'A', `/lobby/stream?ticket=${lobby.body.ticket}`);
+    const ls = await follow(copy === 'A' ? 'B' : 'A', '/lobby/stream', lobby.body.ticket);
     assert(ls.http === 200 && ls.type.includes('text/event-stream'), `the lobby stream with the key answered ${ls.http} (${ls.type})`);
     await until(() => ls.events.length > 0, 5000, 'the lobby stream pushing');
     await post(copy, '/lobby/leave', { ticket: lobby.body.ticket });
@@ -176,6 +180,7 @@ function watchPage(page) {
   page.on('request', (req) => {
     const url = req.url();
     if (url.includes(DEV_KEY) || url.includes(encodeURIComponent(DEV_KEY))) seen.leaks.push('a request URL');
+    if (/[?&]ticket=/.test(url)) seen.leaks.push('a ticket in a request URL');
     const auth = req.headers().authorization ?? '';
     if (isGame(url) && auth.includes(DEV_KEY)) seen.leaks.push('a request to a game server');
     if ((req.postData() ?? '').includes(DEV_KEY)) seen.leaks.push('a request body');

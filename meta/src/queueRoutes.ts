@@ -3,8 +3,9 @@
 //   POST /queue/join     body: today's queue join options, `pv` included
 //                        → { ticket }
 //   POST /queue/leave    body: { ticket } → { left }
-//   GET  /queue/stream?ticket=…   server-sent events: `status`, `seat`,
-//                        `failed`, `gone` (shared/src/metaApi.ts)
+//   GET  /queue/stream   header TICKET_HEADER: the ticket (never the URL)
+//                        → server-sent events: `status`, `seat`, `failed`,
+//                        `gone` (shared/src/metaApi.ts)
 //
 // Any copy answers any of them: a captain's stream and their POSTs land on
 // different copies, and nothing here is kept in this process but the open
@@ -26,6 +27,7 @@ import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
 import {
   FORM_FAILED_ERROR,
+  TICKET_HEADER,
   isQueueTicket,
   type HostCaptain,
   type PlayErrorKind,
@@ -78,6 +80,12 @@ export function refuse(res: Response, status: number, kind: PlayErrorKind, error
 
 export type Handler = (req: Request, res: Response) => Promise<void>;
 
+/** A stream request's ticket: its header, and nowhere else. A ticket is a
+ *  bearer capability, so one sent in the URL is not read at all. */
+export function streamTicket(req: Request): string | undefined {
+  return req.get(TICKET_HEADER);
+}
+
 /** Redis being away is "could not start a match", in the API's own shape —
  *  never an unhandled rejection, never Express's HTML page. */
 export function guarded(handler: Handler): Handler {
@@ -116,7 +124,7 @@ function leaveHandler(queue: QueueDoor): Handler {
 
 function streamHandler(streams: QueueStreamHolder): Handler {
   return async (req, res) => {
-    const ticket: unknown = req.query.ticket;
+    const ticket = streamTicket(req);
     if (!isQueueTicket(ticket)) return refuse(res, 400, 'bad-request', NOT_A_REQUEST);
     // A ticket that names nobody is refused as an ordinary answer, before any
     // stream is opened.

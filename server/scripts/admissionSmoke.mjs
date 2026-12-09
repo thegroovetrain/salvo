@@ -146,7 +146,7 @@ let canceller = null;
 async function startLobby(copy, name) {
   const res = await post(copy, '/lobby/create', joinOptions(name));
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not create a lobby via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(OTHER[copy], `/lobby/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(OTHER[copy], '/lobby/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s lobby stream answered ${stream.http}`);
   const m = { name, ticket: res.body.ticket, via: copy, stream };
   const act = async (route, extra = {}) => (await post(copy, route, { ticket: m.ticket, ...extra })).body?.applied === true;
@@ -158,7 +158,7 @@ async function startLobby(copy, name) {
 async function joinQueue(copy, name) {
   const res = await post(copy, '/queue/join', joinOptions(name));
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not join the queue via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
-  const stream = await follow(OTHER[copy], `/queue/stream?ticket=${res.body.ticket}`);
+  const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s queue stream answered ${stream.http}`);
   return { name, ticket: res.body.ticket, via: copy, stream };
 }

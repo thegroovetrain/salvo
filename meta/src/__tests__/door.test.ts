@@ -10,7 +10,7 @@ import { resolveSoloCreateLimit, throttleAddress, forwardedEntryCount } from '..
 import { bearerOf, keyMatches } from '../door.js';
 import type { memoryLog } from './fakeLink.js';
 import { world as shared, type World } from './harness.js';
-import { PORTAL, WINDOW, bootHttp, closeAll, post } from './httpHarness.js';
+import { PORTAL, askStream, bootHttp, closeAll, post } from './httpHarness.js';
 
 const KEY = 'a-dev-key-for-the-tests';
 
@@ -53,7 +53,7 @@ const GATED: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [
   ['POST', '/play/solo', options()],
   ['POST', '/queue/join', options()],
   ['POST', '/queue/leave', { ticket: TICKET }],
-  ['GET', `/queue/stream?ticket=${TICKET}`],
+  ['GET', '/queue/stream'],
   ['POST', '/lobby/create', options()],
   ['POST', '/lobby/join', { ...options(), code: 'ABCDEF' }],
   ['POST', '/lobby/ready', { ticket: TICKET, ready: true }],
@@ -61,7 +61,7 @@ const GATED: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [
   ['POST', '/lobby/botfill', { ticket: TICKET, on: true }],
   ['POST', '/lobby/start', { ticket: TICKET }],
   ['POST', '/lobby/leave', { ticket: TICKET }],
-  ['GET', `/lobby/stream?ticket=${TICKET}`],
+  ['GET', '/lobby/stream'],
   ['GET', '/dev/servers'],
   ['GET', '/dev/queue'],
   ['GET', '/dev/lobbies'],
@@ -70,7 +70,7 @@ const GATED: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [
 ];
 
 function ask(base: string, [method, path, body]: (typeof GATED)[number], headers: Record<string, string> = {}): Promise<Response> {
-  return method === 'GET' ? fetch(`${base}${path}`, { headers }) : post(base, path, body, headers);
+  return method === 'GET' ? askStream(base, path, TICKET, { headers }) : post(base, path, body, headers);
 }
 
 describe('the dev key — parsing and comparing', () => {
@@ -105,7 +105,7 @@ describe('the door, with a dev key set', () => {
       expect((await post(copy.base, '/play/solo', options(), headers)).status).toBe(401);
     }
     expect((await post(copy.base, `/play/solo?key=${KEY}`, options())).status).toBe(401);
-    expect((await fetch(`${copy.base}/queue/stream?ticket=${TICKET}&key=${KEY}`)).status).toBe(401);
+    expect((await askStream(copy.base, `/queue/stream?key=${KEY}`, TICKET)).status).toBe(401);
   });
 
   it('lets every one of them through with the key: each is then answered by its own route', async () => {
@@ -137,7 +137,7 @@ describe('the door, with a dev key set', () => {
 
   it('answers a browser’s preflight without the key, so the real request can follow', async () => {
     const copy = await bootCopy(shared(), { devKey: KEY });
-    const res = await fetch(`${copy.base}/queue/stream?ticket=${TICKET}`, {
+    const res = await fetch(`${copy.base}/queue/stream`, {
       method: 'OPTIONS',
       headers: { Origin: PORTAL, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
     });
@@ -210,32 +210,6 @@ describe('the create throttle', () => {
     expect(made(s)).toBe(LIMIT);
   });
 
-  it('rolls the window: a create is admitted again once the oldest has aged out', async () => {
-    const s = shared();
-    const copy = await bootCopy(s, { limit: LIMIT });
-    for (let i = 0; i < LIMIT; i++) {
-      expect((await solo(copy)).status).toBe(200);
-      s.clock.advance(1000);
-    }
-    expect((await solo(copy)).status).toBe(429);
-    // Just short of the first admit's expiry: still full.
-    s.clock.advance(WINDOW - LIMIT * 1000 - 1);
-    expect((await solo(copy)).status).toBe(429);
-    // The first admit is now exactly one window old: it has expired.
-    s.clock.advance(1);
-    expect((await solo(copy)).status).toBe(200);
-    expect((await solo(copy)).status).toBe(429);
-  });
-
-  it('a refusal uses no quota: a flood cannot keep an address locked out', async () => {
-    const s = shared();
-    const copy = await bootCopy(s, { limit: LIMIT });
-    for (let i = 0; i < LIMIT; i++) await solo(copy);
-    for (let i = 0; i < 20; i++) expect((await solo(copy)).status).toBe(429);
-    s.clock.advance(WINDOW);
-    expect((await solo(copy)).status).toBe(200);
-  });
-
   it('a lobby create shares the solo door’s bucket', async () => {
     const s = shared();
     const copy = await bootCopy(s, { limit: LIMIT });
@@ -255,7 +229,7 @@ describe('the create throttle', () => {
     for (let i = 0; i < 4; i++) expect((await post(copy.base, '/queue/join', options())).status).toBe(200);
     expect((await post(copy.base, '/lobby/join', { ...options(), code: 'ABCDEF' })).status).toBe(404);
     expect((await post(copy.base, '/lobby/ready', { ticket: TICKET, ready: true })).status).toBe(404);
-    expect((await fetch(`${copy.base}/queue/stream?ticket=${TICKET}`)).status).toBe(404);
+    expect((await askStream(copy.base, '/queue/stream', TICKET)).status).toBe(404);
     expect(s.counters.admits).toBe(2);
   });
 

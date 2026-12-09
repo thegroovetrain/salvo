@@ -21,7 +21,7 @@ import { ADMISSION_GATE } from '../admission.js';
 import { corsHeadersFor } from '../cors.js';
 import { SinkWriter, createAccountWriter, NullWriter } from '../game/accountWriter.js';
 import type { MatchRecord } from '../game/matchRecord.js';
-import { startLink, type Link, type LinkLoad } from '../link.js';
+import { startLink, type Link, type LinkLoad, type Timings } from '../link.js';
 import {
   HostLedger,
   createOptionsFor,
@@ -57,8 +57,13 @@ class FakePort implements LinkPort {
     this.check();
     this.withdrawn.push(key);
   }
+  /** Requests waiting on this server's list. Empty in most tests: the request
+   *  loop idles and the tests drive `handleRequest` directly. */
+  pending: string[] = [];
   nextRequest(): Promise<string | null> {
-    // The request loop idles; the tests drive `handleRequest` directly.
+    // What is on the list when the pop is asked, or nothing after a short block.
+    const next = this.pending.shift();
+    if (next !== undefined) return Promise.resolve(next);
     return new Promise((resolve) => setTimeout(() => resolve(null), 5));
   }
   async isOpen(openKey: string): Promise<boolean> {
@@ -89,12 +94,19 @@ class FakeMaker implements ArenaMaker {
   /** Per-seat verdicts for the next reservation; default: every seat granted. */
   refuseSeats: number[] = [];
   failCreate = false;
+  /** Run inside the create, before it returns (a test's "meanwhile"). */
+  duringCreate: () => void = () => undefined;
+  disposed: string[] = [];
   private n = 0;
 
   async create(options: RoomOptions): Promise<{ roomId: string }> {
     if (this.failCreate) throw new Error('create failed');
     this.created.push(options);
+    this.duringCreate();
     return { roomId: `room-${this.created.length}` };
+  }
+  async dispose(roomId: string): Promise<void> {
+    this.disposed.push(roomId);
   }
   async reserve(_arena: { roomId: string }, seats: Reserved[]): Promise<boolean[]> {
     this.reserved.push(seats);
@@ -138,7 +150,6 @@ function loadOf(matches: number, p95 = 1, over: Partial<LinkLoad> = {}): LinkLoa
   return {
     matches,
     players: 0,
-    tick: { p50: 1, p95: 2, max: 3 },
     load: { p50: p95, p95, max: p95, samples: 600 },
     ...over,
   };
@@ -154,6 +165,7 @@ function recorder(): { log: Logger; lines: Array<{ event: string; fields: LogFie
 interface LinkOver {
   capacity?: number;
   load?: () => LinkLoad;
+  roomTick?: () => Timings;
   log?: Logger;
   loadLogEveryMs?: number;
 }
@@ -170,6 +182,7 @@ function link(port: FakePort, maker: FakeMaker, over: LinkOver = {}): Link {
     version: '9.9.9',
     capacity: over.capacity ?? 8,
     load: over.load ?? (() => loadOf(0)),
+    roomTick: over.roomTick ?? (() => ({ p50: 1, p95: 2, max: 3 })),
     announceEveryMs: 10_000,
     loadLogEveryMs: over.loadLogEveryMs,
     retryDelayMs: 5,
@@ -370,6 +383,51 @@ describe('a request past its deadline', () => {
   });
 });
 
+describe('a request whose asker gave up while the arena was being made', () => {
+  it('is not answered with seats: the arena is disposed at once and its place freed', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const { log, lines } = recorder();
+    const l = link(port, maker, { log });
+    openFor(port, 'req-1');
+    // The Meta API's bounded wait ends while the create is still running.
+    maker.duringCreate = () => port.open.delete(LINK_KEYS.hostOpen('req-1'));
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.created).toHaveLength(1);
+    expect(maker.disposed).toEqual(['room-1']);
+    expect(port.replies).toHaveLength(0);
+    // One line, counts only.
+    const late = lines.filter((x) => x.event === 'link.host.late');
+    expect(late).toHaveLength(1);
+    expect(JSON.stringify(late[0].fields)).not.toMatch(/ADA|BOB|session/);
+  });
+
+  it('an asker still waiting is answered as ever, and nothing is disposed', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker);
+    openFor(port, 'req-1');
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.disposed).toEqual([]);
+    expect(port.replies[0].reply).toMatchObject({ ok: true, id: 'req-1' });
+  });
+});
+
+describe('a stopping server', () => {
+  it('answers a request that reached its list after it stopped taking new ones with `stopping`, never silence', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker);
+    openFor(port, 'req-1');
+    const stopped = l.stop();
+    // Sent by a Meta API copy that has not yet seen the withdrawal.
+    port.pending.push(JSON.stringify(request()));
+    await stopped;
+    expect(maker.created).toHaveLength(0);
+    expect(port.replies.map((r) => r.reply)).toEqual([expect.objectContaining({ ok: false, reason: 'stopping', id: 'req-1' })]);
+  });
+});
+
 describe('refusals', () => {
   it('refuses when it is at capacity, creating nothing', async () => {
     const port = new FakePort();
@@ -399,7 +457,8 @@ describe('the announcement', () => {
   it('carries the server\'s identity and counts, with an expiry — and nothing else', async () => {
     const port = new FakePort();
     const l = link(port, new FakeMaker(), {
-      load: () => ({ matches: 3, players: 40, tick: { p50: 4, p95: 9, max: 21 }, load: { p50: 11, p95: 14, max: 26, samples: 900 } }),
+      load: () => ({ matches: 3, players: 40, load: { p50: 11, p95: 14, max: 26, samples: 900 } }),
+      roomTick: () => ({ p50: 4, p95: 9, max: 21 }),
     });
     await l.announceOnce();
     const last = port.announced[port.announced.length - 1];
@@ -416,6 +475,22 @@ describe('the announcement', () => {
     // The whole server's tick, and the gate — no sample count, no dev marker.
     expect(a.load).toEqual({ p50: 11, p95: 14, max: 26 });
     expect(a.open).toBe(true);
+  });
+
+  it('never reads one match\'s step on the beat — that figure grows with the matches; the minute\'s reading rides along', async () => {
+    const port = new FakePort();
+    let reads = 0;
+    const l = link(port, new FakeMaker(), {
+      roomTick: () => {
+        reads++;
+        return { p50: 4, p95: 9, max: 21 };
+      },
+    });
+    const atStart = reads;
+    for (let i = 0; i < 5; i++) await l.announceOnce();
+    expect(reads).toBe(atStart);
+    const a = JSON.parse(port.announced[port.announced.length - 1].json) as GameServerAnnouncement;
+    expect(a.tick).toEqual({ p50: 4, p95: 9, max: 21 });
   });
 
   it('a stop withdraws it at once', async () => {
