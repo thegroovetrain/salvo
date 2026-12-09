@@ -3966,3 +3966,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - low (only if Redis Cluster is ever used) - 2026-12-08
   summary: THE LUA SCRIPTS ARE NOT REDIS-CLUSTER-SAFE: several build key names inside the script from prefixes passed as arguments, so the keys they touch are not declared and may sit in different slots. Fine on a single Redis (Render Key Value, Compose).
   evidence: `meta/src/lobbyRedis.ts` (READ and the action scripts take `codePrefix` / `ticketPrefix` / `batchPrefix`), `meta/src/queueRedis.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+  status: open - WANTED BY ERIC, own story - 2026-12-09
+  summary: DRAIN BEFORE DEPLOY. Eric 2026-12-09, verbatim: "What I want is to be able to let running games finish and pause the queue so no one can join, then once all games finish, run the deploy. That's fine if it needs to be its own story, but that's what I want." Today a game server told to stop ends every running match at once (Colyseus's default; the same before 13.3), and Render kills a service at most 300 s after asking it to stop, which is shorter than a match. The mechanism is not ruled.
+  evidence: `server/src/index.ts` (the shutdown comment); `render.yaml` `maxShutdownDelaySeconds: 300`; 13.3 already lets a game server announce itself closed and the Meta API hold ready matches in the line.
