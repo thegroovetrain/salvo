@@ -6,6 +6,9 @@
 #   npm run stack:test        docker compose -f compose.test.yml up --build -d --wait
 #                             (stamped with the current commit unless HC_BUILD is set)
 #   npm run stack:smoke       node scripts/stackSmoke.mjs — the opening test (AC 1)
+#   npm run stack:smokes      the opening test, then every smoke that runs on this
+#                             stack as it comes up (doorSmoke needs HC_DEV_KEY and
+#                             HC_SOLO_CREATE_LIMIT set at `stack:test`; run it alone)
 #   npm run stack:test:down   docker compose -f compose.test.yml down -v
 #
 # Its own Compose project (`name:` below) on its own host ports, so it never

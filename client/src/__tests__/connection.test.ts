@@ -684,8 +684,6 @@ describe('connect — the SOLO VS AI door (Story 6.5; through the Meta API since
     // R4 (no lie on screen): `QUEUED n/min · AWAITING A SECOND CAPTAIN` is
     // painted from onQueue, so a solo deploy that never binds the channel makes
     // that line structurally unreachable rather than merely unlikely.
-    expect(room.has(MSG.queueStatus)).toBe(false);
-    expect(room.has(MSG.seat)).toBe(false);
     expect(seen).toEqual([]);
     expect(cancels).toEqual([]);
   });

@@ -3,12 +3,11 @@ import { generateId, matchMaker } from 'colyseus';
 import appConfig from './app.config.js';
 import { createAccountWriter, getGameVersion, setAccountWriter } from './game/accountWriter.js';
 import { startLink } from './link.js';
-import type { ArenaMaker } from './linkHost.js';
+import { ARENA_ROOM, type ArenaMaker } from './linkHost.js';
 import { foldArenaLoad } from './linkLoad.js';
 import { createLinkPort } from './linkRedis.js';
 import { createLogger } from './log.js';
 import { arenaCount, metricsPayload } from './metrics.js';
-import { ARENA_ROOM } from './rooms/formArena.js';
 import { loadServerSettings } from './serverSettings.js';
 
 const port = Number(process.env.PORT) || 2567;
@@ -17,10 +16,10 @@ const port = Number(process.env.PORT) || 2567;
 type RoomCache = Awaited<ReturnType<typeof matchMaker.createRoom>>;
 
 /**
- * The three matchmaker calls "host this match" makes — the same three
- * formArena makes (D8: only createRoom / reserveMultipleSeatsFor /
- * buildSeatReservation, never a Room instance). The session ids are minted
- * here, by the game server, with Colyseus's own generator.
+ * The three matchmaker calls "host this match" makes (D8: only createRoom /
+ * reserveMultipleSeatsFor / buildSeatReservation, never a Room instance). The
+ * session ids are minted here, by the game server, with Colyseus's own
+ * generator.
  */
 const arenaMaker: ArenaMaker<RoomCache> = {
   create: (options) => matchMaker.createRoom(ARENA_ROOM, options),
@@ -54,7 +53,7 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
       return { matches: arenaCount(), players: m.players, tick: { p50: m.tick.p50, p95: m.tick.p95, max: m.tick.max } };
     },
     // The humans aboard and the per-mode split, from each arena's own listing
-    // (what `/liveness` has always counted from).
+    // (what the Meta API's `/liveness` adds up across the stack).
     census: async () => foldArenaLoad(await matchMaker.query({ name: ARENA_ROOM })),
   });
   // Every finished match's record now goes over the link.

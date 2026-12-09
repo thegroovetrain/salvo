@@ -20,7 +20,27 @@
 //   GET  /lobby/stream?ticket=…   server-sent events (LOBBY_EVENT)
 
 import type { LinkSeat } from './link.js';
-import type { LobbyPhase, QueueStatusMsg } from './types.js';
+
+/**
+ * The queue's live status (Story 6.1 — a Colyseus message until Story 13.3,
+ * the `status` event on `GET /queue/stream` since).
+ *
+ * `startsInMs` is null until the pool ARMS at `min` captains; once armed it is a
+ * hard deadline that later joins never extend. A pool below `min` therefore shows
+ * a truthful "waiting for captains" state rather than a countdown that cannot fire.
+ */
+export interface QueueStatusMsg {
+  n: number; // captains currently pooled
+  min: number; // captains required to arm: 1 with the queue's bot fill on, else CONFIG.match.minHumans (Story 10.11)
+  cap: number; // captains that trigger an immediate form (CONFIG.map.playerCap)
+  startsInMs: number | null; // ms until the match forms; null while unarmed
+}
+
+/**
+ * Private lobby lifecycle (cycle 167). 'started' — the match formed; the code
+ * is dead, and a late JOIN answers 'MATCH STARTED'.
+ */
+export type LobbyPhase = 'open' | 'started';
 
 /** `POST /play/solo` (and, later, every route that ends in a seat): the seat
  *  the game server issued. It names the game server; the browser connects

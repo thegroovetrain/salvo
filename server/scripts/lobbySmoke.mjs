@@ -364,8 +364,12 @@ async function stepRush() {
   assert(inside.length === CAP - 1, `${inside.length} captains joined a lobby with ${CAP - 1} free seats`);
   assert(refused.every((r) => r.refused.status === 409 && r.refused.body?.error === LOBBY_REFUSAL.full), `a captain beyond the cap was answered ${JSON.stringify(refused.map((r) => r.refused.body))}`);
   await Promise.all(inside.map((m) => follow(m, OTHER[m.via])));
-  const members = [h, ...inside];
-  await allSee(members, (s) => s.players.length === CAP, `every stream showing ${CAP} captains`);
+  await allSee([h, ...inside], (s) => s.players.length === CAP, `every stream showing ${CAP} captains`);
+  // The rush's joins land in whatever order the copies took them, not array
+  // order. With no leave before it, slot order IS join order: sort by it so
+  // members[1] really is the longest-present captain after the host.
+  const slotOf = new Map(state(h).players.map((p) => [p.id, p.slot]));
+  const members = [h, ...inside.sort((a, b) => slotOf.get(a.you) - slotOf.get(b.you))];
   const slots = new Set(state(h).players.map((p) => p.slot));
   assert(slots.size === CAP, `${CAP} captains hold only ${slots.size} different slots`);
   assert(new Set(members.map((m) => m.you)).size === CAP, 'two captains were given the same id');

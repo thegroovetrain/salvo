@@ -4,9 +4,9 @@
 // failures throw. Every row of the spec's I/O matrix is here, but three of them
 // carry the weight:
 //
-//   THE DOOR      — `create('arena', {solo:true})` is admitted AFTER the PV
-//                   gate, and a non-solo direct join is still refused. The flag
-//                   is coerced strictly: only the boolean `true`.
+//   THE FLAG      — `solo` is coerced strictly: only the boolean `true`. (The
+//                   public solo door is gone since Story 13.3 — the Meta API
+//                   asks for a solo arena through the link; see arenaDoor.test.ts.)
 //   THE ROSTER    — a bot without a PlayerMeta row is invisible to every
 //                   identity surface (`n AFLOAT`, hull colour, nameplates, the
 //                   kill feed), while the results table would still be right.
@@ -35,15 +35,14 @@ import {
   DEFAULT_HORN_ID,
   HORN_IDS,
   mulberry32,
-  PROTOCOL_VERSION,
   SHIFT_IDS,
   SHIP_CLASS_IDS,
   isAfloat,
   type ShipClassId,
 } from '@salvo/shared';
-import { ArenaRoom, ARENA_DIRECT_JOIN_ERROR } from '../rooms/ArenaRoom.js';
-import { protocolVersionError, sanitizeSolo, type RoomOptions } from '../rooms/roomOptions.js';
-import { lobbyTicket } from '../rooms/lobbyTicket.js';
+import { ArenaRoom } from '../rooms/ArenaRoom.js';
+import { sanitizeSolo, type RoomOptions } from '../rooms/roomOptions.js';
+import { linkTicket } from '../rooms/linkTicket.js';
 import { World } from '../game/world.js';
 import { Match, type MatchHooks, type MatchTimings } from '../game/match.js';
 import type { ArenaState, PlayerMeta } from '../rooms/schema/ArenaState.js';
@@ -54,38 +53,9 @@ const BOTS = CONFIG.map.playerCap - 1;
 
 // --- THE DOOR ---------------------------------------------------------------
 
-describe('the solo door — ArenaRoom.static onAuth (Story 6.5)', () => {
-  beforeEach(() => {
-    delete process.env.HC_DEV_OPTIONS;
-  });
-
-  it('admits solo:true on a production server (no HC_DEV_OPTIONS)', async () => {
-    await expect(ArenaRoom.onAuth('', { solo: true, pv: PROTOCOL_VERSION })).resolves.toBe(true);
-  });
-
-  it('still refuses a NON-solo direct join without HC_DEV_OPTIONS', async () => {
-    await expect(ArenaRoom.onAuth('', { pv: PROTOCOL_VERSION })).rejects.toThrow(ARENA_DIRECT_JOIN_ERROR);
-  });
-
-  it('runs the PV gate FIRST — a stale bundle is refused on the solo door too', async () => {
-    await expect(ArenaRoom.onAuth('', { solo: true, pv: PROTOCOL_VERSION + 1 })).rejects.toThrow(
-      protocolVersionError(PROTOCOL_VERSION + 1)!,
-    );
-    await expect(ArenaRoom.onAuth('', { solo: true })).rejects.toThrow(protocolVersionError(undefined)!); // missing pv
-  });
-
-  it('coerces the flag STRICTLY — a truthy non-boolean is not a solo request', async () => {
-    for (const forged of ['true', 1, {}, [], 'solo']) {
-      const options = { solo: forged, pv: PROTOCOL_VERSION } as unknown as { pv: number };
-      await expect(ArenaRoom.onAuth('', options)).rejects.toThrow(ARENA_DIRECT_JOIN_ERROR);
-    }
-  });
-
-  it('leaves the dev door exactly as it was', async () => {
-    process.env.HC_DEV_OPTIONS = '1';
-    await expect(ArenaRoom.onAuth('', { pv: PROTOCOL_VERSION })).resolves.toBe(true);
-  });
-});
+// (The solo DOOR itself — once `create('arena', {solo:true})` — is closed
+// since Story 13.3: solo vs AI comes from the Meta API through "host this
+// match". Its door rows live in arenaDoor.test.ts.)
 
 describe('sanitizeSolo — strict, and never dev-gated', () => {
   it('accepts only the boolean true', () => {
@@ -520,8 +490,9 @@ describe('World.renameBot', () => {
 
 // --- PRIVATE ARENAS (cycle 167, Eric rulings 2026-10-02) ---------------------
 //
-// A private lobby forms its arena with a server-private TRUST TICKET carrying
-// `mode: 'private'`, `botFill` and (optionally) the host's `mapSeed`. Bot fill
+// A private lobby's arena is created by "host this match" (Story 13.3) with the
+// server-private LINK TICKET carrying `mode: 'private'`, `botFill` and
+// (optionally) the host's `mapSeed`. Bot fill
 // reuses the solo fleet builder at the same point (before activate), sized to
 // the slots the lobby's captains leave empty.
 
@@ -535,7 +506,7 @@ describe('private arenas — the lobby-formed room', () => {
   });
 
   const privateRoom = (extra: RoomOptions = {}): SoloRoom & { setMetadata: ReturnType<typeof vi.fn> } => {
-    const opts: RoomOptions = { mode: 'private', lobbyTicket: lobbyTicket(), ...extra };
+    const opts: RoomOptions = { mode: 'private', linkTicket: linkTicket(), ...extra };
     const r = new ArenaRoom() as unknown as SoloRoom & Record<string, unknown> & { setMetadata: ReturnType<typeof vi.fn> };
     r.lock = vi.fn(() => Promise.resolve());
     r.unlock = vi.fn(() => Promise.resolve());
@@ -594,7 +565,7 @@ describe('private arenas — the lobby-formed room', () => {
   });
 
   it('a GUESSED ticket is a client bag like any other', () => {
-    const r = room({ solo: true, mode: 'private', botFill: true, mapSeed: 99, lobbyTicket: 'guess' } as RoomOptions);
+    const r = room({ solo: true, mode: 'private', botFill: true, mapSeed: 99, linkTicket: 'guess' } as RoomOptions);
     expect(r.state.mapSeed).not.toBe(99);
     expect(bots(r)).toHaveLength(BOTS);
   });
@@ -602,8 +573,8 @@ describe('private arenas — the lobby-formed room', () => {
 
 // --- QUEUE-FORMED BOT FILL (Story 10.11, epic-10 amendment 20) ---------------
 //
-// The standard queue, with its bot fill on, forms its arena with the trust
-// ticket and `botFill` but NO mode. The arena must fill to the cap and arm at
+// The standard queue (in the Meta API since Story 13.3), with its bot fill on,
+// has its arena created over the link with the ticket and `botFill` but NO mode. The arena must fill to the cap and arm at
 // one human exactly as a bot-filled private arena does, while staying a
 // STANDARD arena on its listing. An untrusted `botFill` stays inert.
 
@@ -637,7 +608,7 @@ describe('queue-formed arenas — trusted botFill without a mode', () => {
 
   it('fills to playerCap − expectedCaptains bots before the first tick, for any cohort size', () => {
     for (const captains of [1, 3, CONFIG.map.playerCap - 1, CONFIG.map.playerCap]) {
-      const r = queueArena({ expectedCaptains: captains, botFill: true, lobbyTicket: lobbyTicket() });
+      const r = queueArena({ expectedCaptains: captains, botFill: true, linkTicket: linkTicket() });
       expect(r.world.tick, String(captains)).toBe(0);
       expect(r.match?.phase).toBe('waiting');
       expect(bots(r)).toHaveLength(CONFIG.map.playerCap - captains);
@@ -646,12 +617,12 @@ describe('queue-formed arenas — trusted botFill without a mode', () => {
   });
 
   it('stays a STANDARD arena on its listing (no mode is ever learned)', () => {
-    const r = queueArena({ expectedCaptains: 2, botFill: true, lobbyTicket: lobbyTicket() });
+    const r = queueArena({ expectedCaptains: 2, botFill: true, linkTicket: linkTicket() });
     expect(listedMode(r)).toBe('standard');
   });
 
   it('arms the countdown with ONE human aboard', () => {
-    const r = queueArena({ expectedCaptains: 1, botFill: true, lobbyTicket: lobbyTicket() });
+    const r = queueArena({ expectedCaptains: 1, botFill: true, linkTicket: linkTicket() });
     expect(minHumansOf(r)).toBe(1);
     join(r, 'alice');
     expect(r.match?.phase).toBe('countdown');
@@ -659,7 +630,7 @@ describe('queue-formed arenas — trusted botFill without a mode', () => {
 
   it('an UNTRUSTED botFill (no ticket, or a guessed one) seats no bots and keeps the CONFIG minHumans', () => {
     for (const ticket of [undefined, 'guess']) {
-      const r = queueArena({ expectedCaptains: 1, botFill: true, lobbyTicket: ticket } as RoomOptions);
+      const r = queueArena({ expectedCaptains: 1, botFill: true, linkTicket: ticket } as RoomOptions);
       expect(bots(r), String(ticket)).toHaveLength(0);
       expect(minHumansOf(r)).toBe(CONFIG.match.minHumans);
       expect(listedMode(r)).toBe('standard');

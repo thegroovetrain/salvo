@@ -24,8 +24,9 @@
 // that cannot fire. The slot still holds its line (see `paintSlot`) so the
 // CANCEL button below it cannot move out from under a click when the pool arms.
 //
-// IT IS DRIVEN BY THE LIVE `MSG.queueStatus` PUSH, not by the 10s `/liveness`
-// poll: once you are IN the pool the room pushes on every change, and that is
+// IT IS DRIVEN BY THE LIVE QUEUE STATUS PUSH (the Meta API's queue stream,
+// net/queue.ts), not by the 10s `/liveness` poll: once you are IN the pool the
+// queue pushes on every change, and that is
 // the authoritative count. `net/liveness.ts` is the pre-commit read for players
 // still standing in port — main.ts stands it down the moment a deploy starts.
 //
@@ -84,8 +85,8 @@ export function countdownMmSs(ms: number): string {
  * fire?
  *
  * BOTH clauses are required. `startsInMs` being a number is the server's own
- * answer, and `n >= min` is the independent structural one: `StandardQueueRoom`
- * refuses to publish a deadline below `min`, so the pair can only disagree on a
+ * answer, and `n >= min` is the independent structural one: the queue (the
+ * Meta API's since Story 13.3) refuses to publish a deadline below `min`, so the pair can only disagree on a
  * server we did not write — and the honest failure mode there is to say NOTHING
  * rather than count down to a match that will never start.
  */
@@ -322,14 +323,14 @@ export function showQueueModal(onCancel: () => void): void {
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
   mounted = { overlay, count, countdown, deadlineAt: null, tick: null };
-  // Nothing is known until the first `MSG.queueStatus` push lands, and the pool
+  // Nothing is known until the first queue status push lands, and the pool
   // is never armed at join time — so both slots open empty, holding their space.
   paintSlot(count, '');
   paintSlot(countdown, '');
 }
 
 /**
- * Fold one live `MSG.queueStatus` push into the open modal. A no-op when no
+ * Fold one live queue status push into the open modal. A no-op when no
  * modal is up, so a late push after a cancel cannot resurrect one.
  *
  * The relative `startsInMs` is converted to an ABSOLUTE client-epoch deadline

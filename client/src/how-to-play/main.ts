@@ -2,7 +2,7 @@
 //
 // A THIRD VITE ENTRY, exactly as `/privacy` is a second one:
 // `client/how-to-play/index.html` is a Rollup entry, which emits
-// `dist/how-to-play/index.html`, which `express.static` serves at
+// `dist/how-to-play/index.html`, which the Portal's static site serves at
 // `/how-to-play`.
 //
 // IT BUILDS NOTHING (Eric 2026-11-24: one version of every page). The served

@@ -33,7 +33,7 @@
 //     IP on EVERY page load, including before any consent choice exists
 //     (amendment 14 — in scope to disclose, out of scope to change).
 //   * `GET /liveness?c=<random per tab>` (client/src/net/liveness.ts,
-//     server/src/liveness.ts): held in memory only, never persisted, expires 30s
+//     meta/src/liveness.ts): held in memory only, never persisted, expires 30s
 //     after the last poll.
 //   * Server logs: an ephemeral per-connection session id plus match aggregates
 //     on stdout. No names, no IP addresses in Hullcracker.io's own logs. Render

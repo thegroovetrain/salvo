@@ -1,9 +1,9 @@
 // Room-create option types + the sanitizer that gates dev-only overrides.
 // Pulled out of ArenaRoom so the gating logic is a pure, unit-testable
 // function with zero Colyseus dependency (SECURITY: options.matchOverride /
-// options.zoneOverride arrive verbatim from client-supplied joinOrCreate
-// options — see sanitizeRoomOptions for why they must never reach a
-// production room ungated).
+// options.zoneOverride arrive verbatim from whatever bag created the room — on
+// the dev door a script's own — see sanitizeRoomOptions for why they must
+// never reach a production room ungated).
 
 import {
   CONFIG,
@@ -18,7 +18,6 @@ import {
   type ZoneTimeline,
 } from '@salvo/shared';
 import type { Logger } from '../log.js';
-import { isTrustedTicket } from './lobbyTicket.js';
 import { isLinkTicket } from './linkTicket.js';
 
 export interface JoinOptions {
@@ -43,24 +42,22 @@ export interface JoinOptions {
    */
   horn?: string;
   /**
-   * Client bundle's PROTOCOL_VERSION. Validated by ArenaRoom's static onAuth
-   * (via protocolVersionError below) BEFORE any room lookup or seat
-   * reservation — a stale bundle is rejected at matchmake time with a
-   * human-readable "refresh" message instead of failing at schema decode.
-   * Reconnects (matchMaker.reconnect) bypass onAuth by design, so a mid-match
+   * Client bundle's PROTOCOL_VERSION. A real captain's is checked at the Meta
+   * API's door (Story 13.3); on this server it is validated only by the dev
+   * door in ArenaRoom's static onAuth (via protocolVersionError below), BEFORE
+   * any room lookup. A seat reservation and a reconnect
+   * (matchMaker.reconnect) both bypass onAuth by design, so a mid-match
    * resume is never re-gated.
    */
   pv?: number;
   /**
-   * SOLO VS AI (Story 6.5): the client asks for a private match against AI
-   * captains. It arrives on `client.create('arena', { solo: true, ... })` —
-   * `create()` always mints a FRESH room, so a solo asker gets a private,
-   * immediately-locked room of its own and can never inject bots into anyone
-   * else's match. That is the whole security argument for letting a
-   * client-supplied flag through ungated: the only thing it can do is spawn the
-   * asker's own 20-hull room, which is exactly what a legitimate solo player
-   * costs. NOT dev-gated (like `cls`), but coerced STRICTLY: see
-   * sanitizeSolo — only the boolean `true` counts.
+   * SOLO VS AI (Story 6.5): a private match against AI captains. Since Story
+   * 13.3 it arrives on the room-create bag "host this match" builds for a solo
+   * request (linkHost.ts) — or, for the smokes, on the dev door's
+   * `create('arena', { solo: true, ... })`; the public solo door is closed
+   * (ArenaRoom.static onAuth). Either way the creator gets a fresh,
+   * immediately-locked room of its own. Coerced STRICTLY: see sanitizeSolo —
+   * only the boolean `true` counts.
    */
   solo?: boolean;
   /**
@@ -68,8 +65,8 @@ export interface JoinOptions {
    * place): which Shift ability this captain picked (a `ShiftId`). A PLAIN
    * join option (NOT gated by HC_DEV_OPTIONS, like `cls`): onJoin runs it
    * through `sanitizeShift`, so anything missing, unknown or non-string
-   * becomes `DEFAULT_SHIFT` (Speed Boost, R7). The queue freezes the sanitized
-   * value into the seat reservation's server-only `auth`.
+   * becomes `DEFAULT_SHIFT` (Speed Boost, R7). "Host this match" freezes the
+   * sanitized value into the seat reservation's server-only `auth`.
    *
    * The LEGACY `gun` option (Story 8.14) is no longer read: an old client
    * still sending it is ignored, never refused.
@@ -319,32 +316,30 @@ export interface RoomOptions extends JoinOptions {
    */
   mapSeed?: number;
   /**
-   * How many captains the QUEUE reserved seats for when it created this arena
-   * (Story 6.1, Eric ruling 2026-08-14). The arena boards the whole group with
-   * movement/weapons locked and radar off, and holds the 10 s countdown until
-   * every expected captain has actually loaded in — so it must know the size of
-   * the group it is waiting for. NOT a dev-gated override (the queue sets it on
-   * every production room create) but ALWAYS clamped: see
-   * sanitizeExpectedCaptains.
+   * How many captains seats were reserved for when this arena was created
+   * (Story 6.1, Eric ruling 2026-08-14; set by "host this match" since Story
+   * 13.3). The arena boards the whole group with movement/weapons locked and
+   * radar off, and holds the 10 s countdown until every expected captain has
+   * actually loaded in — so it must know the size of the group it is waiting
+   * for. NOT a dev-gated override (the link sets it on every production room
+   * create) but ALWAYS clamped: see sanitizeExpectedCaptains.
    */
   expectedCaptains?: number;
   /**
    * PRIVATE LOBBY (cycle 167, Eric ruling 4): fill the empty slots to
    * CONFIG.map.playerCap with combat bots before activation. Honoured ONLY in a
-   * bag carrying the server's lobby ticket (see lobbyTicket.ts) — a client bag
-   * naming it is stripped and reported. The standard queue sends it too, with
-   * no `mode`, when its bot fill is on (Story 10.11, epic-10 amendment 20).
+   * bag carrying the server's link ticket (see linkTicket.ts) — any other bag
+   * naming it is stripped and reported. A standard match asks for it too, with
+   * no `mode`, when the queue's bot fill is on (Story 10.11, epic-10 amendment
+   * 20).
    */
   botFill?: boolean;
   /** PRIVATE LOBBY: the arena was formed by a private lobby. Ticket-gated like
    *  botFill. */
   mode?: 'private';
-  /** The server-private trust ticket (lobbyTicket.ts). Never echoed into the
-   *  sanitized result. */
-  lobbyTicket?: string;
   /** The server-private LINK ticket (linkTicket.ts, Story 13.3): the bag was
-   *  built by the link's "host this match" handler. Trusted exactly as a
-   *  lobby-ticket bag is, and never echoed into the sanitized result. */
+   *  built by the link's "host this match" handler — the only trusted bag.
+   *  Never echoed into the sanitized result. */
   linkTicket?: string;
 }
 
@@ -360,8 +355,8 @@ export interface SanitizedRoomOptions {
    *  at every edge. Present ONLY under HC_DEV_OPTIONS=1; stripped and reported
    *  otherwise (and when malformed). */
   spawnOverride?: SpawnPose;
-  /** Clamped group size from the queue; undefined = no boarding expectation
-   *  (a directly-created dev/smoke arena). */
+  /** Clamped group size from "host this match"; undefined = no boarding
+   *  expectation (a directly-created dev/smoke arena). */
   expectedCaptains?: number;
   /** Solo vs AI (Story 6.5): true, or ABSENT — never false. The room fills the
    *  roster to CONFIG.map.playerCap with bots and runs a 1-captain cohort. */
@@ -388,15 +383,13 @@ export interface SanitizeResult {
  * server logs.
  */
 export function sanitizeRoomOptions(options: RoomOptions, devEnabled: boolean): SanitizeResult {
-  // THE LOBBY TRUST TICKET (cycle 167): a bag carrying this process's exact
-  // ticket came from the private lobby's server-side createRoom, never from a
+  // THE LINK TICKET (Story 13.3 — the cycle-167 lobby trust ticket's
+  // successor, and now the ONLY trusted path): a bag carrying this process's
+  // exact ticket was built by the link's "host this match" handler, never by a
   // client. It may pin a map (ruling 3) and ask for bot fill / private mode
-  // (ruling 4); every other bag is stripped of all three exactly as before.
-  //
-  // THE LINK TICKET (Story 13.3) is the same admission for a bag the link's
-  // "host this match" handler built: trusted, and still run through every
-  // sanitizer below.
-  const trusted = isTrustedTicket(options.lobbyTicket) || isLinkTicket(options.linkTicket);
+  // (ruling 4), and is still run through every sanitizer below; every other
+  // bag is stripped of all three exactly as before.
+  const trusted = isLinkTicket(options.linkTicket);
   const result = sanitizeGated(options, devEnabled, trusted);
   const priv = admitPrivateKeys(options, trusted, result.rejectedKeys);
   return { sanitized: { ...result.sanitized, ...priv }, rejectedKeys: result.rejectedKeys };
@@ -420,26 +413,26 @@ function admitPrivateKeys(
       mode: options.mode === 'private' ? 'private' : undefined,
     };
   }
-  for (const key of ['botFill', 'mode', 'lobbyTicket', 'linkTicket'] as const) {
+  for (const key of ['botFill', 'mode', 'linkTicket'] as const) {
     if (options[key] !== undefined) rejectedKeys.push(key);
   }
   return {};
 }
 
 /** The pre-cycle-167 body of sanitizeRoomOptions: the dev-gated keys. A
- *  TRUSTED (lobby-ticket) bag may additionally pin the map without
+ *  TRUSTED (link-ticket) bag may additionally pin the map without
  *  HC_DEV_OPTIONS — and only the map: matchOverride / zoneOverride /
- *  fitOverride stay dev-only, so the ticket opens exactly the one key the
- *  lobby needs. */
+ *  fitOverride stay dev-only, so the ticket opens exactly the one key a
+ *  private lobby needs. */
 function sanitizeGated(options: RoomOptions, devEnabled: boolean, trusted: boolean): SanitizeResult {
-  // NOT dev-gated: the queue sets expectedCaptains on every production arena it
+  // NOT dev-gated: the link sets expectedCaptains on every production arena it
   // creates, so stripping it without HC_DEV_OPTIONS would delete the boarding
   // expectation in exactly the deployment that needs it. Safety comes from the
   // clamp instead (sanitizeExpectedCaptains), not from the dev gate.
   const expectedCaptains = sanitizeExpectedCaptains(options.expectedCaptains);
-  // NOT dev-gated either (Story 6.5) — a production client sets it on the solo
-  // door. Safety is structural rather than environmental: the flag only ever
-  // reaches a room the asker just created for itself (see JoinOptions.solo).
+  // NOT dev-gated either (Story 6.5) — the link sets it on every production
+  // solo arena. Safety is structural rather than environmental: the flag only
+  // ever reaches a room just created for that one captain (see JoinOptions.solo).
   const solo = sanitizeSolo(options.solo);
   // fitOverride goes through admitDevIdList rather than the pass-it-through
   // treatment matchOverride gets, so a MALFORMED shape is dropped AND reported
@@ -461,7 +454,7 @@ function sanitizeGated(options: RoomOptions, devEnabled: boolean, trusted: boole
   }
   if (options.matchOverride !== undefined) rejectedKeys.push('matchOverride');
   if (options.zoneOverride !== undefined) rejectedKeys.push('zoneOverride');
-  // The ONE dev key the lobby ticket opens (cycle 167, ruling 3: the host's
+  // The ONE dev key the link ticket opens (cycle 167, ruling 3: the host's
   // seed). Still value-sanitized; still stripped and reported untrusted.
   const mapSeed = trusted ? sanitizeMapSeed(options.mapSeed) : undefined;
   if (!trusted && options.mapSeed !== undefined) rejectedKeys.push('mapSeed');

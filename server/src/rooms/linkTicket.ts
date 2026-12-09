@@ -1,6 +1,7 @@
 // THE LINK TICKET (Story 13.3, AC 16) — how an arena knows its room-create
 // options came from the link ("host this match", server/src/link.ts) and not
-// from a client's own `client.create('arena', {...})`.
+// from a dev-door script's own `client.create('arena', {...})` — the only
+// other way an arena is ever created.
 //
 // Options that arrive over the link are TRUSTED: the Meta API is the only
 // writer, and it may ask for bot fill, a private mode and a pinned map. But a
@@ -11,8 +12,9 @@
 // link handler adds it AFTER the request has been read and sanitized, in the
 // same process that then creates the room.
 //
-// It stands beside the lobby trust ticket (lobbyTicket.ts) until the queue and
-// lobby rooms leave the game server; then this is the only one.
+// It is the ONLY trusted path into an arena's room-create options: the lobby
+// trust ticket it stood beside left the game server with the queue and lobby
+// rooms (Story 13.3).
 
 import { randomBytes } from 'node:crypto';
 

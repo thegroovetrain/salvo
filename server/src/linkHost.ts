@@ -1,6 +1,6 @@
 // "HOST THIS MATCH" ON THE GAME SERVER (Story 13.3, AC 16) — the three
-// matchmaker calls formArena makes today, run when the request arrives over
-// the link instead of from a queue or lobby room:
+// matchmaker calls the old queue and lobby rooms made (formArena.ts, deleted
+// with them), run when the request arrives over the link:
 //
 //   matchMaker.createRoom  →  reserveMultipleSeatsFor  →  buildSeatReservation
 //
@@ -12,7 +12,7 @@
 //      sanitizers — `sanitizeHostRequest` here, then `sanitizeRoomOptions` in
 //      ArenaRoom.onCreate, which admits the bag under the link ticket.
 //   2. THE SHIFT RIDES THE SEAT'S SERVER-ONLY `auth`, never `options` (Story
-//      8.14 / 10.4) — exactly as formArena seats it.
+//      8.14 / 10.4) — ArenaRoom.onJoin reads it back off `client.auth`.
 //   3. ONE ARENA PER REQUEST ID. `HostLedger` remembers the answer to each id;
 //      a request that arrives twice is answered twice with the SAME reply and
 //      creates nothing the second time.
@@ -36,6 +36,9 @@ import {
 import { linkSeedText, mapSeedFromText, seedResolver, type SeedResolver } from './linkSeed.js';
 import { linkTicket } from './rooms/linkTicket.js';
 import { sanitizeName, sanitizeShift, type JoinOptions, type RoomOptions } from './rooms/roomOptions.js';
+
+/** The room name every arena is defined under (app.config.ts) and created by. */
+export const ARENA_ROOM = 'arena';
 
 /** One captain, sanitized: the identity options that ride the seat, and the
  *  shift that rides its `auth`. */
@@ -202,8 +205,8 @@ function linkSeat(built: BuiltSeat, who: HostIdentity): LinkSeat {
 
 /**
  * Create the arena and reserve one seat per captain. A seat the arena refused
- * is null in its captain's slot (the per-seat outcome formArena already
- * handles); a throw from the create or the reservation is a `failed` refusal.
+ * is null in its captain's slot (reserveMultipleSeatsFor answers per seat);
+ * a throw from the create or the reservation is a `failed` refusal.
  * Never rejects.
  */
 export async function hostMatch<H extends ArenaHandle>(

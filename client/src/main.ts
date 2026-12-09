@@ -5749,7 +5749,7 @@ let homeRef: HomeHandle | null = null;
  * player has not committed to a deploy (Story 6.6).
  *
  * It stops the moment a deploy starts — no polling during a match, and none
- * while pooled either: from the join onward the live `MSG.queueStatus` push
+ * while pooled either: from the join onward the live queue status push
  * owns the queue's status, and a second, slower, cruder copy of the same number
  * on the button behind it would just contradict it. A failed or cancelled
  * connect puts the player back in front of a live home, so it restarts there.

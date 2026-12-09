@@ -284,7 +284,7 @@ function directArenaRequested(): boolean {
  * built for THAT address — the browser never asks a game server to let it in.
  *
  * There is nothing to queue for and nothing to wait on: a solo match forms on
- * its only captain, so this binds NO `MSG.queueStatus`, hands out NO canceller,
+ * its only captain, so this opens NO queue stream, hands out NO canceller,
  * and never touches the `ConnectHooks` — which is what keeps a queue-wait
  * readout structurally unreachable on this path rather than merely unlikely.
  * The player goes CONNECTING… → the ocean.

@@ -34,7 +34,7 @@
 // because it is a property of the PAYLOAD's contract, not of one reader: the
 // field is on the wire, absolute, and in the server's epoch, and any future
 // reader that takes it raw is wrong. (The queue modal's countdown is fed by the
-// live `MSG.queueStatus` push instead, which carries a RELATIVE `startsInMs`.)
+// live queue status push instead, which carries a RELATIVE `startsInMs`.)
 //
 // CONSEQUENCE, LEDGERED NOT TAKEN: `parseLiveness` still fails the WHOLE payload
 // closed when `queue` is malformed (`isQueue` below), so a server that reshapes
@@ -66,7 +66,7 @@ const DEFAULT_TIMEOUT_MS = 4000;
  * `playersOnline` now counts home-screen viewers, and a player standing in port
  * holds no room and no socket, so the driver cannot see them. THE POLL IS THE
  * HEARTBEAT: each read records this id into the server's presence set (see
- * server/src/liveness.ts), the count is the live size of that set, and a closed
+ * meta/src/liveness.ts), the count is the live size of that set, and a closed
  * tab drops out on the TTL by itself. No extra request exists, and there is
  * nothing to unsubscribe.
  *

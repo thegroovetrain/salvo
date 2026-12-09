@@ -49,9 +49,9 @@
 // sets for the server it boots; the real client never sends any of them.
 //
 // SCOPE SINCE STORY 6.1 — THIS SMOKE COVERS THE DEV DOOR. A production client
-// queues into StandardQueueRoom and arrives on a seat reservation (see
-// queueSmoke.mjs); `joinOrCreate('arena')` survives only behind
-// HC_DEV_OPTIONS=1. The step-1 gathering window and the "a locked room
+// queues at the Meta API (Story 13.3) and arrives on a seat the game server
+// reserved for it (see queueSmoke.mjs); `joinOrCreate('arena')` survives only
+// behind HC_DEV_OPTIONS=1. The step-1 gathering window and the "a locked room
 // scatters a late joiner into a FRESH room" behavior are literally true OF THE
 // DEV DOOR; in production CONFIG.match.joinWindow is 0 and the queue owns the
 // wait (epic-6 amendments 1, 2 and 7).
