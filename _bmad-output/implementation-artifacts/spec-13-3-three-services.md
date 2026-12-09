@@ -5,11 +5,11 @@ created: '2026-12-08'
 status: 'review'
 baseline_revision: '636280ca'
 final_revision: 'PR-TBD'
-cycle: 'CYCLE-TBD'
-version: 'VERSION-TBD'
+cycle: '259'
+version: '0.20.17'
 protocol_version: '118 (was 117)'
 amendments: 'epic-13 amendments 12 (create-story), 13 (pushed live; npm run dev reused), 14 (minimum endpoints; queue join limit; local throttles off; local bot fill), 15 (hard cap + tick gate; a ready match waits for room; one waiting window)'
-review: 'REVIEW-TBD'
+review: 'Fable + Codex gate: both fix-first; 14 fixes landed (faaf60da); full chained stack:smokes passes after'
 context:
   - '{project-root}/_bmad-output/implementation-artifacts/13-3-three-services.md'
   - '{project-root}/_bmad-output/implementation-artifacts/epic-13-context-amendments.md'
@@ -105,7 +105,7 @@ Every action reads, asks `LobbyPolicy`, and writes back only if nobody wrote in 
 | `doorSmoke` | the dev key on every route and stream on both copies, `/health` and `/liveness` open, no `/metrics`; the `#key=` browser path; both per-address limits shared across copies |
 | `matchSmoke`, `weaponsSmoke` | the sim unchanged, through the dev door straight at a game server in the stack |
 
-Recorded runs (commit messages): stackSmoke 5 PASS; queueSmoke 8, lobbySmoke 8; at T6 doorSmoke 4, failureSmoke 6, livenessSmoke 6, soloSmoke 5; "every smoke passes on the stack" at T8 (`0649309a`); admissionSmoke 7 PASS after amendment 15 (`3df68f27`). The final first-try run before the PR: REVIEW-TBD.
+Recorded runs (commit messages): stackSmoke 5 PASS; queueSmoke 8, lobbySmoke 8; at T6 doorSmoke 4, failureSmoke 6, livenessSmoke 6, soloSmoke 5; "every smoke passes on the stack" at T8 (`0649309a`); admissionSmoke 7 PASS after amendment 15 (`3df68f27`). The final run before the PR (after the review fixes, `faaf60da`): the chained `npm run stack:smokes` passed in one go — stackSmoke 5, queueSmoke 9, lobbySmoke 8, soloSmoke, livenessSmoke, reconnectSmoke, matchSmoke, weaponsSmoke, failureSmoke; admissionSmoke 7 and doorSmoke 5 passed on their own bring-ups.
 
 ## Measurements
 
