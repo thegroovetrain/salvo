@@ -1,0 +1,233 @@
+# THE NEW HULLCRACKER STACK'S RENDER BLUEPRINT — NOT `render.yaml`.
+#
+# `render.yaml` still declares the old all-in-one production service and the
+# old staging service, and nothing here touches it. This file declares the new
+# three-services stack (Story 13.3), one ENVIRONMENT at a time. It starts with
+# one environment, `dev`; further environments are added to the same list.
+#
+# IT FOLLOWS RENDER'S BLUEPRINT SPEC (https://render.com/docs/blueprint-spec):
+#   projects:
+#     - name: <project>
+#       environments:
+#         - name: <environment>
+#           services: [...]      # same format as root-level `services`
+# A resource is declared in exactly ONE place (never also at the root).
+#
+# IT IS LIVE CONFIGURATION ONCE A BLUEPRINT POINTS AT IT. Nothing in this file
+# is created or billed until Eric creates a Render Blueprint whose "Blueprint
+# Path" is `render.new.yaml` (Render: "you can use any file path"). From then
+# on, adding a service here CREATES it (and starts billing it), and changing
+# `plan` here changes the instance being paid for. Never change these services
+# in the Render dashboard or API: edit this file.
+#
+# Eric 2026-12-09: "this will be a brand new environment, so it needs its own
+# uniquely named render file"; then: "rename the file render.new.yaml ... we
+# can define multiple environments and their respective services. we simply
+# have to have at least one, so we'll start with the new dev hullcracker dev
+# environment."
+#
+# The `dev` environment — four services, all deploying from the `development`
+# branch, region `oregon`:
+#   hullcracker-dev-portal    the Web Portal: a static site, the pages and the game client
+#   hullcracker-dev-meta      the Meta API / Matchmaking: the door, the queue, lobbies, match forming
+#   hullcracker-dev-game-us1  a game server: it hosts games and nothing else
+#   hullcracker-dev-kv        Render Key Value (Redis): the link between them
+# The project name, the environment name and the service names are the dev
+# run's defaults: Eric confirms or renames them at the Render step. A renamed
+# service is a NEW service to Render, and every `onrender.com` URL below
+# follows the service name. Every service name in this file must be unique.
+#
+# The old `hullcracker-dev` staging service (declared in `render.yaml`) is a
+# different, older thing: the all-in-one game on `development`. It is not part
+# of this stack.
+projects:
+  - name: hullcracker
+    environments:
+      - name: dev
+        services:
+          # ===========================================================================
+          # THE DEV STACK (Story 13.3) — every service from `development`, in `oregon`.
+          # The URLs below assume Render gives each service its own name as its
+          # `onrender.com` host. If a name is taken Render adds a suffix: check every
+          # URL here against the dashboard when the services exist.
+          # ===========================================================================
+
+          # THE WEB PORTAL — a Render Static Site: the pages and the game client, no
+          # server code. Shared builds first (the client type-checks against its
+          # emitted declarations), then the client.
+          - type: web
+            name: hullcracker-dev-portal
+            runtime: static
+            branch: development
+            autoDeployTrigger: commit
+            # VITE_META_URL is REQUIRED at build: the client build refuses to run
+            # without it (client/vite.config.ts), because the bundle has no other way
+            # to find the Meta API. It is set INLINE here as well as in envVars below:
+            # whether a static site's build-time envVars reach its build is not spelled
+            # out in Render's docs (★ unconfirmed), and the inline value always does.
+            # Keep the two the same.
+            buildCommand: npm install --include=dev && npm run build -w shared && VITE_META_URL=https://hullcracker-dev-meta.onrender.com npm run build -w client
+            staticPublishPath: ./client/dist
+            # KEEP THE DEV PORTAL OUT OF SEARCH. Its pages carry canonical URLs naming
+            # hullcracker.io; without this header they would be indexed as duplicates.
+            headers:
+              - path: /*
+                name: X-Robots-Tag
+                value: noindex
+            envVars:
+              - key: VITE_META_URL
+                value: https://hullcracker-dev-meta.onrender.com
+              # Deliberately ABSENT here, as on the old staging host: VITE_GA_MEASUREMENT_ID
+              # and VITE_ADSENSE_CLIENT (so dev traffic never reaches the production GA4
+              # property and no `ads.txt` is served from a domain AdSense never saw),
+              # and VITE_DISCORD_INVITE / VITE_SUBREDDIT (no community links).
+
+          # THE META API / MATCHMAKING — a Docker image (meta/Dockerfile builds shared +
+          # meta only). Everything before a match: the door, the queue, private
+          # lobbies, forming a match and choosing its game server, the live counts,
+          # match results. It keeps nothing in its own memory between requests (all of
+          # it is in Redis), so more copies are safe; how many, and whether Render
+          # autoscales it, is not ruled (Eric).
+          - type: web
+            name: hullcracker-dev-meta
+            runtime: docker
+            dockerfilePath: ./meta/Dockerfile
+            dockerContext: .
+            plan: 1c-2g # Render Standard: 1 CPU, 2 GB
+            region: oregon
+            branch: development
+            autoDeployTrigger: commit
+            numInstances: 1
+            healthCheckPath: /health
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-dev-kv
+                  property: connectionString
+              # THE DOOR. Render generates the key once and keeps it on the service; it
+              # is never in this file. Every play, queue and lobby request must carry
+              # it as `Authorization: Bearer <key>`. A tester gets it as a link ending
+              # `#key=<key>` (the browser keeps it and strips it from the address bar).
+              - key: HC_DEV_KEY
+                generateValue: true
+              # The only origin whose pages may call this API (CORS, exact match).
+              - key: HC_PORTAL_ORIGIN
+                value: https://hullcracker-dev-portal.onrender.com
+              - key: HC_REGION
+                value: us
+              # The queue's bot fill: SECONDS one captain waits before AI captains fill
+              # the match. "0" or unset = off. Quoted: a bare 60 is a YAML number.
+              - key: HC_QUEUE_BOT_FILL
+                value: "60"
+              # How many proxies in front of this program are Render's own, so the
+              # per-address limits read the player's real address. "1" is UNVERIFIED on
+              # Render: confirm it from the `door.throttleShape` log line written on
+              # the first match start (it logs how many X-Forwarded-For entries
+              # arrived). Too low and every player shares one address (one player's
+              # starts lock out everyone); too high and a player can dodge the limits
+              # with a forged header.
+              - key: HC_PROXY_HOPS
+                value: "1"
+              # LEFT UNSET ON PURPOSE, so the code's defaults apply
+              # (meta/src/createThrottle.ts):
+              #   HC_SOLO_CREATE_LIMIT  6 match starts (Solo vs AI + lobby create, one
+              #                         count) per address per rolling minute
+              #   HC_QUEUE_JOIN_LIMIT   20 queue joins per address per rolling minute
+              #                         (epic-13 amendment 14 b)
+              # "0" turns either off; that is for the local stack only.
+              #
+              # HC_DEV_OPTIONS is NOT set: "1" opens the `/dev/*` routes, and
+              # `/dev/host` creates a match for whoever holds the key. How the capacity
+              # run reads per-server numbers here without it is an open question for
+              # Eric (deferred-work.md).
+
+          # THE GAME SERVER — a Docker image (server/Dockerfile builds shared + server
+          # only). It hosts games and nothing else: no queue, no lobby, no public door,
+          # no page. One instance, NEVER autoscaled and never raised: a match lives in
+          # one process, and Render balances a multi-instance service at random with no
+          # sticky sessions, so a captain could land on a copy that does not hold their
+          # match. More capacity = another named server (the commented block below).
+          - type: web
+            name: hullcracker-dev-game-us1
+            runtime: docker
+            dockerfilePath: ./server/Dockerfile
+            dockerContext: .
+            plan: 1c-2g # Render Standard: 1 CPU, 2 GB
+            region: oregon
+            branch: development
+            autoDeployTrigger: commit
+            numInstances: 1
+            healthCheckPath: /health
+            # A deploy or restart sends SIGTERM: the server stops taking new matches at
+            # once and lets the running ones finish, but Render kills it after this
+            # many seconds (300 is Render's maximum). A DEPLOY ENDS EVERY MATCH STILL
+            # RUNNING AFTER 5 MINUTES.
+            maxShutdownDelaySeconds: 300
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-dev-kv
+                  property: connectionString
+              - key: HC_REGION
+                value: us
+              # The only origin whose pages may read this server's HTTP answers.
+              - key: HC_PORTAL_ORIGIN
+                value: https://hullcracker-dev-portal.onrender.com
+              # THE HARD CAP: how many matches this server may hold at once. The server
+              # refuses to boot without it. "8" IS A PLACEHOLDER until the capacity run
+              # on this server (Story 13.3, AC 3) gives the real number.
+              - key: HC_CAPACITY
+                value: "8"
+              # Its public address (the host every seat names) is NOT set here: with no
+              # HC_PUBLIC_ADDRESS the server uses Render's RENDER_EXTERNAL_HOSTNAME —
+              # its own `onrender.com` host (server/src/serverSettings.ts).
+              #
+              # HC_DEV_OPTIONS is NOT set: "1" opens the direct dev door into a match,
+              # client-supplied room overrides and `POST /dev/tick`.
+
+          # A SECOND GAME SERVER, when one is needed: uncomment, and it announces
+          # itself to the Meta API through Redis with no other change. Its own name,
+          # its own host, its own HC_CAPACITY.
+          # - type: web
+          #   name: hullcracker-dev-game-us2
+          #   runtime: docker
+          #   dockerfilePath: ./server/Dockerfile
+          #   dockerContext: .
+          #   plan: 1c-2g
+          #   region: oregon
+          #   branch: development
+          #   autoDeployTrigger: commit
+          #   numInstances: 1
+          #   healthCheckPath: /health
+          #   maxShutdownDelaySeconds: 300
+          #   envVars:
+          #     - key: REDIS_URL
+          #       fromService:
+          #         type: keyvalue
+          #         name: hullcracker-dev-kv
+          #         property: connectionString
+          #     - key: HC_REGION
+          #       value: us
+          #     - key: HC_PORTAL_ORIGIN
+          #       value: https://hullcracker-dev-portal.onrender.com
+          #     - key: HC_CAPACITY
+          #       value: "8"
+
+          # THE LINK — Render Key Value (Redis). The queue, the lobbies, the line of
+          # ready matches, the per-address counts and the game servers' announcements
+          # all live here. Reachable only from inside Render (empty allow list).
+          # `noeviction`: when full, Redis refuses writes rather than silently
+          # dropping a queue or a lobby.
+          - type: keyvalue
+            name: hullcracker-dev-kv
+            region: oregon
+            # `256mb` is the smallest paid Key Value plan in Render's Blueprint spec
+            # (the plan ids there: free, 256mb, 1g, 3g, 5g, 10g, 20g, 40g, 50g). Eric
+            # confirms the size and its price at the Render step.
+            plan: 256mb
+            ipAllowList: []
+            maxmemoryPolicy: noeviction
+
+          # No Postgres: the Meta API's database arrives with Story 14.1.
