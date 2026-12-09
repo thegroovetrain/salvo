@@ -8,7 +8,7 @@ projects:
             runtime: static
             branch: development
             autoDeployTrigger: commit
-            buildCommand: npm install --include=dev && npm run build -w shared && VITE_META_URL=https://hullcracker-dev-meta.onrender.com npm run build -w client
+            buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
             staticPublishPath: ./client/dist
             headers:
               - path: /*
@@ -16,7 +16,10 @@ projects:
                 value: noindex
             envVars:
               - key: VITE_META_URL
-                value: https://hullcracker-dev-meta.onrender.com
+                fromService:
+                  type: web
+                  name: hullcracker-dev-meta
+                  envVarKey: RENDER_EXTERNAL_URL
 
           - type: web
             name: hullcracker-dev-meta
@@ -38,7 +41,10 @@ projects:
               - key: HC_DEV_KEY
                 generateValue: true
               - key: HC_PORTAL_ORIGIN
-                value: https://hullcracker-dev-portal.onrender.com
+                fromService:
+                  type: web
+                  name: hullcracker-dev-portal
+                  envVarKey: RENDER_EXTERNAL_URL
               - key: HC_REGION
                 value: us
               - key: HC_QUEUE_BOT_FILL
@@ -67,7 +73,10 @@ projects:
               - key: HC_REGION
                 value: us
               - key: HC_PORTAL_ORIGIN
-                value: https://hullcracker-dev-portal.onrender.com
+                fromService:
+                  type: web
+                  name: hullcracker-dev-portal
+                  envVarKey: RENDER_EXTERNAL_URL
               - key: HC_CAPACITY
                 value: "8"
 
