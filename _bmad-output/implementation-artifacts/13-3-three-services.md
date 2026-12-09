@@ -3,7 +3,7 @@ baseline_commit: 636280ca
 ---
 # Story 13.3: Three Services
 
-Status: ready-for-dev
+Status: review
 
 <!-- Created 2026-12-07 by gds-create-story; rewritten three times that sitting and once on 2026-12-08, each time on Eric's ruling (epic-13 amendment 12 (a)–(j)). This file is built from Eric's quoted words. The agent-written passages that contradicted him were removed from epics.md, game-architecture.md and the Epic 13 rulings file on 2026-12-08. -->
 
@@ -114,15 +114,15 @@ How a captain reaches a match:
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Skeleton** (AC 5, 13, 21, 22): `meta/` boots with `/health`; the three Dockerfiles; `compose.yml`; reload-on-save proven.
-- [ ] **T2. The link, thin** (AC 16, 10): announce; "host this match" and the reply; the client consuming a handed seat.
-- [ ] **T3. The opening test, local** (AC 1). **HALT and report to Eric on any FAIL.**
-- [ ] **T4. The queue in the Meta API** (AC 6, 8) and the client's queue networking (AC 18).
-- [ ] **T5. Lobbies in the Meta API** (AC 9) and the client's lobby networking (AC 18).
-- [ ] **T6. The door, throttle, liveness, metrics, results** (AC 7, 11, 12, 19).
-- [ ] **T7. Strip the game server** (AC 14, 15, 17); bump `PROTOCOL_VERSION` (AC 20).
-- [ ] **T8. Smokes** (AC 23). **Checkpoint: report "local works" to Eric.**
-- [ ] **T9. `render.yaml`, docs, spec, trackers, gate** (AC 24–27); then, with the rework built and passing, propose the CLAUDE.md edit to Eric (AC 25).
+- [x] **T1. Skeleton** (AC 5, 13, 21, 22): `meta/` boots with `/health`; the three Dockerfiles; `compose.yml`; reload-on-save proven.
+- [x] **T2. The link, thin** (AC 16, 10): announce; "host this match" and the reply; the client consuming a handed seat.
+- [x] **T3. The opening test, local** (AC 1). **HALT and report to Eric on any FAIL.**
+- [x] **T4. The queue in the Meta API** (AC 6, 8) and the client's queue networking (AC 18).
+- [x] **T5. Lobbies in the Meta API** (AC 9) and the client's lobby networking (AC 18).
+- [x] **T6. The door, throttle, liveness, metrics, results** (AC 7, 11, 12, 19).
+- [x] **T7. Strip the game server** (AC 14, 15, 17); bump `PROTOCOL_VERSION` (AC 20).
+- [x] **T8. Smokes** (AC 23). **Checkpoint: report "local works" to Eric.**
+- [x] **T9. `render.yaml`, docs, spec, trackers, gate** (AC 24–27); then, with the rework built and passing, propose the CLAUDE.md edit to Eric (AC 25).
 - [ ] **T10. The Render dev environment, with Eric** (AC 2, 3).
 
 ## Dev Notes
@@ -210,10 +210,64 @@ How a captain reaches a match:
 
 ### Agent Model Used
 
+Claude Fable 5.2, orchestrating Fable and Opus subagents.
+
 ### Debug Log References
+
+- Per-task results are in the commit messages `b3582d33` (T1) … `3df68f27` (amendments 14–15) and in `spec-13-3-three-services.md` ("Smokes", "Measurements").
+- Docker Desktop bind mounts dropped atomic saves to the file watchers; the dev containers poll instead (spec, dev-run decision 1).
 
 ### Completion Notes List
 
 - 2026-12-08 create-story: rewritten from Eric's words — three services; matchmaking (queue, lobbies) in the Meta API; game servers only host games; linked through Redis; local on Compose; production frozen (epic-13 amendment 12).
+- 2026-12-08 dev-story: local works. Three programs (`client/` Portal, `meta/` Meta API / Matchmaking, `server/` game server) linked only through Redis; Compose dev and test stacks; every smoke passes on the test stack; `PROTOCOL_VERSION` 118.
+- Amendments taken during the run **supersede** named ACs: 13 (pushed live, not polled) — the "browser polls" clauses of the story, AC 8, AC 9; 14 (minimum endpoints) — AC 7's and AC 11's and AC 17's `/metrics` and `metricsSmoke` in AC 23; 15 (everything waits; the waiting window) — AC 10's no-room failure and AC 18's "every screen as today" for the queue window and the solo wait.
+- `render.yaml`: the dev stack replaces the staging block; the production block is byte-identical. `HC_CAPACITY: "8"` is a placeholder until AC 3.
+- Open: T10 (AC 2–3 on Render with Eric); the CLAUDE.md edit is proposed to Eric, not applied; threads in `deferred-work.md` (2026-12-08 section).
 
 ### File List
+Changes from baseline `636280ca` (`git diff --name-status 636280ca HEAD`, plus the T9 records). A = added, M = modified, D = deleted, R = moved.
+
+**Root**
+- A `.dockerignore`, `compose.yml`, `compose.test.yml`, `scripts/stackSmoke.mjs`
+- M `package.json`, `package-lock.json`, `eslint.config.js`, `render.yaml`
+- A `admission-screens/lobby-countdown.png`, `admission-screens/lobby-finalizing.png`, `admission-screens/queue-finalizing.png`, `admission-screens/queue-finding.png`, `admission-screens/solo-finalizing.png`
+
+**docs / records**
+- M `docs/deploy.md`
+- M `_bmad-output/project-context.md`, `_bmad-output/game-architecture.md`, `_bmad-output/gds-workflow-status.yaml`
+- A `_bmad-output/implementation-artifacts/13-3-three-services.md`, `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
+- M `_bmad-output/implementation-artifacts/epic-13-context-amendments.md`, `_bmad-output/implementation-artifacts/sprint-status.yaml`, `_bmad-output/implementation-artifacts/deferred-work.md`
+- M `_bmad-output/planning-artifacts/epics.md`, `_bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/gdd.md`, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-30.md`, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-02.md`, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md`
+- M `design-artifacts/E-Development/deliveries/DD-001-site-shell.yaml`, `design-artifacts/E-Development/deliveries/DD-002-play-flow.yaml`, `design-artifacts/E-Development/test-scenarios/TS-002-play-flow.yaml`
+
+**shared/**
+- A `shared/src/link.ts`, `shared/src/metaApi.ts`, `shared/src/__tests__/metaApi.test.ts`
+- M `shared/src/index.ts`, `shared/src/constants.ts`, `shared/src/types.ts`, `shared/src/sim/seedText.ts`
+
+**meta/** (new workspace)
+- A `meta/Dockerfile`, `meta/package.json`, `meta/tsconfig.json`, `meta/vitest.config.ts`
+- A `meta/src/app.ts`, `buildInfo.ts`, `chooseServer.ts`, `cors.ts`, `countersPort.ts`, `countersRedis.ts`, `createThrottle.ts`, `devRoutes.ts`, `door.ts`, `formMatch.ts`, `index.ts`, `line.ts`, `linePort.ts`, `lineRedis.ts`, `linkPort.ts`, `linkRedis.ts`, `liveness.ts`, `lobbyForming.ts`, `lobbyPort.ts`, `lobbyRedis.ts`, `lobbyRoutes.ts`, `lobbyService.ts`, `lobbyStreams.ts`, `log.ts`, `play.ts`, `pushPort.ts`, `pushRedis.ts`, `queuePort.ts`, `queueRedis.ts`, `queueRoutes.ts`, `queueService.ts`, `queueStreams.ts`, `redis.ts`, `registry.ts`, `results.ts`, `settings.ts`, `sse.ts`, `streamHub.ts` (all under `meta/src/`)
+- R `server/src/rooms/lobby.ts` → `meta/src/lobby.ts`; `server/src/rooms/queue.ts` → `meta/src/queue.ts`; `server/src/rooms/queueFill.ts` → `meta/src/queueFill.ts`; `server/src/__tests__/queue.test.ts` → `meta/src/__tests__/queue.test.ts`
+- A `meta/src/__tests__/`: `door.test.ts`, `doorKey.test.ts`, `fakeCounters.ts`, `fakeLine.ts`, `fakeLink.ts`, `fakeLobby.ts`, `fakeQueue.ts`, `harness.ts`, `health.test.ts`, `httpHarness.ts`, `joinLimit.test.ts`, `line.test.ts`, `link.test.ts`, `liveness.test.ts`, `lobby.test.ts`, `lobbyForming.test.ts`, `lobbyHarness.ts`, `lobbyRoutes.test.ts`, `lobbyService.test.ts`, `queueFill.test.ts`, `queueHeld.test.ts`, `queueRoutes.test.ts`, `queueService.test.ts`, `queueStreams.test.ts`, `routes.test.ts`, `settings.test.ts`, `solo.test.ts`
+
+**server/**
+- A `server/Dockerfile`, `server/src/admission.ts`, `cors.ts`, `devTick.ts`, `link.ts`, `linkHost.ts`, `linkLoad.ts`, `linkRedis.ts`, `linkSeed.ts`, `serverSettings.ts`, `rooms/linkTicket.ts` (under `server/src/`)
+- M `server/package.json`, `server/src/app.config.ts`, `index.ts`, `log.ts`, `metrics.ts`, `game/accountWriter.ts`, `game/world.ts` (comments only), `rooms/ArenaRoom.ts`, `rooms/roomOptions.ts`
+- D `server/src/liveness.ts`, `lobbyResolve.ts`, `robots.ts`, `stagingGate.ts`, `rooms/LobbyRoom.ts`, `rooms/StandardQueueRoom.ts`, `rooms/createThrottle.ts`, `rooms/formArena.ts`, `rooms/lobbyTicket.ts`, `rooms/soloThrottle.ts`, `rooms/schema/LobbyState.ts`
+- A tests `server/src/__tests__/admission.test.ts`, `arenaDoor.test.ts`, `arenaListing.test.ts`, `devTick.test.ts`, `link.test.ts`, `linkSeed.test.ts`
+- M tests `server/src/__tests__/colyseus018.test.ts`, `metrics.test.ts`, `operability.test.ts`, `roomOptions.test.ts`, `solo.test.ts`, `weighting.test.ts`
+- D tests `server/src/__tests__/liveness.test.ts`, `lobby.test.ts`, `queueFill.test.ts`, `robots.test.ts`, `soloThrottle.test.ts`, `stagingGate.test.ts`
+- A scripts `server/scripts/admissionSmoke.mjs`, `doorSmoke.mjs`, `failureSmoke.mjs`, `stackLib.mjs`
+- M scripts `server/scripts/livenessSmoke.mjs`, `loadTest.mjs`, `lobbySmoke.mjs`, `matchSmoke.mjs`, `queueSmoke.mjs`, `reconnectSmoke.mjs`, `soloSmoke.mjs`, `batchsim/poolReadouts.ts`
+- D `server/scripts/metricsSmoke.mjs`
+
+**client/**
+- A `client/Dockerfile`, `client/src/net/devKey.ts`, `net/meta.ts`, `net/metaStream.ts`, `net/queue.ts`, `client/src/__tests__/devKey.test.ts`
+- M `client/vite.config.ts`, `client/vitest.config.ts`, `client/src/main.ts`, `net/connection.ts`, `net/liveness.ts`, `net/lobby.ts`, `net/resumeToken.ts`, `ui/home.ts`, `ui/lobbyModal.ts`, `ui/portModal.ts`, `ui/queueModal.ts`, `ads/adsense.ts`, `analytics/ga.ts`, `how-to-play/main.ts`, `privacy/main.ts`, `privacy/policyCopy.ts`, `seo/site.ts`
+- M tests `client/src/__tests__/connection.test.ts`, `home.test.ts`, `liveness.test.ts`, `lobby.test.ts`, `lobbyModal.test.ts`, `queueModal.test.ts`
+
+## Change Log
+
+- 2026-12-08 — create-story: rewritten from Eric's words (epic-13 amendment 12).
+- 2026-12-08 — dev-story: amendment 13 taken (pushed live; `npm run dev` reused); T1–T8 built; amendments 14 and 15 taken mid-run and built; T9 records written (`render.yaml` dev stack, `docs/deploy.md`, `project-context.md`, `spec-13-3-three-services.md`, `deferred-work.md`). Status → `review`; T10 (Render dev environment, AC 2–3) open with Eric.
