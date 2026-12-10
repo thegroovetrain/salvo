@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-08 dev-story: 13-3 Three Services in review (cycle 259, 0.20.17, PV 118, epic-13 amendments 13-15; spec-13-3-three-services.md)'
+last_updated: '2026-12-09 13-3 Three Services merged (PR #405); production moved to the three-services stack (PRs #409-#414, 0.20.17, PV 118, epic-13 amendments 16-19)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
@@ -67,4 +67,4 @@ retrospective-epic-10: _bmad-output/implementation-artifacts/epic-10-retro-2026-
 retrospective-epic-11: _bmad-output/implementation-artifacts/epic-11-retro-2026-11-16.md # complete 2026-11-16 (with Eric; 7 built / 2 shelved / 2 deferred, accepted at 0.19.36 on staging; cycles 226-242, PV 102->110; amendments 1-21; no significant discovery)
 retrospective-epic-12: _bmad-output/implementation-artifacts/epic-12-retro-2026-11-20.md # complete 2026-11-20 (with Eric; 2 built / 2 folded into Epic 14, accepted at 0.20.3 in production; cycles 243-245, PV 110->113; amendments 1-12; no significant-discovery alert)
 
-next_expected: '2026-12-08 13-3 in review; next: the Render dev environment with Eric (13-3 AC 2-3), then create-story 13-4 The Site Shell from DD-001'
+next_expected: '2026-12-09 production is on the new stack; open: the capacity run (13-3 AC 3); next: create-story 13-4 The Site Shell from DD-001'

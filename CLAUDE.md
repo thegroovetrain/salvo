@@ -66,11 +66,11 @@ Project-local only: `/balance-sim`, `/orchestrate`, and the `bmad-*` / `gds-*` /
 
 ## Deploy
 
-Render. Long form: `docs/deploy.md`.
+Render, one Blueprint file: `render.new.yaml` (project → environment → services). It is live config — never change deploy settings in the Render dashboard or API; edit the file. Never write a key or a value Eric would not publish into it. Long form: `docs/deploy.md`.
 
-- **Production is frozen** (Eric 2026-12-07): `hullcracker`, branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live), declared in `render.yaml` (Blueprint autoSync ON against `main` — the file is live config). It is the old all-in-one service; the code on `development` can no longer run as it. Nothing goes to `main` until Eric's swap, except what he orders by name.
-- **The new stack** (Portal, Meta API, game servers, Key Value) is declared in `render.new.yaml`, by project → environment, `dev` first, deploying from `development`. Nothing in it exists until Eric points a Render Blueprint at that file; from then on it is live config too.
-- Never change deploy settings in the Render dashboard or API; edit the Blueprint file.
-- Flow today: branch from `development` → PR to `development` → QA on the local stack (`npm run dev`) until the Render dev environment exists.
-- The old staging service `hullcracker-dev` (in `render.yaml`) cannot build the three-services code and is no QA host.
-- Never health-check production after a non-production deploy.
+- Production: environment `production`, branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live). Services `hullcracker-portal`, `hullcracker-meta`, `hullcracker-game-us1`, `hullcracker-kv`.
+- Dev: environment `dev`, branch `development`, the same four as `hullcracker-dev-*` (dev key door, `noindex`, no analytics/ads, small servers).
+- Each service redeploys only when its own folder or `shared/` changes (`buildFilter`); a changed setting in the file restarts that service. A game-server restart ends its matches (draining is not built).
+- Flow: branch from `development` → PR to `development` → the dev environment deploys → QA there → merge `development` into `main` (merge method: merge) → production deploys.
+- Health check: poll the URL of whichever environment deployed; never health-check production after a dev deploy.
+- The old all-in-one services and `render.yaml` are retired (Eric 2026-12-09: stopped, no longer tracked).

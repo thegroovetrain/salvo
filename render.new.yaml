@@ -57,7 +57,7 @@ projects:
                   name: hullcracker-kv
                   property: connectionString
               - key: HC_PORTAL_ORIGIN
-                value: https://hullcracker.io,https://hullcracker-portal.onrender.com
+                value: https://hullcracker.io,https://www.hullcracker.io,https://hullcracker-portal.onrender.com
               - key: HC_REGION
                 value: us
               - key: HC_QUEUE_BOT_FILL
@@ -93,7 +93,7 @@ projects:
               - key: HC_REGION
                 value: us
               - key: HC_PORTAL_ORIGIN
-                value: https://hullcracker.io,https://hullcracker-portal.onrender.com
+                value: https://hullcracker.io,https://www.hullcracker.io,https://hullcracker-portal.onrender.com
               - key: HC_CAPACITY
                 value: "8"
 
