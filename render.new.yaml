@@ -27,6 +27,10 @@ projects:
                 value: G-LLCR4XRZGG
               - key: VITE_ADSENSE_CLIENT
                 value: ca-pub-8667818947296707
+              - key: VITE_DISCORD_INVITE
+                value: XAV4rpQsYp
+              - key: VITE_SUBREDDIT
+                value: hullcracker
 
           - type: web
             name: hullcracker-meta
