@@ -191,7 +191,7 @@ Orchestrated (`/orchestrate`, Claude Opus 5.5): Opus implementers (build split, 
 - client/src/render/equipmentIcons.ts
 - client/src/render/radarFalloff.ts
 - client/src/seo/{crawlable,devNotFound,robots,site}.ts
-- client/src/site/{copy,document,frame,guideMenu,hullArt,links,listen,live,main,pages,serverTip,setup,starters,styles,swap,tokens}.ts
+- client/src/site/{copy,document,frame,menu,hullArt,links,listen,live,main,pages,serverTip,setup,starters,styles,swap,tokens}.ts (guideMenu.ts added then replaced by menu.ts)
 - client/src/ui/home.ts
 - client/src/util/{radarFalloff,savedSetup,shownDamage}.ts
 - client/vite.config.ts
@@ -213,4 +213,5 @@ Orchestrated (`/orchestrate`, Claude Opus 5.5): Opus implementers (build split, 
 
 - 2026-12-09: story created (gds-create-story), status ready-for-dev.
 - 2026-12-10: dev-story: site shell built, reviewed (Fable + Codex) and accepted on the test stack; Eric's rulings amendments 21–23; paused in-progress for Eric's top-bar design pass.
+- 2026-12-10: amendment 25's menu icon + title-screen Front built on the same PR after merging `development` (amendment 26); Fable + Codex findings fixed.
 - 2026-12-10: Eric: PR not held (amendment 24); records at PR (0.20.18, trackers), status review. The top bar changes in a later session.

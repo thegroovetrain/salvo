@@ -55,7 +55,9 @@ The dev server (`npm run dev`, Compose `:5173`) serves everything at base `/`: `
 
 ## Record
 
-**Status 2026-12-10: built, reviewed and accepted on the test stack; PR opened with the top bar as built (epic-13 amendment 24); Eric's top-bar design pass lands in a later session. Cycle 260, 0.20.18, PV 119.**
+**Status 2026-12-10: built, reviewed and accepted on the test stack; PR #418. Eric's redesigned top bar and Front (amendment 25, merged from `development`) built on the same PR (amendment 26). Cycle 260, 0.20.18, PV 119.**
+
+**Amendment 25 build (menu icon + title-screen Front):** the Home · Guide · News row became a hamburger icon left of the wordmark opening a panel (Guide topics and Ships levels beside it); Front scrolls: title screen (big wordmark, random tagline from `ui/taglines.ts`, live count), the game section (H2 only, Eric: "Heading only for now"), no updates section until News posts exist (Eric: "Leave it out"); the bar turns solid once Front scrolls. Review gate: Fable (straight mouse moves lost 8/10 topics and 3/4 ships; ships level detached from a scrolled topics list; Safari keyboard-open click) and Codex (menu open across Back/Forward; focus hidden on a keyboard pick; aria-expanded wrong with the script off; bar state after a swap) — all fixed with failing-first tests; every straight-line move lands in Chromium and Firefox, script on and off. Choices the build made where spec and mock differ: panel `space-xs` under the icon (the mock) rather than under the bar; the "The game" label at text-xs per the spec; Font Awesome bars glyph. Not fixed: a 4-digit player count widens the centered count line slightly.
 
 What shipped on the branch:
 - **Two builds, one config** (R1): site at `/` (Front, How to Play, Privacy, 404), game at `/play/` loading `/game/<commit>/`. `hc-site-bundle-check` fails the site build on any Pixi / Colyseus / game module; an ESLint fence and `siteImportGraph.test.ts` guard the same graph before the build. Site JS: one ~17 kB chunk.
@@ -70,4 +72,4 @@ Checks: client ~4630 tests, server 2709, meta 389, shared 1412 (per-workspace ru
 
 Render 404 answer: not in Render's docs; verify on the first dev deploy (`deferred-work.md`). Build retention: current + one previous.
 
-Open: the top bar (a later session), site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.
+Open: site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.

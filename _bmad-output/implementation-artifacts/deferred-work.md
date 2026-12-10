@@ -3971,7 +3971,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: DRAIN BEFORE DEPLOY. Eric 2026-12-09, verbatim: "What I want is to be able to let running games finish and pause the queue so no one can join, then once all games finish, run the deploy. That's fine if it needs to be its own story, but that's what I want." Today a game server told to stop ends every running match at once (Colyseus's default; the same before 13.3), and Render kills a service at most 300 s after asking it to stop, which is shorter than a match. The mechanism is not ruled.
   evidence: `server/src/index.ts` (the shutdown comment); `render.yaml` `maxShutdownDelaySeconds: 300`; 13.3 already lets a game server announce itself closed and the Meta API hold ready matches in the line.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
-  status: open - Eric's design pass, then a later session - 2026-12-10
+  status: DONE 2026-12-10 - built on PR #418 (amendments 25-26)
   summary: THE TOP BAR LAYOUT. Eric reopened it on the built bar (epic-13 amendments 22 (g), 23 (a)) and is taking it back to the design agent; 13.4 shipped with the bar as built (amendment 24) and another session changes it. Measured: 9 px free at 1366 wide today; one row holds about five menu items at most; PLAY ≥ ~218 px (queued state); a separate menu row costs 45 px of height.
   evidence: review page https://claude.ai/artifact/HmYSP645m1RqeRcau9R6GW; `client/src/site/frame.ts`, `client/src/site/styles.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
