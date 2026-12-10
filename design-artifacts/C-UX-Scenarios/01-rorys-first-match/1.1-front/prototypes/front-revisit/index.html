@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Front page revisit</title>
-<meta name="claude:search" content="A review sheet for the Hullcracker.io website front page. Four new top bar layouts and three scrolling front page layouts, each shown as a live 1366 by 768 mock page you can scroll inside. Dark page with large framed mock screens and short trade-off notes under each.">
+<meta name="claude:search" content="A review sheet for the Hullcracker.io website front page. The picked menu icon and title-screen front page, then the four top bar layouts and three scrolling front page layouts they were chosen from, each shown as a live 1366 by 768 mock page you can scroll inside. Dark page with large framed mock screens and short trade-off notes under each.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -55,12 +55,28 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
 <div class="wrap">
 <header>
   <h1>Front page revisit</h1>
-  <p class="lead">Two things to pick: where the menu, the ship button and PLAY live, and what the front page shows. Every frame is a live page at 1366 × 768, built from the real site shell's styles. Scroll inside a frame; "Actual size" shows it unscaled.</p>
-  <nav class="jump" aria-label="Sections"><a href="#bar">Top bar</a><a href="#front">Front page</a><a href="#together">My picks together</a></nav>
+  <p class="lead">Picked on 2026-12-10: the menu behind a bare icon, and the title-screen front page. The options that led there are kept below. Every frame is a live page at 1366 × 768, built from the real site shell's styles. Scroll inside a frame; "Actual size" shows it unscaled.</p>
+  <nav class="jump" aria-label="Sections"><a href="#picked">Picked</a><a href="#bar">Top bar options</a><a href="#front">Front page options</a></nav>
 </header>
 
+<section id="picked">
+  <h2>Picked</h2>
+  <p>The menu is a bare three-line icon left of the wordmark, drawn like the icons at the right. The front page is the title screen with a random tagline, then the game and the latest updates.</p>
+  <div class="frames">
+    <figure><div class="frame"><iframe src="menu-front.html" title="Picked front page" loading="lazy"></iframe></div><figcaption><span>Front. Scroll it, and click the menu icon.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    <figure><div class="frame"><iframe src="menu-front-open.html" title="Picked front page, menu open" loading="lazy"></iframe></div><figcaption><span>Menu open.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    <figure><div class="frame"><iframe src="menu-front-guide.html" title="Picked front page, Guide and Ships open" loading="lazy"></iframe></div><figcaption><span>Guide and Ships open.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    <figure><div class="frame"><iframe src="menu-plain.html" title="Picked bar on a reading page" loading="lazy"></iframe></div><figcaption><span>Reading page.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+  </div>
+  <ul class="tr">
+    <li>The wordmark now ends 255 px before the ship button at 1366 wide, and adding a section never changes the bar.</li>
+    <li>Guide opens its ten topics beside the menu, and Ships opens the four ships beside that. This is my default, one level deeper than the dropdown you ruled on 2026-12-06.</li>
+    <li>The tagline is 18 px here, the website's nearest type size; the game's home draws it at 17.</li>
+  </ul>
+</section>
+
 <section id="bar">
-  <h2>Top bar</h2>
+  <h2>Top bar options</h2>
   <p>One row is full at three menu items, and squeezing it buys one or two more at best (last sheet's A, C and D). Real room means the menu or the play controls leave that row. Last sheet's B gave the menu its own row. These are four other ways. Lobbies, Leaderboard and Store are stand-in items, only there to test space.</p>
   <div class="scroll"><table>
     <thead><tr><th>Layout</th><th>Menu items that fit at 1366</th><th>Pinned height, reading pages</th><th>Cost</th></tr></thead>
@@ -81,7 +97,7 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
 
   <div class="opt">
     <h3>E · Play dock</h3>
-    <p class="verdict pick">My pick. The ship button and PLAY move to a bar pinned at the bottom of every page; the footer links ride in it.</p>
+    <p class="verdict">The ship button and PLAY move to a bar pinned at the bottom of every page; the footer links ride in it.</p>
     <div class="frames">
       <figure><div class="frame"><iframe src="dock-front.html" title="Play dock, front page" loading="lazy"></iframe></div><figcaption><span>Front, 3 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
       <figure><div class="frame"><iframe src="dock-plain-6.html" title="Play dock, reading page with six items" loading="lazy"></iframe></div><figcaption><span>Reading page, 6 items. Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure>
@@ -109,13 +125,9 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
 
   <div class="opt">
     <h3>G · Menu button</h3>
-    <p class="verdict">One bar, same height. Every section sits behind one button.</p>
-    <div class="frames">
-      <figure><div class="frame"><iframe src="menu-front.html" title="Menu button, closed" loading="lazy"></iframe></div><figcaption><span>Front, closed. Click Menu.</span><button class="size" type="button">Actual size</button></figcaption></figure>
-      <figure><div class="frame"><iframe src="menu-front-open.html" title="Menu button, open with six items" loading="lazy"></iframe></div><figcaption><span>Open, 6 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
-    </div>
+    <p class="verdict pick">Picked, changed to a bare icon left of the wordmark. Shown at the top of this sheet.</p>
     <ul class="tr">
-      <li>Never fills up, and the Guide's topics and ships open inside the same panel.</li>
+      <li>Never fills up, and the Guide's topics and ships open beside the same panel.</li>
       <li>A new visitor no longer sees Guide or News without clicking, and the bar doesn't show which section you are in.</li>
     </ul>
   </div>
@@ -135,7 +147,7 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
 </section>
 
 <section id="front">
-  <h2>Front page</h2>
+  <h2>Front page options</h2>
   <p>The big HULLCRACKER.IO and a random tagline from the game's own pool of twenty come back, and the page scrolls to a section about the game and one with the latest updates. Reload a frame for another tagline. All three are shown under today's bar; any of them works with any bar above.</p>
   <ul class="tr">
     <li>The top bar is see-through only at the top of the page and turns solid black once you scroll.</li>
@@ -145,14 +157,14 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
 
   <div class="opt">
     <h3>1 · Title screen</h3>
-    <p class="verdict">Today's home title, centered, on a screen of its own. The sections follow one under the other.</p>
+    <p class="verdict pick">Picked. Today's home title, centered, on a screen of its own. The sections follow one under the other.</p>
     <div class="frames one"><figure><div class="frame"><iframe src="front-title.html" title="Front option 1, title screen" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
     <ul class="tr"><li>Same letter-spaced wordmark and tagline as the game's home screen today.</li><li>The longest page: about 2.3 screens at 1366 × 768.</li></ul>
   </div>
 
   <div class="opt">
     <h3>2 · Title left, sections side by side</h3>
-    <p class="verdict pick">My pick. The title in the website's heavy type at the left; the first screen stops short so both sections show under it.</p>
+    <p class="verdict">The title in the website's heavy type at the left; the first screen stops short so both sections show under it.</p>
     <div class="frames one"><figure><div class="frame"><iframe src="front-left.html" title="Front option 2, title left" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
     <ul class="tr"><li>The game and the latest updates sit side by side, so the page is about 1.7 screens.</li><li>The section headings are visible before any scrolling, which tells a visitor there is more.</li></ul>
   </div>
@@ -163,12 +175,6 @@ footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
     <div class="frames one"><figure><div class="frame"><iframe src="front-side.html" title="Front option 3, updates on the first screen" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
     <ul class="tr"><li>A returning player sees what changed without scrolling.</li><li>The panel covers the brightest part of the game capture, and the title is smaller to make room.</li></ul>
   </div>
-</section>
-
-<section id="together">
-  <h2>My picks together</h2>
-  <p>E · Play dock with front page 2.</p>
-  <div class="frames one"><figure><div class="frame"><iframe src="pick.html" title="Play dock with front option 2" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
 </section>
 
 <footer>Files: design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/front-revisit/</footer>

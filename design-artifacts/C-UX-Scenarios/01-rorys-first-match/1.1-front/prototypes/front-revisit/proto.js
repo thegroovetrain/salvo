@@ -6,7 +6,7 @@
 // the updates are CHANGELOG.md's three newest entries. The section labels and
 // the extra menu items (Lobbies, Leaderboard, Store: space test only) are drafts.
 (() => {
-  const O = Object.assign({ bar: 'today', front: 'a', page: 'front', items: 3, open: false }, window.OPT);
+  const O = Object.assign({ bar: 'today', front: 'a', page: 'front', items: 3, open: 0 }, window.OPT);
 
   const TAGLINES = ['SEAS THE DAY', 'WATER YOU WAITING FOR?', 'HULL OF A GOOD TIME', 'OH BUOY, HERE WE GO', 'PIER PRESSURE',
     'SHIP HAPPENS', 'NAUTI BY NATURE', "FOR FLOAT'S SAKE", 'RUDDER NONSENSE', 'KEEL WELL SOON', 'SINK OR SWIM. MOSTLY SINK.',
@@ -25,6 +25,8 @@
     ['Nov 12', '0.19.19', 'The engine sound is calmer.', 'A deep rumble with a slow propeller throb: no whine, no hiss, and much quieter.'],
     ['Nov 11', '0.19.18', 'Engine sound for your ship.', 'A steam turbine that follows your throttle, your speed and the Shift boost.']];
   const MENU = ['Home', 'Guide', 'News', 'Lobbies', 'Leaderboard', 'Store'].slice(0, O.items);
+  const TOPICS = ['How to play', 'Controls', 'Ships', 'Guns', 'Upgrades', 'Weapons', 'Repair and smoke', 'Ship upgrades', 'Supply drops and airdrops', 'Sight and radar'];
+  const SHIPS = ['Yamato', 'Bismarck', 'HMS Warspite', 'USS Iowa'];
   const FOOT = ['About', 'Contact', 'Privacy', 'Terms'];
 
   const HULL = '<svg class="hull" viewBox="-63.99 -9.92 127.98 19.84" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><polygon points="44.98,-0.14 38.38,-2.92 32.07,-4.27 27.44,-4.42 19.72,-5.77 11.02,-6.63 5.69,-6.63 5.26,-7.05 1.2,-6.63 0.63,-7.2 -0.35,-7.27 -11.72,-7.2 -14.94,-6.63 -17.47,-6.91 -32.2,-5.34 -39.79,-3.06 -44.28,-1.14 -44.98,-0.21 -44.98,0.21 -44.28,1.14 -39.79,3.06 -32.2,5.34 -17.47,6.91 -14.94,6.63 -11.72,7.2 -0.35,7.27 0.63,7.2 1.2,6.63 5.26,7.05 5.69,6.63 11.02,6.63 19.72,5.77 27.44,4.42 32.07,4.27 38.38,2.92 44.98,0.14" fill="currentColor"></polygon><g class="turrets"><circle cx="24.29" cy="0" r="2.47"></circle><circle cx="17.09" cy="0" r="2.47"></circle><circle cx="-21.14" cy="0" r="2.47"></circle><circle cx="-28.34" cy="0" r="2.47"></circle></g></svg>';
@@ -34,7 +36,7 @@
     gear: '<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8.2" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="3.22 3.22"/><circle cx="11" cy="11" r="5" fill="none" stroke="currentColor" stroke-width="3.4"/></svg>',
     chev: '<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 5l4.5 4.5L11.5 5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
     right: '<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5L9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
-    bars: '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="2.2"/></svg>',
+    bars: '<svg viewBox="0 0 22 22" aria-hidden="true"><path d="M2 5h18M2 11h18M2 17h18" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>',
   };
 
   const lit = O.page === 'front' ? 'Home' : 'Guide';
@@ -54,9 +56,16 @@
     today: () => `<header class="site-bar">${wordmark}${menu(I.chev)}<div class="bar-right">${setup}${play}${icons}</div></header>`,
     dock: () => `<header class="site-bar">${wordmark}${menu(I.chev)}<div class="bar-right">${icons}</div></header>`,
     stack: () => `<header class="site-bar"><div class="bar-left">${wordmark}${menu(I.chev)}</div><div class="bar-right">${setup}${play}${icons}</div></header>`,
-    menu: () => `<header class="site-bar">${wordmark}<div class="menu-wrap" data-open="${O.open}"><button type="button" class="menu-btn" aria-expanded="${O.open}">${I.bars}Menu</button>` +
-      `<div class="menu-anchor"><nav aria-label="Main" class="menu-panel">${MENU.map((n) => `<a href="#"${cur(n)}>${n}${n === 'Guide' ? I.right : ''}</a>`).join('')}</nav></div></div>` +
-      `<div class="bar-right">${setup}${play}${icons}</div></header>`,
+    menu: () => {
+      const row = (n, more, on) => `<a class="pop-item" href="#"${cur(n)}${on ? ' data-on' : ''}>${n}${more ? I.right : ''}</a>`;
+      const top = `<nav aria-label="Main" class="pop-panel">${MENU.map((n) => row(n, n === 'Guide', O.open > 1 && n === 'Guide')).join('')}</nav>`;
+      const topics = O.open > 1 ? `<div class="pop-panel" style="margin-top:40px">${TOPICS.map((n) => row(n, n === 'Ships', n === 'Ships')).join('')}</div>` +
+        `<div class="pop-panel" style="margin-top:120px">${SHIPS.map((n) => row(n)).join('')}</div>` : '';
+      return `<header class="site-bar"><div class="bar-left"><div class="menu-wrap" data-open="${O.open > 0}">` +
+        `<button type="button" class="icon-slot icon-menu" aria-label="Menu" aria-expanded="${O.open > 0}">${I.bars}</button>` +
+        `<div class="menu-anchor"><div class="menu-cascade">${top}${topics}</div></div></div>${wordmark}</div>` +
+        `<div class="bar-right">${setup}${play}${icons}</div></header>`;
+    },
     rail: () => `<aside class="rail">${wordmark}${menu(I.right)}${footList}</aside><header class="site-bar"><div class="bar-right">${setup}${play}${icons}</div></header>`,
   };
   const tail = { dock: `<div class="dock">${footList}${setup}${play}</div>`, rail: '' }[O.bar] ?? footer;
@@ -89,6 +98,6 @@
   const onScroll = () => { if (window.scrollY > 24) b.dataset.scrolled = ''; else delete b.dataset.scrolled; };
   if ('scroll' in b.dataset) { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
   for (const a of document.querySelectorAll('a[href="#"]')) a.addEventListener('click', (e) => e.preventDefault());
-  const btn = document.querySelector('.menu-btn');
+  const btn = document.querySelector('.icon-menu');
   if (btn) btn.addEventListener('click', () => { const w = btn.parentElement; w.dataset.open = String(w.dataset.open !== 'true'); });
 })();

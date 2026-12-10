@@ -90,15 +90,18 @@ body[data-bar="stack"] .bar-left{flex:none;display:flex;flex-direction:column;ju
 body[data-bar="stack"] .menu{align-self:auto}
 body[data-bar="stack"] .menu-list{height:auto}
 
-/* G · Menu button: the sections sit behind one button. */
-.menu-btn{flex:none;display:flex;align-items:center;gap:10px;height:44px;padding:0 16px 0 14px;background:var(--tint-ghost);border:1px solid var(--edge-outline);border-radius:var(--radius-sm);font-size:var(--text-lg);font-weight:600;cursor:pointer}
-.menu-btn svg{width:18px;height:18px}
-.menu-wrap{flex:none;display:flex;flex-direction:column;height:44px}
+/* G · Menu button (PICKED, Eric 2026-12-10): a bare hamburger icon, like the
+   icons at the right, left of the wordmark. The panel and its Guide levels use
+   the built dropdown's look. */
+body[data-bar="menu"] .bar-left{flex:none;display:flex;align-items:center;gap:var(--space-sm)}
+.icon-menu{color:var(--color-phosphor)}
+.menu-wrap{flex:none;display:flex;flex-direction:column;height:var(--size-icon-bar)}
 .menu-anchor{height:0;width:0}
-.menu-panel{display:none;width:260px;margin-top:var(--space-xs);padding:var(--space-xs) 0;background:var(--color-surface-2);border:1px solid var(--color-edge-window);border-radius:var(--radius-md)}
-.menu-wrap[data-open="true"] .menu-panel{display:block}
-.menu-panel a{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 var(--space-md);font-size:var(--text-lg);font-weight:600;color:var(--color-ink-2);text-decoration:none}
-.menu-panel a:hover,.menu-panel a[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}
+.menu-cascade{display:none;width:max-content;align-items:flex-start;gap:var(--space-2xs);margin-top:var(--space-xs)}
+.menu-wrap[data-open="true"] .menu-cascade{display:flex}
+.pop-panel{background:var(--color-surface-2);border:1px solid var(--color-edge-window);border-radius:var(--radius-md);padding:var(--space-xs) 0;min-width:200px}
+.pop-item{display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);height:40px;padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap}
+.pop-item:hover,.pop-item[data-on],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}
 
 /* H · Side rail: the menu runs down the left edge with the footer links at its
    foot; the top bar keeps only the right group. */
@@ -115,7 +118,7 @@ body[data-bar="rail"] .plain{column-gap:40px;padding-left:40px;padding-right:40p
 body[data-scroll] .site-bar{transition:background-color .2s}
 body[data-scroll][data-scrolled] .site-bar{background:var(--color-bar);border-bottom-color:var(--color-line-1)}
 .screen1{flex:none;display:flex;flex-direction:column;justify-content:center;margin-top:calc(-1 * var(--bar-h));padding:var(--bar-h) var(--page-margin) 0;background-color:var(--color-bar);background-size:cover;background-position:center right;background-repeat:no-repeat}
-.tagline{margin:0;font:500 17px/1.2 var(--font-mono);letter-spacing:.44em;text-transform:uppercase;color:var(--color-phosphor);white-space:nowrap}
+.tagline{margin:0;min-height:1.2em;font:500 var(--text-lg)/1.2 var(--font-mono);letter-spacing:.44em;text-transform:uppercase;color:var(--color-phosphor);white-space:nowrap}
 .below{padding:var(--space-3xl) var(--page-margin) 96px}
 .sec-h{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}
 .game h2{margin:0 0 var(--space-lg);font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}

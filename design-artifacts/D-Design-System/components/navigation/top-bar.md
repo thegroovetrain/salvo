@@ -1,6 +1,6 @@
 # Top bar
 
-**Category:** navigation · **Complexity:** complex (holds six child components) · **Covers:** C1
+**Category:** navigation · **Complexity:** complex (holds seven child components) · **Covers:** C1
 **Defined from:** 1.1 Front `front-top-bar`; picked mocks front A, account set B, setup button B, play slot, and every later page mock (plain, News, guide, lobby, settings, split).
 
 ## Purpose
@@ -23,8 +23,8 @@ Not shown on 1.2 Game page during a match (agent default, 1.2).
 
 ## Anatomy (left → right)
 
-1. Wordmark: "HULLCRACKER" + ".io" (`text-2xl`, 800; ".io" in `color-phosphor`) → `/`
-2. [Main menu](main-menu.md): Home · Guide (with its dropdown) · News
+1. Menu button: a three-line icon ([Icon button](../interactive/icon-button.md), `size-icon-bar`, `color-phosphor`, no text, no border) that opens the [Main menu](main-menu.md) panel (Eric 2026-12-10; before: a Home · Guide · News row right of the wordmark)
+2. Wordmark: "HULLCRACKER" + ".io" (`text-2xl`, 800; ".io" in `color-phosphor`) → `/`
 3. Flexible space
 4. [Setup button](../interactive/setup-button.md) (`size-setup-button`)
 5. [Play slot](../interactive/play-slot.md) (`size-play-slot`)
@@ -41,7 +41,7 @@ The icon slots are separated by thin `rule-separator` lines, 28 tall.
 | Height | `bar-h` (84) |
 | Side padding | `page-margin` |
 | Background | `color-bar`, with a 1px `color-line-1` bottom edge (N1) |
-| Gap between wordmark, menu and the right group | `space-xl` + `space-2xs` (the mocks' 28 + 12 gap) |
+| Gap between the menu button and the wordmark | `space-sm` |
 | Gap inside the right group | `space-sm` |
 
 ## States
@@ -61,7 +61,7 @@ The icon slots are separated by thin `rule-separator` lines, 28 tall.
 
 ## Accessibility
 
-- `<header>` with `<nav aria-label="Main">`; real `<button>`s for the setup button, PLAY, X, person and gear; `<a href>` for the wordmark and menu items.
+- `<header>`; the menu panel is the `<nav aria-label="Main">`; real `<button>`s for the menu button, the setup button, PLAY, X, person and gear; `<a href>` for the wordmark and the menu panel's rows.
 - Visible focus ring on every item.
 
 ## Normalization
