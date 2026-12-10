@@ -57,6 +57,11 @@ export const BAR = {
   settings: 'Settings',
 } as const;
 
+/** The footer's copyright notice holder (Eric 2026-12-10, amendment 31: "footer
+ *  needs a copyright notice"; Hullcracker.io as the approved privacy policy names
+ *  the site's operator). The year is the build's. */
+export const COPYRIGHT_HOLDER = 'Hullcracker.io';
+
 /** The reserved ad gutter's accessible name (ad-gutter.md). */
 export const AD_LABEL = 'Advertisement';
 

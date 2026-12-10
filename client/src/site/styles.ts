@@ -176,6 +176,7 @@ const FOOTER = [
   '.site-footer{flex:none;display:flex;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
     'background:var(--color-bar);border-top:1px solid var(--color-line-1)}',
   '.footer-list{display:flex;gap:calc(var(--space-xl) - var(--space-2xs))}',
+  '.footer-copy{margin:0 0 0 auto;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
   '.footer-item{display:inline-flex;flex-direction:column;font-size:var(--text-sm);color:var(--color-ink-3);text-decoration:none}',
   // The bold width is reserved up front (AC 2: lighting a link moves nothing).
   '.footer-item::after{content:attr(data-label);font-weight:600;height:0;overflow:hidden;visibility:hidden}',

@@ -24,7 +24,7 @@ import { faBars, faChevronRight, faGear, faServer, faUser } from '@fortawesome/f
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
-import { BAR, DRAFT_MARK, FRONT, WORDMARK } from './copy.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, WORDMARK } from './copy.js';
 import { hullSvg } from './hullArt.js';
 import {
   FOOTER,
@@ -188,7 +188,10 @@ export function siteFooter(lit: Lit): string {
     // so lighting a link never widens it or moves its neighbors (AC 2).
     .map((k) => `<li>${anchor(FOOTER[k], 'footer-item', lit.footer === k, ` data-label="${escapeHtml(FOOTER[k].label)}"`)}</li>`)
     .join('');
-  return `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav></footer>`;
+  return (
+    `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav>` +
+    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}</p></footer>`
+  );
 }
 
 /** The whole frame around a page's content: bar, the swap region, footer. */
