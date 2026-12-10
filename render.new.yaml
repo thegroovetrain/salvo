@@ -8,6 +8,13 @@ projects:
             runtime: static
             branch: main
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - client/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
             staticPublishPath: ./client/dist
             envVars:
@@ -30,6 +37,13 @@ projects:
             region: oregon
             branch: main
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - meta/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             numInstances: 1
             healthCheckPath: /health
             envVars:
@@ -59,6 +73,13 @@ projects:
             region: oregon
             branch: main
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - server/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             numInstances: 1
             healthCheckPath: /health
             maxShutdownDelaySeconds: 300
@@ -92,6 +113,13 @@ projects:
             runtime: static
             branch: development
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - client/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
             staticPublishPath: ./client/dist
             headers:
@@ -114,6 +142,13 @@ projects:
             region: oregon
             branch: development
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - meta/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             numInstances: 1
             healthCheckPath: /health
             envVars:
@@ -145,6 +180,13 @@ projects:
             region: oregon
             branch: development
             autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - server/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
             numInstances: 1
             healthCheckPath: /health
             maxShutdownDelaySeconds: 300
