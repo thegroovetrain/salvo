@@ -17,7 +17,7 @@
 import { injectHead } from './head.js';
 import { prerenderHome, type HomePrerenderOptions } from './homeMarkup.js';
 import { prerenderStyle } from './prerenderStyle.js';
-import { pageForHtmlPath, type SitePageKey } from './site.js';
+import { SITE_PAGES, pageForHtmlPath, type SitePage, type SitePageKey } from './site.js';
 import { howToPlayMarkup } from '../how-to-play/pageMarkup.js';
 import { privacyMarkup } from '../privacy/pageMarkup.js';
 import { themeCss } from '../ui/theme.js';
@@ -61,9 +61,19 @@ export function injectBody(html: string, markup: string): string {
   return `${html.slice(0, at)}\n  ${markup}${html.slice(at)}`;
 }
 
+/** INTERIM (Story 13.4, until the site pages are built here): the game
+ *  document moved to `play/index.html` keeps today's home prerender, and the
+ *  new site shells (`index.html`, `404.html`) pass through untouched. */
+function entryPage(filename: string): SitePage | undefined {
+  const norm = filename.replace(/\\/g, '/');
+  if (norm.endsWith('/client/play/index.html')) return SITE_PAGES.find((p) => p.key === 'home');
+  if (norm.endsWith('/client/index.html') || norm.endsWith('/client/404.html')) return undefined;
+  return pageForHtmlPath(filename);
+}
+
 /** The whole transform for one html entry, keyed by its absolute filename. */
 export function crawlableDocument(html: string, filename: string, opts: CrawlableOptions): string {
-  const page = pageForHtmlPath(filename);
+  const page = entryPage(filename);
   if (page === undefined) return html;
   return injectBody(injectHead(html, page, [pageStyleFor(page.key)]), prerenderFor(page.key, opts));
 }

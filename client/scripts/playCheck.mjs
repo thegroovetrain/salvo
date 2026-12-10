@@ -48,7 +48,7 @@ import { unpackMultiple } from 'msgpackr';
 import { REPO, loadPlaywright, launchMuted } from './perfLib.mjs';
 import { CONSOLE_BAD, instrument, judgeGlRecord } from './glProbe.mjs';
 
-const DIST = join(REPO, 'client', 'dist', 'index.html');
+const DIST = join(REPO, 'client', 'dist', 'play', 'index.html');
 const SERVER_DIR = join(REPO, 'server');
 const TSX = join(REPO, 'node_modules', '.bin', 'tsx');
 
@@ -135,7 +135,7 @@ function watchSockets(page, st) {
 }
 
 async function enterSolo(page, base) {
-  await page.goto(`${base}/`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${base}/play/`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(3000);
   await page.locator('input').first().fill('playcheck');
   await page.locator('[title="Open the class-select layer"]').click();

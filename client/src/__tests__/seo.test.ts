@@ -358,7 +358,7 @@ describe('the hc-crawlable plugin is wired', () => {
     expect(src).toMatch(/transformIndexHtml\(html: string, ctx: \{ filename: string \}\) \{\s*return \(await load\(\)\)\.crawlableDocument\(/);
     expect(src).toContain("fileName: 'robots.txt'");
     expect(src).toContain("fileName: 'sitemap.xml'");
-    expect(src).toMatch(/plugins: \[[\s\S]*crawlablePlugin\(crawlable, alias\)[\s\S]*\]/);
+    expect(src).toMatch(/plugins: \[[\s\S]*crawlablePlugin\(crawlable, alias, [^)]*\)[\s\S]*\]/);
     expect(src).toContain('communityLinks(env)');
   });
 
@@ -375,7 +375,7 @@ describe('the hc-crawlable plugin is wired', () => {
 
 describe('the real source documents, transformed', () => {
   const DOCS = [
-    { rel: 'index.html', id: PRERENDER_ID },
+    { rel: 'play/index.html', id: PRERENDER_ID },
     { rel: 'how-to-play/index.html', id: HOWTO_PAGE_ID },
     { rel: 'privacy/index.html', id: PRIVACY_PAGE_ID },
   ] as const;

@@ -51,14 +51,29 @@ FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 ENV NODE_ENV=production
 # `absolute_redirect off`: nginx's directory redirect (/privacy -> /privacy/)
 # would otherwise name the container's own port, not the one the host maps.
+# As on Render (Story 13.4): an unknown path gets the site's /404.html with a
+# real 404 status, and the game page (/play/) and the versioned game builds
+# (/game/) carry `X-Robots-Tag: noindex`.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 8080;
     server_name _;
     root /usr/share/nginx/html;
     absolute_redirect off;
+    error_page 404 /404.html;
     location / {
         try_files $uri $uri/ =404;
+    }
+    location /play/ {
+        add_header X-Robots-Tag noindex always;
+        try_files $uri $uri/ =404;
+    }
+    location /game/ {
+        add_header X-Robots-Tag noindex always;
+        try_files $uri $uri/ =404;
+    }
+    location = /404.html {
+        internal;
     }
 }
 EOF

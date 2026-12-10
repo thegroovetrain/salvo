@@ -285,7 +285,7 @@ async function main() {
     // as the reference one, entity count is not the lever and no amount of
     // pooling or batching will move the verdict.
     const profile = process.env.HC_PROFILE ?? 'nfr1';
-    await page.goto(`${base}/?stage=worstcase&profile=${profile}`, { waitUntil: 'load', timeout: 60000 });
+    await page.goto(`${base}/play/?stage=worstcase&profile=${profile}`, { waitUntil: 'load', timeout: 60000 });
 
     // WHICH RENDERER ACTUALLY DREW THIS? Without asking, a fill-rate verdict is
     // worthless: a Chromium that has silently fallen back to SwiftShader (CPU

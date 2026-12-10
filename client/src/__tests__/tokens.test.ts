@@ -28,7 +28,7 @@ import { cssHex, cssRgba, contrastRatio, textSafe } from '../util/color.js';
 // vitest's root is the client workspace dir, so process.cwd() === client/.
 const CWD = process.cwd();
 const SRC_DIR = join(CWD, 'src'); // client/src
-const INDEX_HTML = join(CWD, 'index.html');
+const INDEX_HTML = join(CWD, 'play', 'index.html'); // the game document (Story 13.4)
 const CONFIG_PATH = join(SRC_DIR, 'config.ts'); // the token source — excluded by FULL PATH
 
 interface ScanFile {

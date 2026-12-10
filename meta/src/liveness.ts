@@ -40,7 +40,7 @@
 
 import type { Request, Response, Router } from 'express';
 import express from 'express';
-import type { GameServerAnnouncement, LivenessPayload } from '@salvo/shared';
+import type { GameServerAnnouncement, LivenessPayload, LivenessServer } from '@salvo/shared';
 import { COUNTER_KEYS, type CountersPort } from './countersPort.js';
 
 /** How long one read of the queue, the lobbies and the registry is reused.
@@ -50,10 +50,13 @@ export const LIVENESS_CACHE_MS = 2000;
 /** The queue block the payload carries — the queue's own live counts. */
 export type QueueBlock = NonNullable<LivenessPayload['queue']>;
 
-/** The fields of an announcement the fold reads. */
-export type ServerCounts = Pick<GameServerAnnouncement, 'matches' | 'players' | 'modes'>;
+/** The fields of an announcement the fold reads: the counts it sums, and the
+ *  two labels a public server row is made of. Nothing else of an announcement
+ *  reaches the fold, so nothing else can leak into the payload. */
+export type ServerCounts = Pick<GameServerAnnouncement, 'matches' | 'players' | 'modes' | 'region' | 'address'>;
 
-/** Everything `/liveness` is folded from, read off Redis. */
+/** Everything `/liveness` is folded from, read off Redis. Every server here is
+ *  a FRESH announcement — the registry drops an expired one before the fold. */
 export interface LivenessSources {
   servers: readonly ServerCounts[];
   queue: QueueBlock;
@@ -70,6 +73,40 @@ function count(v: unknown): number {
 function addMode(into: { players: number; games: number }, from: { players: number; games: number } | undefined): void {
   into.players += count(from?.players);
   into.games += count(from?.games);
+}
+
+function isLabel(v: unknown): v is string {
+  return typeof v === 'string' && v !== '';
+}
+
+/**
+ * The public server rows: one per fresh announcement, all `online`. Named by
+ * region, upper-cased; when two servers share a region each is numbered by
+ * its address's sorted place, so a name does not hop between servers from one
+ * poll to the next. Sorted by name, so the tooltip's order is stable too.
+ *
+ * No `down` row: a stale server's announcement EXPIRES in Redis and the
+ * registry keeps nothing else about it (registry.ts `liveServers` — the index
+ * holds only the id, and is tidied when the key is gone), so its name and
+ * address are no longer known to anyone.
+ */
+function serverRows(servers: readonly ServerCounts[]): LivenessServer[] {
+  const byRegion = new Map<string, string[]>();
+  for (const s of servers) {
+    // The registry already checked both; a row without them is not shown
+    // rather than shown as "UNDEFINED" (its counts still add up above).
+    if (!isLabel(s.region) || !isLabel(s.address)) continue;
+    const region = s.region.toUpperCase();
+    byRegion.set(region, [...(byRegion.get(region) ?? []), s.address]);
+  }
+  const rows: LivenessServer[] = [];
+  for (const [region, addresses] of byRegion) {
+    const sorted = [...addresses].sort();
+    sorted.forEach((address, i) => {
+      rows.push({ name: sorted.length > 1 ? `${region} ${i + 1}` : region, status: 'online', address });
+    });
+  }
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
 }
 
 /**
@@ -89,6 +126,7 @@ function addMode(into: { players: number; games: number }, from: { players: numb
  * - `modes` = the per-mode split, for operators only. MATCHES ONLY: queued
  *   captains, lobby captains, private matches and home viewers are in neither
  *   bucket, so the two do not sum to `playersOnline`.
+ * - `servers` = one public row per game server (`serverRows`).
  */
 export function foldLiveness(sources: LivenessSources, nowMs: number, homeViewers = 0): LivenessPayload {
   const modes = {
@@ -103,7 +141,7 @@ export function foldLiveness(sources: LivenessSources, nowMs: number, homeViewer
     addMode(modes.standard, server.modes?.standard);
     addMode(modes.soloVsAi, server.modes?.soloVsAi);
   }
-  return { playersOnline, liveGames, queue: { ...sources.queue }, modes, serverNow: nowMs };
+  return { playersOnline, liveGames, queue: { ...sources.queue }, modes, serverNow: nowMs, servers: serverRows(sources.servers) };
 }
 
 // --- home-screen presence ----------------------------------------------------

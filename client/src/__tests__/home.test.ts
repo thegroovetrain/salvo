@@ -1029,6 +1029,7 @@ function livePayload(over: Partial<LivenessPayload> = {}): LivenessPayload {
     queue: { pooled: 3, min: 2, cap: 20, deadlineAt: null },
     modes: { standard: { players: 20, games: 1 }, soloVsAi: { players: 3, games: 1 } },
     serverNow: 1_000_000,
+    servers: [],
     ...over,
   };
 }

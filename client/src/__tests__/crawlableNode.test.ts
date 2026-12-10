@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
 
 const OPTS = { version: '9.9.9', community: [] };
-const DOCS = ['index.html', 'how-to-play/index.html', 'privacy/index.html'] as const;
+const DOCS = ['play/index.html', 'how-to-play/index.html', 'privacy/index.html'] as const;
 
 const count = (html: string, re: RegExp): number => (html.match(re) ?? []).length;
 

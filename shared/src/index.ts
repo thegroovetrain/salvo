@@ -3,6 +3,10 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  119 — 2026-12-09 PER-SERVER LIVENESS (Story 13.4, AC 6). The Meta API's
+ *  public `GET /liveness` gains `servers` (LivenessServer: name · status ·
+ *  address — no ops figure) for the site's server tooltip. No arena wire or
+ *  CONFIG change. Perception exception count stays SIX.
  *  118 — 2026-12-08 THREE SERVICES (Story 13.3, AC 20; epic-13 amendment 12).
  *  The queue and the private lobby leave the Colyseus wire: they are the Meta
  *  API's HTTP routes now (metaApi.ts). Gone from MSG: `queueStatus` ('q'),
@@ -1195,7 +1199,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 118;
+export const PROTOCOL_VERSION = 119;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

@@ -34,6 +34,7 @@ function payload(over: Partial<LivenessPayload> = {}): LivenessPayload {
     queue: { pooled: 3, min: 2, cap: 20, deadlineAt: 1_000_000 },
     modes: { standard: { players: 20, games: 1 }, soloVsAi: { players: 3, games: 1 } },
     serverNow: 900_000,
+    servers: [{ name: 'US', status: 'online', address: 'game-1.test:2567' }],
     ...over,
   };
 }
@@ -218,6 +219,37 @@ describe('parseLiveness — the strict shape guard', () => {
     expect(
       parseLiveness(payload({ modes: { standard: { players: 1, games: 'x' }, soloVsAi: { players: 0, games: 0 } } as never })),
     ).toBeNull();
+  });
+
+  it('accepts the server list in every status, and an EMPTY list (no game server is up)', () => {
+    const servers: LivenessPayload['servers'] = [
+      { name: 'US 1', status: 'online', address: 'a.test:2567' },
+      { name: 'US 2', status: 'down', address: 'b.test' },
+      { name: 'EU', status: 'maintenance', address: 'c.test/eu' },
+    ];
+    expect(parseLiveness(payload({ servers }))).not.toBeNull();
+    expect(parseLiveness(payload({ servers: [] }))).not.toBeNull();
+  });
+
+  it('rejects the WHOLE payload for a missing list or any malformed row — all or nothing, like every block', () => {
+    const p = payload() as unknown as Record<string, unknown>;
+    delete p.servers;
+    expect(parseLiveness(p)).toBeNull();
+    const good = { name: 'US', status: 'online', address: 'a.test' };
+    for (const row of [
+      null,
+      'US',
+      { ...good, name: '' },
+      { ...good, name: 7 },
+      { ...good, status: 'busy' },
+      { ...good, address: undefined },
+      { ...good, address: 'https://a.test' },
+      { ...good, address: 'user@a.test' },
+      { ...good, address: 'a.test?x=1' },
+    ]) {
+      expect(parseLiveness(payload({ servers: [good, row] as never })), JSON.stringify(row)).toBeNull();
+    }
+    expect(parseLiveness(payload({ servers: { 0: good } as never }))).toBeNull();
   });
 });
 

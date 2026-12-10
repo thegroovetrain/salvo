@@ -17,12 +17,21 @@ projects:
                 - "**/__tests__/**"
             buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
             staticPublishPath: ./client/dist
+            headers:
+              - path: /play/*
+                name: X-Robots-Tag
+                value: noindex
+              - path: /game/*
+                name: X-Robots-Tag
+                value: noindex
             envVars:
               - key: VITE_META_URL
                 fromService:
                   type: web
                   name: hullcracker-meta
                   envVarKey: RENDER_EXTERNAL_URL
+              - key: HC_PREVIOUS_BUILDS_FROM
+                value: https://hullcracker.io
               - key: VITE_GA_MEASUREMENT_ID
                 value: G-LLCR4XRZGG
               - key: VITE_ADSENSE_CLIENT
@@ -124,11 +133,22 @@ projects:
               - path: /*
                 name: X-Robots-Tag
                 value: noindex
+              - path: /play/*
+                name: X-Robots-Tag
+                value: noindex
+              - path: /game/*
+                name: X-Robots-Tag
+                value: noindex
             envVars:
               - key: VITE_META_URL
                 fromService:
                   type: web
                   name: hullcracker-dev-meta
+                  envVarKey: RENDER_EXTERNAL_URL
+              - key: HC_PREVIOUS_BUILDS_FROM
+                fromService:
+                  type: web
+                  name: hullcracker-dev-portal
                   envVarKey: RENDER_EXTERNAL_URL
 
           - type: web

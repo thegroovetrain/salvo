@@ -158,7 +158,10 @@ describe('the build-time head injection', () => {
   });
 
   it('reaches the GAME entry only \u2014 never the privacy or how-to-play pages', () => {
-    expect(isGameIndexPath('/repo/client/index.html')).toBe(true);
+    expect(isGameIndexPath('/repo/client/play/index.html')).toBe(true);
+    expect(isGameIndexPath('C:\\repo\\client\\play\\index.html')).toBe(true);
+    expect(isGameIndexPath('/repo/client/index.html')).toBe(false);
+    expect(isGameIndexPath('/repo/client/404.html')).toBe(false);
     expect(isGameIndexPath('/repo/client/privacy/index.html')).toBe(false);
     expect(isGameIndexPath('/repo/client/how-to-play/index.html')).toBe(false);
     expect(isGameIndexPath('C:\\repo\\client\\privacy\\index.html')).toBe(false);
@@ -1136,8 +1139,8 @@ describe('the vendor stays behind its seam', () => {
     expect(/^\s*import\s/m.test(leaf)).toBe(false);
   });
 
-  it('index.html carries no ad tag \u2014 the injection is build-time and gated', () => {
-    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
+  it('play/index.html carries no ad tag \u2014 the injection is build-time and gated', () => {
+    const html = readFileSync(join(process.cwd(), 'play', 'index.html'), 'utf8');
     expect(html).not.toContain('googlesyndication');
     expect(html).not.toContain(CONSENT_DEFAULTS_MARKER);
   });

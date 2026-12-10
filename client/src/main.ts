@@ -2130,7 +2130,10 @@ function makeGameReturnToPort(getG: () => Game | null): () => void {
   return makeReturnToPort({
     requestAdBreak: () => getG()?.portal.requestAdBreak() ?? Promise.resolve(),
     leaveRoom: () => getG()?.room.leave() ?? Promise.resolve(),
-    reload: () => location.reload(),
+    // RETURN TO PORT GOES TO `/` (Story 13.4): the game lives at `/play/` and
+    // the site's Front is the port until 13.5 builds the remembered page. Still
+    // a full navigation, so the teardown is the same as the reload it replaced.
+    reload: () => location.assign('/'),
     onStart: () => {
       const g = getG();
       if (!g) return;

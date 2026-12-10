@@ -587,7 +587,9 @@ describe('EVERY source page carries no third-party script', () => {
   // to prevent. Adding a static page now means adding ONE row here, and every
   // assertion in the block covers it.
   const PAGES = [
-    { rel: 'index.html', entry: 'src="/src/main.ts"' },
+    { rel: 'play/index.html', entry: 'src="/src/main.ts"' },
+    { rel: 'index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: '404.html', entry: 'src="/src/site/main.ts"' },
     { rel: 'privacy/index.html', entry: '/src/privacy/main.ts' },
     { rel: 'how-to-play/index.html', entry: '/src/how-to-play/main.ts' },
   ] as const;

@@ -4,7 +4,7 @@
 // this file; everything that decides WHAT gets written lives here so it is unit
 // testable without running a build (`client/src/__tests__/ads.test.ts`).
 //
-// WHY THE TAG IS INJECTED AT ALL, RATHER THAN TYPED INTO `client/index.html`.
+// WHY THE TAG IS INJECTED AT ALL, RATHER THAN TYPED INTO `client/play/index.html`.
 // Story 7.2's guard reads every shipped page's SOURCE html off disk and asserts
 // it carries exactly one `<script>` — its own module entry — and names only the
 // two font origins. That guard is worth more than the convenience of a static
@@ -56,12 +56,15 @@ const ADS_TXT_AUTHORITY_ID = 'f08c47fec0942fa0';
  * cookie is written there. (They do still fetch Google Fonts — an IP disclosure
  * the policy itself calls out — which is why that sentence names the two script
  * families rather than claiming "no Google anything".)
+ *
+ * The game document lives at `client/play/index.html` since Story 13.4 (served
+ * at `/play/`); the site's own `client/index.html` (Front) is NOT this entry.
  */
-const GAME_ENTRY_SUFFIX = '/client/index.html';
+const GAME_ENTRY_SUFFIX = '/client/play/index.html';
 
 /** Bare forms of the same entry, for a caller that passes a root-relative path
  *  rather than an absolute one. */
-const GAME_ENTRY_BARE = ['index.html', '/index.html'] as const;
+const GAME_ENTRY_BARE = ['play/index.html', '/play/index.html'] as const;
 
 /** The shape a build-time injection reports: the html to write, and whether the
  *  block ACTUALLY went in. The second field is what gates `ads.txt` — see
