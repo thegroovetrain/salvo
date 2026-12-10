@@ -3,7 +3,7 @@ baseline_commit: cb3135d2
 ---
 # Story 13.4: The Site Shell
 
-Status: review
+Status: done
 
 <!-- Created 2026-12-09 by gds-create-story. Source: epics.md Story 13.4 (ACs of 2026-12-07), design delivery DD-001 and test scenario TS-001, epic-13 amendments 3, 11, 12, 19 and 20. Eric's rulings taken at this create-story are amendment 20; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
 
