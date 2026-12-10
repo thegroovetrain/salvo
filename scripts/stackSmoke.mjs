@@ -309,7 +309,7 @@ async function stepD() {
 // --- (e) -------------------------------------------------------------------------
 
 async function enterSolo(page) {
-  await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+  await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(2000);
   await page.locator('input').first().fill('stacksmoke');
   await page.locator('[title="Open the class-select layer"]').click();

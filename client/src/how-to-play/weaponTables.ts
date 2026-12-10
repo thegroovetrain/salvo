@@ -33,7 +33,7 @@ import {
   type CardStatRow,
 } from '../ui/boonCopy.js';
 import { CLASS_DISPLAY_NAMES } from '../ui/classNames.js';
-import { shownWeaponDamage } from '../render/console/readouts.js';
+import { shownWeaponDamage } from '../util/shownDamage.js';
 import { romanTier } from '../ui/tierRamp.js';
 
 /** One table: a header row of column labels, then labelled rows of values. */

@@ -77,7 +77,7 @@ async function shot(page, dir, tag, name) {
 
 /** The in-match walk: close limit → whole board → back, reveal, resize. */
 async function matchWalk(page, vp, tag, shots) {
-  await page.goto(`${page.__base}/?stage=worstcase&profile=readability`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${page.__base}/play/?stage=worstcase&profile=readability`, { waitUntil: 'load', timeout: 60000 });
   await page.evaluate(() => { window.__glbPhase = 'match-first-frames'; });
   await page.waitForFunction(() => window.__hcStage?.warmedUp?.() === true, null, { timeout: 120000 });
   await phase(page, 'match-default');
@@ -115,7 +115,7 @@ async function runOne(browser, base, dpr, vp, shots) {
   const tag = `${dpr}x-${vp.width}x${vp.height}`;
   const collect = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__glb)));
 
-  await page.goto(`${base}/`, { waitUntil: 'load', timeout: 60000 });
+  await page.goto(`${base}/play/`, { waitUntil: 'load', timeout: 60000 });
   await phase(page, 'lobby', LOBBY_MS);
   const lobby = await collect();
   await matchWalk(page, vp, tag, shots);

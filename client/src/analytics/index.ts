@@ -18,9 +18,12 @@
 // the tag is therefore built at boot for everyone. The player's decision travels
 // as consent SIGNALS, never as the presence or absence of a script.
 //
-// THE FUNNEL IS FIVE EVENTS AND NOTHING ELSE (NFR19). No callsign, no ship
-// class, no kills, no placement, no room id, no match id, no gameplay state,
-// ever. The single parameter that ships anywhere is `mode` on `mode_pick`.
+// THE GAME SENDS FIVE FUNNEL EVENTS AND NOTHING ELSE (NFR19), PLUS `page_view`
+// ON SITE PAGES (Eric 2026-12-10: the website counts visits). No callsign, no
+// ship class, no kills, no placement, no room id, no match id, no gameplay
+// state, ever. The funnel's single parameter is `mode` on `mode_pick`;
+// `page_view` carries GA4's standard page parameters (location, path, title)
+// and nothing else. The game page (`/play/`) never sends `page_view`.
 
 import {
   gpcDenied,
@@ -44,8 +47,10 @@ export type FunnelMode = 'standard' | 'soloVsAi';
 
 /**
  * The five funnel event names, in journey order. Exported so the test suite can
- * pin the set rather than re-typing it, and so a sixth event has to be added
- * HERE — visibly, against NFR19 — rather than sprinkled at a call site.
+ * pin the set rather than re-typing it, and so a sixth game event has to be
+ * added HERE — visibly, against NFR19 — rather than sprinkled at a call site.
+ * (The site's `page_view`, `SITE_PAGE_VIEW` below, is the one event outside the
+ * funnel — Eric 2026-12-10 — and is site-only.)
  */
 export const FUNNEL_EVENTS = Object.freeze({
   home: 'home',
@@ -66,6 +71,26 @@ export const FUNNEL_EVENTS = Object.freeze({
 //
 // Retired rather than adapted, in the cycle-69 grey-NO-DATA style: a queue that
 // can never fill is a knob a later reader has to reason about for nothing.
+
+/**
+ * The site's one event (Eric 2026-12-10): a page view per site page SHOWN —
+ * the cold load (`site/main.ts`) and each in-site page swap (`site/swap.ts`).
+ * GA4's own event name, so its reports count it as a visit. Not a funnel event:
+ * the game page never sends it, and `send_page_view: false` on the config
+ * (`ga.ts`) keeps GA4 from sending one of its own on top.
+ */
+export const SITE_PAGE_VIEW = 'page_view';
+
+/** GA4's standard page parameters, read off the page as it is now. The
+ *  fragment is left out of the location: it is no page of its own (and the
+ *  dev key once travelled in it). */
+function pageViewParams(): Record<string, string> {
+  return {
+    page_location: `${location.origin}${location.pathname}${location.search}`,
+    page_path: location.pathname,
+    page_title: document.title,
+  };
+}
 
 /** One event on its way to the vendor. */
 interface FunnelEvent {
@@ -99,6 +124,11 @@ export interface Analytics {
   /** Funnel 5 — RETURN TO PORT. Sent by beacon: a `location.reload()` follows
    *  immediately and would kill a normal request. */
   requeue(): void;
+
+  /** SITE PAGES ONLY — one page view for the page now shown (its path and
+   *  title as they stand), gated exactly as the funnel is. Called once per page
+   *  shown: by `site/main.ts` after boot and by `site/swap.ts` after a swap. */
+  pageView(): void;
 }
 
 /** Hand one event to the vendor. The single site that knows a beacon event is
@@ -215,6 +245,7 @@ function createAnalytics(): Analytics {
     matchStart: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchStart })),
     matchEnd: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchEnd })),
     requeue: () => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, beacon: true })),
+    pageView: () => guard(() => dispatch({ name: SITE_PAGE_VIEW, params: pageViewParams() })),
   };
 }
 

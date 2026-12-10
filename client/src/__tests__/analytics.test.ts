@@ -31,7 +31,7 @@ import {
   EEA_UK_CH_REGIONS,
 } from '../analytics/consent.js';
 import { GA_SCRIPT_SRC, isGaConfigured, measurementId, __resetGaForTests } from '../analytics/ga.js';
-import { FUNNEL_EVENTS, __createAnalyticsForTests, type Analytics } from '../analytics/index.js';
+import { FUNNEL_EVENTS, SITE_PAGE_VIEW, __createAnalyticsForTests, type Analytics } from '../analytics/index.js';
 
 const TEST_ID = 'G-TESTONLY000';
 
@@ -245,7 +245,7 @@ describe('boot', () => {
     expect((defaults[1][2] as Record<string, unknown>).region).toBeUndefined();
   });
 
-  it('configures the property with page_view and google signals OFF (NFR19: five events, nothing else)', () => {
+  it('configures the property with the automatic page_view and google signals OFF (NFR19: five funnel events on the game, plus page_view on site pages — Eric 2026-12-10)', () => {
     bootedSeam();
     const config = commands().find((c) => c[0] === 'config');
     expect(config?.[1]).toBe(TEST_ID);
@@ -438,7 +438,8 @@ describe('there is no pre-consent queue left to fill', () => {
   });
 });
 
-describe('the funnel is exactly five events, and `mode` is the only parameter', () => {
+// Five funnel events on the game, plus page_view on site pages (Eric 2026-12-10).
+describe('the game funnel is exactly five events, and `mode` is its only parameter', () => {
   it('names the five and nothing else', () => {
     expect(Object.values(FUNNEL_EVENTS)).toEqual([
       'home',
@@ -482,6 +483,58 @@ describe('the funnel is exactly five events, and `mode` is the only parameter', 
     const keys = new Set(events().flatMap((e) => Object.keys(e.params)));
     expect([...keys]).toEqual(['mode']);
     Reflect.deleteProperty(navigator, 'sendBeacon');
+  });
+});
+
+// Site pages count visits (Eric 2026-12-10): `pageView()` is the one event
+// outside the game funnel, sent by site pages only, gated as the funnel is.
+describe('the site page view', () => {
+  afterEach(() => setGpc(undefined));
+
+  it('sends one GA4 page_view with the page as it stands: location (no fragment), path, title', () => {
+    history.replaceState(null, '', '/how-to-play/?x=1#rules');
+    document.title = 'A page';
+    const seam = bootedSeam();
+    seam.pageView();
+    expect(events()).toEqual([
+      {
+        name: SITE_PAGE_VIEW,
+        params: { page_location: `${location.origin}/how-to-play/?x=1`, page_path: '/how-to-play/', page_title: 'A page' },
+      },
+    ]);
+    expect(SITE_PAGE_VIEW).toBe('page_view');
+    expect(Object.values(FUNNEL_EVENTS)).not.toContain(SITE_PAGE_VIEW);
+    history.replaceState(null, '', '/');
+  });
+
+  it('GA4 sends no page view of its own on top (the config keeps send_page_view off)', () => {
+    const seam = bootedSeam();
+    seam.pageView();
+    expect((commands().find((c) => c[0] === 'config')?.[2] as Record<string, unknown>).send_page_view).toBe(false);
+    expect(eventNames()).toEqual([SITE_PAGE_VIEW]);
+  });
+
+  it('sends nothing after a stored denial, under GPC, or with no measurement ID', () => {
+    localStorage.setItem(CONSENT_KEY, 'denied');
+    bootedSeam().pageView();
+    expect(eventNames()).toEqual([]);
+
+    localStorage.clear();
+    __resetGaForTests();
+    setGpc(true);
+    bootedSeam().pageView();
+    expect(eventNames()).toEqual([]);
+    setGpc(undefined);
+
+    __resetGaForTests();
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    bootedSeam().pageView();
+    expect((globalThis as Record<string, unknown>).dataLayer).toBeUndefined();
+  });
+
+  it('sends nothing before boot', () => {
+    __createAnalyticsForTests().pageView();
+    expect(eventNames()).toEqual([]);
   });
 });
 
@@ -587,9 +640,11 @@ describe('EVERY source page carries no third-party script', () => {
   // to prevent. Adding a static page now means adding ONE row here, and every
   // assertion in the block covers it.
   const PAGES = [
-    { rel: 'index.html', entry: 'src="/src/main.ts"' },
-    { rel: 'privacy/index.html', entry: '/src/privacy/main.ts' },
-    { rel: 'how-to-play/index.html', entry: '/src/how-to-play/main.ts' },
+    { rel: 'play/index.html', entry: 'src="/src/main.ts"' },
+    { rel: 'index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: '404.html', entry: 'src="/src/site/main.ts"' },
+    { rel: 'privacy/index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: 'how-to-play/index.html', entry: 'src="/src/site/main.ts"' },
   ] as const;
   const pageHtml = (rel: string): string => readFileSync(join(process.cwd(), rel), 'utf8');
 

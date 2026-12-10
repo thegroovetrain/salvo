@@ -15,7 +15,8 @@ Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `meta` (
 ```
 npm run dev          # Docker Compose: Redis + Meta API (:2570) + game server (:2567) + Portal on Vite (:5173), reload on save — never in Eric's checkout (he manages that one); in your own worktree you may, and must `npm run dev:down` after
 npm run stack:test   # the production-shaped test stack (two Meta APIs, two game servers, the built Portal); then `npm run stack:smokes`, then `npm run stack:test:down`
-npm run check        # lint + type-check (shared/server/client) + all tests — the gate before any PR
+npm run check:changed # the gate before any PR: lint + type-check and tests of only the workspaces the branch touches (shared/ = all)
+npm run check        # the full gate: lint + every type-check + all tests
 npm run lint         # ESLint (complexity ≤ 10 is an ERROR: fix it immediately, whatever its origin)
 npm test -w shared   # likewise -w meta / -w server / -w client; run the workspace you touched first
 npm run build        # order matters: shared → meta → client → server; the client build needs VITE_META_URL

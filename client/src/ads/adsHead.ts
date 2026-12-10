@@ -4,7 +4,7 @@
 // this file; everything that decides WHAT gets written lives here so it is unit
 // testable without running a build (`client/src/__tests__/ads.test.ts`).
 //
-// WHY THE TAG IS INJECTED AT ALL, RATHER THAN TYPED INTO `client/index.html`.
+// WHY THE TAG IS INJECTED AT ALL, RATHER THAN TYPED INTO EACH PAGE.
 // Story 7.2's guard reads every shipped page's SOURCE html off disk and asserts
 // it carries exactly one `<script>` — its own module entry — and names only the
 // two font origins. That guard is worth more than the convenience of a static
@@ -34,6 +34,8 @@ import { consentDefaults, consentRegionDefaults } from '../analytics/consent.js'
 // origin with it, for one identifier.
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
 import { AD_SCRIPT_SRC } from './adsense.js';
+// The table of served documents: a leaf with no imports (`seo/site.ts`).
+import { pageForHtmlPath, SITE_PAGES } from '../seo/site.js';
 
 /**
  * The `ads.txt` certification authority ID for Google's exchange — a published
@@ -43,26 +45,23 @@ import { AD_SCRIPT_SRC } from './adsense.js';
 const ADS_TXT_AUTHORITY_ID = 'f08c47fec0942fa0';
 
 /**
- * THE ALLOWLIST — the one page the loader may reach, matched positively.
+ * THE ALLOWLIST — the served documents the loader may reach, matched positively.
  *
- * This was a DENYLIST of the static pages, which opted every future entry IN by
- * default: a fourth Rollup input would have silently inherited the loader and
- * the consent block with nothing to say so. The default must be "no ads", so the
- * game's own entry is named and everything else is excluded by construction.
+ * This was a DENYLIST of the static pages once, which opted every future entry
+ * IN by default: a new Rollup input would have silently inherited the loader and
+ * the consent block with nothing to say so. The default must be "no ads", so
+ * the documents are named — by `seo/site.ts`'s `SITE_PAGES`, the one table of
+ * served documents the canonicals and the sitemap already come from — and
+ * anything else is excluded by construction.
  *
- * The policy Story 7.4 ships states the interstitial is the only place an ad can
- * appear, and the static pages load no Google ADVERTISING or ANALYTICS script,
- * so an EEA visitor reading the privacy policy is never shown a dialog and no
- * cookie is written there. (They do still fetch Google Fonts — an IP disclosure
- * the policy itself calls out — which is why that sentence names the two script
- * families rather than claiming "no Google anything".)
+ * THE HEAD BELONGS TO THE WEBSITE (Eric 2026-12-10: "We are rebuilding the site.
+ * Make it right."). Until then only the game document carried it; now every
+ * served document does — Front, How to Play, Privacy, the 404 page and the game
+ * at `/play/` — so a visitor meets the same consent setup (the injected Consent
+ * Mode defaults and the CMP the loader delivers) on whichever page they land.
+ * The HEAD only: no page carries an ad UNIT because of this, and the site's
+ * pages show no display ad (Story 13.4 AC 3).
  */
-const GAME_ENTRY_SUFFIX = '/client/index.html';
-
-/** Bare forms of the same entry, for a caller that passes a root-relative path
- *  rather than an absolute one. */
-const GAME_ENTRY_BARE = ['index.html', '/index.html'] as const;
-
 /** The shape a build-time injection reports: the html to write, and whether the
  *  block ACTUALLY went in. The second field is what gates `ads.txt` — see
  *  `injectAdsHead`. */
@@ -143,14 +142,17 @@ export function adsLoaderTag(clientId: string): string {
 }
 
 /**
- * Whether this html file is the GAME's entry — the only page the loader may
- * reach. An ALLOWLIST: a page this does not name gets no loader, so a fourth
- * Rollup input is excluded by default rather than opted in by silence.
+ * Whether this html file is one of the served documents (`SITE_PAGES`) — the
+ * pages the loader may reach. An ALLOWLIST: a page the table does not name gets
+ * no loader. Takes an absolute filename (what Vite hands `transformIndexHtml`)
+ * or a path relative to `client/` (`play/index.html`, `/404.html`); Windows
+ * separators are normalized first.
  */
-export function isGameIndexPath(filename: string): boolean {
+export function isServedDocumentPath(filename: string): boolean {
   const norm = filename.replace(/\\/g, '/');
-  if ((GAME_ENTRY_BARE as readonly string[]).includes(norm)) return true;
-  return norm.endsWith(GAME_ENTRY_SUFFIX);
+  if (pageForHtmlPath(norm) !== undefined) return true;
+  const rel = norm.startsWith('/') ? norm : `/${norm}`;
+  return SITE_PAGES.some((p) => p.sourceSuffix === `/client${rel}`);
 }
 
 /**

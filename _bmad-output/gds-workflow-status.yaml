@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-10 1.1 Front design revisit: menu button + scrolling title-screen Front (1.1-front.md; epic-13 amendment 25)'
+last_updated: '2026-12-10 13-4 The Site Shell MERGED PR #418 (cycle 260, 0.20.18, PV 119, epic-13 amendments 20-34; spec-13-4-the-site-shell.md); 1.1 Front design revisit (amendment 25) built on it'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

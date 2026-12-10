@@ -46,8 +46,8 @@
 // `playersOnline` to include home-screen viewers, every read carries this tab's
 // ephemeral presence id as `?c=` — see `presenceId` below.
 
-import type { LivenessPayload } from '@salvo/shared';
-import { metaFetch } from './meta.js';
+import type { LivenessPayload, LivenessServer } from '@salvo/shared';
+import { isGameAddress, metaFetch } from './meta.js';
 
 /** Poll cadence. Slow on purpose: the countdown ticks LOCALLY between polls, so
  *  a faster poll would buy nothing and cost a driver query per visitor. */
@@ -165,6 +165,26 @@ function isModes(v: unknown): boolean {
   return isModeCount(m.standard) && isModeCount(m.soloVsAi);
 }
 
+const SERVER_STATUSES: ReadonlySet<unknown> = new Set<LivenessServer['status']>(['online', 'maintenance', 'down']);
+
+/** A server row is a label, a KNOWN status and a BARE address (the seat's own
+ *  rule): the site builds a ping URL from `address`, so anything carrying a
+ *  scheme, credentials or a query is refused, never trusted. */
+function isServerRow(v: unknown): boolean {
+  if (v === null || typeof v !== 'object') return false;
+  const r = v as { name?: unknown; status?: unknown; address?: unknown };
+  return typeof r.name === 'string' && r.name !== '' && SERVER_STATUSES.has(r.status) && isGameAddress(r.address);
+}
+
+/** The server list (Story 13.4) under the same all-or-nothing rule as every
+ *  other block: one malformed row — or no list at all — fails the WHOLE
+ *  payload, because a tooltip naming a server that is not there is the
+ *  `PLAYERS ONLINE: NaN` of the server list. (An empty list is valid: no
+ *  game server is up.) */
+function isServers(v: unknown): boolean {
+  return Array.isArray(v) && v.every(isServerRow);
+}
+
 /**
  * STRICT shape guard: a payload is either wholly trustworthy or it is
  * `null` (unavailable). There is no partial render — a home screen showing
@@ -174,9 +194,9 @@ function isModes(v: unknown): boolean {
  */
 export function parseLiveness(raw: unknown): LivenessPayload | null {
   if (raw === null || typeof raw !== 'object') return null;
-  const p = raw as { playersOnline?: unknown; liveGames?: unknown; serverNow?: unknown; queue?: unknown; modes?: unknown };
+  const p = raw as { playersOnline?: unknown; liveGames?: unknown; serverNow?: unknown; queue?: unknown; modes?: unknown; servers?: unknown };
   if (!finite(p.playersOnline) || !finite(p.liveGames) || !finite(p.serverNow)) return null;
-  if (!isQueue(p.queue) || !isModes(p.modes)) return null;
+  if (!isQueue(p.queue) || !isModes(p.modes) || !isServers(p.servers)) return null;
   return raw as LivenessPayload;
 }
 

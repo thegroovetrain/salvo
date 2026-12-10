@@ -72,7 +72,7 @@ async function main() {
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: DPR });
 
   try {
-    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load', timeout: 60000 });
+    await page.goto(`http://127.0.0.1:${port}/play/`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForSelector('#main-menu button', { timeout: 60000 });
     await page.waitForTimeout(2500); // let the ambient scene settle
 

@@ -114,16 +114,16 @@ vi.mock('pixi.js', async (importOriginal) => {
 /** A stub scene-graph parent — addChild is the only method the layer calls. */
 const stubLayer = (): Container => ({ addChild() {}, removeChild() {} }) as unknown as Container;
 
-/** `client/index.html`, wherever the suite was invoked from. */
+/** `client/play/index.html` (the game document), wherever the suite was invoked from. */
 function readIndexHtml(): string {
-  for (const p of ['index.html', 'client/index.html']) {
+  for (const p of ['play/index.html', 'client/play/index.html']) {
     try {
       return readFileSync(resolve(process.cwd(), p), 'utf8');
     } catch {
       // try the next candidate
     }
   }
-  throw new Error('client/index.html not found from ' + process.cwd());
+  throw new Error('client/play/index.html not found from ' + process.cwd());
 }
 
 /** A minimal spendable offer view, so the offer group actually mounts and we

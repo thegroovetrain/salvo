@@ -1,30 +1,38 @@
 import { defineConfig, loadEnv, runnerImport } from 'vite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // The PURE half of the ad-tag injection. `src/ads/adsense.ts` is the only file
 // that names the vendor's origin or client ID; this config names neither.
-import { adsTxtContent, injectAdsHead, isGameIndexPath } from './src/ads/adsHead.js';
+import { adsTxtContent, injectAdsHead, isServedDocumentPath } from './src/ads/adsHead.js';
 // The crawlable documents' builder (Story 13.1) is NOT imported here: its ~35
 // client files would join this config's dependency graph (see `crawlablePlugin`).
 // Types only — erased, so they load nothing.
 import type { CrawlableOptions } from './src/seo/crawlable.js';
 import { isMetaUrl } from './src/net/metaUrlRule.js';
+import { isUnknownPage } from './src/seo/devNotFound.js';
 import { robotsTxt, sitemapXml } from './src/seo/robots.js';
 import { communityLinks } from './src/ui/communityLinks.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf-8'));
 
-/** The connect-style middleware shape the dev server's `use()` takes. Declared
- *  locally so this config needs no `@types/connect` dependency. */
+/** The connect-style middleware shape the dev and preview servers' `use()`
+ *  takes. Declared locally so this config needs no `@types/connect`
+ *  dependency. */
 type DevServer = { middlewares: { use: (fn: DevMiddleware) => void } };
 
 type DevMiddleware = (
-  req: { url?: string },
-  res: { statusCode: number; setHeader: (k: string, v: string) => void; end: () => void },
-  next: () => void,
+  req: { url?: string; method?: string },
+  res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
+  next: (err?: unknown) => void,
 ) => void;
+
+/** The dev server, as far as the 404 handler uses it. */
+type DevServerWithHtml = DevServer & { transformIndexHtml: (url: string, html: string) => Promise<string> };
+
+/** The preview server, as far as the 404 handler uses it. */
+type PreviewServer = DevServer & { config: { root: string; build: { outDir: string } } };
 
 /**
  * THE BARE PATHS THAT NEED THE TRAILING-SLASH 301. One entry per static page
@@ -37,12 +45,16 @@ type DevMiddleware = (
  * diverge from prod for any link carrying `?utm_source=`, which is exactly the
  * kind of link these pages get shared with. Matches the bare path ONLY, so
  * `/privacyfoo` and every asset under `/privacy/` fall straight through.
+ * `/play` is the game document's directory since Story 13.4.
  */
-const STATIC_PAGE_PATHS = ['/privacy', '/how-to-play'] as const;
+const STATIC_PAGE_PATHS = ['/privacy', '/how-to-play', '/play'] as const;
 
 /** The Rollup emit context `generateBundle` is called with. Declared locally so
  *  this config needs no `rollup` type import. */
 type EmitContext = { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => void };
+
+/** The part of a Rollup output bundle the site bundle check reads. */
+type OutputBundle = Record<string, { type: 'chunk'; fileName: string; moduleIds: string[] } | { type: 'asset' }>;
 
 /** The dev server's SSR loader, the one piece of it `hc-crawlable` uses. */
 type SsrServer = { ssrLoadModule: (url: string) => Promise<Record<string, unknown>> };
@@ -59,6 +71,41 @@ const staticPageRedirect: DevMiddleware = (req, res, next) => {
   res.end();
 };
 
+/** Whether a URL path names a file under any of `dirs`. */
+function fileIn(dirs: string[]): (path: string) => boolean {
+  return (path) =>
+    dirs.some((dir) => {
+      try {
+        return statSync(resolve(dir, `.${path}`)).isFile();
+      } catch {
+        return false;
+      }
+    });
+}
+
+/**
+ * THE 404 IN DEV AND PREVIEW (Story 13.4, R7): an unknown page path answers
+ * status 404 with the 404 page, as production does (`src/seo/devNotFound.ts`
+ * decides which paths). Installed AFTER Vite's own handlers (the function
+ * `configureServer` / `configurePreviewServer` return), so every file, module
+ * and HTML entry is already served; with `appType: 'mpa'` nothing is rewritten
+ * to Front first. `page()` reads the 404 document per request.
+ */
+function notFoundPage(isFile: (path: string) => boolean, page: () => Promise<string>): DevMiddleware {
+  return (req, res, next) => {
+    const method = req.method ?? 'GET';
+    if ((method !== 'GET' && method !== 'HEAD') || !isUnknownPage(req.url ?? '/', isFile)) return next();
+    page().then(
+      (html) => {
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(method === 'HEAD' ? undefined : html);
+      },
+      (err: unknown) => next(err),
+    );
+  };
+}
+
 /**
  * THE ADSENSE HEAD INJECTION + `ads.txt` (Story 7.4).
  *
@@ -70,10 +117,14 @@ const staticPageRedirect: DevMiddleware = (req, res, next) => {
  * worse than none.
  *
  * `order: 'pre'` puts our block in before any other html transform can reorder
- * the head. The page filter is `isGameIndexPath`: the loader ships on the GAME's
- * entry only, so `/privacy` and `/how-to-play` load no Google ADVERTISING or
- * ANALYTICS script, and an EEA visitor reading the policy is shown no dialog and
- * given no cookie there.
+ * the head. The page filter is `isServedDocumentPath`: the head belongs to the
+ * WEBSITE (Eric 2026-12-10), so every served document — Front, How to Play,
+ * Privacy, the 404 page, and the game at `/play/` — carries the same consent
+ * defaults and loader, and so the same consent setup. No ad unit comes with it.
+ *
+ * `ads.txt` IS THE SITE BUILD'S (`emitAdsTxt`): it sits at the dist root, which
+ * the site build writes; the game build (under `dist/game/<commit>/`) injects
+ * the head into its one document and emits no file.
  *
  * THE `injected` FLAG IS THE POINT OF THE CLOSURE. The emit used to be gated on
  * the client ID being non-empty, which is a WEAKER statement than the one
@@ -84,21 +135,21 @@ const staticPageRedirect: DevMiddleware = (req, res, next) => {
  * than assumed — and it lives per plugin instance rather than at module scope so
  * two builds in one process cannot inherit each other's answer.
  */
-function adsensePlugin(adsClient: string) {
+function adsensePlugin(adsClient: string, emitAdsTxt: boolean) {
   let injected = false;
   return {
     name: 'hc-adsense',
     transformIndexHtml: {
       order: 'pre' as const,
       handler(html: string, ctx: { filename: string }) {
-        if (!isGameIndexPath(ctx.filename)) return html;
+        if (!isServedDocumentPath(ctx.filename)) return html;
         const out = injectAdsHead(html, adsClient);
         if (out.injected) injected = true;
         return out.html;
       },
     },
     generateBundle(this: EmitContext) {
-      if (!injected) return;
+      if (!emitAdsTxt || !injected) return;
       this.emitFile({ type: 'asset', fileName: 'ads.txt', source: adsTxtContent(adsClient) });
     },
   };
@@ -123,7 +174,7 @@ function adsensePlugin(adsClient: string) {
  *   - build: `runnerImport` (Vite's module runner) once. Not `import()`: esbuild
  *     bundles a literal dynamic import into the config just the same.
  */
-function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>) {
+function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>, emitFiles: boolean) {
   const MODULE = '/src/seo/crawlable.ts';
   let server: SsrServer | null = null;
   let built: Promise<CrawlableModule> | null = null;
@@ -144,6 +195,7 @@ function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>) 
       return (await load()).crawlableDocument(html, ctx.filename, opts);
     },
     generateBundle(this: EmitContext) {
+      if (!emitFiles) return; // the game build: the site build already wrote them
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robotsTxt() });
       this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemapXml() });
     },
@@ -158,8 +210,7 @@ function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>) 
  * the same build as the servers behind it" is one fetch and a string compare.
  * A plain text file beside the bundle: nothing on any page reads or shows it.
  */
-function buildStampPlugin() {
-  const build = (process.env.HC_BUILD ?? '').trim() || (process.env.RENDER_GIT_COMMIT ?? '').trim() || 'dev';
+function buildStampPlugin(build: string) {
   return {
     name: 'hc-build-stamp',
     generateBundle(this: EmitContext) {
@@ -168,10 +219,149 @@ function buildStampPlugin() {
   };
 }
 
+/**
+ * THE COMMIT A BUILD IS STAMPED WITH — HC_BUILD, else Render's
+ * RENDER_GIT_COMMIT, else "dev". ONE function: `build.txt` (above) and the
+ * game build's versioned folder `/game/<commit>/` (Story 13.4) both read it,
+ * and `scripts/gameBuilds.mjs` reads it back from `build.txt`. It names a URL
+ * path segment, so anything but a plain token stops the build.
+ */
+function buildCommit(): string {
+  const commit = (process.env.HC_BUILD ?? '').trim() || (process.env.RENDER_GIT_COMMIT ?? '').trim() || 'dev';
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(commit)) throw new Error(`HC_BUILD / RENDER_GIT_COMMIT "${commit}" is not a plain token`);
+  return commit;
+}
+
+/**
+ * WHICH OF THE TWO BUILDS (Story 13.4, spec R1). `HC_TARGET` unset or `site`:
+ * the website (Front, 404, privacy, how-to-play) at `/`. `game`: the game
+ * client, versioned by commit under `/game/<commit>/`. `npm run build` runs
+ * both, then `scripts/gameBuilds.mjs`. The dev server ignores it.
+ */
+function buildTarget(): 'site' | 'game' {
+  const t = (process.env.HC_TARGET ?? '').trim();
+  if (t === '' || t === 'site') return 'site';
+  if (t === 'game') return 'game';
+  throw new Error(`HC_TARGET must be unset, "site" or "game" (got "${t}")`);
+}
+
+/** Absolute path prefixes (and node_modules package dirs) no site chunk may
+ *  contain: the renderer, the network game client and the game itself. */
+const SITE_FORBIDDEN = [
+  '/node_modules/pixi.js/',
+  '/node_modules/colyseus.js/',
+  '/node_modules/@colyseus/',
+  `${resolve(__dirname, 'src/render')}/`,
+  `${resolve(__dirname, 'src/stage')}/`,
+  `${resolve(__dirname, 'src/app')}/`,
+  `${resolve(__dirname, 'src/net/connection')}`,
+  `${resolve(__dirname, 'src/main.ts')}`,
+].map((p) => p.replace(/\\/g, '/'));
+
+/** The forbidden prefix a module id falls under, or undefined. */
+function siteForbiddenHit(id: string): string | undefined {
+  const norm = id.replace(/\\/g, '/').replace(/^\0/, '');
+  return SITE_FORBIDDEN.find((p) => (p.startsWith('/node_modules/') ? norm.includes(p) : norm.startsWith(p)));
+}
+
+/** Every forbidden module in the site bundle, as `module (chunk)` lines. */
+function siteBundleFindings(bundle: OutputBundle): string[] {
+  const bad: string[] = [];
+  for (const out of Object.values(bundle)) {
+    if (out.type !== 'chunk') continue;
+    for (const id of out.moduleIds) {
+      if (siteForbiddenHit(id) !== undefined) bad.push(`${id} (chunk ${out.fileName})`);
+    }
+  }
+  return bad;
+}
+
+/**
+ * THE SITE BUNDLE CHECK (Story 13.4, AC 9, spec R2). No site page may download
+ * the game: after Rollup has built the site's graph, every emitted chunk's
+ * `moduleIds` is read and the build THROWS if any module is Pixi, Colyseus or
+ * the game (`render/`, `stage/`, `app/`, `net/connection*`, `main.ts`), naming
+ * each module and its chunk. It reads the bundle graph, not the text, so
+ * renamed or minified code cannot slip past it.
+ */
+function siteBundleCheckPlugin() {
+  return {
+    name: 'hc-site-bundle-check',
+    generateBundle(_opts: unknown, bundle: OutputBundle) {
+      const bad = siteBundleFindings(bundle);
+      if (bad.length > 0) {
+        const more = bad.length > 20 ? `\n  …and ${bad.length - 20} more` : '';
+        throw new Error(`site pages must not reach Pixi, Colyseus or the game; the site bundle contains:\n  ${bad.slice(0, 20).join('\n  ')}${more}`);
+      }
+    },
+  };
+}
+
+/** `site` / `game`: one half of `vite build`; `all`: the dev server and
+ *  `vite preview`, which serve every page at `/`. */
+type Target = 'site' | 'game' | 'all';
+
+/**
+ * THE HTML ENTRIES. Naming them is required: the moment `input` is given it
+ * REPLACES Vite's default `index.html`. Rollup keys the emitted path off the
+ * entry's path relative to `client/`, so `privacy/index.html` lands at
+ * `dist/privacy/index.html`, which the Portal serves at `/privacy/` (and 301s
+ * a bare `/privacy` to). Vite's DEV server does not do that redirect by itself
+ * — see `hc-static-page-dev-url` below.
+ *
+ * The site build's entries are the website: Front (`index.html`), the 404
+ * page, Privacy, How to Play. The game build's single entry is the game
+ * document, `play/index.html` (Story 13.4: interim at `/play/` until 13.5).
+ */
+const SITE_INPUTS = {
+  main: resolve(__dirname, 'index.html'),
+  404: resolve(__dirname, '404.html'),
+  privacy: resolve(__dirname, 'privacy/index.html'),
+  'how-to-play': resolve(__dirname, 'how-to-play/index.html'),
+};
+const GAME_INPUTS = { play: resolve(__dirname, 'play/index.html') };
+
+const INPUTS: Record<Target, Record<string, string>> = {
+  site: SITE_INPUTS,
+  game: GAME_INPUTS,
+  all: { ...SITE_INPUTS, ...GAME_INPUTS },
+};
+
+/** The game build is served from `/game/<commit>/`, so a deploy never swaps a
+ *  chunk out from under an open tab; everything else is at `/`. The perf
+ *  build (Story 7.1, `--mode perf --outDir dist-perf`) is the game alone,
+ *  served at its own root by the capture scripts, so it keeps `/`. */
+function baseFor(target: Target, commit: string, mode: string): string {
+  if (target !== 'game' || mode === 'perf') return '/';
+  return `/game/${commit}/`;
+}
+
+/**
+ * The `build` block per target. The game build writes its own folder beside
+ * the site build's output (`dist/game/<commit>`) and never empties anything
+ * else; the site build (run first) empties `dist`. No Vite manifest is
+ * written: the site bundle check reads Rollup's `moduleIds`, and nothing else
+ * reads one. (The perf build's `--outDir dist-perf --emptyOutDir` on the
+ * command line overrides both.)
+ */
+function buildOptions(target: Target, commit: string) {
+  const rollupOptions = { input: INPUTS[target] };
+  if (target === 'game') return { rollupOptions, outDir: `dist/game/${commit}`, emptyOutDir: false };
+  return { rollupOptions };
+}
+
+/** `build.txt` belongs to the site (one per deploy, at the root); the bundle
+ *  check guards the site build. */
+function targetPlugins(target: Target, commit: string) {
+  if (target === 'game') return [];
+  if (target === 'site') return [buildStampPlugin(commit), siteBundleCheckPlugin()];
+  return [buildStampPlugin(commit)];
+}
+
 // THE FUNCTION FORM IS LOAD-BEARING (Story 7.1). This took a plain object until
 // this cycle; the perf build needs `mode`, which is the ONE input separating a
 // measurable build from the shipped one.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   /**
    * `VITE_META_URL` IS REQUIRED (Story 13.3, AC 18). The Portal is a static
    * site with no server of its own: everything before a match is asked of the
@@ -203,8 +393,20 @@ export default defineConfig(({ mode }) => {
   // `import.meta.env`, which the config bundle does not have (Story 13.1).
   const crawlable: CrawlableOptions = { version: pkg.version, community: communityLinks(env) };
   const alias = { '@salvo/shared': resolve(__dirname, '../shared/src/index.ts') };
+  // `serve` (dev server and `vite preview`): everything at `/` — `/` is Front,
+  // `/play/` the game. Only `vite build` is split (Story 13.4, R1).
+  const target: Target = command === 'serve' ? 'all' : buildTarget();
+  const commit = buildCommit();
 
   return {
+  base: baseFor(target, commit, mode),
+  // Several HTML documents, no SPA fallback: an unknown path is NOT answered
+  // with Front (the 404 handler in `hc-static-page-dev-url` answers it).
+  appType: 'mpa' as const,
+  // `public/` holds the website's static files (the Front capture, Story
+  // 13.4); Vite copies it into the outDir, so the game build (written into
+  // `dist/game/<commit>/`) takes none of it.
+  publicDir: target === 'game' ? false : 'public',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     /**
@@ -239,43 +441,7 @@ export default defineConfig(({ mode }) => {
     // welcome handshake, so a build-time client variant would only repaint a
     // wire that still carried the identity superset.)
   },
-  build: {
-    /**
-     * THREE ENTRIES (Story 7.2 added `/privacy`; Story 7.3 adds
-     * `/how-to-play`).
-     *
-     * `main` is the entry Vite already used by default; naming it explicitly is
-     * required, because the moment `input` is given it REPLACES the default
-     * rather than adding to it, and omitting `main` would ship a site that is
-     * nothing but static pages.
-     *
-     * Rollup keys the emitted path off the entry's path relative to the project
-     * root, so `client/privacy/index.html` lands at `dist/privacy/index.html` —
-     * which `express.static` (server/src/app.config.ts) serves at `/privacy`,
-     * byte-identical to the URL Eric picked (it 301s to `/privacy/` and serves
-     * the directory index, exactly as it does for `/`).
-     *
-     * THE DEV SERVER DOES NOT DO THAT BY ITSELF — see `hc-static-page-dev-url`
-     * below. Vite's SPA html-fallback answers a bare `/privacy` with the GAME,
-     * so without the plugin the link on home would look broken in `npm run dev`
-     * and work in production, which is the worst way round.
-     *
-     * NOTHING ELSE ABOUT THE BUILD MOVES. `build:perf`'s `--mode perf
-     * --outDir dist-perf` still governs where output goes, so the perf build
-     * simply emits every entry into `dist-perf`; the shipped `dist` is
-     * unchanged apart from gaining the static pages, and NFR17's
-     * `--verify-bundle` grep still finds no instrument in it (the policy page's
-     * module graph is the theme bridge, the page chrome and its copy — no Pixi,
-     * no stage, no analytics).
-     */
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        privacy: resolve(__dirname, 'privacy/index.html'),
-        'how-to-play': resolve(__dirname, 'how-to-play/index.html'),
-      },
-    },
-  },
+  build: buildOptions(target, commit),
   resolve: { alias },
   plugins: [
     {
@@ -283,8 +449,8 @@ export default defineConfig(({ mode }) => {
        * MAKE `/privacy` MEAN IN DEV WHAT IT MEANS IN PRODUCTION (Story 7.2).
        *
        * `express.static` redirects a bare directory path to its trailing-slash
-       * form and serves the index; Vite's dev server instead hands `/privacy`
-       * to the SPA html-fallback, which returns the game. The URL Eric ruled on
+       * form and serves the index; Vite's dev server does not (and, before
+       * `appType: 'mpa'`, handed `/privacy` to the SPA fallback, i.e. Front). The URL Eric ruled on
        * is `/privacy`, and the home link, the privacy policy's own canonical
        * address and any QA pass all use it — so dev has to agree with prod or
        * every check of this feature is run against the wrong page.
@@ -296,20 +462,29 @@ export default defineConfig(({ mode }) => {
        */
       name: 'hc-static-page-dev-url',
       apply: 'serve' as const,
-      configureServer(server: DevServer) {
+      configureServer(server: DevServerWithHtml) {
         server.middlewares.use(staticPageRedirect);
+        const page404 = resolve(__dirname, '404.html');
+        const page = async (): Promise<string> => server.transformIndexHtml('/404.html', readFileSync(page404, 'utf-8'));
+        // Returned: installed after Vite's own middlewares (the last resort).
+        return () => server.middlewares.use(notFoundPage(fileIn([__dirname, resolve(__dirname, 'public')]), page));
       },
       // `vite preview` serves the BUILT dist and is the closest local stand-in
       // for production, so it needs the same redirect: `apply: 'serve'` covers
       // the dev server only, and without this `/privacy` behaved differently in
-      // preview than in either dev or prod (review gate).
-      configurePreviewServer(server: DevServer) {
+      // preview than in either dev or prod (review gate). Likewise the 404.
+      configurePreviewServer(server: PreviewServer) {
         server.middlewares.use(staticPageRedirect);
+        const dist = resolve(server.config.root, server.config.build.outDir);
+        const page = async (): Promise<string> => readFileSync(resolve(dist, '404.html'), 'utf-8');
+        return () => server.middlewares.use(notFoundPage(fileIn([dist]), page));
       },
     },
-    adsensePlugin(adsClient),
-    crawlablePlugin(crawlable, alias),
-    buildStampPlugin(),
+    // The ad head rides every served document (`isServedDocumentPath`);
+    // `ads.txt` comes out of the site build, at the dist root.
+    adsensePlugin(adsClient, target !== 'game'),
+    crawlablePlugin(crawlable, alias, target !== 'game'),
+    ...targetPlugins(target, commit),
   ],
   };
 });

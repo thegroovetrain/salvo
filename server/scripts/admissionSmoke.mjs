@@ -318,7 +318,7 @@ async function homePage(browser, name, seen) {
       if (typeof payload !== 'string') seen.frames++;
     });
   });
-  await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+  await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(2000);
   await page.locator('input').first().fill(name);
   await page.locator('[title="Open the class-select layer"]').click();

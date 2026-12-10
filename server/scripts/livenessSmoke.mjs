@@ -58,7 +58,9 @@ const isCount = (v) => Number.isInteger(v) && v >= 0;
 
 function assertShape(body, where) {
   assert(body && typeof body === 'object', `${where}: the body is not an object`);
-  assert(Object.keys(body).sort().join() === 'liveGames,modes,playersOnline,queue,serverNow', `${where}: keys are ${Object.keys(body).join(', ')}`);
+  assert(Object.keys(body).sort().join() === 'liveGames,modes,playersOnline,queue,serverNow,servers', `${where}: keys are ${Object.keys(body).join(', ')}`);
+  // Story 13.4: one row per live game server, labels only (epic-13 amendment 14 a).
+  assert(Array.isArray(body.servers) && body.servers.every((r) => Object.keys(r).sort().join() === 'address,name,status'), `${where}: the servers rows are ${JSON.stringify(body.servers)}`);
   assert(isCount(body.playersOnline) && isCount(body.liveGames), `${where}: playersOnline / liveGames are not counts`);
   const q = body.queue;
   assert(q && Object.keys(q).sort().join() === 'cap,deadlineAt,min,pooled', `${where}: the queue block is ${JSON.stringify(q)}`);

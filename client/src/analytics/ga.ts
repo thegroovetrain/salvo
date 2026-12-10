@@ -133,9 +133,12 @@ function injectTag(id: string): void {
  * so every command above is already waiting for it.
  *
  * `send_page_view: false` IS A DELIBERATE NFR19 DECISION, not an oversight.
- * GA4's automatic page_view would be a SIXTH event on a funnel ruled to be
- * exactly five, and it would double-count `home`, which is this game's own
- * page-view moment. `allow_google_signals: false` is kept as an INDEPENDENT
+ * On the game page GA4's automatic page_view would be a sixth event on a
+ * funnel ruled to be five, and would double-count `home`, the game's own
+ * page-view moment. Site pages DO count visits (Eric 2026-12-10), but they send
+ * their `page_view` themselves (`analytics.pageView()`), once per page shown —
+ * the automatic one fires only on `config`, so it would miss every in-site page
+ * swap and double the cold load. `allow_google_signals: false` is kept as an INDEPENDENT
  * assertion rather than a consequence: 7.4's global default grants the ad
  * signals for AdSense's sake, and this line says the ANALYTICS property still
  * builds no cross-device advertising identifier, true even if the property's UI

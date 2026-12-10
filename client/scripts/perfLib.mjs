@@ -129,7 +129,10 @@ export function serveDir(dir, port = 0) {
     if (!isFile && extname(pathname) !== '') {
       return void res.writeHead(404).end('not found');
     }
-    const target = isFile ? file : join(root, 'index.html');
+    // A directory's own index.html first (`/play/` is the game since Story
+    // 13.4), else the root's.
+    const dirIndex = join(file, 'index.html');
+    const target = isFile ? file : existsSync(dirIndex) ? dirIndex : join(root, 'index.html');
     try {
       const body = readFileSync(target);
       res.writeHead(200, {

@@ -1,0 +1,86 @@
+// THE WEBSITE'S WORDS (Story 13.4). Node-safe, no imports.
+//
+// Approved words are marked so; every other string here is a DRAFT from the
+// design specs (or the agent's, where the spec has none) that Eric settles on
+// the rendered page at build (design log 2026-12-07; spec R9). The served
+// markup marks each draft with `DRAFT_MARK` beside it, and nothing else.
+
+/** The HTML comment that marks a draft word in the served markup. */
+export const DRAFT_MARK = '<!-- draft: Eric settles at build -->';
+
+/** The wordmark: "HULLCRACKER" + ".io" (1.1-front.md § Wordmark). */
+export const WORDMARK = { name: 'HULLCRACKER', tld: '.io' } as const;
+
+/** The big wordmark on Front's title screen: the game's home wordmark,
+ *  "HULLCRACKER" + ".IO" (1.1-front.md § Title screen). */
+export const TITLE_WORDMARK = { name: 'HULLCRACKER', tld: '.IO' } as const;
+
+/** Front's fixed words (1.1-front.md). */
+export const FRONT = {
+  /** "{n} online" — Eric 2026-12-06: "— online" until a count arrives. */
+  onlineLabel: 'online',
+  onlineUnknown: '—',
+} as const;
+
+/** The game section, Eric's words (2026-12-10, epic-13 amendments 28 and 34):
+ *  the label, the H2, his lines, then a link to How to Play (`link-action`:
+ *  "How to play →", the original 1.1 spec's words). */
+export const FRONT_GAME = {
+  label: 'What is Hullcracker?',
+  heading: 'Fast-paced, free-to-play naval battle royale in your browser.',
+  lines: [
+    'Many ships, one ocean, one winner. Sink or swim in this battle for supremacy.',
+    'A nasty storm is closing in. Stay inside the ring or it will drown you.',
+    'Last hull floating wins.',
+  ],
+  howToPlay: 'How to play →',
+} as const;
+
+/** The latest-updates section's label and its link to News
+ *  (`front-updates-label`, `front-updates-all`). DRAFTS. */
+export const FRONT_UPDATES_LABEL = 'Latest updates';
+export const FRONT_UPDATES_ALL = 'All news';
+
+/** The 404 page (plain-pages.md § Pages: title, one line, navigation). All
+ *  drafts. */
+export const NOT_FOUND = {
+  title: 'Page not found',
+  line: 'There is nothing at this address.',
+  home: 'Home',
+  guide: 'The Guide',
+} as const;
+
+/** The top bar's controls. Drafts (the specs' own drafts where they name one). */
+export const BAR = {
+  play: 'PLAY',
+  menu: 'Menu',
+  serverStatus: 'Server status',
+  serverTitle: 'Servers',
+  signIn: 'Sign in',
+  settings: 'Settings',
+} as const;
+
+/** The footer's copyright notice holder (Eric 2026-12-10, amendment 31: "footer
+ *  needs a copyright notice"; Hullcracker.io as the approved privacy policy names
+ *  the site's operator). The year is the build's. */
+export const COPYRIGHT_HOLDER = 'Hullcracker.io';
+
+/** The reserved ad gutter's accessible name (ad-gutter.md). */
+export const AD_LABEL = 'Advertisement';
+
+/** The server tooltip's status words (AC 6: Online / Maintenance / Down — the
+ *  AC's own words, not drafts), keyed by the `/liveness` row status. */
+export const SERVER_STATUS = {
+  online: 'Online',
+  maintenance: 'Maintenance',
+  down: 'Down',
+} as const;
+
+/** The tooltip's one row when the server list cannot be read (the fetch
+ *  failed, or no game server is listed). DRAFT (states.md has no words for
+ *  it); Eric settles it at build. The page script writes it, so it carries no
+ *  `DRAFT_MARK` in the markup — this comment is its mark. */
+export const SERVER_UNREADABLE = 'Server status unavailable';
+
+/** A ping that cannot be measured (server-status.md: "—"). */
+export const PING_UNKNOWN = '—';

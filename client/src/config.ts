@@ -13,7 +13,7 @@ import {
   noiseAmplitude,
   worstDrawIntensity,
   type NoiseEnvelope,
-} from './render/radarFalloff.js';
+} from './util/radarFalloff.js';
 
 /**
  * Design tokens (Story 1.11) — the single styling source. Colors are authored as

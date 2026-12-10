@@ -28,8 +28,16 @@ import { cssHex, cssRgba, contrastRatio, textSafe } from '../util/color.js';
 // vitest's root is the client workspace dir, so process.cwd() === client/.
 const CWD = process.cwd();
 const SRC_DIR = join(CWD, 'src'); // client/src
-const INDEX_HTML = join(CWD, 'index.html');
+const INDEX_HTML = join(CWD, 'play', 'index.html'); // the game document (Story 13.4)
 const CONFIG_PATH = join(SRC_DIR, 'config.ts'); // the token source — excluded by FULL PATH
+// THE WEBSITE'S TOKEN SOURCE (Story 13.4, amendment 11 (f)): the site's colors
+// live in site/tokens.ts, apart from the game's. Excluded by FULL PATH like
+// config.ts; every OTHER file under client/src/site/ is scanned like the rest
+// of client/src, so a site rule names a `var(--…)`, never a literal.
+const SITE_TOKENS_PATH = join(SRC_DIR, 'site', 'tokens.ts');
+// The website's served HTML shells (Story 13.4) are scanned too: their look
+// comes from the build-time site stylesheet, so they carry no color literal.
+const SITE_HTML = ['index.html', '404.html', join('privacy', 'index.html'), join('how-to-play', 'index.html')].map((r) => join(CWD, r));
 
 interface ScanFile {
   path: string;
@@ -45,7 +53,7 @@ function collect(dir: string, out: ScanFile[]): ScanFile[] {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name !== '__tests__') collect(full, out);
-    } else if (SCAN_EXT.test(entry.name) && full !== CONFIG_PATH) {
+    } else if (SCAN_EXT.test(entry.name) && full !== CONFIG_PATH && full !== SITE_TOKENS_PATH) {
       out.push({ path: full, body: readFileSync(full, 'utf8') });
     }
   }
@@ -54,6 +62,7 @@ function collect(dir: string, out: ScanFile[]): ScanFile[] {
 
 const FILES: ScanFile[] = collect(SRC_DIR, []);
 FILES.push({ path: INDEX_HTML, body: readFileSync(INDEX_HTML, 'utf8') });
+for (const p of SITE_HTML) FILES.push({ path: p, body: readFileSync(p, 'utf8') });
 
 function rel(p: string): string {
   return p.startsWith(CWD) ? p.slice(CWD.length + 1) : p;
@@ -72,7 +81,7 @@ const PATTERNS = [HEX, HEX0X, RGB];
 
 /** The two sanctioned technical literals. */
 function allowed(path: string, match: string): boolean {
-  if (path.endsWith('index.html') && match === '#050807') return true; // FOUC guard
+  if (path === INDEX_HTML && match === '#050807') return true; // the game document's FOUC guard
   // util/color.ts's 0xffffff is the RGB channel MASK (`(n>>>0) & 0xffffff`), a
   // bitmask — not a color literal.
   if (path.endsWith(join('util', 'color.ts')) && match.toLowerCase() === '0xffffff') return true;
@@ -107,6 +116,14 @@ describe('(a) guard scan — no color literal outside the token source', () => {
   it('finds zero disallowed hex / 0x / rgb()·hsl() literals across scanned sources', () => {
     const violations = FILES.flatMap(scan);
     expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
+  });
+
+  it('reaches the website: every site module but its token source, and the site shells (Story 13.4)', () => {
+    const site = join(SRC_DIR, 'site');
+    const siteFiles = FILES.filter((f) => f.path.startsWith(site));
+    expect(siteFiles.length).toBeGreaterThan(0);
+    expect(siteFiles.map((f) => f.path)).not.toContain(SITE_TOKENS_PATH);
+    for (const p of SITE_HTML) expect(FILES.map((f) => f.path)).toContain(p);
   });
 
   it('index.html holds exactly one #050807 and no other color literal', () => {

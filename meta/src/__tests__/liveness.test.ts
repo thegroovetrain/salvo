@@ -29,6 +29,8 @@ const QUEUE: QueueBlock = { pooled: 0, min: 2, cap: 20, deadlineAt: null };
 
 function server(over: Partial<ServerCounts> = {}): ServerCounts {
   return {
+    region: 'us',
+    address: 'game-1.test:2567',
     matches: 0,
     players: 0,
     modes: { standard: { players: 0, games: 0 }, soloVsAi: { players: 0, games: 0 } },
@@ -64,6 +66,7 @@ describe('foldLiveness — the I/O matrix', () => {
       queue: QUEUE,
       modes: { standard: { players: 0, games: 0 }, soloVsAi: { players: 0, games: 0 } },
       serverNow: NOW,
+      servers: [],
     } satisfies LivenessPayload);
   });
 
@@ -138,6 +141,46 @@ describe('foldLiveness — the I/O matrix', () => {
   });
 });
 
+describe('foldLiveness — the public server rows', () => {
+  it('one online row per fresh announcement, carrying its address', () => {
+    const p = foldLiveness(
+      sources({ servers: [server({ region: 'us', address: 'a.test:1' }), server({ region: 'eu', address: 'b.test:2' })] }),
+      NOW,
+    );
+    expect(p.servers).toHaveLength(2);
+    expect(p.servers.every((row) => row.status === 'online')).toBe(true);
+    expect(p.servers.map((row) => row.address).sort()).toEqual(['a.test:1', 'b.test:2']);
+  });
+
+  it('a server alone in its region is named by the region; two sharing one are numbered by sorted address', () => {
+    const lone = foldLiveness(sources({ servers: [server({ region: 'us', address: 'a.test' })] }), NOW);
+    expect(lone.servers.map((row) => row.name)).toEqual(['US']);
+
+    const pair = [server({ region: 'us', address: 'z.test' }), server({ region: 'us', address: 'a.test' })];
+    const shared = foldLiveness(sources({ servers: pair }), NOW);
+    const [first, second] = shared.servers;
+    expect(first.name).not.toBe(second.name);
+    expect(first.name.startsWith('US ')).toBe(true);
+    expect(second.name.startsWith('US ')).toBe(true);
+    // The number follows the address, not the announcement order.
+    expect(foldLiveness(sources({ servers: [...pair].reverse() }), NOW).servers).toEqual(shared.servers);
+  });
+
+  it('the order is stable: the same servers in any order give the same rows', () => {
+    const list = [server({ region: 'us', address: 'b' }), server({ region: 'eu', address: 'c' }), server({ region: 'us', address: 'a' })];
+    const a = foldLiveness(sources({ servers: list }), NOW).servers;
+    const b = foldLiveness(sources({ servers: [...list].reverse() }), NOW).servers;
+    expect(a).toEqual(b);
+  });
+
+  it('a row carries exactly a name, a status and an address — no ops figure leaks', () => {
+    const full = announcement({ region: 'us', address: 'game-1.test:2567', matches: 3, players: 9 });
+    const p = foldLiveness(sources({ servers: [full] }), NOW);
+    expect(p.servers).toHaveLength(1);
+    expect(Object.keys(p.servers[0]).sort()).toEqual(['address', 'name', 'status']);
+  });
+});
+
 describe('foldLiveness — a malformed number never poisons the payload', () => {
   const bad = [Number.NaN, Number.POSITIVE_INFINITY, undefined, 'lots', null] as unknown as number[];
 
@@ -169,6 +212,7 @@ describe('foldLiveness — a malformed number never poisons the payload', () => 
     expect(p.playersOnline).toBe(3);
     expect(p.liveGames).toBe(2);
     expect(p.modes).toEqual({ standard: { players: 0, games: 0 }, soloVsAi: { players: 0, games: 0 } });
+    expect(p.servers).toEqual([]);
   });
 });
 
@@ -413,7 +457,8 @@ describe('GET /liveness', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('access-control-allow-origin')).toBe('http://portal.test');
     const body = (await res.json()) as LivenessPayload;
-    expect(Object.keys(body).sort()).toEqual(['liveGames', 'modes', 'playersOnline', 'queue', 'serverNow']);
+    expect(Object.keys(body).sort()).toEqual(['liveGames', 'modes', 'playersOnline', 'queue', 'serverNow', 'servers']);
+    expect(body.servers.map((row) => Object.keys(row).sort())).toEqual([['address', 'name', 'status']]);
     expect(body.liveGames).toBe(1);
   });
 
