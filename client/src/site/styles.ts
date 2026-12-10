@@ -186,7 +186,7 @@ const FOOTER = [
 
 /** Front, the scrolling title screen (1.1-front.md, Eric 2026-12-10): the
  *  capture screen up under the see-through bar, then the two sections in one
- *  centered 720 column on `color-page`; the footer ends the page. */
+ *  centered 960 column (Eric 2026-12-10, amendment 32) on `color-page`; the footer ends the page. */
 const FRONT_RULES = [
   `${FRONT} .site-bar{background:var(--bar-fade-front);border-bottom-color:transparent}`,
   `${FRONT} .site-bar[data-scrolled]{background:var(--color-bar);border-bottom-color:var(--color-line-1)}`,
@@ -211,7 +211,7 @@ const FRONT_RULES = [
   '.live-n{display:inline-block;min-width:3ch;text-align:right;font-family:var(--font-mono);font-weight:600;' +
     'font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
   '.front-below{display:flex;flex-direction:column;align-items:center;gap:96px;padding:var(--space-3xl) var(--page-margin) 96px}',
-  '.front-section{width:720px;max-width:100%}',
+  '.front-section{width:960px;max-width:100%}',
   '.sec-label{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}',
   '.front-game h2{margin:0 0 var(--space-lg);font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}',
   '.front-game p:not(.sec-label){margin:0 0 14px;font-size:var(--text-xl);line-height:1.6;color:var(--color-ink-2)}',
