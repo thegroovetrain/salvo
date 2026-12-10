@@ -1,2 +1,25 @@
-// Placeholder site entry (Story 13.4, Agent A) so the site build resolves; Agent B1 replaces it.
-export {};
+// THE WEBSITE'S ONE MODULE (Story 13.4, spec R3): every site page — Front,
+// How to Play, Privacy, the 404 page — loads this and nothing else.
+//
+// The page itself is in the served HTML (one version of every page,
+// amendment 3): the top bar, `<main id="page" data-page="…">` and the footer
+// are written at build time (`site/document.ts`), styled by the one served
+// `<style>`, and work with scripting off (links are links, the Guide dropdown
+// opens on hover and keyboard focus in CSS). This module only ADDS behavior,
+// started from the page's `data-page`.
+//
+// BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
+// Colyseus or the game (ESLint block + the `hc-site-bundle-check` build plugin),
+// nor `site/frame.ts`, `site/hullArt.ts`, `site/document.ts` or `site/styles.ts`
+// — those are the build-time page builders and pull `@salvo/shared` values.
+// `site/links.ts` and `site/copy.ts` are plain data and safe here.
+
+/** The swap region: the one element whose content changes per page. */
+export function pageRegion(): HTMLElement | null {
+  return document.getElementById('page');
+}
+
+/** The current page's name (`front`, `how-to-play`, `privacy`, `404`). */
+export function currentPage(): string {
+  return pageRegion()?.dataset.page ?? '';
+}

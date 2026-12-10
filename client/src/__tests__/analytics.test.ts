@@ -590,8 +590,8 @@ describe('EVERY source page carries no third-party script', () => {
     { rel: 'play/index.html', entry: 'src="/src/main.ts"' },
     { rel: 'index.html', entry: 'src="/src/site/main.ts"' },
     { rel: '404.html', entry: 'src="/src/site/main.ts"' },
-    { rel: 'privacy/index.html', entry: '/src/privacy/main.ts' },
-    { rel: 'how-to-play/index.html', entry: '/src/how-to-play/main.ts' },
+    { rel: 'privacy/index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: 'how-to-play/index.html', entry: 'src="/src/site/main.ts"' },
   ] as const;
   const pageHtml = (rel: string): string => readFileSync(join(process.cwd(), rel), 'utf8');
 

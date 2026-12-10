@@ -121,6 +121,47 @@ export default tseslint.config(
     },
   },
   {
+    // THE WEBSITE NEVER REACHES THE GAME (Story 13.4, AC 9, T1). The site's
+    // browser module (client/src/site/) and every builder that writes a site
+    // page at build time — the SEO layer, How to Play, Privacy, the glyph and
+    // damage data they read, and config.ts (which the SEO layer reads) — may
+    // not import Pixi, Colyseus or the game's own folders: the renderer
+    // (render/), the stage (stage/), the app shell (app/), the network game
+    // client (net/connection*) or the game's entry (main.ts). NO
+    // `allowTypeImports`: a type-only import of a game module is still a
+    // dependency on it, and the data a page needs lives outside those folders
+    // (glyphs/, util/). The build's `hc-site-bundle-check` reads the emitted
+    // bundle graph for the same line; this catches it at the import.
+    files: [
+      'client/src/site/**/*.ts',
+      'client/src/seo/**/*.ts',
+      'client/src/how-to-play/**/*.ts',
+      'client/src/privacy/**/*.ts',
+      'client/src/glyphs/**/*.ts',
+      'client/src/util/shownDamage.ts',
+      'client/src/util/radarFalloff.ts',
+      'client/src/config.ts',
+    ],
+    rules: {
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['pixi.js', 'pixi.js/*', 'colyseus.js', 'colyseus.js/*', '@colyseus/*'],
+              message: 'Site pages load no renderer and no game network client (Story 13.4, AC 9).',
+            },
+            {
+              group: ['**/render/**', '**/render', '**/stage/**', '**/stage', '**/app/**', '**/app', '**/net/connection*', '../main.js', '../../main.js', './main.js'],
+              message: 'Site pages never reach the game (render/, stage/, app/, net/connection*, main.ts). Move the pure data a page needs out of the game folder (Story 13.4, T1).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // THE DAMAGE GATE'S FENCE (Story 8.4, AR47 / placement rule 12): hull hp is
     // decremented in EXACTLY ONE place, `World.applyDamage` in
     // server/src/game/world.ts. Everywhere else in the server an `x.hp -=` is a

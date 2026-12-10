@@ -3,9 +3,9 @@
 // Two things are pinned here and they are different in kind. The COPY tests
 // guard structure and coverage — every dealable catalog line is described,
 // under its card name, nothing undealable is, and the keycaps teach only bound
-// keys. The MOUNT
-// tests guard that the page uses the shared chrome rather than inventing its
-// own. No sentence, heading or word is pinned (Story 9.14, ruling R3).
+// keys. The PAGE
+// tests guard the served article (Story 13.4: the site frame around it is
+// pinned in `siteShell.test.ts`). No sentence, heading or word is pinned (Story 9.14, ruling R3).
 //
 // ERIC HOLDS THE PEN (his copy pass, 2026-10-01): nothing here pins one of
 // his sentences — only facts. The stat tables' numbers are pinned in
@@ -18,8 +18,7 @@ import {
   HOWTO_SECTIONS,
   HOWTO_TITLE,
 } from '../how-to-play/copy.js';
-import { attachHowToPlayPage } from '../how-to-play/main.js';
-import { HOWTO_PAGE_ID, entryGlyphId, howToPlayMarkup } from '../how-to-play/pageMarkup.js';
+import { entryGlyphId, howToPlayMarkup } from '../how-to-play/pageMarkup.js';
 import { CLIENT_CONFIG } from '../config.js';
 import {
   FAMILY_SLOT,
@@ -31,10 +30,11 @@ import {
   isStubLine,
   type EquipmentId,
 } from '@salvo/shared';
-import { equipmentGlyphSvg, equipmentGlyphSvgMarkup, glyphPaths } from '../render/equipmentIcons.js';
+import { equipmentGlyphSvg, equipmentGlyphSvgMarkup, glyphPaths } from '../glyphs/equipmentGlyphs.js';
 import { boonName } from '../ui/boonCopy.js';
 
-const page = (): HTMLElement => document.getElementById(HOWTO_PAGE_ID) as HTMLElement;
+const HOST_ID = 'howto-host';
+const page = (): HTMLElement => document.getElementById(HOST_ID) as HTMLElement;
 
 const allEntries = (): HowToEntry[] => HOWTO_SECTIONS.flatMap((s) => [...(s.entries ?? [])]);
 
@@ -122,16 +122,15 @@ describe('how-to-play copy', () => {
   });
 });
 
-// The page as SERVED: the build string first thing in <body> (what the
-// `hc-crawlable` plugin writes), then the boot's attach.
-describe('how-to-play page, served and attached', () => {
+// The page as SERVED: the build string the site frame wraps (Story 13.4; no
+// script attaches anything to it any more).
+describe('how-to-play page, served', () => {
   beforeEach(() => {
-    for (const el of document.querySelectorAll(`#${HOWTO_PAGE_ID}`)) el.remove();
-    document.body.insertAdjacentHTML('afterbegin', howToPlayMarkup());
-    attachHowToPlayPage();
+    document.getElementById(HOST_ID)?.remove();
+    document.body.insertAdjacentHTML('afterbegin', `<div id="${HOST_ID}">${howToPlayMarkup()}</div>`);
   });
 
-  it('renders in the standard page chrome, titled', () => {
+  it('is titled by its one h1', () => {
     expect(page()).toBeTruthy();
     expect(page().querySelector('h1')?.textContent).toBe(HOWTO_TITLE);
   });
@@ -197,19 +196,5 @@ describe('how-to-play page, served and attached', () => {
       host.innerHTML = equipmentGlyphSvgMarkup(id, size) ?? '';
       expect(host.firstElementChild?.outerHTML, id).toBe(equipmentGlyphSvg(id, size)?.outerHTML);
     }
-  });
-
-  it('attaching again adds nothing: one page, the same served nodes', () => {
-    const h1 = page().querySelector('h1');
-    const before = document.body.innerHTML;
-    attachHowToPlayPage();
-    expect(document.querySelectorAll(`#${HOWTO_PAGE_ID}`)).toHaveLength(1);
-    expect(document.querySelectorAll('h1')).toHaveLength(1);
-    expect(page().querySelector('h1')).toBe(h1);
-    expect(document.body.innerHTML).toBe(before);
-  });
-
-  it('the way back is a real link home, inside a nav', () => {
-    expect(page().querySelector('nav a')?.getAttribute('href')).toBe('/');
   });
 });

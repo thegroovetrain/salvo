@@ -3,17 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HULLCRACKER.IO</title>
+  <!-- draft: Eric settles at build -->
+  <title>Not found — Hullcracker.io</title>
   <meta name="robots" content="noindex">
   <!-- The same non-render-blocking font load as every page (Story 7.1, NFR2). -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" onload="this.rel='stylesheet'">
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" onload="this.rel='stylesheet'">
   <noscript>
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   </noscript>
 </head>
 <body>
+  <!-- A website page (Story 13.4): the build writes the site stylesheet into the
+       head and the top bar, this page and the footer around the main element (seo/crawlable.ts
+       -> site/document.ts). The one module only adds behavior. -->
   <main id="page" data-page="404"></main>
   <script type="module" src="/src/site/main.ts"></script>
 </body>

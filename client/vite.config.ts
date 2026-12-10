@@ -217,39 +217,16 @@ function siteForbiddenHit(id: string): string | undefined {
   return SITE_FORBIDDEN.find((p) => (p.startsWith('/node_modules/') ? norm.includes(p) : norm.startsWith(p)));
 }
 
-/**
- * INTERIM EXCEPTIONS (Story 13.4 wave 1 only): the game-folder modules How to
- * Play reaches TODAY (`how-to-play/pageMarkup.ts` → `render/equipmentIcons.ts`
- * and friends — data and pure markup, no Pixi value import). Story T1's
- * icon-data move takes them out of `render/`; each entry is then STALE, and a
- * stale entry fails the build too, so this list can only shrink to empty and be
- * deleted. Relative to `client/src/`. Nothing in `node_modules` is ever listed.
- */
-const SITE_INTERIM_ALLOWED: readonly string[] = [
-  'render/hotbarSquares.ts',
-  'render/equipmentInfo.ts',
-  'render/equipmentIcons.ts',
-  'render/console/layout.ts',
-  'render/console/readouts.ts',
-  'render/radarFalloff.ts',
-];
-
-/** Every forbidden module in the site bundle, as `module (chunk)` lines, minus
- *  the interim exceptions; and the exceptions no chunk contains any more. */
-function siteBundleFindings(bundle: OutputBundle): { bad: string[]; stale: string[] } {
-  const allowed = new Set(SITE_INTERIM_ALLOWED.map((rel) => resolve(__dirname, 'src', rel).replace(/\\/g, '/')));
-  const seen = new Set<string>();
+/** Every forbidden module in the site bundle, as `module (chunk)` lines. */
+function siteBundleFindings(bundle: OutputBundle): string[] {
   const bad: string[] = [];
   for (const out of Object.values(bundle)) {
     if (out.type !== 'chunk') continue;
     for (const id of out.moduleIds) {
-      if (siteForbiddenHit(id) === undefined) continue;
-      const norm = id.replace(/\\/g, '/');
-      if (allowed.has(norm)) seen.add(norm);
-      else bad.push(`${id} (chunk ${out.fileName})`);
+      if (siteForbiddenHit(id) !== undefined) bad.push(`${id} (chunk ${out.fileName})`);
     }
   }
-  return { bad, stale: [...allowed].filter((a) => !seen.has(a)) };
+  return bad;
 }
 
 /**
@@ -264,13 +241,10 @@ function siteBundleCheckPlugin() {
   return {
     name: 'hc-site-bundle-check',
     generateBundle(_opts: unknown, bundle: OutputBundle) {
-      const { bad, stale } = siteBundleFindings(bundle);
+      const bad = siteBundleFindings(bundle);
       if (bad.length > 0) {
         const more = bad.length > 20 ? `\n  …and ${bad.length - 20} more` : '';
         throw new Error(`site pages must not reach Pixi, Colyseus or the game; the site bundle contains:\n  ${bad.slice(0, 20).join('\n  ')}${more}`);
-      }
-      if (stale.length > 0) {
-        throw new Error(`stale SITE_INTERIM_ALLOWED entries (no site chunk contains them; delete them):\n  ${stale.join('\n  ')}`);
       }
     },
   };
@@ -378,6 +352,10 @@ export default defineConfig(({ command, mode }) => {
 
   return {
   base: baseFor(target, commit, mode),
+  // `public/` holds the website's static files (the Front capture, Story
+  // 13.4); Vite copies it into the outDir, so the game build (written into
+  // `dist/game/<commit>/`) takes none of it.
+  publicDir: target === 'game' ? false : 'public',
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     /**
