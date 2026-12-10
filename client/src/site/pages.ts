@@ -7,13 +7,15 @@ import {
   AD_LABEL,
   DRAFT_MARK,
   FRONT,
-  FRONT_GAME_TEXT,
+  FRONT_GAME,
   FRONT_UPDATES_ALL,
   FRONT_UPDATES_LABEL,
   NOT_FOUND,
   TITLE_WORDMARK,
 } from './copy.js';
 import { MENU } from './links.js';
+
+const HOW_TO_PLAY_PATH = '/how-to-play/';
 
 /** One News post as Front's latest-updates section lists it. */
 export interface UpdatePost {
@@ -45,13 +47,13 @@ function titleScreen(): string {
   );
 }
 
-/** The game section: the H2 and Eric's paragraphs. No label above the
- *  heading (Eric 2026-12-10, epic-13 amendment 27). */
+/** The game section (epic-13 amendment 28): the H2 "What is Hullcracker?",
+ *  the description, Eric's line, then a link to How to Play. */
 function gameSection(): string {
-  const text = FRONT_GAME_TEXT.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
+  const lines = [FRONT.headline, ...FRONT_GAME.lines].map((p) => `<p>${escapeHtml(p)}</p>`).join('');
   return (
-    `<section class="front-section front-game">` +
-    `<h2>${escapeHtml(FRONT.headline)}</h2>${text}</section>`
+    `<section class="front-section front-game"><h2>${escapeHtml(FRONT_GAME.heading)}</h2>${lines}` +
+    `<a class="front-link" href="${HOW_TO_PLAY_PATH}">${escapeHtml(FRONT_GAME.howToPlay)}</a></section>`
   );
 }
 
