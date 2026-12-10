@@ -91,11 +91,24 @@ const MENU = [
   // what overflows it: `position: fixed` with no offsets keeps the level at
   // its place in the flow (beside "Ships") but lifts it out of that clip
   // (spec R10: the floats are placed by flow / fixed positioning).
-  '.pop-lift{position:fixed}',
+  // Lifted, it no longer moves with the topics list's scroll: the page script
+  // shifts it by that scroll (`--lift-y`), so it stays level with "Ships".
+  '.pop-lift{position:fixed;translate:0 var(--lift-y,0px)}',
   '.menu-wrap:hover>.pop-anchor>.pop,.menu-wrap:focus-within>.pop-anchor>.pop,.menu-wrap[data-open="true"]>.pop-anchor>.pop{display:block}',
   '.menu-wrap[data-open="false"]>.pop-anchor>.pop{display:none}',
   '.pop-sub:hover>.pop-anchor>.pop,.pop-sub:focus-within>.pop-anchor>.pop,.pop-sub[data-open="true"]>.pop-anchor>.pop{display:block}',
   '.pop-sub[data-open="false"]>.pop-anchor>.pop{display:none}',
+  // With scripting off (no `data-open` on the wrap yet) a float stays shown a
+  // moment after the pointer leaves, so a straight move to a lower item of a
+  // level may cross the rows between; it opens at once. Visibility, not
+  // display: a float in a display transition is drawn but takes no pointer.
+  // The floats are in zero-size anchors, so laid out while hidden they still
+  // move nothing. The script then owns that grace (menu.ts) and every close
+  // is immediate.
+  '.menu-wrap:not([data-open]) .pop{display:block;visibility:hidden;transition:visibility 0s .3s}',
+  '.menu-wrap:not([data-open]):hover>.pop-anchor>.pop,.menu-wrap:not([data-open]):focus-within>.pop-anchor>.pop,' +
+    '.menu-wrap:not([data-open]) .pop-sub:hover>.pop-anchor>.pop,.menu-wrap:not([data-open]) .pop-sub:focus-within>.pop-anchor>.pop' +
+    '{visibility:visible;transition-delay:0s}',
 ];
 
 /**

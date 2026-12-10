@@ -14,15 +14,26 @@
 //     focuses its first (Up: last) row.
 // The levels:
 //   - Guide opens its topics, and Ships its ships, on hover or keyboard focus;
-//     the pointer or focus leaving closes them; a click on either row is its
-//     link;
+//     focus leaving closes them at once, the pointer leaving after a grace
+//     (`LEAVE_GRACE_MS`), so a straight move from the row to a lower item of
+//     its level may cross the rows under it; the pointer coming back to the
+//     row or its level within the grace keeps it open; a click on either row
+//     is its link;
 //   - in any list Up / Down move and wrap; Right on Guide / Ships opens its
 //     level and focuses its first item; Left in a level closes it and goes
 //     back to its row; Esc closes everything and returns focus to the button.
 // The level items leave the Tab order (arrows move within them); the panel's
-// three rows stay in it.
+// three rows stay in it. The served markup carries no `aria-expanded` (with
+// scripting off the stylesheet opens things and nothing would update it); this
+// writes `false` at start and keeps it in step. A page swap (`SITE_SWAPPED`)
+// closes everything.
 
 import { listen, type Binding } from './listen.js';
+import { SITE_SWAPPED } from './swap.js';
+
+/** How long a level stays open after the pointer leaves its row and itself
+ *  (the time to cross the rows between a row and a lower item of its level). */
+export const LEAVE_GRACE_MS = 300;
 
 export interface MenuEls {
   wrap: HTMLElement;
@@ -72,12 +83,52 @@ function linksOf(list: HTMLElement): HTMLElement[] {
   return [...list.children].map((li) => li.querySelector<HTMLElement>(':scope > a')).filter((a): a is HTMLElement => a !== null);
 }
 
+/** A level's open state: set at once, or closed after the pointer's grace
+ *  (any set cancels a pending close). */
+interface Level {
+  set(open: boolean): void;
+  closeSoon(): void;
+  cancel(): void;
+}
+
+function makeLevel(li: HTMLElement, opener: HTMLElement, after: (open: boolean) => void): Level {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = (): void => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const set = (open: boolean): void => {
+    cancel();
+    li.dataset.open = String(open);
+    opener.setAttribute('aria-expanded', String(open));
+    after(open);
+  };
+  return {
+    set,
+    cancel,
+    closeSoon(): void {
+      cancel();
+      timer = setTimeout(() => set(false), LEAVE_GRACE_MS);
+    },
+  };
+}
+
+/** The ships level is lifted out of the topics list's clip (`.pop-lift`,
+ *  styles.ts), so it no longer moves when that list scrolls: shift it by the
+ *  list's scroll so it stays level with the Ships row. */
+function followTopicsScroll(els: MenuEls): void {
+  const lift = els.ships.querySelector<HTMLElement>('.pop-lift');
+  lift?.style.setProperty('--lift-y', `${-els.topics.scrollTop}px`);
+}
+
 /** The menu's parts and its three open states. */
 interface Menu {
   els: MenuEls;
   rows: HTMLElement[];
   topics: HTMLElement[];
   shipItems: HTMLElement[];
+  guideLevel: Level;
+  shipsLevel: Level;
   isOpen(): boolean;
   setOpen(open: boolean): void;
   setGuide(open: boolean): void;
@@ -86,27 +137,26 @@ interface Menu {
 
 function makeMenu(els: MenuEls): Menu {
   const list = els.panel.querySelector<HTMLElement>(':scope > ul');
-  const setShips = (open: boolean): void => {
-    els.ships.dataset.open = String(open);
-    els.shipsRow.setAttribute('aria-expanded', String(open));
-  };
-  const setGuide = (open: boolean): void => {
-    els.guide.dataset.open = String(open);
-    els.guideRow.setAttribute('aria-expanded', String(open));
-    if (!open) setShips(false);
-  };
+  const shipsLevel = makeLevel(els.ships, els.shipsRow, (open) => {
+    if (open) followTopicsScroll(els);
+  });
+  const guideLevel = makeLevel(els.guide, els.guideRow, (open) => {
+    if (!open) shipsLevel.set(false);
+  });
   return {
     els,
     rows: list === null ? [] : linksOf(list),
     topics: linksOf(els.topics),
     shipItems: linksOf(els.shipsList),
+    guideLevel,
+    shipsLevel,
     isOpen: () => els.wrap.dataset.open === 'true',
-    setShips,
-    setGuide,
+    setShips: shipsLevel.set,
+    setGuide: guideLevel.set,
     setOpen(open: boolean): void {
       els.wrap.dataset.open = String(open);
       els.button.setAttribute('aria-expanded', String(open));
-      if (!open) setGuide(false);
+      if (!open) guideLevel.set(false);
     },
   };
 }
@@ -182,50 +232,87 @@ function onButtonClick(m: Menu, ev: MouseEvent): void {
   if (open && ev.detail === 0) m.rows[0]?.focus();
 }
 
-/** Hover and focus open a level; leaving it (pointer or focus) closes it.
- *  Focus moving within the level's own item (row → its items and back) is
- *  not a leave or an arrival. */
-function levelBindings(li: HTMLElement, set: (open: boolean) => void): Binding[] {
+/** Hover and focus open a level. Focus leaving closes it at once; the pointer
+ *  leaving (the row and the level, which is inside the row's item) closes it
+ *  after the grace, and coming back to either within it keeps it open. Focus
+ *  moving within the level's own item (row → its items and back) is not a
+ *  leave or an arrival. */
+function levelBindings(li: HTMLElement, level: Level): Binding[] {
   const fromOutside = (ev: Event): boolean => !li.contains((ev as FocusEvent).relatedTarget as Node | null);
   return [
-    [li, 'pointerenter', () => set(true)],
-    [li, 'pointerleave', () => set(false)],
-    [li, 'focusin', (ev) => fromOutside(ev) && set(true)],
-    [li, 'focusout', (ev) => fromOutside(ev) && set(false)],
+    [li, 'pointerenter', () => level.set(true)],
+    [li, 'pointerleave', () => level.closeSoon()],
+    [li, 'focusin', (ev) => fromOutside(ev) && level.set(true)],
+    [li, 'focusout', (ev) => fromOutside(ev) && level.set(false)],
   ];
+}
+
+/** Focus leaving the menu closes it — but not a blur a press inside it caused
+ *  (Safari does not focus a clicked link: a press on a row blurs to the body,
+ *  and closing there would hide the row before its click). The press is over
+ *  at the pointer's release. */
+function focusLeaveBindings(m: Menu): Binding[] {
+  const { wrap } = m.els;
+  let pressInside = false;
+  const press = (): void => {
+    pressInside = true;
+  };
+  const release = (): void => {
+    pressInside = false;
+  };
+  const leaves = (ev: Event): boolean => !wrap.contains((ev as FocusEvent).relatedTarget as Node | null);
+  return [
+    [wrap, 'pointerdown', press],
+    [document, 'pointerup', release],
+    [document, 'pointercancel', release],
+    [wrap, 'focusout', (ev) => !pressInside && leaves(ev) && m.setOpen(false)],
+  ];
+}
+
+/** A pick closes the menu (the link navigates). Focus on the picked row goes
+ *  to the button first, never left inside the hidden panel (the swap then
+ *  moves it to the new page's heading). */
+function onPick(m: Menu, ev: Event): void {
+  if ((ev.target as Element).closest('a[href]') === null) return;
+  if (m.els.wrap.contains(document.activeElement)) m.els.button.focus();
+  m.setOpen(false);
 }
 
 /** Wire the menu. Returns its teardown. */
 export function startMenu(els: MenuEls): () => void {
   const m = makeMenu(els);
-  const leaves = (ev: Event): boolean => !els.wrap.contains((ev as FocusEvent).relatedTarget as Node | null);
-  const onPick = (ev: Event): void => {
-    if ((ev.target as Element).closest('a[href]') !== null) m.setOpen(false); // the link navigates
-  };
   const onOutside = (ev: Event): void => {
     if (m.isOpen() && !els.wrap.contains(ev.target as Node | null)) m.setOpen(false);
   };
   for (const a of [...m.topics, ...m.shipItems]) a.tabIndex = -1;
   m.setOpen(false);
-  return listen([
+  const off = listen([
     // A press on the button never moves focus (browsers that do not focus a
     // clicked button would otherwise read it as focus leaving the menu, and
     // the click would reopen what the leave just closed).
     [els.button, 'mousedown', (ev) => ev.preventDefault()],
     [els.button, 'click', (ev) => onButtonClick(m, ev as MouseEvent)],
-    [els.panel, 'click', onPick],
+    [els.panel, 'click', (ev) => onPick(m, ev)],
     [els.wrap, 'keydown', (ev) => onMenuKey(m, ev as KeyboardEvent)],
-    [els.wrap, 'focusout', (ev) => leaves(ev) && m.setOpen(false)],
+    ...focusLeaveBindings(m),
     [document, 'pointerdown', onOutside],
     [document, 'keydown', (ev) => onDocKey(m, ev as KeyboardEvent)],
-    ...levelBindings(els.guide, m.setGuide),
-    ...levelBindings(els.ships, m.setShips),
+    [document, SITE_SWAPPED, () => m.setOpen(false)],
+    [els.topics, 'scroll', () => followTopicsScroll(els)],
+    ...levelBindings(els.guide, m.guideLevel),
+    ...levelBindings(els.ships, m.shipsLevel),
   ]);
+  return () => {
+    off();
+    m.guideLevel.cancel();
+    m.shipsLevel.cancel();
+  };
 }
 
 /** Front's see-through bar turns solid once the page is scrolled off its top
  *  (1.1-front.md § Page States, "Scrolled"): `data-scrolled` on the bar. The
- *  rule only paints on Front; the bar is never swapped, so this runs once.
+ *  rule only paints on Front; the bar is never swapped, so this runs once, and
+ *  reads the position again when a swap commits (its scroll restored or reset).
  *  Returns its teardown. */
 export function startBarScroll(bar: HTMLElement): () => void {
   const update = (): void => {
@@ -233,5 +320,9 @@ export function startBarScroll(bar: HTMLElement): () => void {
   };
   update();
   window.addEventListener('scroll', update, { passive: true });
-  return () => window.removeEventListener('scroll', update);
+  document.addEventListener(SITE_SWAPPED, update);
+  return () => {
+    window.removeEventListener('scroll', update);
+    document.removeEventListener(SITE_SWAPPED, update);
+  };
 }

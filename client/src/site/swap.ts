@@ -210,10 +210,16 @@ async function fetchPage(url: URL, fetchImpl: typeof fetch, signal: AbortSignal)
   }
 }
 
+/** Fired on `document` once a swap has committed (the new page is in, its
+ *  scroll and focus set): the persistent bar's behaviors (the menu, Front's
+ *  bar on scroll) follow the page that is now shown. */
+export const SITE_SWAPPED = 'site:swapped';
+
 /** Record the URL (a click pushes, after noting the scroll position on the
  *  entry it leaves; Back / Forward only corrects a redirect), put the page in,
  *  count it (after the URL and title are the new page's), start it, scroll
- *  (Back / Forward: to the entry's noted position), focus its H1. */
+ *  (Back / Forward: to the entry's noted position), focus its H1, and tell the
+ *  bar (`SITE_SWAPPED`). */
 function showPage(doc: Document, url: URL, push: boolean, starters: Starters): void {
   const restore = push ? null : savedScroll(history.state);
   if (push) rememberScroll();
@@ -226,6 +232,7 @@ function showPage(doc: Document, url: URL, push: boolean, starters: Starters): v
   runPage(main, starters);
   scrollFor(url, restore);
   if (main !== null) focusHeading(main);
+  document.dispatchEvent(new Event(SITE_SWAPPED));
 }
 
 /** Wire the swap onto the document: in-site clicks and Back / Forward. */

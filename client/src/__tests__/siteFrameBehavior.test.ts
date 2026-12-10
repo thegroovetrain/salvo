@@ -11,7 +11,8 @@ import type { LivenessPayload, LivenessServer } from '@salvo/shared';
 import { DEFAULT_CLASS_ID, SHIP_CLASS_IDS } from '@salvo/shared';
 import { crawlableDocument } from '../seo/crawlable.js';
 import { SITE_PAGES } from '../seo/site.js';
-import { menuEls, startBarScroll, startMenu } from '../site/menu.js';
+import { LEAVE_GRACE_MS, menuEls, startBarScroll, startMenu } from '../site/menu.js';
+import { startSwap } from '../site/swap.js';
 import { updatesSection } from '../site/pages.js';
 import { serverTipEls, startServerTip, type PingDeps } from '../site/serverTip.js';
 import { rememberLiveness, startFront } from '../site/live.js';
@@ -21,12 +22,31 @@ import { PING_UNKNOWN } from '../site/copy.js';
 import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
 import { HOME_TAGLINES } from '../ui/taglines.js';
 
-function loadFront(): void {
+function frontHtml(): string {
   const page = SITE_PAGES.find((p) => p.key === 'front');
   if (page === undefined) throw new Error('front');
   const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
-  const doc = new DOMParser().parseFromString(crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] }), 'text/html');
+  return crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
+}
+
+function loadFront(): void {
+  const doc = new DOMParser().parseFromString(frontHtml(), 'text/html');
   document.body.replaceWith(document.importNode(doc.body, true));
+}
+
+/** Swap to the served Front with the real page swap, as Back / Forward does. */
+async function swapToFront(): Promise<void> {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  const html = frontHtml();
+  const swapper = startSwap({
+    starters: {},
+    fetchImpl: (async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch,
+    navigate: () => {
+      throw new Error('the swap fell back to a navigation');
+    },
+  });
+  teardown.push(() => swapper.destroy());
+  await swapper.go(new URL('/', location.href), false);
 }
 
 const flush = async (): Promise<void> => {
@@ -82,7 +102,12 @@ describe('the menu', () => {
   };
 
   it('is a real button with aria-expanded, first in the bar, controlling a Main nav panel', () => {
+    const served = menuEls() as Els;
+    // Served without a disclosure state (with scripting off CSS opens things
+    // and nothing would update it); the script writes it at start.
+    for (const opener of [served.button, served.guideRow, served.shipsRow]) expect(opener.hasAttribute('aria-expanded')).toBe(false);
     const els = start();
+    for (const opener of [els.button, els.guideRow, els.shipsRow]) expect(opener.getAttribute('aria-expanded')).toBe('false');
     expect(els.button.tagName).toBe('BUTTON');
     expect(els.button.getAttribute('aria-label')).toBeTruthy();
     expect(els.button.getAttribute('aria-expanded')).toBe('false');
@@ -138,6 +163,17 @@ describe('the menu', () => {
     expect(isOpen(els.wrap)).toBe(false);
   });
 
+  it('a pick from the keyboard moves focus to the button before the panel hides', () => {
+    const els = start();
+    keyOpen(els);
+    const pick = rows(els)[rows(els).length - 1];
+    pick.focus();
+    pick.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    pick.click(); // Enter on a link arrives as its click
+    expect(isOpen(els.wrap)).toBe(false);
+    expect(document.activeElement).toBe(els.button);
+  });
+
   it('Up / Down move through the rows and wrap', () => {
     const els = start();
     const list = rows(els);
@@ -149,12 +185,14 @@ describe('the menu', () => {
   });
 
   it('Guide opens its topics on hover and on focus, and closes them when left', () => {
+    vi.useFakeTimers();
     const els = start();
     els.button.click();
     els.guide.dispatchEvent(new Event('pointerenter'));
     expect(isOpen(els.guide)).toBe(true);
     expect(els.guideRow.getAttribute('aria-expanded')).toBe('true');
     els.guide.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(LEAVE_GRACE_MS);
     expect(isOpen(els.guide)).toBe(false);
     keyOpen(els);
     while (document.activeElement !== els.guideRow) key(document.activeElement as Element, 'ArrowDown');
@@ -202,6 +240,73 @@ describe('the menu', () => {
     (document.querySelector<HTMLElement>('#play-slot') as HTMLElement).focus();
     expect(isOpen(els.wrap)).toBe(false);
   });
+
+  // A straight move from a row to a lower item of its level crosses the rows
+  // under the row first, so the pointer leaves the row's item before it
+  // reaches the level (which is inside that item).
+  it.each([
+    ['Guide', (els: Els) => els.guide],
+    ['Ships', (els: Els) => els.ships],
+  ])('%s stays open while the pointer crosses the rows under it to its level, and closes once it stays away', (_name, itemOf) => {
+    vi.useFakeTimers();
+    const els = start();
+    els.button.click();
+    els.guide.dispatchEvent(new Event('pointerenter'));
+    const item = itemOf(els);
+    item.dispatchEvent(new Event('pointerenter'));
+    item.dispatchEvent(new Event('pointerleave')); // over the next row
+    vi.advanceTimersByTime(LEAVE_GRACE_MS / 2);
+    expect(isOpen(item)).toBe(true);
+    item.dispatchEvent(new Event('pointerenter')); // into the level
+    vi.advanceTimersByTime(LEAVE_GRACE_MS * 3);
+    expect(isOpen(item)).toBe(true);
+    item.dispatchEvent(new Event('pointerleave')); // and away for good
+    vi.advanceTimersByTime(LEAVE_GRACE_MS);
+    expect(isOpen(item)).toBe(false);
+    expect(isOpen(els.wrap)).toBe(true);
+  });
+
+  it('keeps the ships level beside "Ships" when the topics list is scrolled', () => {
+    const els = start();
+    els.button.click();
+    els.guide.dispatchEvent(new Event('pointerenter'));
+    let scrolled = 60;
+    Object.defineProperty(els.topics, 'scrollTop', { configurable: true, get: () => scrolled });
+    els.ships.dispatchEvent(new Event('pointerenter'));
+    const lift = els.ships.querySelector<HTMLElement>('.pop-lift') as HTMLElement;
+    const shift = (): string => lift.style.getPropertyValue('--lift-y');
+    expect(shift()).toBe(`${-60}px`);
+    scrolled = 20;
+    els.topics.dispatchEvent(new Event('scroll'));
+    expect(shift()).toBe(`${-20}px`);
+  });
+
+  it('a press inside it does not read as focus leaving (a clicked link that takes no focus)', () => {
+    const els = start();
+    keyOpen(els);
+    const row = rows(els)[rows(els).length - 1];
+    row.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    row.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(isOpen(els.wrap)).toBe(true);
+    document.dispatchEvent(new Event('pointerup'));
+    rows(els)[0].focus();
+    rows(els)[0].dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    expect(isOpen(els.wrap)).toBe(false);
+  });
+
+  it('a page swap closes it and its levels (Back / Forward too)', async () => {
+    const els = start();
+    // Opened with the pointer, focus outside it (a press on the button takes
+    // none), so the swap moving focus to the new heading is no focus leave.
+    (document.querySelector<HTMLElement>('#play-slot') as HTMLElement).focus();
+    els.button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    els.guide.dispatchEvent(new Event('pointerenter'));
+    els.ships.dispatchEvent(new Event('pointerenter'));
+    expect(isOpen(els.wrap)).toBe(true);
+    await swapToFront();
+    for (const el of [els.wrap, els.guide, els.ships]) expect(isOpen(el)).toBe(false);
+    expect(els.button.getAttribute('aria-expanded')).toBe('false');
+  });
 });
 
 // --- Front's bar on scroll ------------------------------------------------------
@@ -219,6 +324,15 @@ describe("Front's top bar on scroll", () => {
     y.mockReturnValue(0);
     window.dispatchEvent(new Event('scroll'));
     expect(bar.hasAttribute('data-scrolled')).toBe(false);
+  });
+
+  it('reads the position again when a page swap commits, with no scroll event', async () => {
+    const bar = document.querySelector<HTMLElement>('.site-bar') as HTMLElement;
+    const y = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(0);
+    teardown.push(startBarScroll(bar));
+    y.mockReturnValue(300); // the entry's restored position
+    await swapToFront();
+    expect(bar.hasAttribute('data-scrolled')).toBe(true);
   });
 });
 

@@ -60,12 +60,14 @@ function anchor(link: SiteLink, cls: string, lit = false, extra = ''): string {
   return `<a class="${cls}" href="${escapeHtml(link.href)}"${current(lit)}${extra}>${escapeHtml(link.label)}</a>`;
 }
 
-/** A row that opens a level beside it: a link with a disclosure state
- *  (`aria-expanded`) and the right chevron. */
+/** A row that opens a level beside it: a link with the right chevron. Its
+ *  disclosure state (`aria-expanded`) is the page script's to write: served
+ *  without one, since with scripting off the stylesheet opens the level and
+ *  nothing would keep a served value true. */
 function opener(link: SiteLink, id: string, controls: string, lit: boolean, role = ''): string {
   return (
     `<a class="pop-item" id="${id}" href="${escapeHtml(link.href)}"${current(lit)}${role} aria-haspopup="menu" ` +
-    `aria-expanded="false" aria-controls="${controls}"><span>${escapeHtml(link.label)}</span>` +
+    `aria-controls="${controls}"><span>${escapeHtml(link.label)}</span>` +
     `${faIconSvg(faChevronRight, CHEVRON_PX)}</a>`
   );
 }
@@ -107,7 +109,7 @@ function mainMenu(lit: Lit): string {
   return (
     `<div class="menu-wrap" id="main-menu">` +
     `<button type="button" class="icon-slot icon-menu" id="menu-button" aria-label="${escapeHtml(BAR.menu)}" ` +
-    `aria-expanded="false" aria-controls="main-menu-panel">${faIconSvg(faBars, ICON_PX)}</button>${DRAFT_MARK}` +
+    `aria-controls="main-menu-panel">${faIconSvg(faBars, ICON_PX)}</button>${DRAFT_MARK}` +
     `<div class="pop-anchor"><div class="pop menu-pop">${panel}</div></div></div>`
   );
 }
