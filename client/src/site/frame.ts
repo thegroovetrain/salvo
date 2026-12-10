@@ -140,13 +140,20 @@ function serverSlot(): string {
   );
 }
 
-/** The right group: setup · PLAY · server | person · gear. The person icon and
- *  the gear are inert on site pages (ruling 2; AC 8). */
+/** The play block: setup · PLAY · "{n} online", centered in the space between
+ *  the wordmark and the icons (Eric 2026-12-10, amendment 30). */
+function playBlock(): string {
+  return (
+    `<div class="bar-mid">${setupButton()}` +
+    `<a class="play" id="play-slot" href="${PLAY_HREF}">${escapeHtml(BAR.play)}</a>${liveCount()}</div>`
+  );
+}
+
+/** The right group: server | person · gear. The person icon and the gear are
+ *  inert on site pages (ruling 2; AC 8). */
 function barRight(): string {
   return (
-    `<div class="bar-right">${setupButton()}` +
-    `<a class="play" id="play-slot" href="${PLAY_HREF}">${escapeHtml(BAR.play)}</a>` +
-    `${serverSlot()}<span class="bar-sep" aria-hidden="true"></span>` +
+    `<div class="bar-right">${serverSlot()}<span class="bar-sep" aria-hidden="true"></span>` +
     `<button type="button" class="icon-slot icon-account" id="account-button" aria-label="${escapeHtml(BAR.signIn)}">` +
     `${faIconSvg(faUser, ICON_PX)}</button>` +
     `<button type="button" class="icon-slot icon-settings" id="settings-button" aria-label="${escapeHtml(BAR.settings)}">` +
@@ -160,17 +167,17 @@ export function topBar(lit: Lit): string {
     `<a class="wordmark" href="${MENU.home.href}">${escapeHtml(WORDMARK.name)}` +
     `<span class="wordmark-tld">${escapeHtml(WORDMARK.tld)}</span></a>`;
   return (
-    `<header class="site-bar"><div class="bar-left">${mainMenu(lit)}${wordmark}</div>${liveCount()}${barRight()}</header>`
+    `<header class="site-bar"><div class="bar-left">${mainMenu(lit)}${wordmark}</div>${playBlock()}${barRight()}</header>`
   );
 }
 
-/** "{n} online", centered in the space between the wordmark and the setup
- *  button (Eric 2026-12-10, amendment 29). "—" until a count arrives (Eric
- *  2026-12-06); its number box is reserved so a count never moves the label. */
+/** "{n} online", right of PLAY in the play block (Eric 2026-12-10,
+ *  amendments 29-30). "—" until a count arrives (Eric 2026-12-06); its number
+ *  box is reserved so a count never moves the label. */
 function liveCount(): string {
   return (
-    `<div class="bar-mid"><p class="live"><span class="live-n" id="live-count">${escapeHtml(FRONT.onlineUnknown)}</span> ` +
-    `${escapeHtml(FRONT.onlineLabel)}</p></div>`
+    `<p class="live"><span class="live-n" id="live-count">${escapeHtml(FRONT.onlineUnknown)}</span> ` +
+    `${escapeHtml(FRONT.onlineLabel)}</p>`
   );
 }
 

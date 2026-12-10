@@ -56,8 +56,8 @@ const BAR = [
     'text-decoration:none;white-space:nowrap}',
   '.wordmark-tld{color:var(--color-phosphor)}',
   '.bar-left{flex:none;display:flex;align-items:center;gap:var(--space-sm)}',
-  '.bar-mid{flex:1 1 0;min-width:0;display:flex;justify-content:center}',
-  '.bar-right{flex:none;display:flex;align-items:center;gap:var(--space-sm);margin-left:auto}',
+  '.bar-mid{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:var(--space-sm)}',
+  '.bar-right{flex:none;display:flex;align-items:center;gap:var(--space-sm)}',
   '.bar-sep{flex:none;width:1px;height:28px;background:var(--rule-separator)}',
 ];
 

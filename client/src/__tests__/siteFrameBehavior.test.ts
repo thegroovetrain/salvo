@@ -492,12 +492,14 @@ describe("Front's title screen and the bar's live count", () => {
     expect(title.querySelector('a')).toBeNull();
   });
 
-  it('the count sits in the top bar between the left group and the right group', () => {
+  it('the play block (setup, PLAY, then the count) sits between the left group and the right group', () => {
     const bar = document.querySelector('.site-bar') as HTMLElement;
-    const kids = [...bar.children];
-    const mid = kids.findIndex((c) => c.contains(document.getElementById('live-count')));
-    expect(mid).toBeGreaterThan(kids.findIndex((c) => c.classList.contains('bar-left')));
-    expect(mid).toBeLessThan(kids.findIndex((c) => c.classList.contains('bar-right')));
+    const kids = [...bar.children].map((c) => c.className);
+    expect(kids).toEqual(['bar-left', 'bar-mid', 'bar-right']);
+    const block = bar.querySelector('.bar-mid') as HTMLElement;
+    const ids = [...block.children].map((c) => c.id || c.className);
+    expect(ids.indexOf('play-slot')).toBeLessThan(ids.indexOf('live'));
+    expect(block.querySelector('#setup-button')).not.toBeNull();
   });
 
   it('serves the tagline line empty and the page script fills it from the pool', () => {
