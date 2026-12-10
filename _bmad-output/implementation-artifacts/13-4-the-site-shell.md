@@ -3,7 +3,7 @@ baseline_commit: cb3135d2
 ---
 # Story 13.4: The Site Shell
 
-Status: in-progress
+Status: review
 
 <!-- Created 2026-12-09 by gds-create-story. Source: epics.md Story 13.4 (ACs of 2026-12-07), design delivery DD-001 and test scenario TS-001, epic-13 amendments 3, 11, 12, 19 and 20. Eric's rulings taken at this create-story are amendment 20; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
 
@@ -70,11 +70,11 @@ From `epics.md` Story 13.4 (2026-12-07), with amendment 20 folded in. AC 9's "Pr
   - [x] `render.new.yaml` Portal services (prod + dev): 404 handling (Render static sites serve a root `404.html` for unknown paths — verify in Render's docs at build time and record the answer in the spec); keep the dev `X-Robots-Tag: noindex` header; add `noindex` headers for `/play/*` and `/game/*` on both. No keys in the file (amendment 19 (e)).
   - [x] Previous production build beside the current one: at build, fetch the live Portal's `/game/builds.json` (current + previous commit) and copy the previous build's files into `dist/game/<prev>/`, then write the new manifest. First build with no manifest: only the current one. A failed fetch fails the build loudly (halt rule) — do not silently drop the previous build. Write down in the spec how long a build is kept (current + one previous).
   - [x] `client/Dockerfile` nginx: `error_page 404 /404.html` with the real 404 status; same paths as Render. `compose.test.yml` and `stackSmoke.mjs` follow the move to `/play/`.
-- [ ] **T8 — Tests, checks, records** (AC 11)
+- [x] **T8 — Tests, checks, records** (AC 11)
   - [x] Structural tests only (CLAUDE.md, memory): every served page has one H1, the header / Main nav / footer / Site nav landmarks, the same top-bar markup; the 404 is `noindex`; the sitemap holds only built pages; no site entry's module graph reaches pixi / Colyseus. No test pins copy, a token value or a ruled number.
   - [x] Visual check on a production build (`npm run stack:test`) at 1366 × 768, 1920 × 1080, 1366 × 480, Chromium and Firefox, muted, bounded runs: no scroll on Front at 1366 × 768; reading pages scroll under the fixed bar; nothing overlaps or resizes; a running solo match still starts from `/play/`. Screenshots into the spec for Eric.
   - [x] `stackSmoke.mjs` first-try on the test stack; `npm run check` once at the end.
-  - [ ] Records at PR: `spec-13-4-the-site-shell.md`, epic-13 amendments for any ruling taken during the run, one-line tracker stamps, `VERSION` + root `package.json` +1 patch (0.20.18 if nothing else lands first — fetch origin before numbering), `deferred-work.md` for open threads.
+  - [x] Records at PR: `spec-13-4-the-site-shell.md`, epic-13 amendments for any ruling taken during the run, one-line tracker stamps, `VERSION` + root `package.json` +1 patch (0.20.18 if nothing else lands first — fetch origin before numbering), `deferred-work.md` for open threads.
 
 ## Dev Notes
 
@@ -213,3 +213,4 @@ Orchestrated (`/orchestrate`, Claude Opus 5.5): Opus implementers (build split, 
 
 - 2026-12-09: story created (gds-create-story), status ready-for-dev.
 - 2026-12-10: dev-story: site shell built, reviewed (Fable + Codex) and accepted on the test stack; Eric's rulings amendments 21–23; paused in-progress for Eric's top-bar design pass.
+- 2026-12-10: Eric: PR not held (amendment 24); records at PR (0.20.18, trackers), status review. The top bar changes in a later session.

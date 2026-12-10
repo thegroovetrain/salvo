@@ -55,7 +55,7 @@ The dev server (`npm run dev`, Compose `:5173`) serves everything at base `/`: `
 
 ## Record
 
-**Status 2026-12-10: built, reviewed and accepted on the test stack; the PR waits for Eric's top-bar design pass (epic-13 amendment 23 (a)).**
+**Status 2026-12-10: built, reviewed and accepted on the test stack; PR opened with the top bar as built (epic-13 amendment 24); Eric's top-bar design pass lands in a later session. Cycle 260, 0.20.18, PV 119.**
 
 What shipped on the branch:
 - **Two builds, one config** (R1): site at `/` (Front, How to Play, Privacy, 404), game at `/play/` loading `/game/<commit>/`. `hc-site-bundle-check` fails the site build on any Pixi / Colyseus / game module; an ESLint fence and `siteImportGraph.test.ts` guard the same graph before the build. Site JS: one ~17 kB chunk.
@@ -70,4 +70,4 @@ Checks: client ~4630 tests, server 2709, meta 389, shared 1412 (per-workspace ru
 
 Render 404 answer: not in Render's docs; verify on the first dev deploy (`deferred-work.md`). Build retention: current + one previous.
 
-Open: the top bar (blocks the PR), site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.
+Open: the top bar (a later session), site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.
