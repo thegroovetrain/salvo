@@ -212,9 +212,9 @@ async function stepBrowser() {
     // A tester's link: the key in the fragment.
     const keyed = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const seen = watchPage(keyed);
-    await keyed.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+    await keyed.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
     await until(() => !keyed.url().includes('key='), 5000, 'the fragment being stripped from the address bar');
-    assert(keyed.url() === `${PORTAL}/`, 'the address bar is not the plain Portal address after the strip');
+    assert(keyed.url() === `${PORTAL}/play/`, 'the address bar is not the plain Portal address after the strip');
     const kept = await keyed.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k)));
     assert(kept.includes(DEV_KEY), 'the key was not kept in localStorage');
     await pressSolo(keyed);
@@ -232,13 +232,13 @@ async function stepBrowser() {
     // The same Portal with no key: refused, and never near a game server.
     const plain = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const refused = watchPage(plain);
-    await plain.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
+    await plain.goto(`${PORTAL}/play/`, { waitUntil: 'load', timeout: 60000 });
     await pressSolo(plain);
     await until(() => refused.play !== null, 20000, 'the keyless browser asking the Meta API to play', 200);
     assert(refused.play === 401, `the keyless browser's POST /play/solo answered ${refused.play}, not 401`);
     await plain.waitForTimeout(2500);
     assert(refused.socket === null, 'the keyless browser reached a game server');
-    return `opened at ${PORTAL}/#key=…: the fragment was stripped (address bar ${PORTAL}/), the key kept in localStorage, POST /play/solo 200 with the Authorization header, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401 and opened no game socket`;
+    return `opened at ${PORTAL}/play/#key=…: the fragment was stripped (address bar ${PORTAL}/play/), the key kept in localStorage, POST /play/solo 200 with the Authorization header, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401 and opened no game socket`;
   } finally {
     await browser.close();
   }

@@ -491,7 +491,7 @@ async function stepBrowser(holdMs) {
         if (typeof payload !== 'string') seen.frames++;
       });
     });
-    await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+    await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
     await page.waitForTimeout(2000);
     await page.locator('input').first().fill('queuesmoke');
     await page.locator('[title="Open the class-select layer"]').click();
