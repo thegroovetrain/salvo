@@ -166,3 +166,13 @@ Rulings for this cycle are amendments 13–15 above. Local works; the Render dev
    - (e) **No key and no value he would not publish goes into a Blueprint file** (Eric: *"i don't want anything added to the render.yaml that might be a key or value that i don't want to leak"*). Public values he supplies (the Discord invite, the subreddit) may.
    - (f) **The old all-in-one services are retired** (Eric: *"its moot, im no longer tracking it and i have already stopped those services"*); `render.yaml` describes nothing live.
    - (g) Still open: the capacity run (`HC_CAPACITY` is the placeholder `8`), `HC_PROXY_HOPS` unverified, drain before deploy (`deferred-work.md`).
+
+## Create-story 2026-12-09 — Story 13.4 The Site Shell (no build cycle; `13-4-the-site-shell.md`)
+
+20. **DD-001'S AGENT DEFAULTS CONFIRMED; UNBUILT LINKS GO TO 404; PERSON ICON INERT; SETUP BUTTON GOES TO THE GAME CLIENT; FRONT KEEPS FRONT A'S SEE-THROUGH BARS.** Eric 2026-12-09, at `/gds-create-story 13-4` (AskUserQuestion; the option labels below are what he picked).
+   - (a) **Unbuilt links: "All drawn, unbuilt ones go to 404".** The top bar (Home · Guide with its dropdown · News) and the footer (About · Contact · Privacy · Terms) are drawn whole in 13.4; a link to a page 13.7 has not built lands on the 404 page until it is built. Picked over "Show only what exists" and "dimmed until built".
+   - (b) **Person icon: "Shown, does nothing".** Amber `faUser` in its fixed slot; no action until sign-in exists. Closes the 13.4 AC's `[unruled — Eric]`.
+   - (c) **Setup button: "Same as PLAY".** Until 13.5 it shows the saved callsign and ship and a click goes to today's game client.
+   - (d) **Front: "Front A's see-through look".** On `/` only, the top bar is a black fade (88% → 0%) over the capture and the footer black 65%; every other page keeps solid `color-bar` + hairline. **Supersedes** design-log row 37 (N1) for Front.
+   - (e) **Confirmed as written ("Confirm all")**: design-log rows 4, 6, 7, 8, 31, 35, 57, 58, 60, 61 (behaviors) and 38–47, 50, 56 (token folds N2–N11, N14, N20). They are now rulings.
+   - (f) **What will bite the next agent:** amendment 19 ended the production freeze, so `epics.md` 13.4's "Production is frozen until Eric swaps" note is stale. Not ruled and left to the dev run's plan: the interim game URL (`/play/`, until 13.5 settles it), the per-server rows `/liveness` must gain for the server tooltip, and keeping the previous production build beside the current one.

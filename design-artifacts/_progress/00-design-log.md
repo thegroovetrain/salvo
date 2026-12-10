@@ -95,6 +95,8 @@
 | 60 | `D-Design-System/components/layout/footer.md:16` | The site footer also ends the guide pages and the lobby page | their mocks stop above the footer; the footer is site-wide in 1.1 |
 | 61 | `D-Design-System/components/feedback/states.md:30` | A failure answer on a reserved line is `color-ink`; hints are `color-ink-3` | no mock draws a failure answer |
 
+> **Ruled 2026-12-09 (Story 13.4 create-story, epic-13 amendment 20):** rows 4, 6, 7, 8, 31, 35, 38–47, 50, 56, 57, 58, 60, 61 confirmed as written. Row 37 (N1) overruled for Front only: Front keeps Front A's see-through bars (top bar 88% → 0% black fade, footer black 65%); every other page stays solid.
+
 ---
 
 ## Design Loop Status
