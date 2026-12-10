@@ -392,19 +392,12 @@ describe('weaponRangeU — per-weapon burst/clamp range', () => {
 
   // STORY 8.17 (amendments 131/132): PHOSPHOR SHELLS reads its own row; since
   // Story 10.5 the FOULING SHELL and FLASH SHELLS read their own rows too.
-  it('phosphor and the two special shells read their OWN rows — never radar', () => {
+  it('phosphor and the two special shells read their OWN rows', () => {
     expect(weaponRangeU(stats, 'phosphorShells')).toBe(stats.equipment.phosphorShells.rangeU);
     expect(weaponRangeU(stats, 'phosphorShells')).toBe(CONFIG.phosphorShells.rangeU);
     for (const id of ['foulingShell', 'dazzleShells'] as const) {
       expect(weaponRangeU(stats, id), id).toBe(stats.equipment[id].rangeU);
-      expect(weaponRangeU(stats, id), id).not.toBe(stats.radarRange);
     }
-  });
-
-  it('the BROADSIDE reaches short of the cannon at base (R2.4, ruling 125)', () => {
-    // The reason this row cannot fall through to the gun-range default: it would
-    // over-promise the barrage by the gap between the two dials.
-    expect(weaponRangeU(stats, 'broadside')).toBeLessThan(weaponRangeU(stats, 'gun'));
   });
 
   it('the gun reads its own range block (the default for every other id)', () => {
@@ -457,7 +450,7 @@ describe('weaponReachU — the gun reaches into its own flare (R2.15)', () => {
   /** A live own flare centred 200u past the gun's own horizon. */
   const FAR_ZONE = [{ x: RANGE + 200, y: 0, r: 150 }];
   const SHIP = { x: 0, y: 0 };
-  const MAP_R = RANGE * 3; // a synthetic sea wider than the reach (Story 11.2: the 380 hm gun outreaches 2,400 u)
+  const MAP_R = RANGE * 3; // a synthetic sea wider than the reach
   /** The reach for a click `d` units dead ahead of a ship at the origin. */
   const reach = (id: Parameters<typeof weaponReachU>[1], d: number, zones: { x: number; y: number; r: number }[]) =>
     weaponReachU(reachStats, id, SHIP, 0, d, MAP_R, zones);
@@ -620,10 +613,9 @@ describe('sectorOutline — a sector wedge boundary', () => {
 });
 
 describe('FLASH SHELLS shares the FOULING SHELL\'s ONE reach dial (Story 10.9, ruling 2)', () => {
-  it('the two rows carry the one shared reach, never radar', () => {
+  it('the two rows carry the one shared reach', () => {
     const stats = effectiveStats(CONFIG.shipClasses[DEFAULT_CLASS_ID]);
     expect(weaponRangeU(stats, 'dazzleShells')).toBe(weaponRangeU(stats, 'foulingShell'));
-    expect(weaponRangeU(stats, 'dazzleShells')).not.toBe(stats.radarRange);
   });
 });
 

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue modal options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap">
+<style>
+/* VOICE  occasion: the one choice before a match, night at sea
+   IDEA   the queue modal PLAY opens, over Front; three arrangements of kind, size and ship
+   PICTURE the real top bar and capture behind, the modal drawn open; real traced hulls true to scale
+   COLOUR black, white ink, phosphor for the pick and Let's go, amber person (signed out)
+   TYPE   Geist
+   LAYOUT each option a 1440x900 screen scaled to the pane; the modal keeps one size in every state */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88;--amb:#FFB800}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0 0 8px;color:var(--ink2);max-width:76ch}
+.opt{padding:28px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 14px;color:var(--ink2);max-width:74ch}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden}
+.scr{--u:calc(100cqw/1440);position:relative;aspect-ratio:1440/900;background-image:linear-gradient(90deg,rgba(0,0,0,.93),rgba(0,0,0,.75) 36%,rgba(0,0,0,.12) 72%),url(hero.jpg);background-size:cover;background-position:center right;font-size:calc(var(--u)*16);display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:calc(var(--u)*12);padding:0 calc(var(--u)*56);height:calc(var(--u)*84);background:linear-gradient(180deg,rgba(0,0,0,.88),rgba(0,0,0,0))}
+.wm{font-weight:800;font-size:calc(var(--u)*24);color:#fff;text-decoration:none;white-space:nowrap;margin-right:calc(var(--u)*28)}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*18);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.shipb{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--u)*8);width:calc(var(--u)*160);height:calc(var(--u)*52);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;font:600 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4)}
+.play{width:calc(var(--u)*300);height:calc(var(--u)*52);background:var(--ph);border:0;color:#000;font:800 calc(var(--u)*20) Geist,sans-serif;letter-spacing:.06em;border-radius:calc(var(--u)*4);margin-right:calc(var(--u)*8)}
+.slot{flex:none;display:grid;place-items:center;width:calc(var(--u)*44);height:calc(var(--u)*44);border:0;background:transparent;color:var(--ph);padding:0}
+.slot svg{width:calc(var(--u)*22);height:calc(var(--u)*22)}
+.slot.amb{color:var(--amb)}
+.sep{flex:none;width:1px;height:calc(var(--u)*28);background:rgba(255,255,255,.2)}
+.hero{flex:1;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*24);padding:0 calc(var(--u)*56);max-width:calc(var(--u)*760)}
+.hero h3{margin:0;font-size:calc(var(--u)*76);line-height:1;font-weight:800;letter-spacing:-.03em}
+.lead{margin:0;font-size:calc(var(--u)*20);color:var(--ink2)}
+.foot{display:flex;gap:calc(var(--u)*28);padding:0 calc(var(--u)*56);height:calc(var(--u)*56);align-items:center;font-size:calc(var(--u)*15);color:var(--ink3);background:rgba(0,0,0,.65)}
+/* the modal */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.modal{position:relative;background:#0d1013;border:1px solid #333a42;border-radius:calc(var(--u)*8);padding:calc(var(--u)*28);display:flex;flex-direction:column;gap:calc(var(--u)*22)}
+.close{position:absolute;top:calc(var(--u)*12);right:calc(var(--u)*12);width:calc(var(--u)*40);height:calc(var(--u)*40);display:grid;place-items:center;background:transparent;border:0;color:var(--ink2);border-radius:calc(var(--u)*4);cursor:pointer}
+.close:hover{background:rgba(255,255,255,.08);color:#fff}
+.close svg{width:calc(var(--u)*16);height:calc(var(--u)*16)}
+.lbl{font-size:calc(var(--u)*15);color:var(--ink3);font-weight:500;margin:0 0 calc(var(--u)*8)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--u)*8)}
+.kind{height:calc(var(--u)*56);background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.22);border-radius:calc(var(--u)*6);color:#fff;font:700 calc(var(--u)*18) Geist,sans-serif;cursor:pointer}
+.kind[aria-pressed=true]{border:2px solid var(--ph);background:rgba(0,255,136,.12)}
+.ticks{display:flex;gap:calc(var(--u)*10)}
+.tick{display:flex;align-items:center;gap:calc(var(--u)*10);height:calc(var(--u)*44);padding:0 calc(var(--u)*14);border:1px solid rgba(255,255,255,.22);border-radius:calc(var(--u)*6);font-size:calc(var(--u)*17);font-weight:600;cursor:pointer}
+.tick input{width:calc(var(--u)*18);height:calc(var(--u)*18);accent-color:#00FF88;margin:0}
+.go{height:calc(var(--u)*56);background:var(--ph);border:0;border-radius:calc(var(--u)*6);color:#000;font:800 calc(var(--u)*20) Geist,sans-serif;letter-spacing:.04em;cursor:pointer}
+.go:hover{background:#7FFFC4}
+.ships{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*8)}
+.ship{display:flex;flex-direction:column;align-items:stretch;gap:calc(var(--u)*6);padding:calc(var(--u)*12) calc(var(--u)*10) calc(var(--u)*10);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.2);border-radius:calc(var(--u)*6);color:#fff;font:600 calc(var(--u)*16) Geist,sans-serif;cursor:pointer}
+.ship svg{width:100%;height:calc(var(--u)*34);color:var(--ink2)}
+.ship[aria-pressed=true]{border:2px solid var(--ph);background:rgba(0,255,136,.1)}
+.ship[aria-pressed=true] svg{color:var(--ph)}
+/* option 3 columns */
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:calc(var(--u)*12)}
+.col{display:flex;flex-direction:column;gap:calc(var(--u)*14);padding:calc(var(--u)*18);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.2);border-radius:calc(var(--u)*8);cursor:pointer;text-align:left;color:#fff;font:inherit}
+.col h4{margin:0;font-size:calc(var(--u)*22);font-weight:800}
+.col[aria-pressed=true]{border:2px solid var(--ph);background:rgba(0,255,136,.08)}
+.col .tick{pointer-events:none;opacity:.45}
+.col[aria-pressed=true] .tick{pointer-events:auto;opacity:1}
+.row{display:flex;gap:calc(var(--u)*16);align-items:flex-end}
+.row .ships{flex:1}
+.row .go{width:calc(var(--u)*220);flex:none}
+.sample{padding:20px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:82ch}
+a:focus-visible,button:focus-visible,label:focus-within{outline:2px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>The queue modal: three arrangements</h1>
+<p>PLAY opens it over whatever page you are on. One kind (Ranked, Casual or Vs AI), the sizes inside that kind (only Solo exists today, so only Solo shows), and Let's go. Every option keeps one size whatever you pick. Click around: picks work.</p>
+<p>Option 1 keeps the ship in the top bar; 2 and 3 move it into the modal, and the bar loses its ship button.</p>
+</header>
+
+<section class="opt">
+<h2>1 · Compact, ship stays in the bar</h2>
+<p>The modal is only about queues. Ship stays its own button in the top bar.</p>
+<div class="frame"><div class="scr" data-bar="ship">
+  <div class="scrim"><div class="modal" style="width:calc(var(--u)*520)" role="dialog" aria-modal="true" aria-label="Queue">
+    <button class="close" type="button" aria-label="Close" data-i="x"></button>
+    <div><p class="lbl">Kind</p><div class="seg" data-group="k1"><button class="kind" type="button" aria-pressed="false">Ranked</button><button class="kind" type="button" aria-pressed="true">Casual</button><button class="kind" type="button" aria-pressed="false">Vs AI</button></div></div>
+    <div><p class="lbl">Size</p><div class="ticks"><label class="tick"><input type="checkbox" checked>Solo</label></div></div>
+    <button class="go" type="button">Let's go</button>
+  </div></div>
+</div></div>
+</section>
+
+<section class="opt">
+<h2>2 · Ship on top</h2>
+<p>The four hulls first, true to scale, then kind and size. The bar has no ship button.</p>
+<div class="frame"><div class="scr" data-bar="noship">
+  <div class="scrim"><div class="modal" style="width:calc(var(--u)*680)" role="dialog" aria-modal="true" aria-label="Queue">
+    <button class="close" type="button" aria-label="Close" data-i="x"></button>
+    <div><p class="lbl">Ship</p><div class="ships" data-group="s2" data-ships></div></div>
+    <div><p class="lbl">Kind</p><div class="seg" data-group="k2"><button class="kind" type="button" aria-pressed="false">Ranked</button><button class="kind" type="button" aria-pressed="true">Casual</button><button class="kind" type="button" aria-pressed="false">Vs AI</button></div></div>
+    <div><p class="lbl">Size</p><div class="ticks"><label class="tick"><input type="checkbox" checked>Solo</label></div></div>
+    <button class="go" type="button">Let's go</button>
+  </div></div>
+</div></div>
+</section>
+
+<section class="opt">
+<h2>3 · Kind columns</h2>
+<p>Each kind is a card with its own sizes inside (the Mechabellum way); pick a card, tick its sizes. Ship row along the bottom beside Let's go.</p>
+<div class="frame"><div class="scr" data-bar="noship">
+  <div class="scrim"><div class="modal" style="width:calc(var(--u)*900)" role="dialog" aria-modal="true" aria-label="Queue">
+    <button class="close" type="button" aria-label="Close" data-i="x"></button>
+    <div class="cols" data-group="k3">
+      <div class="col" role="button" tabindex="0" aria-pressed="false"><h4>Ranked</h4><label class="tick"><input type="checkbox" checked>Solo</label></div>
+      <div class="col" role="button" tabindex="0" aria-pressed="true"><h4>Casual</h4><label class="tick"><input type="checkbox" checked>Solo</label></div>
+      <div class="col" role="button" tabindex="0" aria-pressed="false"><h4>Vs AI</h4><label class="tick"><input type="checkbox" checked>Solo</label></div>
+    </div>
+    <div class="row"><div style="flex:1"><p class="lbl">Ship</p><div class="ships" data-group="s3" data-ships></div></div><button class="go" type="button">Let's go</button></div>
+  </div></div>
+</div></div>
+</section>
+
+<p class="sample">The hulls are the game's own traced outlines, scaled by each ship's real length and beam. Not drawn yet: what a guest sees for Ranked (it needs an account), and duo and trio ticks, which appear only when those queues exist. "Let's go" is your working word.</p>
+
+<script>
+{
+  const H={"yamato": {"L": 120.58550000000001, "B": 17.83565, "name": "yamato", "pts": "120.59,-0.22 119.99,-1.82 118.51,-2.64 110.95,-3.48 109.41,-3.81 106.92,-4.01 90.79,-6.76 84.45,-7.57 80.56,-7.82 76.84,-8.30 71.80,-8.66 58.40,-8.72 58.18,-8.92 49.21,-8.92 49.09,-8.83 46.59,-8.92 46.24,-8.72 33.50,-8.72 31.92,-8.47 26.32,-8.47 24.58,-7.63 14.31,-7.71 13.82,-7.21 12.12,-6.98 10.91,-5.38 6.99,-4.99 6.67,-4.54 2.25,-4.54 2.16,-2.36 1.22,-2.02 0.00,-0.42 0.00,0.42 1.22,2.02 2.16,2.36 2.25,4.54 6.67,4.54 6.99,4.99 10.91,5.38 12.12,6.98 13.82,7.21 14.31,7.71 24.58,7.63 26.32,8.47 31.92,8.47 33.50,8.72 46.24,8.72 46.59,8.92 49.09,8.83 49.21,8.92 58.18,8.92 58.40,8.72 71.80,8.66 76.84,8.30 80.56,7.82 84.45,7.57 90.79,6.76 106.92,4.01 109.41,3.81 110.95,3.48 118.51,2.64 119.99,1.82 120.59,0.22"}, "bismarck": {"L": 115.0835, "B": 16.506, "name": "bismarck", "pts": "115.08,0.00 114.53,-0.41 103.75,-2.88 92.20,-5.11 89.91,-5.38 82.26,-6.73 76.98,-7.34 70.79,-7.85 63.42,-8.19 56.46,-8.25 49.09,-8.15 41.72,-7.88 30.81,-7.07 25.03,-6.39 16.27,-4.97 15.16,-4.74 15.09,-4.50 13.42,-4.29 6.33,-2.67 1.12,-1.15 0.00,-0.20 0.00,0.20 1.12,1.15 6.33,2.67 13.42,4.29 15.09,4.50 15.16,4.74 16.27,4.97 25.03,6.39 30.81,7.07 41.72,7.88 49.09,8.15 56.46,8.25 63.42,8.19 70.79,7.85 76.98,7.34 82.26,6.73 89.91,5.38 92.20,5.11 103.75,2.88 114.53,0.41 115.08,0.00"}, "warspite": {"L": 89.9577, "B": 14.53445, "name": "warspite", "pts": "89.96,-0.14 86.73,-1.71 83.36,-2.92 80.13,-3.70 78.73,-3.85 77.89,-4.13 77.18,-4.13 77.05,-4.27 72.42,-4.42 72.27,-4.56 70.73,-4.70 68.63,-5.20 68.06,-5.20 64.70,-5.77 63.15,-5.84 62.87,-5.99 61.61,-5.99 61.32,-6.13 60.77,-6.06 59.64,-6.13 59.51,-6.27 58.38,-6.20 57.68,-6.48 56.84,-6.56 56.13,-6.41 56.00,-6.63 55.58,-6.63 55.43,-6.41 54.17,-6.48 54.03,-6.77 53.89,-6.48 53.05,-6.63 50.66,-6.63 50.24,-7.05 48.28,-7.05 48.14,-6.77 47.16,-6.77 47.01,-6.63 46.18,-6.63 45.61,-7.20 44.63,-7.27 35.65,-7.20 35.51,-6.98 34.53,-6.98 34.38,-7.20 33.26,-7.20 32.98,-7.05 31.02,-7.05 30.87,-6.70 30.04,-6.63 29.47,-6.63 29.34,-6.91 27.51,-6.91 26.81,-6.77 25.83,-6.77 24.28,-6.56 23.16,-6.56 22.60,-6.41 21.90,-6.41 21.47,-6.13 20.35,-6.13 20.20,-6.27 18.95,-6.20 18.80,-5.99 17.12,-5.84 16.84,-5.91 16.28,-5.63 15.29,-5.70 13.48,-5.34 12.77,-5.34 5.19,-3.06 2.11,-1.57 0.70,-1.14 0.00,-0.21 0.00,0.21 0.70,1.14 2.11,1.57 5.19,3.06 12.77,5.34 13.48,5.34 15.29,5.70 16.28,5.63 16.84,5.91 17.12,5.84 18.80,5.99 18.95,6.20 20.20,6.27 20.35,6.13 21.47,6.13 21.90,6.41 22.60,6.41 23.16,6.56 24.28,6.56 25.83,6.77 26.81,6.77 27.51,6.91 29.34,6.91 29.47,6.63 30.04,6.63 30.87,6.70 31.02,7.05 32.98,7.05 33.26,7.20 34.38,7.20 34.53,6.98 35.51,6.98 35.65,7.20 44.63,7.27 45.61,7.20 46.18,6.63 47.01,6.63 47.16,6.77 48.14,6.77 48.28,7.05 50.24,7.05 50.66,6.63 53.05,6.63 53.89,6.48 54.03,6.77 54.17,6.48 55.43,6.41 55.58,6.63 56.00,6.63 56.13,6.41 56.84,6.56 57.68,6.48 58.38,6.20 59.51,6.27 59.64,6.13 60.77,6.06 61.32,6.13 61.61,5.99 62.87,5.99 63.15,5.84 64.70,5.77 68.06,5.20 68.63,5.20 70.73,4.70 72.27,4.56 72.42,4.42 77.05,4.27 77.18,4.13 77.89,4.13 78.73,3.85 80.13,3.70 83.36,2.92 86.73,1.71 89.96,0.14"}, "iowa": {"L": 123.9784, "B": 15.130500000000001, "name": "iowa", "pts": "123.98,-0.19 123.04,-1.36 121.29,-1.39 101.03,-3.36 88.17,-5.57 80.23,-6.58 74.44,-7.06 69.86,-7.28 63.87,-7.44 52.23,-7.57 42.00,-7.53 27.87,-7.34 22.42,-7.06 16.09,-6.39 9.48,-5.16 2.89,-3.10 2.08,-3.23 1.41,-3.13 0.00,-0.38 0.00,0.38 1.41,3.13 2.08,3.23 2.89,3.10 9.48,5.16 16.09,6.39 22.42,7.06 27.87,7.34 42.00,7.53 52.23,7.57 63.87,7.44 69.86,7.28 74.44,7.06 80.23,6.58 88.17,5.57 101.03,3.36 121.29,1.39 123.04,1.36 123.98,0.19"}};
+  const ORDER=['yamato','bismarck','warspite','iowa'];
+  const NAME={yamato:'Yamato',bismarck:'Bismarck',warspite:'Warspite',iowa:'Iowa'};
+  const maxL=Math.max(...ORDER.map(k=>H[k].L));
+  const maxB=Math.max(...ORDER.map(k=>H[k].B));
+  const hull=k=>{const h=H[k];const pad=(maxL-h.L)/2;return '<svg viewBox="'+(-pad-2)+' '+(-maxB/2-1)+' '+(maxL+4)+' '+(maxB+2)+'" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><polygon points="'+h.pts+'" fill="currentColor"/></svg>';};
+  for(const g of document.querySelectorAll('[data-ships]'))g.innerHTML=ORDER.map(k=>'<button class="ship" type="button" aria-pressed="'+(k==='bismarck')+'">'+hull(k)+NAME[k]+'</button>').join('');
+  const IC={
+    server:'<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M64 32C28.7 32 0 60.7 0 96l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 32zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 288zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></svg>',
+    user:'<svg viewBox="0 0 448 512" aria-hidden="true"><path fill="currentColor" d="M224 248a120 120 0 1 0 0-240 120 120 0 1 0 0 240zm-29.7 56C95.8 304 16 383.8 16 482.3 16 498.7 29.3 512 45.7 512l356.6 0c16.4 0 29.7-13.3 29.7-29.7 0-98.5-79.8-178.3-178.3-178.3l-59.4 0z"/></svg>',
+    gear:'<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M195.1 9.5C198.1-5.3 211.2-16 226.4-16l59.8 0c15.2 0 28.3 10.7 31.3 25.5L332 79.5c14.1 6 27.3 13.7 39.3 22.8l67.8-22.5c14.4-4.8 30.2 1.2 37.8 14.4l29.9 51.8c7.6 13.2 4.9 29.8-6.5 39.9L447 233.3c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l53.4 47.5c11.4 10.1 14 26.8 6.5 39.9l-29.9 51.8c-7.6 13.1-23.4 19.2-37.8 14.4l-67.8-22.5c-12.1 9.1-25.3 16.7-39.3 22.8l-14.4 69.9c-3.1 14.9-16.2 25.5-31.3 25.5l-59.8 0c-15.2 0-28.3-10.7-31.3-25.5l-14.4-69.9c-14.1-6-27.2-13.7-39.3-22.8L73.5 432.3c-14.4 4.8-30.2-1.2-37.8-14.4L5.8 366.1c-7.6-13.2-4.9-29.8 6.5-39.9l53.4-47.5c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7L12.3 185.8c-11.4-10.1-14-26.8-6.5-39.9L35.7 94.1c7.6-13.2 23.4-19.2 37.8-14.4l67.8 22.5c12.1-9.1 25.3-16.7 39.3-22.8L195.1 9.5zM256.3 336a80 80 0 1 0 -.6-160 80 80 0 1 0 .6 160z"/></svg>',
+    x:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    chev:'<svg viewBox="0 0 14 14" aria-hidden="true" style="width:1em;height:1em"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
+  };
+  const bar=ship=>'<div class="bar"><a class="wm" href="#">HULLCRACKER<span>.io</span></a><nav class="nav" aria-label="Main"><a href="#" aria-current="page">Home</a><a href="#">Guide</a><a href="#">Lobbies</a><a href="#">News</a></nav><div class="sp"></div>'+(ship?'<button class="shipb" type="button">Bismarck '+IC.chev+'</button>':'')+'<button class="play" type="button">PLAY</button><span class="slot" role="img" aria-label="Server status">'+IC.server+'</span><span class="sep"></span><button class="slot amb" type="button" aria-label="Sign in">'+IC.user+'</button><button class="slot" type="button" aria-label="Game settings">'+IC.gear+'</button></div>'+
+    '<div class="hero"><h3>Naval battle royale in your browser.</h3><p class="lead">Last hull floating wins.</p></div><div class="foot"><span>About</span><span>Contact</span><span>Privacy</span><span>Terms</span></div>';
+  for(const s of document.querySelectorAll('.scr')){const scrim=s.querySelector('.scrim');s.insertAdjacentHTML('afterbegin',bar(s.dataset.bar==='ship'));s.appendChild(scrim);}
+  for(const el of document.querySelectorAll('[data-i]'))el.innerHTML=IC[el.dataset.i];
+  for(const g of document.querySelectorAll('[data-group]')){
+    const items=[...g.children].filter(c=>c.hasAttribute('aria-pressed'));
+    for(const it of items){
+      const pick=e=>{if(e.target.closest('label'))return;for(const o of items)o.setAttribute('aria-pressed',String(o===it));};
+      it.addEventListener('click',pick);
+      it.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e);}});
+    }
+  }
+}
+</script>
+</body>
+</html>

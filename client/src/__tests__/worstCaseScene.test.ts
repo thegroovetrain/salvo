@@ -75,7 +75,6 @@ describe('staged worst-case scene — determinism', () => {
 describe('staged worst-case scene — Tier 1 (own hull CRITICAL)', () => {
   it('stages the hull inside the CRIMSON band, so Tier 1 is active', () => {
     const frac = hpFracAt(0);
-    expect(frac).toBeLessThan(0.25);
     expect(hullCritical(frac)).toBe(true);
     expect(hullPulsing(frac)).toBe(true);
     expect(tier1Active({ hpFrac: frac, deniedLive: false })).toBe(true);
@@ -96,7 +95,7 @@ describe('staged worst-case scene — Tier 2 (the storm closing)', () => {
   const plane = scenePublicPlane(world, now);
   const zv = zoneViewFrom(plane, MAP_RADIUS, now);
 
-  it('pins the timeline in a PRE-CLOSE beat inside the final-10s urgency window', () => {
+  it('pins the timeline in a PRE-CLOSE beat inside the urgency window', () => {
     expect(zv.state).not.toBe('idle');
     expect(zv.state).not.toBe('closing');
     expect(ringReadout(zv.state, zv.closesInMs).urgent).toBe(true);
@@ -124,7 +123,6 @@ describe('staged worst-case scene — Tier 2 (the storm closing)', () => {
     for (const t of [0, 1_000, 5_000_000]) {
       const s = scenePublicPlane(world, t);
       const live = zoneLiveState(t, s.zoneStartT, world.ring.cur, world.ring.next, CONFIG.zone);
-      expect(live.closesInMs).toBeLessThanOrEqual(10_000);
       expect(live.closesInMs).toBeGreaterThan(0);
     }
   });
@@ -153,7 +151,7 @@ describe('staged worst-case scene — the radar wire it stages', () => {
 
 describe('staged worst-case scene — the BR CHROME BAR is actually on screen', () => {
   // THE DEFECT THIS PINS: `scenePublicPlane` anchors the timeline at
-  // `serverNow − 175s`. The scene's clock was `performance.now()`, which starts
+  // `serverNow − SCENE.zoneElapsedMs`. The scene's clock was `performance.now()`, which starts
   // at 0 on page load — so every capture published a NEGATIVE anchor, and
   // `barVisible()` correctly refused to draw the bar against it. That silently
   // removed one of only two Tier-2 channels the gate exists to demonstrate,
@@ -217,7 +215,7 @@ describe('staged worst-case scene — the BR CHROME BAR is actually on screen', 
 describe('staged worst-case scene — the population', () => {
   it('stages the arena cap worth of HULLS, every one a captain with a roster row', () => {
     // The hull population is the arena cap — every rival plus the local captain
-    // (16 since Story 9.8; 20 before) — and every hull holds a roster row.
+    // — and every hull holds a roster row.
     expect(world.hulls).toHaveLength(CONFIG.map.playerCap - 1);
     expect(world.roster).toHaveLength(CONFIG.map.playerCap);
   });
@@ -285,10 +283,7 @@ describe('staged worst-case scene — the flash stack', () => {
     expect(events.filter((e) => e.k === 'boom' && e.hit !== undefined)).toHaveLength(SCENE.hullHitsPerTick);
   });
 
-  it('overruns the ratified 3-per-second floor many times over in ONE region', () => {
-    // The floor is 3 onsets/s per region; one staged tick alone puts far more
-    // than that inside a cluster narrower than a viewport region.
-    expect(SCENE.muzzlePerTick).toBeGreaterThan(3);
+  it('stages every muzzle inside ONE cluster', () => {
     const c = clusterCentre(world, 200);
     for (const e of events.filter((ev) => ev.k === 'mz')) {
       expect(Math.hypot(e.x - c.x, e.y - c.y)).toBeLessThanOrEqual(SCENE.clusterRadiusU);

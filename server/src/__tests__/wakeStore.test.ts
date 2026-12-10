@@ -111,8 +111,8 @@ describe('world — wake ribbon store (Story 4.12)', () => {
     expect(w.shells.has('fish')).toBe(false);
     expect(w.torpWakes.has('fish')).toBe(false);
     expect(w.wakeRibbons).toContain(ribbon); // orphaned, still ageing out
-    // ...and the orphan is reaped once its 6s water is gone.
-    for (let i = 0; i < Math.ceil(6_000 / DT) + 2; i++) w.step();
+    // ...and the orphan is reaped once its water is gone.
+    for (let i = 0; i < Math.ceil(ribbon!.lifeMs / DT) + 2; i++) w.step();
     expect(w.wakeRibbons).not.toContain(ribbon);
   });
 

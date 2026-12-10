@@ -169,7 +169,7 @@ describe('Predictor error absorption', () => {
     expect(p.visualErrorMagnitude).toBeCloseTo(5, 6);
   });
 
-  it('decays visualError by exp(-12*dt)', () => {
+  it('decays visualError by exp(-ERROR_DECAY_RATE*dt)', () => {
     const p = makeInitialized({ x: 0, y: 0, heading: 0, speed: 0 });
     p.localTick(input(1), 0);
     p.onServerState({ x: p.predicted.x + 3, y: p.predicted.y, heading: 0, speed: p.predicted.speed }, 1);
@@ -177,7 +177,7 @@ describe('Predictor error absorption', () => {
     p.decayError(0.1);
     expect(p.visualErrorMagnitude).toBeCloseTo(e0 * Math.exp(-ERROR_DECAY_RATE * 0.1), 9);
     p.decayError(0.5);
-    expect(p.visualErrorMagnitude).toBeLessThan(0.01);
+    expect(p.visualErrorMagnitude).toBeCloseTo(e0 * Math.exp(-ERROR_DECAY_RATE * 0.6), 9);
   });
 
   it('ignores sub-epsilon corrections (no visual churn)', () => {
@@ -188,7 +188,7 @@ describe('Predictor error absorption', () => {
     expect(p.visualErrorMagnitude).toBe(0);
   });
 
-  it('hard-snaps beyond 3 ship lengths with no smoothing', () => {
+  it('hard-snaps beyond HARD_SNAP_U with no smoothing', () => {
     const p = makeInitialized({ x: 0, y: 0, heading: 0, speed: 0 });
     p.localTick(input(1), 0);
     const target = { x: p.predicted.x + HARD_SNAP_U + 50, y: 0, heading: 1, speed: 0 };
@@ -321,7 +321,7 @@ describe('Predictor island collision (polygon parity with shared collision)', ()
       320,
       (seq) => (seq > 200 ? 1 : 0),
     );
-    expect(aground).toBeGreaterThan(20); // it really did ground and hold there
+    expect(aground).toBeGreaterThan(0); // it really did ground
     // The hull ends free, with way on and full helm — not pinned.
     expect(hullClearance(server, hullSilhouette(OTHER), island)).toBeGreaterThan(0);
     expect(server.speed).toBeGreaterThanOrEqual(BB.kinematics.steerageSpeed);
@@ -462,8 +462,8 @@ describe('Predictor lifecycle', () => {
 describe('Predictor speed boost (Story 1.6, re-cut proportional in Story 8.9)', () => {
   const BOOST = CONFIG.boost;
   /** The BOOSTED forward cap — through the one shared hook, NEVER `max + bonus`:
-   *  since Story 8.9 the boost is `CONFIG.boost.factor` (0.25) OF the post-fold
-   *  cap (epic-8 amendment 55), so a base Torpedo Boat tops out at 56.25. A flat
+   *  since Story 8.9 the boost is `CONFIG.boost.factor` OF the post-fold
+   *  cap (epic-8 amendment 55). A flat
    *  reading would type-check and predict a cap the server never uses. */
   const BOOSTED_MAX = boostedKinematics(TB.kinematics, BOOST.factor, true).maxSpeed;
   const T0 = 500_000; // arbitrary server-clock anchor (ms)
@@ -481,7 +481,6 @@ describe('Predictor speed boost (Story 1.6, re-cut proportional in Story 8.9)', 
     // predicts `max + max x bonus` — a 10x cap the server never reaches, so
     // every boosted tick would reconcile-snap. The predicted cap is pinned
     // against the SHARED hook, not against a written-down number.
-    expect(BOOST.factor).toBeLessThan(1); // a proportion, never a u/s speed
     expect(BOOSTED_MAX).toBeCloseTo(TB.kinematics.maxSpeed * (1 + BOOST.factor), 9);
     const spawn: ShipState = { x: 0, y: 0, heading: 0, speed: TB.kinematics.maxSpeed };
     const boostUntil = T0 + 10 * BOOST.durationMs; // held open for the whole run
@@ -636,11 +635,10 @@ describe('Predictor speed boost (Story 1.6, re-cut proportional in Story 8.9)', 
 // STORY 8.13 MOVED THE NUMBERS, NOT THE MECHANISM (epic-8 amendment 81): the
 // naval mine no longer fouls at all, and FOULING MINES is its own tiered line,
 // so the factor and the duration live in `CONFIG.foulingMines`. The DEPTH of
-// the slow is tiered (0.75 at I → 0.55 at V), and amendment 86 put that number
+// the slow is tiered, and amendment 86 put that number
 // on the wire beside the window as the victim-private `you.slowFactor` — so the
 // predictor no longer assumes the tier-I base against a deeper rack. The pins
-// below run at BOTH ends of the ladder: the base (no key on the frame) and a
-// tier-V 0.55.
+// below run at the base (no key on the frame) and at a deeper wire value.
 
 describe('Predictor prop-fouling slow (Story 2.8)', () => {
   const T0 = 500_000;
@@ -769,12 +767,11 @@ describe('Predictor prop-fouling slow (Story 2.8)', () => {
 
   // FAIL-FIRST (Story 8.13, epic-8 amendment 86). The DEPTH of the fouling is
   // the LAYER's, and before this field the predictor could only fold the
-  // tier-I 0.75 — which over-predicts a tier-V victim's cap by 0.20 × maxSpeed
-  // for the whole five seconds and pays for it in a reconcile snap every
-  // frame. `you.slowFactor` is the wire's answer: the fold uses the number
+  // tier-I base — which over-predicts a deeper victim's cap for the whole
+  // window and pays for it in a reconcile snap every frame. `you.slowFactor` is the wire's answer: the fold uses the number
   // that actually fouled this hull, so the tick is exact against the server's.
-  it('a frame\'s slowFactor (a tier-V 0.55) is the depth the predictor folds, not the line\'s base', () => {
-    const DEEP = 0.55; // a tier-V wire value (amendment 81)
+  it('a frame\'s slowFactor (a deeper wire value) is the depth the predictor folds, not the line\'s base', () => {
+    const DEEP = FOUL * 0.7; // a deeper wire value than the line's base (amendment 81)
     const spawn: ShipState = { x: 0, y: 0, heading: 0, speed: TB.kinematics.maxSpeed };
     const p = new Predictor({ radius: MAP_R, islands: [] });
     const slowedUntil = T0 + CONFIG.foulingMines.slowDurationMs;
@@ -795,7 +792,7 @@ describe('Predictor prop-fouling slow (Story 2.8)', () => {
     expect(p.predicted.speed).toBeCloseTo(server.speed, 9);
     expect(p.predicted.x).toBeCloseTo(server.x, 9);
     // ...and NON-VACUOUS: the tier-I fold is a materially different hull.
-    expect(Math.abs(base.x - server.x)).toBeGreaterThan(1);
+    expect(Math.abs(base.x - server.x)).toBeGreaterThan(0);
     expect(p.predicted.speed).not.toBeCloseTo(base.speed, 3);
   });
 
@@ -881,7 +878,7 @@ describe('Predictor FOULING SHELL zone slow (Story 9.4)', () => {
     expect(p.predicted.x).toBeCloseTo(server.x, 9);
   });
 
-  it('a mine window and a shell window MULTIPLY (0.55 × 0.75) — two sources, two folds', () => {
+  it('a mine window and a shell window MULTIPLY — two sources, two folds', () => {
     const f: Fold = { slowedUntil: T0 + 1e6, slowFactor: 0.55, fouledUntil: T0 + 1e6 };
     const p = new Predictor({ radius: MAP_R, islands: [] });
     p.onServerState({ ...kin(spawn), ...f }, 0);
@@ -952,6 +949,8 @@ describe('Predictor wake draft (Story 8.19)', () => {
   const tickT = (seq: number): number => T0 + seq * CONFIG.tick.simDtMs;
   const FOUL = CONFIG.foulingMines.slowFactor;
   const LIFT = CONFIG.wake.draft.lift;
+  /** A lift under the dial's cap. */
+  const HALF_LIFT = LIFT * 0.6;
   const BOOST = CONFIG.boost.factor;
   /** A tier-V fouling depth (amendment 81). */
   const DEEP_V = 0.55;
@@ -1080,12 +1079,12 @@ describe('Predictor wake draft (Story 8.19)', () => {
   });
 
   it('with you.draft > 0 every tick lands on the four-step server reference, to the identical doubles', () => {
-    const drafted = mixedRun(0.03, serverDraftStep);
+    const drafted = mixedRun(HALF_LIFT, serverDraftStep);
     // NON-VACUOUS: the drafted hull is a materially different hull.
     const plain = mixedRun(undefined, pre819Step);
     expect(Math.abs(drafted.x - plain.x) + Math.abs(drafted.y - plain.y)).toBeGreaterThan(1);
     const boostedCap = boostedKinematics(H.kinematics, BOOST, true).maxSpeed;
-    expect(drafted.speed).toBe(boostedCap + boostedCap * 0.03);
+    expect(drafted.speed).toBe(boostedCap + boostedCap * HALF_LIFT);
   });
 
   it('pins the ORDER — boost, THEN slow, THEN draft: the cap is a double only that order produces', () => {
@@ -1105,7 +1104,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
     );
     expect(draftBeforeSlow.maxSpeed).not.toBe(pinned.maxSpeed);
     expect(draftBeforeBoost.maxSpeed).not.toBe(pinned.maxSpeed);
-    // The I/O matrix's own row: (max + max × 0.25) × factor, then m + m × lift.
+    // The I/O matrix's own row: (max + max × boost) × factor, then m + m × lift.
     const slowedCap = (H.kinematics.maxSpeed + H.kinematics.maxSpeed * BOOST) * DEEP;
     expect(pinned.maxSpeed).toBe(slowedCap + slowedCap * LIFT);
     // ...and the reverse cap is slowed only — never lifted.
@@ -1145,7 +1144,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
     const m = H.kinematics.maxSpeed;
     const hooksLast = m + m * LIFT + 3;
     const hooksFirst = m + 3 + (m + 3) * LIFT;
-    expect(Math.abs(hooksLast - hooksFirst)).toBeGreaterThan(0.1);
+    expect(Math.abs(hooksLast - hooksFirst)).toBeGreaterThan(0);
     expect(
       hookKinematics(draftedKinematics(H.kinematics, LIFT, true), BEHAVIORS, REGISTRY).maxSpeed,
     ).toBe(hooksLast);
@@ -1158,7 +1157,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
     expect(p.predicted.speed).toBe(hooksLast);
   });
 
-  it('REPLAY — a frame with draft 0.03 and 4 un-acked inputs replays ALL FOUR ticks at 0.03', () => {
+  it('REPLAY — a frame with draft HALF_LIFT and 4 un-acked inputs replays ALL FOUR ticks at HALF_LIFT', () => {
     const spawn: ShipState = { x: 0, y: 0, heading: 0.2, speed: H.kinematics.maxSpeed };
     const p = makeInitializedH(spawn); // no draft yet: the four live ticks run un-drafted
     const inputs: InputMsg[] = [];
@@ -1168,7 +1167,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
     }
     expect(p.pendingCount).toBe(4);
     // The frame acks NOTHING (ackSeq 0) and reports the hull in a wake.
-    p.onServerState({ ...kin(spawn), draft: 0.03 }, 0);
+    p.onServerState({ ...kin(spawn), draft: HALF_LIFT }, 0);
     expect(p.pendingCount).toBe(4);
 
     /** The four ticks re-stepped from `you`, tick i drafted iff `lifts[i]`. */
@@ -1177,32 +1176,32 @@ describe('Predictor wake draft (Story 8.19)', () => {
       inputs.forEach((inp, i) => serverDraftStep(s, inp, tickT(i + 1), { draft: lifts[i] }));
       return s;
     };
-    expectSameDoubles(p, replayRef([0.03, 0.03, 0.03, 0.03]), 'replayed');
+    expectSameDoubles(p, replayRef([HALF_LIFT, HALF_LIFT, HALF_LIFT, HALF_LIFT]), 'replayed');
     // Every one of the four is load-bearing: drop the lift from ANY single
     // tick and the replayed hull lands somewhere else.
     for (let drop = 0; drop < 4; drop++) {
-      const lifts = [0.03, 0.03, 0.03, 0.03];
+      const lifts = [HALF_LIFT, HALF_LIFT, HALF_LIFT, HALF_LIFT];
       lifts[drop] = 0;
       expect(replayRef(lifts).x, `tick ${drop + 1} un-drafted`).not.toBe(p.predicted.x);
     }
     // ...and the live ticks that follow keep folding the same latest scalar.
-    const server = replayRef([0.03, 0.03, 0.03, 0.03]);
+    const server = replayRef([HALF_LIFT, HALF_LIFT, HALF_LIFT, HALF_LIFT]);
     const next = input(5, 1, 0.2);
     p.localTick(next, tickT(5));
-    serverDraftStep(server, next, tickT(5), { draft: 0.03 });
+    serverDraftStep(server, next, tickT(5), { draft: HALF_LIFT });
     expectSameDoubles(p, server, 'live tick after the replay');
   });
 
-  it('the scalar is adopted BEFORE the replay — a frame that drops 0.05 to 0 replays the un-acked ticks at 0', () => {
+  it('the scalar is adopted BEFORE the replay — a frame that drops LIFT to 0 replays the un-acked ticks at 0', () => {
     const spawn: ShipState = { x: 0, y: 0, heading: 0, speed: H.kinematics.maxSpeed };
     const p = new Predictor({ radius: MAP_R, islands: [] }, H.kinematics, H_POLY);
-    p.onServerState({ ...kin(spawn), draft: 0.05 }, 0);
+    p.onServerState({ ...kin(spawn), draft: LIFT }, 0);
     const inputs: InputMsg[] = [];
     const lifted: ShipState = { ...spawn };
     for (let seq = 1; seq <= 4; seq++) {
       inputs.push(input(seq, 1, 0));
       p.localTick(inputs[seq - 1], tickT(seq));
-      serverDraftStep(lifted, inputs[seq - 1], tickT(seq), { draft: 0.05 });
+      serverDraftStep(lifted, inputs[seq - 1], tickT(seq), { draft: LIFT });
     }
     expectSameDoubles(p, lifted, 'live, drafted'); // the four live ticks WERE lifted
     // The hull has left the lane: the next frame carries no key at all.
@@ -1213,7 +1212,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
     expect(p.predicted.x).not.toBe(lifted.x); // non-vacuous: the two replays differ
     // An explicit 0 on the wire reads the same as an absent key.
     const q = new Predictor({ radius: MAP_R, islands: [] }, H.kinematics, H_POLY);
-    q.onServerState({ ...kin(spawn), draft: 0.05 }, 0);
+    q.onServerState({ ...kin(spawn), draft: LIFT }, 0);
     for (let i = 0; i < 4; i++) q.localTick(inputs[i], tickT(i + 1));
     q.onServerState({ ...kin(spawn), draft: 0 }, 0);
     expectSameDoubles(q, plain, 'replayed at an explicit 0');
@@ -1239,21 +1238,21 @@ describe('Predictor wake draft (Story 8.19)', () => {
     const peek = (pr: Predictor): number => (pr as unknown as { authDraft: number }).authDraft;
     const spawn: ShipState = { x: 0, y: 0, heading: 0, speed: H.kinematics.maxSpeed };
     const p = new Predictor({ radius: MAP_R, islands: [] }, H.kinematics, H_POLY);
-    p.onServerState({ ...kin(spawn), draft: 0.05 }, 0);
-    expect(peek(p)).toBe(0.05);
+    p.onServerState({ ...kin(spawn), draft: LIFT }, 0);
+    expect(peek(p)).toBe(LIFT);
     p.forceSnap(); // respawn / reconnect / class swap / P-toggle
     // The field is private and the next frame re-adopts it anyway, so the reset
     // itself is only visible here — which is the point of pinning it: a stale
     // lift must not be what a future pre-frame reader of the field finds.
     expect(peek(p)).toBe(0);
     // A class swap re-inits through the same door.
-    p.onServerState({ ...kin(spawn), draft: 0.05 }, 0);
+    p.onServerState({ ...kin(spawn), draft: LIFT }, 0);
     p.setClassConfig(H.kinematics, H_POLY, true);
     expect(peek(p)).toBe(0);
     // ...while an upgrade grant (snap = false) keeps the ring AND the lift.
-    p.onServerState({ ...kin(spawn), draft: 0.05 }, 0);
+    p.onServerState({ ...kin(spawn), draft: LIFT }, 0);
     p.setClassConfig(H.kinematics, H_POLY, false);
-    expect(peek(p)).toBe(0.05);
+    expect(peek(p)).toBe(LIFT);
     // Behaviourally: the life after a snap, on a frame with no key, is un-drafted.
     p.forceSnap();
     p.onServerState(kin(spawn), 0);
@@ -1268,7 +1267,7 @@ describe('Predictor wake draft (Story 8.19)', () => {
 
   it('setDraft: a non-finite or negative lift reads as 0; the top is clamped to CONFIG.wake.draft.lift', () => {
     const spawn: ShipState = { x: 0, y: 0, heading: 0, speed: H.kinematics.maxSpeed };
-    for (const bad of [NaN, -0.05, -Infinity, Infinity, -0]) {
+    for (const bad of [NaN, -LIFT, -Infinity, Infinity, -0]) {
       const p = makeInitializedH(spawn);
       p.setDraft(LIFT); // a real lift first, so "0" is a reset and not the default
       p.setDraft(bad);

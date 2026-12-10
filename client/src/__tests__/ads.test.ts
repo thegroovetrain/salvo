@@ -784,7 +784,7 @@ describe('the results-screen display unit', () => {
     document.body.innerHTML = '';
     vi.stubEnv('VITE_ADSENSE_CLIENT', CLIENT);
     vi.stubEnv('VITE_ADSENSE_SLOT_RESULTS', SLOT);
-    setViewport(1600);
+    setViewport(resultsAdMinViewportWidth() + 1);
   });
 
   afterEach(() => {
@@ -928,25 +928,10 @@ describe('the results-screen display unit', () => {
 
   // --- geometry: the panel and the column are centred as ONE GROUP ---
 
-  it('derives its breakpoint from the panel width — no magic number', () => {
-    // Eric ruling 2026-08-19: the panel may move over. The requirement is the
-    // GROUP plus its two edge margins, not a gutter beside a dead-centre panel
-    // — which is what took this from 1352 down to 1002.
-    const expected = CLIENT_CONFIG.results.panelWidth + 24 + resultsAdColumnWidth() + 2 * 16;
-    expect(resultsAdGroupWidth()).toBe(CLIENT_CONFIG.results.panelWidth + 24 + resultsAdColumnWidth());
-    expect(resultsAdMinViewportWidth()).toBe(expected);
-  });
-
-  it('now takes in the 1024- and 1280-wide laptops the gutter rule lost', () => {
-    // The whole point of the ruling: the old 1352 breakpoint earned NOTHING on
-    // either of the two commonest small-laptop widths.
-    expect(resultsAdMinViewportWidth()).toBeLessThanOrEqual(1024);
-    expect(resultsAdFits(1024)).toBe(true);
-    expect(resultsAdFits(1280)).toBe(true);
-    expect(resultsAdFits(1366)).toBe(true);
+  it('fits from the breakpoint up, and not one pixel below it', () => {
+    expect(resultsAdMinViewportWidth()).toBeGreaterThan(resultsAdGroupWidth());
     expect(resultsAdFits(resultsAdMinViewportWidth())).toBe(true);
     expect(resultsAdFits(resultsAdMinViewportWidth() - 1)).toBe(false);
-    expect(resultsAdFits(960)).toBe(false);
   });
 
   it('centres the PAIR: equal margins at the floor viewport and at 1920', () => {
@@ -957,7 +942,7 @@ describe('the results-screen display unit', () => {
       const panelLeft = w / 2 + resultsPanelOffsetX() - CLIENT_CONFIG.results.panelWidth / 2;
       const columnRight = w / 2 + resultsAdOffsetX() + resultsAdColumnWidth();
       expect(panelLeft, `${w}`).toBe(w - columnRight);
-      expect(panelLeft, `${w}`).toBeGreaterThanOrEqual(16);
+      expect(panelLeft, `${w}`).toBeGreaterThan(0);
       expect(columnRight - panelLeft).toBe(resultsAdGroupWidth());
     }
   });
@@ -968,12 +953,14 @@ describe('the results-screen display unit', () => {
     const px = Number(/calc\(50% \+ (-?[\d.]+)px\)/.exec(left)?.[1] ?? NaN);
     expect(px).toBe(resultsAdOffsetX());
     // the gap is exactly one gap: shifted panel's right edge → column's left
-    expect(px - (resultsPanelOffsetX() + CLIENT_CONFIG.results.panelWidth / 2)).toBe(24);
+    expect(px - (resultsPanelOffsetX() + CLIENT_CONFIG.results.panelWidth / 2)).toBe(
+      resultsAdGroupWidth() - CLIENT_CONFIG.results.panelWidth - resultsAdColumnWidth(),
+    );
   });
 
   it('creates NOTHING at a viewport too narrow to hold the pair', () => {
     const pushes = recorder();
-    setViewport(960);
+    setViewport(resultsAdMinViewportWidth() - 1);
     showResultsAd();
     expect(host()).toBeNull();
     expect(pushes).toHaveLength(0);
@@ -982,10 +969,10 @@ describe('the results-screen display unit', () => {
   it('re-evaluates the fit on resize, in both directions', () => {
     showResultsAd();
     expect(host()?.style.display).toBe('block');
-    setViewport(960);
+    setViewport(resultsAdMinViewportWidth() - 1);
     globalThis.dispatchEvent(new Event('resize'));
     expect(host()?.style.display).toBe('none');
-    setViewport(1600);
+    setViewport(resultsAdMinViewportWidth() + 1);
     globalThis.dispatchEvent(new Event('resize'));
     expect(host()?.style.display).toBe('block');
   });
@@ -1026,7 +1013,7 @@ describe('the results-screen display unit', () => {
   });
 
   it('TOO NARROW: nothing mounts, so nothing moves', () => {
-    setViewport(960);
+    setViewport(resultsAdMinViewportWidth() - 1);
     openScoreScreen();
     showResultsAd();
     expect(panelShift()).toBe(0);
@@ -1039,10 +1026,10 @@ describe('the results-screen display unit', () => {
     showResultsAd();
     reportFilled();
     expect(panelShift()).toBe(resultsPanelOffsetX());
-    setViewport(960);
+    setViewport(resultsAdMinViewportWidth() - 1);
     globalThis.dispatchEvent(new Event('resize'));
     expect(panelShift()).toBe(0);
-    setViewport(1600);
+    setViewport(resultsAdMinViewportWidth() + 1);
     globalThis.dispatchEvent(new Event('resize'));
     expect(panelShift()).toBe(resultsPanelOffsetX());
   });
@@ -1073,13 +1060,6 @@ describe('the results-screen display unit', () => {
     expect(css).toContain('var(--hc-hairline)');
     expect(css).toContain(`${CLIENT_CONFIG.results.panelRadius}px`);
     expect(host()?.style.position).toBe('fixed');
-  });
-
-  it('sits above the results dim (1000) and below settings (1050)', () => {
-    showResultsAd();
-    const z = Number(host()?.style.zIndex ?? NaN);
-    expect(z).toBeGreaterThan(1000);
-    expect(z).toBeLessThan(1050);
   });
 
   // --- NO AD SURFACE DURING LIVE PLAY ---

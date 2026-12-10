@@ -3,8 +3,8 @@
 //
 // The LAW, in one paragraph. Every time a participant takes COPY 1 of an
 // EQUIPMENT line — the bare weapon arriving — that line's draw weight for every
-// OTHER captain is multiplied by `CONFIG.offer.weighting.factor` (0.75), never
-// below `.floor` (0.25). The taker's own weight is untouched. Copies 2+ (tier
+// OTHER captain is multiplied by `CONFIG.offer.weighting.factor`, never
+// below `.floor`. The taker's own weight is untouched. Copies 2+ (tier
 // cards) move nobody's weight. A take is PERMANENT for the match: the taker
 // sinking, leaving or being removed restores nothing. Bots take like humans;
 // fleet drones never pick a card, so they never appear at all.
@@ -17,7 +17,7 @@
 // weapon (amendment 92) — draw.test.ts owns that half.
 //
 // SERVER-PRIVATE, ABSOLUTELY: neither the ledger nor a derived weight rides any
-// frame, the welcome, the schema, `/metrics` or a log line. perception.test.ts
+// frame, the welcome, the schema or a log line. perception.test.ts
 // pins the wire half over random worlds.
 
 import { describe, it, expect } from 'vitest';
@@ -104,7 +104,7 @@ describe('weightsFor — the factor/floor law Eric ruled (amendment 90)', () => 
     const c = captain(w, 'c');
     w.applyCard(a, WEAPON);
     w.applyCard(b, WEAPON);
-    expect(weightOf(w, c, WEAPON)).toBeCloseTo(FACTOR ** 2, 12);
+    expect(weightOf(w, c, WEAPON)).toBeCloseTo(Math.max(FACTOR ** 2, FLOOR), 12);
     expect(weightOf(w, a, WEAPON)).toBeCloseTo(FACTOR, 12); // only B counts for A
     expect(weightOf(w, b, WEAPON)).toBeCloseTo(FACTOR, 12); // ...and only A for B
   });

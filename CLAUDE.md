@@ -1,29 +1,30 @@
 # CLAUDE.md
 
-## This file is frozen (Eric, 2026-09-14)
+## Keep this file small (Eric)
 
-IMPORTANT: do not edit `CLAUDE.md` — not a line, not a number, not a "sync" — unless Eric explicitly instructs it in the current conversation. A `PreToolUse` hook (`.claude/settings.json` → `.claude/hooks/protect-claude-md.sh`) denies every direct edit — Edit/Write on a `CLAUDE.md`, and any Bash command that names one as a write target. It is a tripwire, not a wall: do not look for a way around it. Only Eric lifts it: launch with `HC_UNLOCK_CLAUDE_MD=1`, or remove the hook. New agent rules go in `_bmad-output/project-context.md` or auto-memory; rulings go in `epic-N-context-amendments.md`. If a line here is stale, say so in your report; do not fix it here.
+IMPORTANT: do not add to `CLAUDE.md` or "sync" it as part of other work. Edit it only when Eric asks, or when a line here has become wrong — then fix that one line and say so. New agent rules go in `_bmad-output/project-context.md` or auto-memory; rulings go in `epic-N-context-amendments.md`.
 
 ## Project
 
 Hullcracker.io — a real-time, gridless naval battle royale in the browser: one ship per player on a circular ocean with islands, an authoritative 20 Hz server sim with client-side prediction, two-tier fog of war (true-sight bubble + rotating radar sweep with height-aware terrain shadows), a boon-card economy and a shrinking storm. Last hull floating wins. This IS `main`; the old turn-based hex game survives only in git history and `CHANGELOG.md`. Player-facing overview: `README.md`.
 
-Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `server` (Colyseus) and `client` (PixiJS 8 + Vite). Node 22. Vitest per workspace; ESLint with `complexity: ["error", 10]`.
+Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `meta` (Meta API / Matchmaking: Express + Redis), `server` (game server: Colyseus, only hosts games) and `client` (Web Portal: PixiJS 8 + Vite). Three separate programs linked only through Redis; the local stack is Docker Compose. Node 22. Vitest per workspace; ESLint with `complexity: ["error", 10]`.
 
 ## Commands
 
 ```
-npm run dev          # Colyseus server (:2567) + Vite client (:5173) — never in Eric's checkout (he manages that one); in your own worktree you may, and must kill it after
-npm run check        # lint + type-check (shared/server/client) + all tests + hook test — the gate before any PR
+npm run dev          # Docker Compose: Redis + Meta API (:2570) + game server (:2567) + Portal on Vite (:5173), reload on save — never in Eric's checkout (he manages that one); in your own worktree you may, and must `npm run dev:down` after
+npm run stack:test   # the production-shaped test stack (two Meta APIs, two game servers, the built Portal); then `npm run stack:smokes`, then `npm run stack:test:down`
+npm run check        # lint + type-check (shared/server/client) + all tests — the gate before any PR
 npm run lint         # ESLint (complexity ≤ 10 is an ERROR: fix it immediately, whatever its origin)
-npm test -w shared   # likewise -w server / -w client; run the workspace you touched first
-npm run build        # order matters: shared → client → server
+npm test -w shared   # likewise -w meta / -w server / -w client; run the workspace you touched first
+npm run build        # order matters: shared → meta → client → server; the client build needs VITE_META_URL
 ```
 
 - The server must boot from `server/` (or `--tsconfig server/tsconfig.json`): Colyseus schema decorators need that tsconfig.
-- Headless smokes in `server/scripts/*.mjs` use dev-only room options honoured only with `HC_DEV_OPTIONS=1`.
+- Headless smokes (`scripts/stackSmoke.mjs`, `server/scripts/*.mjs`) run against the Compose test stack (`npm run stack:test`), which sets the dev-only `HC_DEV_OPTIONS=1`; never set that on a deployed service.
 - Fresh worktree: `npm install --include=dev && npm run build -w shared` before trusting any gate run.
-- Ports: game server `:2567` (override with `PORT`), Vite client `:5173`. Before any browser-based testing, check `curl -s -o /dev/null -w '%{http_code}' http://localhost:5173`; if it isn't up and you are in Eric's checkout, ask him to start it and wait. Never touch a server you didn't start. If you find stale node processes on `:2567` or `:5173`, kill them and tell Eric. A Vite dev build is never the basis for a performance verdict.
+- Ports: Meta API `:2570`, game server `:2567`, Portal `:5173` (the test stack uses `:2580`/`:2581`, `:2577`/`:2578`, `:5183`). Before any browser-based testing, check `curl -s -o /dev/null -w '%{http_code}' http://localhost:5173`; if it isn't up and you are in Eric's checkout, ask him to start it and wait. Never touch a server you didn't start. If you find stale node processes on `:2567`, `:2570` or `:5173`, kill them and tell Eric; never touch a container you didn't start. A Vite dev build is never the basis for a performance verdict.
 
 ## Architecture invariants (the rules that make a locally-plausible change globally wrong)
 
@@ -45,7 +46,7 @@ npm run build        # order matters: shared → client → server
 - **Halt on any error** and surface it; never work around it.
 - **Branch from `development`, never `main`.** PRs target `development`; `main` deploys production. If anything lands on `main` directly, merge `main` back into `development` immediately.
 - **Every landed PR updates both trackers** — `_bmad-output/gds-workflow-status.yaml` and `_bmad-output/implementation-artifacts/sprint-status.yaml` — with ONE-LINE stamps only (date, cycle, version, PV, amendment range, pointer). They are status trackers, not changelogs.
-- **Versioning is frozen at `0.17.X`** until all epics complete; X = the landed build-cycle count, +1 per cycle (`VERSION` + root `package.json`, single-sourced into the client by Vite). This is an Eric ruling; do not resume semver.
+- **Versioning: +1 patch per landed build cycle** (now `0.20.X`); only Eric moves the minor (`VERSION` + root `package.json`, single-sourced into the client by Vite). This is an Eric ruling; do not resume semver.
 - **Durable homes:** rulings and "what will bite the next agent" → `epic-N-context-amendments.md` (append-only); open threads → `deferred-work.md`; per-cycle record → `spec-*.md`. Never in the trackers, never here.
 - Plans are one unit of work: commit and push the branch continuously, open ONE PR at the end. Use plain `git`/`gh` for branches, PRs and merges.
 - Never launch batch sims unprompted; approved quick runs are capped at 99 matches.
@@ -56,7 +57,7 @@ npm run build        # order matters: shared → client → server
 - Key decisions narrative (archived): `docs/key-decisions.md`. Canonical: `_bmad-output/implementation-artifacts/epic-N-context-amendments.md`.
 - Deploy long-form: `docs/deploy.md`.
 - Agent rules for BMAD runs: `_bmad-output/project-context.md`.
-- Design source of truth: `_bmad-output/planning-artifacts/ux-designs/ux-Hullcracker.io-2026-07-16/DESIGN.md` (+ `EXPERIENCE.md`). Read it before any visual/UI decision; do not deviate without Eric. When reviewing UI code, flag anything that doesn't match it. Root `DESIGN.md`/`TODOS.md` were deleted at cycle 126 — there is exactly one `DESIGN.md`.
+- Design source of truth, split by surface (Eric, 2026-12-07). In-match game UI (HUD, radar, cards): `_bmad-output/planning-artifacts/ux-designs/ux-Hullcracker.io-2026-07-16/DESIGN.md` (+ `EXPERIENCE.md`). The website and its windows (settings, ship picker, Play dialog): `design-artifacts/` — tokens in `D-Design-System/tokens.md`, page specs in `C-UX-Scenarios/`, rulings in `_progress/00-design-log.md`. Read the one for the surface before any visual/UI decision; do not deviate without Eric. When reviewing UI code, flag anything that doesn't match it. Root `DESIGN.md`/`TODOS.md` were deleted at cycle 126 — there is exactly one `DESIGN.md`.
 - Gameplay design: the GDD at `_bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/gdd.md`.
 
 ## Skills
@@ -65,10 +66,11 @@ Project-local only: `/balance-sim`, `/orchestrate`, and the `bmad-*` / `gds-*` /
 
 ## Deploy
 
-Render: two web services from one `render.yaml` (Blueprint autoSync ON against `main` — the file is live config; never change deploy settings in the Render dashboard or API). Long form, the staging password and the staging blind spots: `docs/deploy.md`.
+Render. Long form: `docs/deploy.md`.
 
-- Production `hullcracker`: branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live).
-- Staging `hullcracker-dev`: branch `development` → https://hullcracker-dev.onrender.com/ (password-gated by `HC_STAGING_KEY`, `noindex`, no analytics/ads).
-- Flow: branch from `development` → PR to `development` → Render auto-deploys staging → manual QA on staging is the gate → merge `development` into `main` (merge method: merge) → production auto-deploys.
-- Health check: poll the URL of whichever environment deployed; never health-check production after a staging deploy. With `HC_STAGING_KEY` set, a healthy staging host answers `401` (the password gate), not `200`.
-- Staging cannot catch performance (starter plan) or the analytics/ads code paths (their env vars are absent there); a change touching those needs a production smoke right after merge.
+- **Production is frozen** (Eric 2026-12-07): `hullcracker`, branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live), declared in `render.yaml` (Blueprint autoSync ON against `main` — the file is live config). It is the old all-in-one service; the code on `development` can no longer run as it. Nothing goes to `main` until Eric's swap, except what he orders by name.
+- **The new stack** (Portal, Meta API, game servers, Key Value) is declared in `render.new.yaml`, by project → environment, `dev` first, deploying from `development`. Nothing in it exists until Eric points a Render Blueprint at that file; from then on it is live config too.
+- Never change deploy settings in the Render dashboard or API; edit the Blueprint file.
+- Flow today: branch from `development` → PR to `development` → QA on the local stack (`npm run dev`) until the Render dev environment exists.
+- The old staging service `hullcracker-dev` (in `render.yaml`) cannot build the three-services code and is no QA host.
+- Never health-check production after a non-production deploy.

@@ -11,7 +11,8 @@
 //
 // CORRECTED (Story 7.2, cycle 104). This comment used to bar "player names,
 // SESSION IDS" — and the callers have always logged `sessionId` on join,
-// joiningKick, drop, resume and leave (ArenaRoom, StandardQueueRoom). The
+// joiningKick, drop, resume and leave (ArenaRoom; the queue room too, until
+// it left the game server in Story 13.3). The
 // callers are right and the comment was wrong: a Colyseus `sessionId` is an
 // ephemeral per-connection value, minted fresh on every join, never persisted
 // and not linkable to a person, so it is an ops correlator rather than PII —

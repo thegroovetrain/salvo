@@ -61,13 +61,11 @@ function stats(cls: 'bismarck' | 'yamato' | 'warspite' = 'bismarck'): EffectiveS
   return effectiveStats(hullEnvelope(cls));
 }
 
-/** hp — a worn hull for the bulwark (the default profile): 90 % of max, under
- *  its odds bar (1.0) against a peer, well above its disengage fraction. */
+/** hp — a worn hull for the bulwark (the default profile): midway between
+ *  its odds bar against a peer and its disengage line (plus hysteresis). */
 function wornHp(st: EffectiveStats): number {
-  const hp = st.maxHp * 0.9;
-  expect(hp / st.maxHp).toBeLessThan(profileOf('bulwark').oddsThreshold);
-  expect(hp / st.maxHp).toBeGreaterThan(profileOf('bulwark').disengageHpFrac + CONFIG.bots.disengageHysteresis);
-  return hp;
+  const b = profileOf('bulwark');
+  return (st.maxHp * (b.oddsThreshold + b.disengageHpFrac + CONFIG.bots.disengageHysteresis)) / 2;
 }
 
 /** A hull on the torpedo-boat class at full health by default. */
@@ -153,9 +151,9 @@ describe('ai/posture — THE ODDS GATE beyond own reach (epic-9 amendments 194�
   // gate that is not outnumbered SHADOWS the contact at the edge of own reach.
   it('FAIL -> KITE (shadow) on a contact that is not closing, or that closes against a gun no longer than own', () => {
     const base = stats('bismarck');
-    const longer = { ...base, equipment: { ...base.equipment, gun: { ...base.equipment.gun, rangeU: base.equipment.gun.rangeU * 1.3 } } };
+    const longer = { ...base, equipment: { ...base.equipment, gun: { ...base.equipment.gun, rangeU: targetReachU(situation(), track({ cls: 'yamato' })) * 1.3 } } };
     // A worn hull, so the gate FAILS on the odds whatever the class toughness
-    // ratio (every scaffold hull is ARMOR 100 since Story 10.3 — a peer).
+    // ratio (every scaffold hull carries the same armor since Story 10.3 — a peer).
     const worn = { hp: wornHp(base) };
     const sit = situation({ stats: longer, ...worn });
     const at = reachOf(longer) + 100;
@@ -173,7 +171,7 @@ describe('ai/posture — THE ODDS GATE beyond own reach (epic-9 amendments 194�
 
   it('FAIL + closing with the LONGER gun -> HIDE with a cover point (solid fog), DISENGAGE without one', () => {
     const base = stats('bismarck');
-    const shorter = { ...base, equipment: { ...base.equipment, gun: { ...base.equipment.gun, rangeU: base.equipment.gun.rangeU * 0.7 } } };
+    const shorter = { ...base, equipment: { ...base.equipment, gun: { ...base.equipment.gun, rangeU: targetReachU(situation(), track({ cls: 'yamato' })) * 0.7 } } };
     const sit = situation({ stats: shorter, hp: wornHp(base) });
     const t = track({ x: reachOf(shorter) + 200, cls: 'yamato', heading: Math.PI, speed: 20 });
     expect(targetReachU(sit, t)).toBeGreaterThan(reachOf(shorter));
@@ -320,15 +318,14 @@ describe('ai/posture — THE RAM EXIT (epic-9 amendment 201)', () => {
 });
 
 describe('ai/posture — THE RING CLAUSES (epic-9 amendment 200(2))', () => {
-  const ring: ZoneRing = { cx: 0, cy: 0, r: 2000 };
-
   it('a target outside the live ring is never pursued; in own reach it is engaged from where the bot is', () => {
-    const sit = situation({ ring, x: ring.r - 500 });
-    const reach = reachOf(sit.stats);
-    const beyond = track({ x: ring.r + 100 + (reach - 500) + 300 }); // outside the ring, past own reach
+    const reach = reachOf(stats());
+    const ring: ZoneRing = { cx: 0, cy: 0, r: 2 * reach };
+    const sit = situation({ ring, x: ring.r - reach / 2 });
+    const beyond = track({ x: ring.r + reach }); // outside the ring, past own reach
     expect(Math.hypot(beyond.x - sit.x, 0)).toBeGreaterThan(reach);
     expect(choosePosture(sit, beyond)).toBe('reposition');
-    const inReach = track({ x: ring.r + 100 });
+    const inReach = track({ x: ring.r + reach / 4 });
     expect(Math.hypot(inReach.x - sit.x, 0)).toBeLessThanOrEqual(reach);
     expect(choosePosture(sit, inReach)).toBe('engage');
   });

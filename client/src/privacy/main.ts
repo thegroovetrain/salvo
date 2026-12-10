@@ -3,7 +3,8 @@
 //
 // IT IS A SECOND VITE ENTRY, NOT A FILE UNDER `public/` (amendment 14, URL
 // preserved exactly): `client/privacy/index.html` is a Rollup entry, which
-// emits `dist/privacy/index.html`, which `express.static` serves at `/privacy`.
+// emits `dist/privacy/index.html`, which the Portal's static site serves at
+// `/privacy`.
 //
 // IT BUILDS NOTHING (Eric 2026-11-24: one version of every page). The served
 // document already holds the whole policy, styled before any script runs: the

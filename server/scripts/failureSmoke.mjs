@@ -1,0 +1,276 @@
+// NO-GAME-SERVER smoke (Story 13.3; rewritten by epic-13 amendment 15): what
+// the captains see, and what is left behind, when a match is READY and there
+// is no game server to take it — against real Redis, on the Compose TEST
+// stack, with BOTH game servers stopped the way an operator would stop them
+// (`docker compose stop`), then started again.
+//
+// A READY MATCH WAITS FOR ROOM. It is not a failure: nobody is pushed `failed`,
+// every stream stays open, and the match is seated when a game server can take
+// it. (A REAL failure — a game server that answers and says it could not make
+// the match, or does not answer in time — still fails with the existing words;
+// that is proven in the Meta API's unit tests, where a server can be made to
+// answer so.)
+//
+//   npm run stack:test
+//   node server/scripts/failureSmoke.mjs     # stops and restarts game-1 and game-2
+//   npm run stack:test:down
+//
+//   1. THE SERVERS GO AWAY: both are stopped; within their announcements' life
+//      both Meta API copies list none. `/liveness` still answers.
+//   2. SOLO WAITS: `POST /play/solo` still answers a ticket on both copies; the
+//      stream stays open and silent (a solo is shown no count).
+//   3. A STARTED LOBBY WAITS: a host (copy A) and a guest (copy B) ready up; at
+//      the countdown's end the lobby is `started` on both streams, nobody is
+//      seated, nobody is failed.
+//   4. A QUEUE COHORT WAITS: two captains, one through each copy, wait out the
+//      hold; each stream is told its count once more with the countdown
+//      cleared, and stays open.
+//   5. STILL WAITING: well past the time a host request is given up on, every
+//      stream is open, none carries `failed` or a seat, and both copies read
+//      the same matches in line.
+//   6. ONE CAPTAIN CANCELS: a waiting solo leaves; their stream ends with
+//      `gone` and the line is one shorter.
+//   7. THE SERVERS COME BACK: both are started; both copies list them again.
+//   8. EVERYONE STILL WAITING IS SEATED: the solo, both lobby members (one
+//      arena) and both queued captains (one arena) are each pushed one seat and
+//      board it; the captain who cancelled is not. Nothing is left in the line,
+//      the pool or aboard a lobby.
+//   9. NO GHOST: a pooled captain whose stream requests are all abandoned
+//      mid-connect is dropped at the presence grace — no copy keeps vouching
+//      for a connection that is gone.
+import { LINK_TIMING, LOBBY_EVENT, QUEUE_EVENT } from '@salvo/shared';
+import { askStream, assert, board, compose, follow, get, installDevKey, joinOptions, post, run, sleep, soloTicket, until } from './stackLib.mjs';
+
+installDevKey();
+
+const COPIES = ['A', 'B'];
+const OTHER = { A: 'B', B: 'A' };
+const GAME_SERVICES = ['game-1', 'game-2'];
+/** The queue's hold on this stack is 15 s and a lobby counts down 10 s.
+ *  Generous bounds, not the figures. */
+const READY_WAIT_MS = 45000;
+const SEAT_WAIT_MS = 45000;
+/** How long everyone is left waiting with no game server: comfortably past the
+ *  time a host request would have been given up on, had one been sent. */
+const HOLD_MS = LINK_TIMING.hostTimeoutMs * 2 + 2000;
+
+let stopped = false;
+
+async function registrySize(copy) {
+  const res = await get(copy, '/dev/servers');
+  assert(res.status === 200, `GET /dev/servers on copy ${copy} answered ${res.status} — is the test stack up with HC_DEV_OPTIONS=1?`);
+  return res.body.servers.length;
+}
+
+const pooled = async (copy) => (await get(copy, '/dev/queue')).body.pooled;
+const aboardLobbies = async (copy) => (await get(copy, '/dev/lobbies')).body.aboard;
+const inLine = async (copy) => (await get(copy, '/dev/line')).body.held;
+
+async function lineReads(n, label) {
+  await until(async () => (await Promise.all(COPIES.map(inLine))).every((held) => held === n), 10000, `${label}: both copies reading ${n} in line`, 250);
+}
+
+async function nothingStranded(label) {
+  await until(async () => {
+    const reads = await Promise.all(COPIES.flatMap((c) => [pooled(c), aboardLobbies(c), inLine(c)]));
+    return reads.every((n) => n === 0);
+  }, 30000, `${label}: the pool, the lobbies and the line reading empty on both copies`, 500);
+}
+
+async function stepStop() {
+  assert((await registrySize('A')) === 2 && (await registrySize('B')) === 2, 'the stack does not start with both game servers announced');
+  await nothingStranded('before the test');
+  stopped = true;
+  await compose(['stop', ...GAME_SERVICES]);
+  await until(async () => (await registrySize('A')) === 0 && (await registrySize('B')) === 0, 20000, 'both copies listing no game server', 500);
+  for (const copy of COPIES) {
+    const live = await get(copy, '/liveness');
+    assert(live.status === 200 && live.body.liveGames === 0, `copy ${copy}: /liveness answered ${live.status} with no game server`);
+  }
+  return 'both game servers stopped; both copies list none; /liveness still answers (0 games)';
+}
+
+// --- who is waiting -----------------------------------------------------------------
+
+const solos = [];
+const lobby = [];
+const queued = [];
+let canceller = null;
+
+/** A queue captain whose match is ready: told its count once more, with no
+ *  countdown (the hold is over). */
+const queueReady = (c) => c.stream.all(QUEUE_EVENT.status).length > 1 && c.stream.last(QUEUE_EVENT.status)?.startsInMs === null;
+const lobbyPhase = (m) => m.stream.last(LOBBY_EVENT.state)?.phase ?? null;
+
+async function stepSoloWaits() {
+  for (const copy of COPIES) solos.push(await soloTicket(copy, `SOLO-${copy}`));
+  await lineReads(2, 'two solos');
+  await sleep(2000);
+  assert(solos.every((s) => !s.stream.ended && s.stream.events.length === 0), 'a waiting solo was pushed something');
+  canceller = solos.pop();
+  return 'POST /play/solo answered a ticket on both copies with no game server; both streams stay open and silent; both copies read 2 in line';
+}
+
+async function enterLobby(copy, name, code) {
+  const res = await post(copy, code === undefined ? '/lobby/create' : '/lobby/join', { ...joinOptions(name), ...(code === undefined ? {} : { code }) });
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not board a lobby via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
+  const stream = await follow(OTHER[copy], '/lobby/stream', res.body.ticket);
+  assert(stream.http === 200, `${name}'s lobby stream answered ${stream.http}`);
+  return { name, ticket: res.body.ticket, via: copy, stream };
+}
+
+const act = async (m, path, extra = {}) => (await post(m.via, path, { ticket: m.ticket, ...extra })).body?.applied === true;
+
+async function stepLobbyWaits() {
+  const h = await enterLobby('A', 'HOST');
+  const code = (await until(() => h.stream.last(LOBBY_EVENT.state), 5000, 'the host’s first state')).code;
+  const g = await enterLobby('B', 'GUEST', code);
+  lobby.push(h, g);
+  assert(await act(h, '/lobby/ready', { ready: true }), 'the host’s ready was not applied');
+  assert(await act(g, '/lobby/ready', { ready: true }), 'the guest’s ready was not applied');
+  await until(() => h.stream.last(LOBBY_EVENT.state)?.countdownEndT > 0, 5000, 'the countdown arming');
+  await until(() => lobby.every((m) => lobbyPhase(m) === 'started'), READY_WAIT_MS, 'both members being told the lobby started', 200);
+  await lineReads(3, 'two solos and a lobby');
+  return 'host (A) and guest (B) readied; at the countdown’s end both streams read phase "started" — the lobby is in line behind the solos';
+}
+
+async function enterQueue(copy, name) {
+  const res = await post(copy, '/queue/join', joinOptions(name));
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not join the queue via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
+  const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
+  assert(stream.http === 200, `${name}'s queue stream answered ${stream.http}`);
+  return { name, ticket: res.body.ticket, via: copy, stream };
+}
+
+async function stepQueueWaits() {
+  queued.push(await enterQueue('A', 'FIRST'), await enterQueue('B', 'SECOND'));
+  await until(() => queued.every((c) => typeof c.stream.last(QUEUE_EVENT.status)?.startsInMs === 'number'), 5000, 'both queued captains told their count and countdown');
+  await until(() => queued.every(queueReady), READY_WAIT_MS, 'the cohort told its count with no countdown at the hold’s end', 200);
+  assert((await pooled('A')) === 0 && (await pooled('B')) === 0, 'the cohort is still pooled after it was taken');
+  await lineReads(4, 'two solos, a lobby and a queue cohort');
+  return 'two captains (one through each copy) were told their count and countdown, then their count with no countdown at the hold’s end; the pool reads 0 and both copies read 4 in line';
+}
+
+function assertStillWaiting(label) {
+  for (const c of [...solos, canceller, ...queued].filter(Boolean)) {
+    assert(c.stream.all(QUEUE_EVENT.failed).length === 0, `${label}: ${c.name} was pushed "failed" — a match with nowhere to go must wait`);
+    assert(c.stream.all(QUEUE_EVENT.seat).length === 0, `${label}: ${c.name} was pushed a seat with no game server running`);
+    assert(!c.stream.ended, `${label}: ${c.name}'s stream ended`);
+  }
+  for (const m of lobby) {
+    assert(m.stream.all(LOBBY_EVENT.failed).length === 0, `${label}: ${m.name} was pushed "failed" — a started lobby with nowhere to go must wait`);
+    assert(m.stream.all(LOBBY_EVENT.seat).length === 0, `${label}: ${m.name} was pushed a seat with no game server running`);
+    assert(!m.stream.ended && lobbyPhase(m) === 'started', `${label}: ${m.name}'s lobby is no longer waiting`);
+  }
+}
+
+async function stepStillWaiting() {
+  await sleep(HOLD_MS);
+  assertStillWaiting(`${HOLD_MS}ms on`);
+  await lineReads(4, 'after the wait');
+  return `${HOLD_MS}ms on (a host request is given up on after ${LINK_TIMING.hostTimeoutMs}ms): every stream open, no "failed", no seat; both copies still read 4 in line`;
+}
+
+async function stepCancel() {
+  const left = await post(OTHER[canceller.via], '/queue/leave', { ticket: canceller.ticket });
+  assert(left.status === 200 && left.body?.left === true, `the waiting solo's cancel answered ${left.status} ${JSON.stringify(left.body)}`);
+  await until(() => canceller.stream.ended, 5000, 'the cancelled solo’s stream ending');
+  assert(canceller.stream.all(QUEUE_EVENT.gone).length === 1, 'the cancelled solo was not told `gone`');
+  await lineReads(3, 'after the cancel');
+  return `a waiting solo cancelled through the other copy: left, told \`gone\`, its stream ended; both copies read 3 in line`;
+}
+
+async function stepStart() {
+  await compose(['start', ...GAME_SERVICES]);
+  await until(async () => (await registrySize('A')) === 2 && (await registrySize('B')) === 2, 60000, 'both copies listing both game servers again', 500);
+  stopped = false;
+  return 'both game servers started; both copies list them again';
+}
+
+const arenaOf = (seat) => `${seat.publicAddress}/${seat.roomId}`;
+
+async function stepSeated() {
+  const [solo] = solos;
+  const soloSeat = (await until(() => solo.stream.last(QUEUE_EVENT.seat), SEAT_WAIT_MS, 'the waiting solo being seated', 200)).seat;
+  const lobbySeats = await until(() => (lobby.every((m) => m.stream.last(LOBBY_EVENT.seat)) ? lobby.map((m) => m.stream.last(LOBBY_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both lobby members being seated', 200);
+  const queueSeats = await until(() => (queued.every((c) => c.stream.last(QUEUE_EVENT.seat)) ? queued.map((c) => c.stream.last(QUEUE_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both queued captains being seated', 200);
+  assert(arenaOf(lobbySeats[0]) === arenaOf(lobbySeats[1]), 'the lobby’s two members were seated in different arenas');
+  assert(arenaOf(queueSeats[0]) === arenaOf(queueSeats[1]), 'the queue cohort was seated in different arenas');
+  assert(new Set([arenaOf(soloSeat), arenaOf(lobbySeats[0]), arenaOf(queueSeats[0])]).size === 3, 'two of the three waiting matches share an arena');
+  for (const c of [solo, ...queued]) {
+    assert(c.stream.all(QUEUE_EVENT.seat).length === 1 && c.stream.all(QUEUE_EVENT.failed).length === 0, `${c.name} was pushed ${c.stream.all(QUEUE_EVENT.seat).length} seats / ${c.stream.all(QUEUE_EVENT.failed).length} failures`);
+  }
+  for (const m of lobby) {
+    assert(m.stream.all(LOBBY_EVENT.seat).length === 1 && m.stream.all(LOBBY_EVENT.failed).length === 0, `${m.name} was pushed ${m.stream.all(LOBBY_EVENT.seat).length} seats / ${m.stream.all(LOBBY_EVENT.failed).length} failures`);
+  }
+  assert(canceller.stream.all(QUEUE_EVENT.seat).length === 0, 'the captain who cancelled was seated');
+  const aboard = [];
+  for (const [seat, name] of [[soloSeat, 'the solo'], [lobbySeats[0], 'the host'], [lobbySeats[1], 'the guest'], [queueSeats[0], 'FIRST'], [queueSeats[1], 'SECOND']]) aboard.push(await board(seat, name));
+  await Promise.all(aboard.map((a) => a.room.leave(true)));
+  await nothingStranded('after the recovery');
+  return `the solo (${soloSeat.publicAddress}), the lobby's two members (one arena on ${lobbySeats[0].publicAddress}) and the two queued captains (one arena on ${queueSeats[0].publicAddress}) were each pushed ONE seat, no failure, and boarded; the captain who cancelled was not seated; the line, the pool and the lobbies read empty on both copies`;
+}
+
+/** The queue's hold on this stack (compose.test.yml HC_QUEUE_BOT_FILL), and
+ *  the presence grace (meta/src/queueService.ts presenceGraceMs), restated: a
+ *  .mjs smoke cannot import the Meta API's TypeScript. A dropped captain
+ *  leaves the pool before the hold; a ghost stays pooled until it. */
+const QUEUE_HOLD_MS = 15_000;
+const PRESENCE_GRACE_MS = 10_000;
+
+async function stepNoGhost() {
+  const res = await post('A', '/queue/join', joinOptions('GHOST'));
+  const joinedAt = Date.now();
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `the queue join answered ${res.status}`);
+  const { ticket } = res.body;
+  // A browser that leaves while its stream is being opened, again and again,
+  // at every moment of the request — some land between the route's read of
+  // the ticket and the stream opening.
+  for (let i = 0; i < 40; i++) {
+    const ctrl = new AbortController();
+    const asked = askStream('B', '/queue/stream', ticket, { signal: ctrl.signal }).catch(() => null);
+    setTimeout(() => ctrl.abort(), i % 20);
+    const answered = await asked;
+    await answered?.body?.cancel().catch(() => undefined);
+    ctrl.abort();
+  }
+  const lastTry = Date.now();
+  assert(lastTry - joinedAt + PRESENCE_GRACE_MS < QUEUE_HOLD_MS - 1500, `the abandoned requests took ${lastTry - joinedAt}ms — too long to tell a drop from the hold`);
+  // With no stream open the captain is dropped at the grace's end — BEFORE
+  // the queue's hold (a ghost would sit pooled until the hold took it). Read
+  // through /dev/queue: asking for the ticket's stream would vouch for it.
+  await until(async () => (await Promise.all(COPIES.map(pooled))).every((n) => n === 0), QUEUE_HOLD_MS - (Date.now() - joinedAt) - 500, 'the captain whose every stream was abandoned leaving the pool before the hold', 250);
+  const droppedIn = Date.now() - lastTry;
+  const back = await askStream('A', '/queue/stream', ticket, { signal: AbortSignal.timeout(5000) });
+  await back.body?.cancel().catch(() => undefined);
+  assert(back.status === 404, `the dropped captain's ticket answered ${back.status}, not 404`);
+  await nothingStranded('after the abandoned streams');
+  return `40 stream requests abandoned mid-connect: the captain left the pool ${droppedIn}ms after the last one (grace ${PRESENCE_GRACE_MS}ms, before the ${QUEUE_HOLD_MS}ms hold) and its ticket names nobody; nothing left pooled or in line on either copy`;
+}
+
+await run(
+  'NO-GAME-SERVER SMOKE',
+  [
+    ['1 the game servers go away', stepStop],
+    ['2 solo waits', stepSoloWaits],
+    ['3 a started lobby waits', stepLobbyWaits],
+    ['4 a queue cohort waits', stepQueueWaits],
+    ['5 nobody is failed while they wait', stepStillWaiting],
+    ['6 a waiting captain cancels', stepCancel],
+    ['7 the game servers come back', stepStart],
+    ['8 everyone still waiting is seated', stepSeated],
+    ['9 a stream abandoned mid-connect leaves no ghost', stepNoGhost],
+  ],
+  async () => {
+    for (const c of [...solos, canceller, ...queued].filter(Boolean)) {
+      c.stream.close();
+      await post(c.via, '/queue/leave', { ticket: c.ticket }).catch(() => null);
+    }
+    for (const m of lobby) {
+      m.stream.close();
+      await post(m.via, '/lobby/leave', { ticket: m.ticket }).catch(() => null);
+    }
+    // Never leave the stack without its game servers, whatever failed.
+    if (stopped) await compose(['start', ...GAME_SERVICES]);
+  },
+);

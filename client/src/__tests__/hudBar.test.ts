@@ -81,7 +81,7 @@ describe('THE TIER MARK model (AC 40)', () => {
     const m = tierMarkModel(3, mark('index.armor.held', 4, 3))!;
     expect(m.numeral).toBe(`IV${PREVIEW_ARROW.up}`);
     expect(m.color).toBe(C.amber);
-    expect(m.dots).toEqual(['on', 'on', 'on', 'next', 'off']);
+    expect(m.dots).toEqual(['on', 'on', 'on', 'next', ...Array<string>(K.bar.tierMark.dots - 4).fill('off')]);
   });
 
   it('an untiered line leaves the slot empty; a tiered line at tier 0 shows its dots and no numeral', () => {
@@ -189,13 +189,12 @@ describe('the Pixi bar', () => {
     return { bar: new HudBar(parent), parent };
   }
 
-  it('starts hidden and shows on its first frame, the hull percent and the throttle word off the view', () => {
+  it('starts hidden and shows on its first frame, the hull percent off the view', () => {
     const { bar } = build();
     expect(bar.visible).toBe(false);
     bar.update(view({ hp: MAX_HP / 2, orderedDetent: 8 }), LAYOUT);
     expect(bar.visible).toBe(true);
     expect(bar.hullText).toBe('50%');
-    expect(bar.throttleWord.endsWith('AHEAD')).toBe(true);
   });
 
   it('prints every index from the readouts in phosphor; a hovered ship card turns EXACTLY that row amber', () => {

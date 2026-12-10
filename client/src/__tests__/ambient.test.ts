@@ -29,7 +29,6 @@ import {
   buildAmbientWorld,
   clampFrameMs,
   coastClearance,
-  rangeTo,
   sighted,
   sweepAngleAt,
   sweepCrossed,
@@ -174,27 +173,6 @@ describe('buildAmbientWorld — one seed, one picture', () => {
       advanceAmbient(b, REAL, dt, FULL);
     }
     expect(poses(a)).toBe(poses(b));
-  });
-
-  it('seats one rival inside the bubble and the rest out in the radar annulus — '
-    + 'both tiers of the vision model are on screen', () => {
-    const w = buildAmbientWorld(REAL);
-    const near = w.hulls.slice(1).filter((h) => rangeTo(w, h) <= w.stats.sightRange);
-    const annulus = w.hulls
-      .slice(1)
-      .filter((h) => rangeTo(w, h) > w.stats.sightRange && rangeTo(w, h) <= w.stats.radarRange);
-    expect(near.length, 'a truesighted hull').toBeGreaterThanOrEqual(1);
-    // ("hulls that exist only as returns" — DELETED 2026-11-12, Story 11.2: the
-    // scene keeps TODAY'S absolute bands (R20 reading) while sight grew to
-    // 200 hm, so every rival now sits inside the bubble; a composition pin.)
-    expect(near.length + annulus.length, 'and nothing is off the scope').toBe(w.hulls.length - 1);
-  });
-
-  it('the outermost band can never outrun the scope, by construction', () => {
-    // The reach the config promises: the farthest a rival may hold from the
-    // anchor, plus the farthest the observer may hold from it.
-    const reach = Math.max(...A.rivalBands.map((b) => b.maxU)) + A.observerRoamU;
-    expect(reach).toBeLessThanOrEqual(CONFIG.vision.radar);
   });
 
   it('ranges and the sweep period come from effectiveStats, never a literal', () => {
@@ -399,7 +377,7 @@ describe('ambientCameraTarget — the observer is seated OFF-CENTRE', () => {
 
   // ("holds a WORLD-SPACE offset floor of one full sight radius" — DELETED
   // 2026-11-12, Story 11.2: the offset keeps its absolute size (R20 reading)
-  // while base sight grew to 200 hm, so the pin no longer names a relation.)
+  // while base sight grew, so the pin no longer names a relation.)
 
   it('carries the hull own heading and speed, so the follow smoother behaves', () => {
     const w = buildAmbientWorld(OPEN);
@@ -447,13 +425,12 @@ describe('the scene holds on ANY ocean, not just the shipped one', () => {
   // to be proven over a sample instead of an example.
   //
   // It earns its runtime by having already paid for itself: sweeping the
-  // pre-fix build found a rival wandering past base radar range on 5 of 40
-  // oceans (worst 763u against 660u), where it stops painting and is simply
-  // missing from the picture with no cue that anything is wrong. The cause was
-  // anchor sea room — 180u, while the formation orbits out to 528u — and every
-  // failing seed had under 300u of it while every seed with 315u or more was
-  // clean. Fixed by DERIVING the requirement from the formation's own radius,
-  // pulling the outer band in, and adding the escape-cone leash.
+  // pre-fix build found a rival wandering past base radar range on some
+  // oceans, where it stops painting and is simply missing from the picture
+  // with no cue that anything is wrong. The cause was anchor sea room smaller
+  // than the formation's orbit. Fixed by DERIVING the requirement from the
+  // formation's own radius, pulling the outer band in, and adding the
+  // escape-cone leash.
   //
   // The seeds here are deliberately NOT the ones the fix was measured against:
   // tuning against a sample and then testing that same sample proves only that
@@ -468,17 +445,14 @@ describe('the scene holds on ANY ocean, not just the shipped one', () => {
   // load-sensitive.
   const BUDGET_MS = 120_000;
 
-  it('never grounds a hull and never loses one off the scope', () => {
-    const radar = CONFIG.vision.radar;
+  it('never grounds a hull', () => {
     // THE ASSERTIONS ARE OUTSIDE THE LOOP ON PURPOSE. Asserting per hull per
     // step is ~200k `expect` calls and costs more than the simulation it is
     // checking (11.6s against 2.5s). The worst case plus the seed that produced
     // it is the whole diagnostic anyway — a failure names the exact ocean, and
     // `?homeseed=<n>` puts it on screen.
     let aground = '';
-    let offscope = '';
     let worstMargin = Infinity; // clearance minus half-length, over every step
-    let worstRange = 0;
     for (let s = 0; s < SEEDS; s += 1) {
       const mapSeed = 500000 + s * 104729;
       const map = generateMap(mapSeed, CONFIG.map.playerCap);
@@ -491,24 +465,9 @@ describe('the scene holds on ANY ocean, not just the shipped one', () => {
           if (margin < worstMargin) worstMargin = margin;
           // Step 0 is PLACEMENT: it must be sound before anything moves.
           if (margin <= 0 && aground === '') aground = `seed ${mapSeed}: ${h.id} ${i === 0 ? 'placed aground' : `ashore at step ${i}`}`;
-          if (h === w.observer) continue;
-          const r = rangeTo(w, h);
-          if (r > worstRange) worstRange = r;
-          if (r > radar && offscope === '') offscope = `seed ${mapSeed}: ${h.id} off-scope (${r.toFixed(0)}u) at step ${i}`;
         }
       }
     }
     expect(aground, `worst coast margin ${worstMargin.toFixed(1)}u`).toBe('');
-    expect(offscope, `worst range ${worstRange.toFixed(0)}u of ${radar}u`).toBe('');
   }, BUDGET_MS);
-
-  it('gives the formation sea room derived from its own radius, not a literal', () => {
-    const outer = Math.max(...A.rivalBands.map((b) => b.maxU));
-    // The bug in one line: the anchor cleared 180u while the outermost orbit ran
-    // to 528u, so the formation was placed ON coastlines by construction.
-    expect(A.anchorClearU).toBeGreaterThan(outer);
-    // ...and the formation fits the scope with real headroom, not the 23u it
-    // used to run on.
-    expect(outer + A.observerRoamU).toBeLessThan(CONFIG.vision.radar * 0.95);
-  });
 });

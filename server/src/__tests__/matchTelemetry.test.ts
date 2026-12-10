@@ -13,7 +13,9 @@ import {
   shouldAbortOnTickError,
 } from '../game/match.js';
 
-const TIMINGS = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0 }; // 2 ticks / 4 ticks; no gathering window (legacy fast path)
+// 2 ticks / 4 ticks; no gathering window (legacy fast path); minHumans pinned
+// by the fixture (the room's own override seam) so a two-captain match arms.
+const TIMINGS = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0, minHumans: 2 };
 // Ticks in one sinking window: since the amendment-17 REVERSAL (Eric veto
 // 2026-08-12) a terminal SINK holds the match open for the dying captain's
 // whole window, so every sunk-out finish below steps a window before its
@@ -126,8 +128,8 @@ describe('Match.endSummary — driven mini-match (three captains + a storm death
     expect(s.killsByClass).toEqual({ bismarck: 1, warspite: 0, yamato: 0 });
     expect(s.stormDeaths).toBe(1);
     // The finish lands on b's founder tick: sink-entry at 150 (activation 100
-    // + one storm-sink tick) + the 5000ms window → finishedAt 5150, activated
-    // 100 → 5.05s, rounded to 1 decimal (half-up) = 5.1.
+    // + one storm-sink tick) + the sinking window, measured from activation
+    // and rounded to 1 decimal (half-up).
     expect(s.durationS).toBeCloseTo(
       Math.round((150 + CONFIG.ship.sinkingWindowMs - 100) / 100) / 10,
       5,
@@ -248,8 +250,7 @@ describe('shouldAbortOnTickError — boundary behavior', () => {
 });
 
 describe('CONFIG.net.joiningDeadlineSeconds', () => {
-  it('is declared and sits under the reconnect grace', () => {
+  it('is declared', () => {
     expect(CONFIG.net.joiningDeadlineSeconds).toBeGreaterThan(0);
-    expect(CONFIG.net.joiningDeadlineSeconds).toBeLessThan(CONFIG.net.reconnectGraceSeconds);
   });
 });

@@ -1,0 +1,149 @@
+# WDS Test Scenario TS-004: The Content Pages (validates DD-004 → Story 13.7)
+# Paths are relative to design-artifacts/.
+
+test_scenario:
+  id: "TS-004"
+  name: "Content pages: guide, News reader, trust pages"
+  delivery_id: "DD-004"
+  type: "user_acceptance"
+  status: "ready_for_handoff"
+  tester: "designer, then Eric"
+  created: "2026-12-07"
+
+test_objectives:
+  - "Every guide page, ship page and post is its own whole, crawlable URL."
+  - "Guide numbers are the game's own, in km and % of a hull."
+  - "Ads only in the reserved gutter, only after approval."
+
+test_environment:
+  where: "the dev Portal (sends noindex); a production build for crawl checks"
+  window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
+  browsers: ["Chromium", "Firefox"]
+  test_data:
+    - "at least three Markdown posts, one without a build version"
+
+happy_path:
+  - id: "HP-001"
+    name: "Read a weapon topic"
+    priority: "critical"
+    steps:
+      - action: "Guide → Weapons."
+        expected: "Side menu with Weapons marked; breadcrumb 'Guide / Weapons'; H1; lead; Torpedoes · Mines · Shells with upgrades boxes; each entry name + sentence left, tier table right."
+        design_ref: "C-UX-Scenarios/02-rory-queues-ranked/2.3-guide/2.3-guide.md"
+      - action: "Compare a table with the game's How to Play for the same build."
+        expected: "Same numbers; distances in km; damage as % of a 1000 hp hull."
+  - id: "HP-002"
+    name: "Ship page"
+    priority: "high"
+    steps:
+      - action: "Guide dropdown → Ships → Yamato."
+        expected: "/guide/ships/yamato: hull, five-point shape, stat table (Turrets by group, Damage %/shell), ship text."
+  - id: "HP-003"
+    name: "News reader"
+    priority: "high"
+    steps:
+      - action: "Open /news."
+        expected: "The newest post open; the list newest first with 'date · version'; the open one marked; ad column reserved."
+        design_ref: "C-UX-Scenarios/00-plain-pages/plain-pages.md#news-reader"
+      - action: "Open an older post."
+        expected: "/news/<slug> with that post open."
+  - id: "HP-004"
+    name: "Trust pages"
+    priority: "high"
+    steps:
+      - action: "Footer → About, Contact, Privacy, Terms."
+        expected: "Each in the plain frame with Eric's words; Contact lists Discord, Reddit, email as text."
+
+error_states:
+  - id: "ES-001"
+    name: "Unknown post"
+    priority: "medium"
+    steps:
+      - action: "Open /news/no-such-post."
+      - expected: "The 404 page (agent default #33)."
+  - id: "ES-002"
+    name: "Ad not filled"
+    priority: "high"
+    steps:
+      - action: "Before approval, and with ads blocked."
+      - expected: "The gutter stays empty and reserved; nothing moves."
+
+edge_cases:
+  - id: "EC-001"
+    name: "Post without a build"
+    priority: "low"
+    steps:
+      - action: "Open it."
+      - expected: "The date only on its meta line."
+  - id: "EC-002"
+    name: "News at 1366 wide"
+    priority: "high"
+    steps:
+      - action: "Open /news at 1366x768."
+      - expected: "Three columns fit; the post column no narrower than 560."
+  - id: "EC-003"
+    name: "No hm"
+    priority: "high"
+    steps:
+      - action: "Search every guide page for 'hm'."
+      - expected: "None; km with two decimals under 1 km, one from 1 km up (agent default #23)."
+  - id: "EC-004"
+    name: "Ad distance from PLAY"
+    priority: "high"
+    steps:
+      - action: "Measure the distance from the top bar's PLAY to the ad unit at 1366 and 1920 wide, at the top and scrolled."
+      - expected: "Record it against the 150 px rule cited in 13.2; the open question decides pass or fail."
+
+design_system_checks:
+  - id: "DS-001"
+    name: "Reading components"
+    checks:
+      - component: "Side list, links, headings and text, ship stat block, key caps, ad gutter"
+        instances: ["guide pages", "news", "plain pages"]
+        verify:
+          - "Side list: 3px phosphor bar + faint fill on the current row."
+          - "Page H1 48/800; News post H1 40/800; body 18/400 at 1.65; meta 14 Geist Mono, version phosphor."
+          - "Breadcrumb parents phosphor; body links white underlined."
+          - "Tables: identical column widths, label column 22%."
+        design_ref: "D-Design-System/components/content/headings-and-text.md"
+
+accessibility:
+  - id: "A11Y-001"
+    name: "Reading by screen reader"
+    priority: "high"
+    setup: "VoiceOver"
+    steps:
+      - action: "Read a topic, a ship page and a post."
+      - verify:
+          - "One H1; H2 per group; real tables with headers; the ship shape has a text alternative."
+          - "Side menu and list are nav with aria-current on the current page; the ad region is labelled."
+    success_criteria:
+      - "Every page readable in order; contrast WCAG AA."
+
+usability:
+  - id: "UX-001"
+    name: "Find an answer"
+    type: "observational"
+    instructions: |
+      Ask a player which torpedo reaches farthest and how much a Light Torpedo hit does.
+    success_criteria:
+      - "Answered from the guide without leaving it."
+
+performance:
+  - id: "PERF-001"
+    name: "Crawlable and light"
+    verify:
+      - "Every guide page and post is in sitemap.xml and whole in view-source."
+      - "No reading page loads the game."
+    success_criteria:
+      - "Checked on a production build."
+
+sign_off:
+  must_fix:
+    - "Typed numbers in the guide, or numbers that differ from the game's."
+    - "Any player-facing hm."
+    - "A post or guide page missing from the sitemap or not whole in the HTML."
+    - "Any ad before approval or outside the gutter."
+  nice_to_fix:
+    - "Minor visual differences that keep the tokens."
+  approval: "Eric approves on the dev Portal; all page words are his."

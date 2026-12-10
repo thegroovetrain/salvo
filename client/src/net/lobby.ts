@@ -1,22 +1,33 @@
 // PRIVATE LOBBIES (cycle 167, Eric rulings 2026-10-02) — the third door's net
-// layer. It is the queue's two-stage join with a different stage 1:
+// layer. It is the queue's two-stage join with a different stage 1, and since
+// Story 13.3 that stage lives in the META API (epic-13 amendment 13: pushed,
+// not polled):
 //
-//   STAGE 1 — the `lobby` room. CREATE is `client.create('lobby', joinOptions)`
-//   (a fresh room, its creator the host). JOIN resolves the typed 6-letter code
-//   over HTTP first (`GET /lobby/resolve?code=` → `{roomId}` or a refusal
-//   reason) and then `client.joinById(roomId, joinOptions)`. The code is never
-//   the Colyseus roomId (E6 A46), which is why the resolve hop exists at all.
+//   STAGE 1 — the lobby. CREATE is `POST /lobby/create` with the join options
+//   (a fresh lobby, its creator the host). JOIN is `POST /lobby/join` with the
+//   typed 6-letter code beside them — one request that either boards the
+//   captain or answers with the refusal to show. Either way the answer is a
+//   TICKET (who this captain is to the lobby), and the captain then holds ONE
+//   pushed stream (`GET /lobby/stream`, the ticket in a header) on which the Meta API sends the
+//   lobby's whole state every time it changes and, when the match forms, their
+//   seat. Every control (ready, seed, bot fill, start, leave) is a plain POST
+//   naming the ticket.
 //
-//   STAGE 2 — unchanged. The lobby hands out the SAME `MSG.seat` reservation the
-//   queue does and `arenaFromSeat` (net/connection.ts) runs the queue's stage 2
-//   byte for byte: consume, outfit, welcome.
+//   STAGE 2 — unchanged. The seat is the SAME kind the queue hands out and
+//   `arenaFromSeat` (net/connection.ts) runs the queue's stage 2 byte for byte:
+//   board the game server the seat names, outfit, welcome.
 //
-// ONE-WAY DATA FLOW. The schema is folded into a plain `LobbyView` here and
-// pushed through `hooks.onLobby` on every state change; the UI (ui/lobbyModal.ts)
-// paints views and calls the senders below, and never touches the room.
+// ONE-WAY DATA FLOW. Each pushed state is folded into a plain `LobbyView` here
+// and handed to `hooks.onLobby`; the UI (ui/lobbyModal.ts) paints views and
+// calls the senders below, and never touches the network.
 //
-// THE STARTS IN CLOCK IS ANCHORED AT ARRIVAL, CLAMPED. The lobby schema carries
-// the countdown as an absolute server instant (epoch ms), and before the arena
+// A CAPTAIN IS ABOARD WHILE THEIR STREAM IS OPEN. A dropped stream is re-opened
+// with the same ticket (net/metaStream.ts); one that cannot be got back ends
+// the lobby for this captain the way a dropped lobby socket always has. A
+// closed tab says goodbye on its way out, so the others see it leave at once.
+//
+// THE STARTS IN CLOCK IS ANCHORED AT ARRIVAL, CLAMPED. The state carries the
+// countdown as an absolute server instant (epoch ms), and before the arena
 // welcome this client has no server clock (the frame-driven `ServerClock` lives
 // in the arena). The moment a NEW `countdownEndT` arrives we anchor `now +
 // clamp(countdownEndT - now, 0, CONFIG.lobby.countdownMs)`: on a sane clock that
@@ -25,35 +36,28 @@
 // laptop's skew can never stretch the readout past the full 10 s or below 0:00.
 // The server owns the truth either way; this is a 10 s cosmetic readout.
 
-import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
   CONFIG,
   DEFAULT_SHIFT,
-  MSG,
-  type ShiftId,
-  type LobbyBotFillMsg,
+  LOBBY_EVENT,
+  LOBBY_REFUSAL,
+  isLobbyRefusal,
+  isLobbyTicket,
+  type LinkSeat,
+  type LobbyEnterResponse,
   type LobbyPhase,
-  type LobbyReadyMsg,
-  type LobbyResolveResponse,
-  type LobbySeedMsg,
+  type LobbyRefusal,
+  type LobbyStateEvent,
+  type ShiftId,
+  type SseEvent,
 } from '@salvo/shared';
-import {
-  arenaFromSeat,
-  connectErrorStatus,
-  joinOptions,
-  QueueError,
-  wsEndpoint,
-  type Connection,
-} from './connection.js';
+import { arenaFromSeat, connectErrorStatus, joinOptions, QueueError, type Connection } from './connection.js';
+import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
+import { followStream } from './metaStream.js';
 
-/** Eric's ruling-9 refusal copy — shown verbatim by the JOIN modal. */
-export type LobbyRefusal = 'NO SUCH LOBBY' | 'LOBBY FULL' | 'MATCH STARTED';
-
-const REFUSALS: readonly LobbyRefusal[] = ['NO SUCH LOBBY', 'LOBBY FULL', 'MATCH STARTED'];
-
-export function isLobbyRefusal(s: unknown): s is LobbyRefusal {
-  return REFUSALS.some((r) => r === s);
-}
+// Eric's ruling-9 refusal copy — shown verbatim by the JOIN modal. The words
+// themselves live in @salvo/shared (the Meta API says them).
+export { isLobbyRefusal, type LobbyRefusal };
 
 export interface LobbyCaptain {
   id: string;
@@ -65,10 +69,11 @@ export interface LobbyCaptain {
   slot: number;
 }
 
-/** The plain, UI-facing fold of the lobby schema. */
+/** The plain, UI-facing fold of the lobby's pushed state. */
 export interface LobbyView {
   code: string;
   hostId: string;
+  /** This captain's own id among `players` (and against `hostId`). */
   mySessionId: string;
   seedText: string;
   botFill: boolean;
@@ -80,9 +85,8 @@ export interface LobbyView {
    *  do not stop it). No copy of its own — the modal only reads it. */
   forced: boolean;
   /**
-   * In the MapSchema's insertion order (join order). The lobby modal places
-   * each by its `slot`, never by its index here; a state without slots (an
-   * older server) falls back to this order.
+   * In join order. The lobby modal places each by its `slot`, never by its
+   * index here; a state without slots falls back to this order.
    */
   players: LobbyCaptain[];
   phase: LobbyPhase;
@@ -119,7 +123,7 @@ export function normalizeCode(raw: string): string {
   return letters.slice(Math.max(0, letters.length - CONFIG.lobby.codeLength));
 }
 
-/** Exactly `codeLength` letters A–Z — the only shape worth a resolve. */
+/** Exactly `codeLength` letters A–Z — the only shape worth a request. */
 export function isWellFormedCode(code: string): boolean {
   return code.length === CONFIG.lobby.codeLength && /^[A-Z]+$/.test(code);
 }
@@ -129,45 +133,8 @@ export function clampSeedText(raw: string): string {
   return raw.trim().slice(0, CONFIG.lobby.seedTextMax);
 }
 
-/** The resolve route, on the same HTTP origin `/liveness` uses. */
-export function lobbyResolveUrl(code: string): string {
-  const origin = wsEndpoint().replace(/^ws/, 'http').replace(/\/+$/, '');
-  return `${origin}/lobby/resolve?code=${encodeURIComponent(code)}`;
-}
-
-/**
- * A `joinById` rejection that is really a refusal (@colyseus/core MatchMaker):
- *   • `room "…" is locked` (MATCHMAKE_INVALID_ROOM_ID, 522) — the lobby locks
- *     when it FORMS, so this is MATCH STARTED;
- *   • `… is already full.` (a SeatReservationError, re-thrown by the matchmake
- *     controller as MATCHMAKE_UNHANDLED, 523) — LOBBY FULL;
- *   • any other 522 (`not found`, `has been disposed.`) — the room vanished
- *     between the resolve and the join: NO SUCH LOBBY;
- *   • a message that IS a refusal — the LobbyRoom's late-joiner refusal
- *     (`client.error(…, 'MATCH STARTED')` inside its onJoin) reaches the SDK
- *     before JOIN_ROOM, so `joinById` itself rejects with it.
- * Anything else is a connect failure.
- */
-export function joinByIdRefusal(err: unknown): LobbyRefusal | null {
-  const e = err as { code?: unknown; message?: unknown } | null | undefined;
-  const message = String(e?.message ?? '');
-  if (isLobbyRefusal(message)) return message;
-  if (/already full/i.test(message)) return 'LOBBY FULL';
-  if (e?.code !== 522) return null;
-  return /locked/i.test(message) ? 'MATCH STARTED' : 'NO SUCH LOBBY';
-}
-
+/** What a lobby that ended under the captain says: the queue door's copy. */
 const LOBBY_CLOSED = (): string => connectErrorStatus(new QueueError('lobby closed'));
-
-/**
- * What a server-side close of the lobby socket says. The room refuses a late
- * joiner (its seat consumed after the lobby formed) with `client.error(…,
- * 'MATCH STARTED')` and a leave; a refusal named in the error or the close
- * reason is shown as that refusal, anything else is the queue door's copy.
- */
-export function lobbyCloseReason(message?: string): string {
-  return isLobbyRefusal(message) ? message : LOBBY_CLOSED();
-}
 
 /** Turns successive `countdownEndT` values into client-epoch deadlines. */
 export function makeDeadlineAnchor(now: () => number = Date.now): (endT: number) => number | null {
@@ -186,37 +153,21 @@ export function makeDeadlineAnchor(now: () => number = Date.now): (endT: number)
   };
 }
 
-/** The slice of the lobby schema this module reads (structural, decoder-agnostic). */
-export interface LobbyStateLike {
-  code?: string;
-  hostId?: string;
-  seedText?: string;
-  botFill?: boolean;
-  countdownEndT?: number;
-  forced?: boolean;
+/** A pushed state as it came off the wire: every field may be missing. */
+export type LobbyStateLike = Partial<Omit<LobbyStateEvent, 'players' | 'phase'>> & {
   phase?: string;
-  players?: {
-    forEach(fn: (p: { id?: string; name?: string; ready?: boolean; slot?: number }, key: string) => void): void;
-  };
-}
+  players?: ReadonlyArray<{ id?: string; name?: string; ready?: boolean; slot?: number }>;
+};
 
 function rosterOf(state: LobbyStateLike): LobbyCaptain[] {
-  const out: LobbyCaptain[] = [];
-  state.players?.forEach((p, key) => {
-    out.push({ id: p.id ?? key, name: p.name ?? '', ready: p.ready === true, slot: p.slot ?? out.length });
-  });
-  return out;
+  return (state.players ?? []).map((p, i) => ({ id: p.id ?? '', name: p.name ?? '', ready: p.ready === true, slot: p.slot ?? i }));
 }
 
-export function lobbyView(
-  state: LobbyStateLike,
-  mySessionId: string,
-  deadlineAt: number | null,
-): LobbyView {
+export function lobbyView(state: LobbyStateLike, deadlineAt: number | null): LobbyView {
   return {
     code: state.code ?? '',
     hostId: state.hostId ?? '',
-    mySessionId,
+    mySessionId: state.you ?? '',
     seedText: state.seedText ?? '',
     botFill: state.botFill === true,
     countdownEndT: state.countdownEndT ?? 0,
@@ -230,56 +181,90 @@ export function lobbyView(
 // --- the session -------------------------------------------------------------
 
 interface Session {
-  room: Room;
-  /** Set by `leaveLobby`, so our own close is not reported as a failure. */
+  ticket: string;
+  /** Aborting it lets go of the stream. */
+  ctrl: AbortController;
+  /** Set by `leaveLobby`, so our own exit is not reported as a failure. */
   leaving: boolean;
-  /** Settles `sitInLobby` — LEAVE calls it directly, so a dead socket whose
-   *  close never comes back cannot strand the player in a lobby they left. */
-  end: (o: Outcome) => void;
+  /** The controls already sent, in order: each POST waits for the one before,
+   *  so two quick presses reach the lobby in the order they were made. */
+  sends: Promise<unknown>;
 }
 
 /** The one live lobby, if any — the senders' target. */
 let active: Session | null = null;
 
-type Outcome = { seat: SeatReservation } | { left: true } | { error: string };
+type Outcome = { seat: LinkSeat } | { left: true } | { error: string };
+
+type Bag = Record<string, unknown>;
+
+function parse(data: string): Bag | undefined {
+  try {
+    const v: unknown = JSON.parse(data);
+    return typeof v === 'object' && v !== null ? (v as Bag) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The lobby ended under the captain (the match could not form, or the lobby
+ *  let them go). */
+class LobbyOver extends Error {}
+
+/**
+ * One event off the stream: a state goes to the hook; a seat is returned; a
+ * `failed` or `gone` ends the lobby. Anything else is ignored.
+ */
+function handleEvent(e: SseEvent, s: Session, hooks: LobbyHooks, anchor: (endT: number) => number | null): LinkSeat | undefined {
+  const data = parse(e.data);
+  if (e.event === LOBBY_EVENT.state) {
+    const state = data as LobbyStateLike | undefined;
+    if (state !== undefined && !s.leaving) hooks.onLobby(lobbyView(state, anchor(state.countdownEndT ?? 0)));
+    return undefined;
+  }
+  if (e.event === LOBBY_EVENT.seat) {
+    if (!isSeat(data?.seat)) throw new LobbyOver('the seat could not be read');
+    return data.seat;
+  }
+  if (e.event === LOBBY_EVENT.failed || e.event === LOBBY_EVENT.gone) throw new LobbyOver(e.event);
+  return undefined;
+}
 
 /**
  * Sit in the lobby until it ends: the seat, the player's LEAVE, or a failure.
  * Views stop flowing the moment any of those lands.
  */
-function sitInLobby(s: Session, hooks: LobbyHooks): Promise<Outcome> {
-  return new Promise((resolve) => {
-    let done = false;
-    const end = (o: Outcome): void => {
-      if (done) return;
-      done = true;
-      resolve(o);
-    };
-    s.end = end;
-    const anchor = makeDeadlineAnchor();
-    const push = (state: LobbyStateLike): void => {
-      if (done || !state) return;
-      hooks.onLobby(lobbyView(state, s.room.sessionId, anchor(state.countdownEndT ?? 0)));
-    };
-    s.room.onStateChange((state: LobbyStateLike) => push(state));
-    s.room.onMessage(MSG.seat, (res: SeatReservation) => end({ seat: res }));
-    s.room.onError((_code: number, message?: string) => end({ error: lobbyCloseReason(message) }));
-    s.room.onLeave((_code: number, reason?: string) =>
-      end(s.leaving ? { left: true } : { error: lobbyCloseReason(reason) }),
-    );
-    const initial = s.room.state as LobbyStateLike | undefined;
-    if (initial?.code) push(initial);
-  });
+async function sitInLobby(s: Session, hooks: LobbyHooks): Promise<Outcome> {
+  const anchor = makeDeadlineAnchor();
+  try {
+    const seat = await followStream<LinkSeat>({
+      path: '/lobby/stream',
+      ticket: s.ticket,
+      signal: s.ctrl.signal,
+      onEvent: (e) => handleEvent(e, s, hooks, anchor),
+    });
+    return s.leaving ? { left: true } : { seat };
+  } catch {
+    return s.leaving ? { left: true } : { error: LOBBY_CLOSED() };
+  }
+}
+
+/** Tell the Meta API this captain is no longer aboard. Best effort (and sent
+ *  so it survives the page going away): if it never arrives, the closed stream
+ *  drops them after the grace anyway. */
+function tellLeave(ticket: string): void {
+  void metaFetch('/lobby/leave', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ticket }),
+    keepalive: true,
+  }).catch(() => undefined);
 }
 
 /** Stage 2 off the seat; any failure is reported and settles null. */
-async function boardArena(
-  client: Client,
-  seat: SeatReservation,
-  hooks: LobbyHooks,
-): Promise<Connection | null> {
+async function boardArena(seat: LinkSeat, hooks: LobbyHooks): Promise<Connection | null> {
   try {
-    return await arenaFromSeat(client, seat);
+    return await arenaFromSeat(seat);
   } catch (err) {
     console.error('[net] private arena handshake failed', err);
     hooks.onError(connectErrorStatus(err));
@@ -287,30 +272,38 @@ async function boardArena(
   }
 }
 
-/** Run one lobby from an acquired room to its end. */
-async function runLobby(client: Client, room: Room, hooks: LobbyHooks): Promise<Connection | null> {
-  const s: Session = { room, leaving: false, end: () => undefined };
+/** Run one lobby from the ticket to its end. */
+async function runLobby(ticket: string, hooks: LobbyHooks): Promise<Connection | null> {
+  const s: Session = { ticket, ctrl: new AbortController(), leaving: false, sends: Promise.resolve() };
   active = s;
+  // A tab that closes leaves the lobby at once, as its socket closing did.
+  const onPageHide = (): void => tellLeave(ticket);
+  globalThis.addEventListener?.('pagehide', onPageHide);
   const outcome = await sitInLobby(s, hooks);
+  globalThis.removeEventListener?.('pagehide', onPageHide);
   if (active === s) active = null;
   if ('left' in outcome) {
     hooks.onLeft();
     return null;
   }
   if ('error' in outcome) {
-    void room.leave().catch(() => undefined);
+    tellLeave(ticket);
     hooks.onError(outcome.error);
     return null;
   }
   hooks.onSeat();
-  // The reservation is the matchmaker's, not the lobby's — drop the lobby
-  // socket now, exactly as the queue path does.
-  void room.leave().catch(() => undefined);
-  return await boardArena(client, outcome.seat, hooks);
+  return await boardArena(outcome.seat, hooks);
 }
 
 function optionsFor(deploy: LobbyDeploy): Record<string, unknown> {
   return joinOptions(deploy.name || undefined, deploy.cls, deploy.shift ?? DEFAULT_SHIFT);
+}
+
+/** Board a lobby through one of its two doors; resolves the captain's ticket. */
+async function enter(path: string, body: Record<string, unknown>): Promise<string> {
+  const ticket = ((await metaPost(path, body)) as Partial<LobbyEnterResponse> | undefined)?.ticket;
+  if (!isLobbyTicket(ticket)) throw new MetaError('the lobby returned no ticket');
+  return ticket;
 }
 
 /**
@@ -318,42 +311,20 @@ function optionsFor(deploy: LobbyDeploy): Record<string, unknown> {
  * the lobby ended any other way — the hooks have already said why.
  */
 export async function createLobby(deploy: LobbyDeploy, hooks: LobbyHooks): Promise<Connection | null> {
-  const client = new Client(wsEndpoint());
-  let room: Room;
+  let ticket: string;
   try {
-    room = await client.create('lobby', optionsFor(deploy));
+    ticket = await enter('/lobby/create', optionsFor(deploy));
   } catch (err) {
     console.error('[net] lobby create failed', err);
     hooks.onError(connectErrorStatus(err));
     return null;
   }
-  return await runLobby(client, room, hooks);
+  return await runLobby(ticket, hooks);
 }
 
-/** `GET /lobby/resolve` → the roomId, or the refusal to show. Throws on transport failure. */
-export async function resolveLobbyCode(code: string): Promise<{ roomId: string } | { reason: LobbyRefusal }> {
-  const res = await fetch(lobbyResolveUrl(code), { method: 'GET', cache: 'no-store' });
-  const body = (await res.json()) as Partial<LobbyResolveResponse> & { roomId?: unknown; reason?: unknown };
-  if (res.ok && typeof body.roomId === 'string' && body.roomId !== '') return { roomId: body.roomId };
-  if (isLobbyRefusal(body.reason)) return { reason: body.reason };
-  throw new Error(`lobby resolve answered ${res.status}`);
-}
-
-/** Resolve + `joinById`, mapping every refusal; null after reporting one. */
-async function acquireByCode(client: Client, code: string, deploy: LobbyDeploy, hooks: LobbyHooks): Promise<Room | null> {
-  try {
-    const resolved = await resolveLobbyCode(code);
-    if ('reason' in resolved) {
-      hooks.onError(resolved.reason);
-      return null;
-    }
-    return await client.joinById(resolved.roomId, optionsFor(deploy));
-  } catch (err) {
-    const refusal = joinByIdRefusal(err);
-    if (refusal === null) console.error('[net] lobby join failed', err);
-    hooks.onError(refusal ?? connectErrorStatus(err));
-    return null;
-  }
+/** The refusal a failed join carries, or null when it failed some other way. */
+function joinRefusal(err: unknown): LobbyRefusal | null {
+  return err instanceof MetaError && isLobbyRefusal(err.message) ? err.message : null;
 }
 
 /**
@@ -368,46 +339,59 @@ export async function joinLobby(
 ): Promise<Connection | null> {
   const code = normalizeCode(rawCode);
   if (!isWellFormedCode(code)) {
-    hooks.onError('NO SUCH LOBBY');
+    hooks.onError(LOBBY_REFUSAL.none);
     return null;
   }
-  const client = new Client(wsEndpoint());
-  const room = await acquireByCode(client, code, deploy, hooks);
-  if (room === null) return null;
-  return await runLobby(client, room, hooks);
+  let ticket: string;
+  try {
+    ticket = await enter('/lobby/join', { ...optionsFor(deploy), code });
+  } catch (err) {
+    const refusal = joinRefusal(err);
+    if (refusal === null) console.error('[net] lobby join failed', err);
+    hooks.onError(refusal ?? connectErrorStatus(err));
+    return null;
+  }
+  return await runLobby(ticket, hooks);
 }
 
-// --- senders (the modal's only way to talk to the room) ----------------------
+// --- senders (the modal's only way to talk to the lobby) ---------------------
+
+/** POST one control as the live lobby's captain, after every control before
+ *  it. A control that cannot be delivered is dropped, as on a dead socket. */
+function send(path: string, body: Record<string, unknown>): void {
+  const s = active;
+  if (s === null) return;
+  s.sends = s.sends.then(() => metaPost(path, { ticket: s.ticket, ...body })).catch(() => undefined);
+}
 
 export function sendReady(ready: boolean): void {
-  const msg: LobbyReadyMsg = { ready };
-  active?.room.send(MSG.lobbyReady, msg);
+  send('/lobby/ready', { ready });
 }
 
 export function sendSeed(text: string): void {
-  const msg: LobbySeedMsg = { text: clampSeedText(text) };
-  active?.room.send(MSG.lobbySeed, msg);
+  send('/lobby/seed', { text: clampSeedText(text) });
 }
 
 export function sendBotFill(on: boolean): void {
-  const msg: LobbyBotFillMsg = { on };
-  active?.room.send(MSG.lobbyBotFill, msg);
+  send('/lobby/botfill', { on });
 }
 
 export function sendStart(): void {
-  active?.room.send(MSG.lobbyStart, {});
+  send('/lobby/start', {});
 }
 
-/** LEAVE: close the lobby socket; the session settles through `hooks.onLeft`. */
+/** LEAVE: let go of the stream and tell the lobby; the session settles through
+ *  `hooks.onLeft` at once, whether or not the goodbye is ever answered. */
 export function leaveLobby(): void {
   const s = active;
   if (s === null) return;
   s.leaving = true;
-  s.end({ left: true });
-  void s.room.leave().catch(() => undefined);
+  active = null;
+  s.ctrl.abort();
+  tellLeave(s.ticket);
 }
 
-/** Is a lobby socket live? (main.ts / tests.) */
+/** Is a lobby live? (main.ts / tests.) */
 export function lobbyActive(): boolean {
   return active !== null;
 }

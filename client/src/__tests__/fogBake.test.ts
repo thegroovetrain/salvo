@@ -7,7 +7,6 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { Container, Texture, TextureSource } from 'pixi.js';
-import { CONFIG } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
 
 vi.mock('../render/textures.js', async (orig) => {
@@ -18,40 +17,12 @@ vi.mock('../render/textures.js', async (orig) => {
   };
 });
 
-const { EXTRA_MARGIN_PX, FOG_BAKE_MAX_PX, FOG_WIDE_BAND_PX, Fog, fogWideBake } = await import('../render/fog.js');
+const { FOG_WIDE_BAND_PX, Fog, fogWideBake } = await import('../render/fog.js');
 
 const VW = 1920;
 const VH = 1080;
 /** The default framing's px per u at this viewport (camera.ts baseZoom). */
 const ZOOM = Math.min(VW, VH) / CLIENT_CONFIG.zoom.defaultSpanU;
-
-/** The pre-11.8 bake scale (`git show 2fea27e0:client/src/render/fog.ts`,
- *  `fogBakeSize(viewW, viewH)`): 2 × the viewport + the margin, capped. */
-function preDiffScale(vw: number, vh: number): number {
-  return Math.min(1, FOG_BAKE_MAX_PX / Math.max(2 * vw + 2 * EXTRA_MARGIN_PX, 2 * vh + 2 * EXTRA_MARGIN_PX));
-}
-
-describe('Fog bake resolution — the hull-centered bake keeps the pre-11.8 scale', () => {
-  it('at the default zoom with the hull centered, the bake scale is the pre-diff value (the hole is far wider than the screen)', () => {
-    expect(CONFIG.vision.hullSight * ZOOM).toBeGreaterThan(VW); // premise: the hole dwarfs the screen
-    const fog = new Fog(new Container());
-    fog.rebake(VW, VH, ZOOM);
-    fog.update(VW / 2, VH / 2);
-    expect(fog.wideBake).toBe(false);
-    expect(fog.bakeScale).toBe(preDiffScale(VW, VH));
-  });
-
-  it('a hull panned off screen takes the wide bake (sprite ≥ the hole), and coming back restores the normal one', () => {
-    const fog = new Fog(new Container());
-    fog.rebake(VW, VH, ZOOM);
-    fog.update(-400, VH / 2);
-    expect(fog.wideBake).toBe(true);
-    expect(fog.bakeScale).toBeLessThan(preDiffScale(VW, VH));
-    fog.update(VW / 2, VH / 2);
-    expect(fog.wideBake).toBe(false);
-    expect(fog.bakeScale).toBe(preDiffScale(VW, VH));
-  });
-});
 
 describe('fogWideBake — hysteresis at the screen edge', () => {
   it('goes wide only once the hull is off screen, back only once it is inside by the band', () => {

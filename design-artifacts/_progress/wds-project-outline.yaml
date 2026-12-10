@@ -1,0 +1,54 @@
+# WDS project outline — written by Phase 0 (wds-0-project-setup), 2026-12-04.
+# Source of truth for this WDS project's configuration. Change only with Eric.
+
+project:
+  name: "Hullcracker.io website"
+  scope: >
+    The whole website around the game (every page outside the in-game UI),
+    redesigned from scratch. The game client itself is unchanged and is
+    designed with gds-ux, not WDS.
+  created: 2026-12-04
+  owner: Eric
+
+project_type: greenfield            # Eric 2026-12-04: total redesign, treated as new
+alignment_needed: false             # Eric is the sole stakeholder
+product_complexity: complex         # web application: pinned Play+ship strip, play dialog, queues, join codes, accounts/ranked later
+tech_stack: "static HTML pages + TypeScript, built with Vite (served HTML is the page; JS only adds — 13.1 ruling)"
+component_library: custom
+skip_design_system: false
+root_folder: design-artifacts
+brief_level: complete               # greenfield always complete
+strategic_analysis: full            # Eric 2026-12-04: full Trigger Map (Phase 2 on)
+
+phases:
+  phase_1_project_brief: enabled
+  phase_2_trigger_mapping: enabled
+  phase_3_scenarios: enabled
+  phase_4_ux_design: enabled
+  phase_5_agentic_development: enabled
+  phase_6_asset_generation: enabled
+  phase_7_design_system: enabled
+
+existing_materials:
+  has_materials: true
+  items:
+    - path: _bmad-output/forge/website-ux-shape/forged-idea.md
+      what: "Forge of the website UX shape, HARDENED 2026-12-04 — Eric's rulings on Play, the play dialog, ranked, friends, ads, first visit. Primary input."
+    - path: _bmad-output/forge/website-ux-shape/
+      what: "Forge log and report"
+    - path: _bmad-output/planning-artifacts/ux-designs/ux-Hullcracker.io-2026-07-16/DESIGN.md
+      what: "Game UI design source of truth (+ EXPERIENCE.md); the site's look relates to it — how is Eric's call"
+    - path: _bmad-output/implementation-artifacts/epic-13-context-amendments.md
+      what: "Epic 13 The Website rulings (services, environments, 13.1 one-version pages)"
+    - path: _bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/gdd.md
+      what: "Game design document"
+
+project_context:
+  stakes: "Solo indie game; site must pass AdSense review and carry traffic Eric pushes"
+working_relationship:
+  involvement: highly_collaborative
+  user_role: product_owner          # Eric decides every mechanic, copy and design choice
+  recommendation_style: recommend_with_rationale   # one recommended plan, never a menu; visual choices as rendered options
+  pacing: "one question at a time via AskUserQuestion; plain words"
+
+next_phase: phase_1_project_brief

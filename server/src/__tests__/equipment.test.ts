@@ -291,7 +291,6 @@ describe('denial reasons — derived through the gate without changing effects',
     const res = w.sinkingActivationGate(ship, SLOT_TORPEDO);
     expect(res).toEqual({ ok: false, reason: 'out-of-arc' });
     const tubes = ship.launchers.flatMap((l) => l.tubes);
-    expect(ship.launchers).toHaveLength(1); // fore only
     expect(tubes.every((t) => t === 0)).toBe(true); // nothing spent
     expect(ship.loadout[SLOT_TORPEDO].state).toEqual({ n: tubes.length, reloadMsLeft: 0 });
   });
@@ -584,7 +583,7 @@ describe('loadout init parity — addShip / respawn / redeploy', () => {
       // ...and slot 1 the SEAT's Shift (no longer the class's).
       expect(ship.shift).toBe(shift);
       expect(ship.loadout[SLOT_BOOST].equipmentId).toBe(shift);
-      expect(ship.loadout[SLOT_BOOST].state).toEqual({ n: 1, reloadMsLeft: 0 });
+      expect(ship.loadout[SLOT_BOOST].state).toEqual({ n: ship.stats.equipment[shift].maxAmmo, reloadMsLeft: 0 });
       expect(WEAPON_SLOTS.map((i) => ship.loadout[i].equipmentId)).toEqual(
         Array<null>(WEAPON_SLOTS.length).fill(null),
       );

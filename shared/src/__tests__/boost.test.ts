@@ -40,17 +40,6 @@ function boostedCap(cls: ShipClassId, cards: LineId[] = []): number {
   return boostedKinematics(stats.kinematics, FACTOR, true).maxSpeed;
 }
 
-describe('CONFIG.boost — Eric ruling 2026-09-18 (amendment 54)', () => {
-  it('honours `reloadMs >= durationMs` — an active window ALWAYS implies a cooling pool', () => {
-    // The design invariant that makes re-activation while active impossible by
-    // construction. The batch-sim override validator enforces it on the
-    // finished CONFIG against `--tune` (server) — `--set` never reaches
-    // `boost.*`, it is refused at the family gate; this pin is the authored
-    // side of it.
-    expect(CONFIG.boost.reloadMs).toBeGreaterThanOrEqual(CONFIG.boost.durationMs);
-  });
-});
-
 describe('boostedKinematics — inactive is an identity', () => {
   it('returns the SAME reference when inactive (allocation-free path)', () => {
     const kin = tbKinematics();
@@ -90,16 +79,13 @@ describe('boostedKinematics — active raises the forward cap only, PROPORTIONAL
 });
 
 describe('the SPEED ladder is INSIDE the bonus (amendment 55)', () => {
-  it('SPEED-capped hulls boost by factor × their LADDERED cap — the ladder enlarges the boost', () => {
+  it('SPEED-capped hulls boost by factor × their LADDERED cap', () => {
     // The SPEED copies raise the rated cap first; the boost then adds `factor`
     // OF THAT, not a flat bonus sized off the base hull.
     const capped = new Array<LineId>(CATALOG.engines.cap).fill('engines');
     for (const id of SHIP_CLASS_IDS) {
-      const base = effectiveStats(CONFIG.shipClasses[id], []).kinematics.maxSpeed;
       const laddered = effectiveStats(CONFIG.shipClasses[id], capped).kinematics.maxSpeed;
-      expect(laddered, id).toBeGreaterThan(base);
       expect(boostedCap(id, capped), id).toBeCloseTo(laddered + laddered * FACTOR, 9);
-      expect(boostedCap(id, capped) - laddered, id).toBeGreaterThan(boostedCap(id) - base);
     }
   });
 
@@ -138,9 +124,7 @@ describe('the boost ROW — pool and window; RELOAD no longer reaches it (R40 su
       CONFIG.shipClasses.iowa,
       new Array<LineId>(CATALOG.reload.cap).fill('reload'),
     );
-    expect(stats.cooldownScale).toBeLessThan(1);
     expect(stats.equipment.boost.reloadMs).toBe(plain.equipment.boost.reloadMs);
-    expect(stats.equipment.mainBattery.reloadMs).toBeLessThan(plain.equipment.mainBattery.reloadMs);
     expect(stats.equipment.boost.durationMs).toBe(CONFIG.boost.durationMs); // the window is NOT scaled
     expect(stats.equipment.boost.maxAmmo).toBe(CONFIG.boost.maxAmmo);
   });

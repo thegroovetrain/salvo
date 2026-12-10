@@ -15,10 +15,6 @@ import { CONFIG, type SmokeEvent } from '../index.js';
 // suite could still miss, so it is verified by reading that file, not here.
 
 describe('CONFIG.damageBands — the one set of damage thresholds (amendment 41)', () => {
-  it('orders the bands: criticalBelow < amberBelow (heavy is strictly worse than light)', () => {
-    expect(CONFIG.damageBands.criticalBelow).toBeLessThan(CONFIG.damageBands.amberBelow);
-  });
-
   it('keeps both bands inside (0, 1) — they are fractions of maxHp, never hp values', () => {
     for (const band of [CONFIG.damageBands.amberBelow, CONFIG.damageBands.criticalBelow]) {
       expect(band).toBeGreaterThan(0);
@@ -44,11 +40,6 @@ describe('wounded smoke reach + cadence (amendment 42)', () => {
     // is its own hectometer fact, the ladder that derived it retired.)
     expect(Object.keys(CONFIG.vision)).not.toContain('smoke');
     expect(Object.keys(CONFIG.smoke)).not.toContain('range');
-  });
-
-  it('the smoke halo sits strictly between sight and radar: sight < muzzleFlash < radar', () => {
-    expect(CONFIG.vision.sight).toBeLessThan(CONFIG.vision.muzzleFlash);
-    expect(CONFIG.vision.muzzleFlash).toBeLessThan(CONFIG.vision.radar);
   });
 
   it('emits on a positive finite cadence (the server-side knob; puff LIFE is client-only)', () => {

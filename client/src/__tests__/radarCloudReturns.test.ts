@@ -289,7 +289,7 @@ describe('the held cloud\'s radar return rolls per revolution (F1)', () => {
   }
 
   it('a FAR held cloud whose rows stop goes dark one revolution later, and returns when a row lands', () => {
-    const { cm, radar, cells, cloud } = setup(1300);
+    const { cm, radar, cells, cloud } = setup(SYN_SIGHT + SIZE.r1 + 500);
     expect(cells.length, 'the premise: hazy cells in radar range').toBeGreaterThan(0);
     expect(
       Math.hypot(cloud.x, cloud.y) - cloudOutlineRadius(crossing(4) - cloud.t0, SIZE),

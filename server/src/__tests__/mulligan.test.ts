@@ -6,7 +6,7 @@
 //   grantOpening()  — `Match.startCountdown()` calls it once per match. Every
 //                     PARTICIPANT (human captain or AI captain, never a PvE
 //                     fleet hull) banks ONE level and draws its hand through
-//                     the ordinary four-slot draw (Story 10.7 — the Equipment
+//                     the ordinary slot-planned draw (Story 10.7 — the Equipment
 //                     slot deals a bare weapon on a bare hull; the level-zero
 //                     guarantee is retired). `level` does not move: the HUD
 //                     reads LV 0, bank chip 1, an empty strip.
@@ -61,7 +61,7 @@ function openCountdown(w: World): void {
 // ---------- the level-zero grant ---------------------------------------------
 
 describe('grantOpening — one banked level and a hand, participants only', () => {
-  it('captains and bots bank LV 0 / pts 1 / xp 0 / offer[4]', () => {
+  it('captains and bots bank LV 0 / pts 1 / xp 0 / a full offer', () => {
     const w = bareWorld();
     const a = captain(w, 'a');
     const b = captain(w, 'b', 'yamato');
@@ -75,12 +75,12 @@ describe('grantOpening — one banked level and a hand, participants only', () =
       expect(s.xpMs, s.id).toBe(0);
       expect(s.offer, s.id).not.toBeNull();
       expect(s.offer, s.id).toHaveLength(CONFIG.offer.size);
-      expect(new Set(s.offer!).size, s.id).toBe(CONFIG.offer.size); // four distinct lines
+      expect(new Set(s.offer!).size, s.id).toBe(CONFIG.offer.size); // all distinct lines
       for (const id of s.offer!) expect(isStubLine(id), id).toBe(false);
     }
   });
 
-  it('the hand is the four-slot plan: a ship line, then a bare weapon the hull can take', () => {
+  it('the hand is the slot plan: a ship line, then a bare weapon the hull can take', () => {
     // The first offer must never be four ladders on a hull with no weapon —
     // the Equipment slot (card 1, Story 10.7) is that promise now: on a bare
     // hull every eligible equipment line is a bare weapon.
@@ -224,7 +224,7 @@ describe('mulligan — the one free redraw at the start line', () => {
   // review, P6). `spendPoint` refuses a sinking hull before it ever reads the
   // sentinel, so the wire was covered — but `Match`'s dev `autoMulligan` arm
   // calls `world.mulligan(ship)` DIRECTLY, and a countdown can hold a sinking
-  // hull (a dev room's waiting phase is live water and Story 5.2's five-second
+  // hull (a dev room's waiting phase is live water and Story 5.2's sinking
   // window straddles the arming). Guarding the shared function is the fix.
   it('a SINKING captain is refused by `mulligan()` itself — the direct (dev-arm) path', () => {
     const onMulligan = vi.fn();
@@ -352,7 +352,7 @@ describe('the own frame says whether the REDRAW is used (`rd`)', () => {
     a.state.x = 0;
     a.state.y = 0;
     b.state.x = 0;
-    b.state.y = -150; // inside mutual sight, clear of a's hull
+    b.state.y = -CONFIG.vision.sight / 2; // inside mutual sight, clear of a's hull
     openCountdown(w);
     w.grantOpening();
     expect(w.spendPoint('a', MULLIGAN_CHOICE)).toBe(true);

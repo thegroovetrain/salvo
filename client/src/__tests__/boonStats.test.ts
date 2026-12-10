@@ -7,7 +7,6 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  CATALOG,
   CONFIG,
   DEFAULT_CLASS_ID,
   DEFAULT_SHIFT,
@@ -137,15 +136,8 @@ describe('HUD denominators react to effective stats', () => {
     expect(speedLadderFraction(-fast.reverseSpeed, fast)).toBe(-1);
   });
 
-  it('chip denominators come from effective stats — the second turret retires the single-shot pin', () => {
-    // PIN FLIPPED (Story 2.8): the gun pool is no longer pinned at 1 — the
-    // second turret raises it, and effectiveStats is the one place it moves.
-    // Since amendment 197 the turret is the CANNON ladder's rung to III (its
-    // second card), not a card of its own: one card leaves the pool alone.
+  it('chip denominators come from effective stats — the zero-card gun pool is the CONFIG base', () => {
     expect(equipmentMaxAmmo(effectiveStats(TB), 'gun')).toBe(CONFIG.gun.maxAmmo);
-    expect(equipmentMaxAmmo(statsFor(TB, { deckGun: 1 }), 'gun')).toBe(CONFIG.gun.maxAmmo);
-    const turret = statsFor(TB, { deckGun: 2 });
-    expect(equipmentMaxAmmo(turret, 'gun')).toBe(CONFIG.gun.maxAmmo + 1);
   });
 
   // PIN INVERTED (2026-08-04): the per-equipment reload lines are gone and ONE
@@ -181,7 +173,6 @@ describe('HUD denominators react to effective stats', () => {
     const base = CONFIG.index.base;
     const one = statsFor(TB, { reload: 1 });
     const maxed = statsFor(TB, { reload: 5 });
-    expect(maxed.reload - base).toBe(5 * (one.reload - base));
     expect(maxed.cooldownScale).toBeCloseTo(1 / (1 + (maxed.reload - base) / base), 3);
     expect(maxed.cooldownScale).not.toBeCloseTo(one.cooldownScale ** 5, 3);
     expect(equipmentReloadMs(maxed, 'gun')).toBe(CONFIG.gun.reloadMs * maxed.cooldownScale);

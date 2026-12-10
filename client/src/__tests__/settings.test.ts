@@ -76,13 +76,13 @@ describe('sanitizeSettings — every field falls back independently', () => {
     expect(s.motion).toBe('reduced');
     expect(s.uiScale).toBe(125);
     expect(s.colorblind).toBe(true);
-    expect(s.masterVolume).toBe(100); // repaired, and the neighbours survived
+    expect(s.masterVolume).toBe(DEFAULT_SETTINGS.masterVolume); // repaired, and the neighbours survived
     expect(s.monoAudio).toBe(false);
   });
 
   it('rejects unknown enum members and off-ramp scale tiers', () => {
-    expect(sanitizeSettings({ motion: 'cinematic' }).motion).toBe('full');
-    expect(sanitizeSettings({ uiScale: 150 }).uiScale).toBe(100); // no 150% tier — foreclosed
+    expect(sanitizeSettings({ motion: 'cinematic' }).motion).toBe(DEFAULT_SETTINGS.motion);
+    expect(sanitizeSettings({ uiScale: 150 }).uiScale).toBe(DEFAULT_SETTINGS.uiScale); // no 150% tier — foreclosed
     expect(sanitizeSettings({ uiScale: 90 }).uiScale).toBe(90);
   });
 
@@ -93,8 +93,7 @@ describe('sanitizeSettings — every field falls back independently', () => {
     }
   });
 
-  it('WEAPON SELECT keeps PRIME / TOGGLE, defaults to PRIME, and sanitizes anything else', () => {
-    expect(DEFAULT_SETTINGS.weaponSelect).toBe('PRIME');
+  it('WEAPON SELECT keeps PRIME / TOGGLE and sanitizes anything else to the default', () => {
     for (const m of WEAPON_SELECT_MODES) expect(sanitizeSettings({ weaponSelect: m }).weaponSelect).toBe(m);
     for (const bad of ['toggle', '', 3, null, undefined]) {
       expect(sanitizeSettings({ weaponSelect: bad }).weaponSelect).toBe(DEFAULT_SETTINGS.weaponSelect);
@@ -160,11 +159,10 @@ describe('legacy hullcracker-muted migration (read-once fallback)', () => {
 // --- derived accessibility helpers -------------------------------------------
 
 describe('motion level → intensity', () => {
-  it('full = 1, reduced HALVES, off = 0', () => {
+  it('full = 1, reduced scales by its intensity, off = 0', () => {
     expect(motionIntensity('full')).toBe(1);
-    expect(motionIntensity('reduced')).toBe(0.5);
     expect(motionIntensity('off')).toBe(0);
-    expect(motionScaled(16, 'reduced')).toBe(8);
+    expect(motionScaled(16, 'reduced')).toBe(16 * motionIntensity('reduced'));
     expect(motionScaled(16, 'off')).toBe(0);
     expect(motionAllowed('off')).toBe(false);
     expect(motionAllowed('reduced')).toBe(true);
@@ -175,12 +173,12 @@ describe('UI scale — tiers, the 1600px gate, and the mono floor', () => {
   it('90/100 are always selectable; 125 needs a 1600px-wide viewport', () => {
     expect(scaleTierEnabled(90, 1366)).toBe(true);
     expect(scaleTierEnabled(100, 1366)).toBe(true);
-    expect(scaleTierEnabled(125, 1500)).toBe(false);
+    expect(scaleTierEnabled(125, S.scaleGateWidthPx - 1)).toBe(false);
     expect(scaleTierEnabled(125, S.scaleGateWidthPx)).toBe(true);
   });
 
   it('a gated tier is SHOWN but disabled, with an explanatory note', () => {
-    const opts = scaleOptions(1500);
+    const opts = scaleOptions(S.scaleGateWidthPx - 1);
     expect(opts.map((o) => o.value)).toEqual([...S.scaleTiers]);
     const gated = opts.find((o) => o.value === 125)!;
     expect(gated.enabled).toBe(false);
@@ -195,12 +193,10 @@ describe('UI scale — tiers, the 1600px gate, and the mono floor', () => {
     expect(stored.uiScale).toBe(125); // the preference itself is untouched
   });
 
-  it('no mono type renders below the 9px floor at any selectable scale', () => {
-    const smallestMono = CLIENT_CONFIG.type.registers.hudMicro.size; // the micro floor, 14px
-    for (const tier of S.scaleTiers) expect(monoFloorOk(smallestMono, tier), `${tier}%`).toBe(true);
+  it('the mono floor bites below the floor size at a shrinking scale', () => {
     expect(scaleFactor(90)).toBeCloseTo(0.9, 9);
-    // ...and the floor really bites: the pre-lift 9px size would fail at 90%.
-    expect(monoFloorOk(9, 90)).toBe(false);
+    // The floor size itself fails at 90%.
+    expect(monoFloorOk(S.monoFloorPx, 90)).toBe(false);
   });
 });
 
@@ -212,13 +208,13 @@ describe('the VIEWPORT factor (epic-10 amendment 18 R25) and the HUD factor', ()
     // The 13-inch MacBook Pro default: its WIDTH is the tighter ratio (1440 ÷ 1920).
     expect(viewportScale(1440, 900)).toBeCloseTo(Math.max(V.min, 1440 / V.refW), 9);
     // The TIGHTER of the two ratios rules: a wide-but-short window shrinks by its height.
-    expect(viewportScale(V.refW, 950)).toBeCloseTo(950 / V.refH, 9);
-    expect(viewportScale(1700, V.refH)).toBeCloseTo(1700 / V.refW, 9);
+    expect(viewportScale(V.refW, 950)).toBeCloseTo(Math.max(V.min, 950 / V.refH), 9);
+    expect(viewportScale(1700, V.refH)).toBeCloseTo(Math.max(V.min, 1700 / V.refW), 9);
   });
 
   it('clamps to [min, max]: never larger than the reference, never smaller than the floor', () => {
-    expect(viewportScale(1366, 768)).toBe(V.min); // 0.711… raw → the floor
-    expect(viewportScale(2560, 1440)).toBe(V.max); // 1.333… raw → never grows past the reference
+    expect(viewportScale((V.refW * V.min) / 2, (V.refH * V.min) / 2)).toBe(V.min); // below the floor raw → the floor
+    expect(viewportScale(V.refW * (V.max + 1), V.refH * (V.max + 1))).toBe(V.max); // above max raw → never grows past it
   });
 
   it('answers the reference (1) for a degenerate viewport — never NaN, 0 or Infinity', () => {
@@ -239,9 +235,9 @@ describe('the VIEWPORT factor (epic-10 amendment 18 R25) and the HUD factor', ()
 describe('volumeGain', () => {
   it('maps 0..100 onto a 0..1 linear bus gain, clamped', () => {
     expect(volumeGain(0)).toBe(0);
-    expect(volumeGain(30)).toBeCloseTo(0.3, 9);
-    expect(volumeGain(100)).toBe(1);
-    expect(volumeGain(500)).toBe(1);
+    expect(volumeGain(30)).toBeCloseTo(30 / S.volumeMax, 9);
+    expect(volumeGain(S.volumeMax)).toBe(1);
+    expect(volumeGain(S.volumeMax * 5)).toBe(1);
   });
 });
 
@@ -709,7 +705,7 @@ describe('SettingsOverlay — DOM shell', () => {
       [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].find((b) => b.dataset.value === '125');
     overlay.open();
     expect(tier125()?.disabled).toBe(false); // 1920px: selectable
-    viewportW = 1400;
+    viewportW = S.scaleGateWidthPx - 1;
     window.dispatchEvent(new Event('resize'));
     expect(tier125()?.disabled).toBe(true);
   });

@@ -1,0 +1,129 @@
+# WDS Design Delivery DD-005: Sign-in
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md): Story 14.2's client clauses in epics.md now follow this delivery.
+# Ranked is not built until there is a player count to support it (Eric).
+# Design source: Story 13.2 The Site, Designed (2.1 Sign-in). Build target: Story 14.2 Sign In with Google or Discord.
+# Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
+
+delivery:
+  id: "DD-005"
+  name: "Sign-in and sign-out (the person icon)"
+  type: "feature"
+  status: "ready_for_handoff"
+  priority: "medium"
+  created_by: "wds-ux-expert (Freya)"
+  created: "2026-12-07"
+  version: "1.0"
+  target_story: "14.2 Sign In with Google or Discord (_bmad-output/planning-artifacts/epics.md, Epic 14, Story 14.2); the guest-setup carry-over touches 14.3 Two-State Settings and Profile"
+  design_story: "13.2 The Site, Designed"
+  handoff_log: "E-Development/deliveries/handoff-log.md"
+
+description: |
+  The site's sign-in surface. The top bar's person icon (amber faUser signed out, phosphor
+  faUserCheck signed in, same fixed 44x44 slot) opens a 380-wide panel under it: signed
+  out, "Sign in" with two equal 56-tall buttons, Discord first then Google; signed in,
+  "Sign out?" with one white Confirm, the X being cancel. Nothing dims; nothing in the
+  bar ever appears, resizes or moves. Sign-in itself (OAuth, tokens, doors) is 14.2's.
+
+user_value:
+  problem: "Ranked, unlocks and the leaderboard need accounts; the dev realm needs accounts to play (Eric 2026-12-01)."
+  solution: "One fixed icon on every page and a small panel, so signing in never leaves the page and never changes the bar."
+  success_criteria:
+    - "A player signs in from any page without losing the page (or a running queue, per agent default #2)."
+    - "The top bar is pixel-identical in size before and after sign-in (Eric 2026-12-06)."
+
+design_artifacts:
+  scenarios:
+    - id: "2.1-sign-in"
+      path: "C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/2.1-sign-in.md"
+      screens: ["sign-in-panel", "sign-out-panel"]
+      picked_mocks:
+        - "C-UX-Scenarios/02-rory-queues-ranked/2.1-sign-in/prototypes/sign-in-options.html (3)"
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/account-options.html (set B · Person)"
+    - id: "1.1-front (the person icon)"
+      path: "C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md"
+      screens: ["front-top-bar-account"]
+  user_flows:
+    - name: "Sign in"
+      entry: "amber person icon"
+      exit: "panel closes, icon turns phosphor"
+    - name: "Sign out"
+      entry: "phosphor person icon"
+      exit: "Confirm → signed out, icon amber; X / Esc / click outside → nothing changes"
+  design_system:
+    path: "D-Design-System/"
+    tokens: "D-Design-System/tokens.md"
+    components:
+      - "D-Design-System/components/layout/anchored-panel.md"
+      - "D-Design-System/components/interactive/icon-button.md (icon-bar, icon-close)"
+      - "D-Design-System/components/interactive/button.md (btn-provider 56, btn-white)"
+      - "D-Design-System/components/feedback/states.md (confirm panel)"
+
+technical_requirements:
+  decided:
+    - "Sign-in and token issue are Meta API routes, cross-origin from the Portal: CORS on /api/* and /auth/*, HC_SITE_ORIGIN = the Portal; game servers verify the signed token themselves (14.2 note, sprint-change-proposal-2026-11-30.md)."
+    - "@colyseus/auth 0.18 on a curated endpoint subset; Google openid, Discord identify, no email scope; the popup callback is oauthCallback.ts, which postMessages to HC_SITE_ORIGIN, never '*' (14.2 AC)."
+    - "Session: JWT { id, tokenVersion }, 30 days, in localStorage; sign-out bumps the token version (14.2 AC)."
+    - "/liveness account: true is the client's only signal that accounts are on (14.2 AC)."
+    - "The dev realm requires a dev-realm account with dev access granted by Eric; no anonymous play on dev (14.2 note; epic-13 amendment 9 (i))."
+    - "First sign-in of a fresh account seeds the profile from local, never wiping a carried callsign; later sign-ins overwrite local; sign-out leaves local as it was (14.3 AC, Eric 2026-09-09) — this matches agent default #3."
+  integrations:
+    - name: "Discord OAuth (identify)"
+      purpose: "sign-in"
+      required: true
+    - name: "Google OAuth (openid)"
+      purpose: "sign-in"
+      required: true
+  data_models:
+    - name: "Account (14.1 / 14.2)"
+      fields: ["provider", "opaque subject id"]
+  open_questions:
+    - "What the person icon does while /liveness reports account: false (14.2 says the sign-in row is absent then; the icon is fixed and always present per Eric 2026-12-06)."
+    - "What shows when sign-in fails (2.1 Open Q2); 14.2 says the home status line in the 'denied' register, a surface the new site does not have."
+    - "Popup blocked: agent default #1 redirects, which would lose a running queue."
+    - "On the dev realm, what a signed-out visitor's PLAY does (14.2 says the anonymous home shows no mode buttons; the site's PLAY is fixed on every page)."
+    - "Words: 'Sign in', 'Continue with Discord / Google', 'Sign out?', 'Confirm' (drafts)."
+
+acceptance_criteria:
+  functional:
+    - "Signed out, the person icon is faUser in amber; clicking it opens the sign-in panel under it (2.1; Eric 2026-12-06/07)."
+    - "The panel shows two equal full-width buttons, Discord first, Google second, each with its mark (Eric 2026-12-07)."
+    - "The panel closes on a click outside, the X or Esc; nothing behind it is dimmed or moved (2.1)."
+    - "On success the panel closes and the icon becomes faUserCheck in phosphor in the same slot (2.1)."
+    - "Signed in, clicking the icon opens 'Sign out?' with one Confirm (white); Confirm signs out, the icon turns amber, the panel closes, the saved setup stays on this browser; X / Esc / click outside change nothing (Eric 2026-12-07)."
+    - "A provider failure or a closed popup leaves the panel open and nothing changed (2.1)."
+  non_functional:
+    - "Fixed size: signing in or out swaps only the icon's glyph and color; no name, avatar, level or chip ever appears in the bar (Eric 2026-12-06: 'NOT ALLOWED. EVER.')."
+    - "The panel is 380 wide; the provider buttons are 56 tall (Eric's pick, a named variant)."
+    - "Checked at 1366x768, 1920x1080 and ~480 tall; desktop only; no text smaller than 14px."
+  edge_cases:
+    - "Popup blocked → agent default #1 (redirect back to the same page; loses a queue)."
+    - "Signed in on a second provider → linked to the same user, never a second account (14.2 AC)."
+    - "Accounts off (/liveness account: false) → open question."
+
+agent_defaults_to_confirm_with_eric:
+  note: "Rows of _progress/00-design-log.md → 'Agent defaults pending Eric'. Row 1 first: it can lose a running queue."
+  rows: [1, 2, 3, 47, 50]
+
+testing_guidance:
+  user_testing:
+    - "Eric signs in with Discord and with Google on the dev realm from a reading page while queued."
+  qa_testing:
+    - "The top bar measured before and after sign-in: identical boxes."
+    - "Popup allowed and popup blocked, in Chromium and Firefox."
+  design_validation:
+    - "Compare with sign-in mock 3 and account set B."
+    - "Test scenario: E-Development/test-scenarios/TS-005-sign-in.yaml"
+
+estimated_complexity:
+  label: "agent estimate"
+  size: "M (the design surface); 14.2 as a whole is larger, mostly Meta API work"
+  risk: "medium"
+  risk_why: "14.2's client ACs predate the site design and conflict with it (handoff-log)"
+  dependencies: ["DD-001 / 13.4 The Site Shell", "14.1 The Account Store Foundation"]
+  assumptions:
+    - "No Epic 13 story builds sign-in; the dev realm uses 13.3's shared key until 14.2."
+
+notes: |
+  14.2's client ACs (a SIGN IN row on the home, an Account Chip, SIGN OUT in Settings)
+  were written before this design and contradict Eric's 2026-12-06 / 12-07 rulings; see
+  handoff-log.md for the list. A correct-course should update 14.2 before it is created.

@@ -12,8 +12,7 @@
 //   - JOINING-deadline kick: armed in onJoin at CONFIG.net.joiningDeadlineSeconds,
 //     fire-time decision (JOINED or already-left clients are untouchable),
 //     punitive close code so story 0.2's grace window never opens for a kick.
-//   - metrics feeds: recordTick per clean step, recordMessage at the top of
-//     both message handlers (malformed included), unregister on dispose.
+//   - metrics feeds: recordTick per clean step, unregister on dispose.
 //   - log hygiene: `info match.end {json}` line shape; zero info lines from
 //     plain ticking (lifecycle events only).
 
@@ -64,7 +63,6 @@ function fieldsOf(line: string): Record<string, unknown> {
 
 interface FakeMetrics {
   recordTick: ReturnType<typeof vi.fn>;
-  recordMessage: ReturnType<typeof vi.fn>;
   unregister: ReturnType<typeof vi.fn>;
 }
 
@@ -85,7 +83,7 @@ interface OpsRoom {
 }
 
 function fakeMetrics(): FakeMetrics {
-  return { recordTick: vi.fn(), recordMessage: vi.fn(), unregister: vi.fn() };
+  return { recordTick: vi.fn(), unregister: vi.fn() };
 }
 
 /**
@@ -526,13 +524,6 @@ describe('JOINING-deadline kick after a resume', () => {
 
 // --- metrics feeds ---------------------------------------------------------------
 
-interface MessageRoom {
-  world: { submitInput: ReturnType<typeof vi.fn>; spendPoint: ReturnType<typeof vi.fn> };
-  metrics: FakeMetrics | null;
-  onInputMessage(client: { sessionId: string }, raw: unknown): void;
-  onSpendMessage(client: { sessionId: string }, raw: unknown): void;
-}
-
 describe('metrics feeds', () => {
   it('recordTick fires once per clean sim step with the measured duration', () => {
     const room = opsRoom();
@@ -557,21 +548,6 @@ describe('metrics feeds', () => {
     room.metrics = metrics;
     room.update(SIM_DT);
     expect(metrics.recordTick).not.toHaveBeenCalled();
-  });
-
-  it('recordMessage fires at the top of BOTH handlers — malformed input included', () => {
-    const room = new ArenaRoom() as unknown as MessageRoom;
-    const metrics = fakeMetrics();
-    room.metrics = metrics;
-    room.world = { submitInput: vi.fn(), spendPoint: vi.fn() };
-    const client = { sessionId: 'a' };
-
-    room.onInputMessage(client, null); // malformed — still transport pressure
-    room.onInputMessage(client, { seq: 1 });
-    room.onSpendMessage(client, { choice: 0 });
-    expect(metrics.recordMessage).toHaveBeenCalledTimes(3);
-    expect(room.world.submitInput).toHaveBeenCalledTimes(2);
-    expect(room.world.spendPoint).toHaveBeenCalledTimes(1);
   });
 
   it('unregister fires exactly once on dispose', () => {

@@ -1,608 +1,579 @@
-// Queue-lobby smoke (Story 6.1, re-scripted by Story 10.11): self-boots the
-// colyseus server on PORT 2603 (never the dev server's 2567) and proves the
-// WHOLE production matchmaking handshake over real sockets — the path every
-// real player takes, which no unit test can reach because it spans two rooms,
-// the matchMaker, and a seat reservation.
+#!/usr/bin/env node
+// THE QUEUE SMOKE (Story 6.1; rewritten by Story 13.3) — the standard queue end
+// to end on the Compose TEST stack, through the Meta API, with BOTH Meta API
+// copies taking requests. The queue is no longer a room on a game server: it is
+// HTTP actions plus one pushed stream per captain, its state is in Redis, and a
+// captain's stream and their POSTs land on DIFFERENT copies. This is the proof
+// no unit test can give: real Redis scripts, two real copies, a real game
+// server issuing the seats.
 //
-// SERVER BOOT: this smoke boots its own server with HC_QUEUE_BOT_FILL=6 (BOT
-// FILL ON, a SIX-SECOND hold — long enough to observe "armed, not yet seated",
-// short enough to wait out). To run it against a server you boot yourself, boot
-// with exactly that value: `HC_QUEUE_BOT_FILL=6 HC_DEV_OPTIONS=1`. The smoke
-// FAILS FAST, naming the cause, if the first queueStatus does not read min 1
-// (a server booted with the switch OFF reads min 2). The fill-OFF queue (arms at
-// two captains, seats no bots) is covered by the unit tests (queue.test.ts and
-// the queueFill switch tests), not here.
+//   npm run stack:test                       # Redis, two Meta APIs, two game servers, the Portal
+//   node server/scripts/queueSmoke.mjs       # this script
+//   npm run stack:test:down
 //
-// THE STEPS
-//   0. PV GATE — joinOrCreate('queue', {}) with no `pv` is REJECTED at
-//      matchmake time with the human-readable "refresh" message. This is
-//      amendment 5's load-bearing claim: matchMaker.reserveMultipleSeatsFor
-//      never calls callOnAuth, so the ARENA's gate no longer runs for any
-//      queued player and the queue's own door is the only one left.
-//   1. A LONE CAPTAIN ARMS THE HOLD (Story 10.11, R2) — one client queues and
-//      receives MSG.queueStatus {n:1, min:1, cap:CONFIG.map.playerCap} with a
-//      numeric startsInMs bounded by the hold. We sit part of the hold and assert
-//      NO seat arrives: one captain arms the timer, it does not skip it.
-//   2. THE DEADLINE SEATS THE LONE CAPTAIN INTO A FULL ARENA (R1, R3) — when the
-//      hold ends the captain IS seated, consumes the seat, and the arena's
-//      roster (the schema `players` map the client receives) holds
-//      CONFIG.map.playerCap entries: one human plus bots. The arena runs the
-//      countdown (armed at one human) and goes `active`.
-//   3. THE CAP PATH (amendment 2) — a fresh cohort: CAP-1 captains queue (all
-//      see n:CAP-1, armed, no seat), then the CAPth trips CONFIG.map.playerCap
-//      and the queue forms IMMEDIATELY, ignoring the remaining hold. The hold
-//      the bound compares against is the server's, learned from startsInMs in
-//      step 1 — not read from CONFIG.
-//   4. ONE ARENA — every captain consumes its reservation and lands in the SAME
-//      arena roomId (the whole point of routing through one pool), receives
-//      MSG.welcome, and leaves the queue room. The LAST captain is deliberately
-//      held back here to set up step 5.
-//   5. THE COUNTDOWN WAITS FOR THE LAST LOADER (amendment 8) — with CAP-1 aboard
-//      the arena SITS in `waiting` with the storm un-anchored; the last captain
-//      consuming its seat is what arms the 0:10 countdown, after which the match
-//      goes `active`. A real hold, not a stopwatch: the wait is a small fraction
-//      of match.ts's 20 s boarding backstop, so the backstop cannot be what we
-//      observed.
-//   6. THE SHIFT CROSSES THE SEAT RESERVATION (Story 10.4 — the seat gun's
-//      successor, Story 8.14 amendment 95, inheriting Story 8.2's deck proof)
-//      — the arena's own `client.join` log lines are read off the server's
-//      stdout: one per captain (the lone captain's arena included), every one of
-//      them carrying the DEFAULT_SHIFT the queue froze, and not a single deck
-//      refusal anywhere. This is the ONE proof that core carries a
-//      reservation's server-only `auth` payload into `client.auth` before
-//      `onJoin` — no in-process unit test reaches it.
-//   7. THE SEAT SHIFT AT THE DIRECT DOOR + THE LEAK SCAN (Story 10.4) — solo
-//      joins prove the sanitizer's matrix over a real socket: every SHIFT_IDS
-//      entry is honoured and rides the OWN frame (`you.shift`), `bogus`
-//      coerces to DEFAULT_SHIFT, the LEGACY `gun` option is ignored, and a
-//      `deckId` key is DROPPED rather than refused (the 4402 is gone). Every
-//      welcome and every frame they receive is scanned for the six
-//      card-economy keys no client may ever see — the check the retired
-//      poolSmoke used to make, kept alive here.
+// THE STACK'S SETTINGS IT LEANS ON (compose.test.yml): HC_QUEUE_BOT_FILL=15 on
+// both Meta API copies — bot fill ON, a fifteen-second hold. The smoke FAILS
+// FAST, naming the cause, if the queue's live counts do not read `min 1`.
 //
-// The hold is set by the server's environment (HC_QUEUE_BOT_FILL, in seconds) —
-// there is no per-room timer option, so the smoke boots with a small value.
+// THE STEPS (one PASS / FAIL line each; the first FAIL ends the run, because
+// every step starts from an empty pool)
+//   0. THE DOORS — on each copy: a join with no `pv` is refused with the
+//      "refresh" sentence; a malformed ticket is a bad request; a ticket that
+//      names nobody gets no stream.
+//   1. A LONE CAPTAIN, JOINED ON A, STREAMED FROM B — the status arrives at once
+//      (n 1, min 1, the arena's cap, a countdown bounded by the hold) and keeps
+//      arriving about once a second; both copies' live counts agree; NO seat
+//      before the hold ends; at the deadline the seat is pushed down the stream
+//      and the stream ends. The captain boards the game server the seat names:
+//      an arena filled to the cap (one human + bots) that arms its countdown,
+//      and the Shift they picked at the Meta API's door is the Shift on their
+//      own frames (it crossed Redis and the seat's server-only `auth`).
+//   2. PRESENCE — a captain whose stream is closed is still pooled inside the
+//      grace, is dropped after it (before the hold could seat them), is seated
+//      nowhere, and is told `gone` if they come back.
+//   3. ONE MATCH FROM CAPTAINS SPLIT ACROSS THE COPIES — five captains, joins
+//      and streams criss-crossed between A and B. One LEAVES (the leave POSTed
+//      to the copy that does not hold their stream) and is not seated; one loses
+//      their stream shortly before the deadline and re-opens it on the OTHER
+//      copy after the match formed — the seat was waiting. Everyone else is
+//      pushed a seat when the hold ends: ONE arena, every seat a different
+//      session, no captain seated twice, none stranded.
+//   4. THE CAP, UNDER A RUSH — cap + 2 captains join both copies AT THE SAME
+//      INSTANT. Exactly `cap` are seated at once (the remaining hold ignored)
+//      in ONE arena, a different session each.
+//   5. THE COUNTDOWN WAITS FOR THE LAST LOADER — the cap cohort's arena sits in
+//      `waiting` with cap - 1 aboard and arms only when the last captain
+//      consumes their seat: `expectedCaptains` crossed the link.
+//   6. THE SURPLUS — the two captains the cap left behind wait their OWN full
+//      hold and form a second match. Across the rush no captain holds two
+//      seats and none is stranded.
+//   7. A QUEUE-FORMED MATCH'S RESULT IS TAKEN ONCE — the cap cohort's match
+//      goes active, every captain but one leaves, the last one afloat wins,
+//      and exactly ONE `match.result` line for it is logged across the two
+//      Meta API copies — counts only.
+//   8. THE REAL HOME SCREEN — the built Portal in a headless, MUTED Chromium:
+//      the queue button, the queue window's count, then a match on a game
+//      server.
 //
-// Run: node server/scripts/queueSmoke.mjs
-import { spawn } from 'node:child_process';
-import net from 'node:net';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+// It reaches the stack only the way a browser or an operator could: HTTP to the
+// Meta APIs, WebSockets to the game servers, the Portal's page — never Redis.
+// Every wait is bounded; the whole run takes about two minutes.
+//
+// env: HC_SMOKE_HEADFUL=1 — show the browser; HC_SMOKE_NO_BROWSER=1 — skip step 8.
+
 import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, SHIFT_IDS } from '@salvo/shared';
+import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
+import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
+import { holdGates, installDevKey, logLines, portalUrl } from './stackLib.mjs';
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const PORT = 2603; // free: matchSmoke/zoneSmoke 2599, reconnect/latency 2601, metrics 2631
-const endpoint = `ws://localhost:${PORT}`;
+// With HC_DEV_KEY set (a stack brought up behind the door) every request to a
+// Meta API below carries it, and the browser gets it in the page's fragment.
+installDevKey();
 
-/** HC_QUEUE_BOT_FILL the server is booted with, in SECONDS (see the header). */
-const BOT_FILL_SECONDS = 6;
-/** The hold that value means, in ms — the bound a status is checked against. */
-const EXPECTED_HOLD_MS = BOT_FILL_SECONDS * 1000;
-const CAP = CONFIG.map.playerCap; // the immediate-form trigger and the fill target
-/** How long a lone captain sits with no seat before we call "armed, not yet
- *  seated" proven — comfortably inside the hold. */
-const LONE_WAIT_MS = 2000;
-/** The cap path must trip the cap this far BEFORE its cohort's hold would end,
- *  or the smoke could not tell the cap from the timer. */
-const CAP_TRIP_MARGIN_MS = 1500;
-/** Mirrors server/src/game/match.ts BOARDING_GRACE_MS — the backstop that arms
- *  the countdown even if a captain never loads. Not importable from a .mjs
- *  smoke without pulling in the server's TS build, so it is restated here and
- *  used only to prove we stayed well clear of it. */
-const BOARDING_GRACE_MS = 20000;
-/** How long the arena must SIT at CAP-1 captains without arming. A small
- *  fraction of BOARDING_GRACE_MS, so the hold we observe cannot be the
- *  backstop's silence. */
-const HOLD_MS = 3000;
-/** Ceiling for "the countdown armed because the LAST LOADER arrived", measured
- *  from the moment the roster reached CAP-1. Comfortably under the backstop. */
-const BOARDED_BY_MS = 10000;
+const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
+const OTHER = { A: 'B', B: 'A' };
+const GAME = ['localhost:2577', 'localhost:2578'];
+const PORTAL = 'http://localhost:5183';
+
+const CAP = CONFIG.map.playerCap;
+/** The hold compose.test.yml sets (HC_QUEUE_BOT_FILL), in ms: an upper bound
+ *  the published deadline is checked against. The hold the steps actually wait
+ *  out is LEARNED from the first deadline, never assumed. */
+const STACK_HOLD_MS = 15000;
+/** The queue's presence grace (meta/src/queueService.ts). Restated here only
+ *  to time the presence step; the step fails if the stack disagrees. */
+const GRACE_MS = 10000;
+/** How long the arena must SIT at cap - 1 captains without arming. */
+const BOARDING_HOLD_MS = 3000;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// --- server lifecycle --------------------------------------------------------
-
-/** Every line the server wrote to stdout — its structured log (server/src/
- *  log.ts emits `level event {json}` through console.log). Step 6 reads the
- *  arena's own join lines out of it. */
-const serverLog = [];
-
-function bootServer() {
-  const tsx = path.join(REPO, 'node_modules/.bin/tsx');
-  const proc = spawn(tsx, ['src/index.ts'], {
-    cwd: path.join(REPO, 'server'),
-    detached: true, // own process group, so we can kill tsx + its node child
-    // HC_DEV_OPTIONS=1 is NOT needed by the queue itself (it accepts no dev
-    // options) but the arena's direct door is dev-gated since Story 6.1, and
-    // every other smoke boots this way — kept identical so this script's server
-    // is the same server the rest of the suite exercises.
-    env: {
-      ...process.env, NODE_ENV: 'development', PORT: String(PORT), HC_DEV_OPTIONS: '1',
-      HC_QUEUE_BOT_FILL: String(BOT_FILL_SECONDS), // bot fill ON, six-second hold
-    },
-    // stdout is PIPED (it used to be ignored) so step 6 can read the server's
-    // own structured log; stderr still passes through for diagnosability.
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  proc.stdout.setEncoding('utf8');
-  proc.stdout.on('data', (chunk) => serverLog.push(chunk));
-  return proc;
-}
-
-/** The server's stdout so far, as whole lines. */
-const serverLines = () => serverLog.join('').split('\n');
-
-function portOpenOn(port, host) {
-  return new Promise((resolve) => {
-    const sock = net.connect(port, host);
-    sock.once('connect', () => { sock.destroy(); resolve(true); });
-    sock.once('error', () => resolve(false));
-  });
-}
-
-/** True if anything listens on the port via IPv4 or IPv6 loopback (the SDK
- *  dials ws://localhost, which may resolve to either family). */
-async function portOpen(port) {
-  return (await portOpenOn(port, '127.0.0.1')) || portOpenOn(port, '::1');
-}
-
-async function waitForServer(timeoutMs) {
+/** `fn()` until it returns a truthy value, or throw `label` after `timeoutMs`. */
+async function until(fn, timeoutMs, label, everyMs = 100) {
   const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (await portOpen(PORT)) return;
-    await sleep(200);
-  }
-  throw new Error('server did not open the port in time');
-}
-
-function killServer(proc, signal) {
-  try {
-    process.kill(-proc.pid, signal); // whole group — our own PID only
-  } catch {
-    // already gone
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out: ${label}`);
+    await sleep(everyMs);
   }
 }
 
-// --- client harness ----------------------------------------------------------
-
-/**
- * Queue one captain. Handlers are registered on the microtask immediately after
- * joinOrCreate resolves, which is what keeps the seat from being dropped: the
- * SDK WARNS AND DISCARDS a message whose type has no handler
- * (@colyseus/sdk Room.dispatchMessage). For the LAST joiner — whose own join is
- * what trips the cap — the server still has to await matchMaker.createRoom
- * (a full map generation) before any seat is sent, so registration wins by a
- * wide margin.
- */
-async function queueUp(name) {
-  const client = new Client(endpoint);
-  const queue = await client.joinOrCreate('queue', {
-    name,
-    pv: PROTOCOL_VERSION,
-    cls: DEFAULT_CLASS_ID,
-    horn: 'standard',
+function within(promise, ms, label) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out: ${label}`)), ms);
   });
-  const ctx = {
-    name, client, queue, arena: null,
-    statuses: [], seat: null, welcome: null, queueLeft: null,
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+// --- the Meta API, as a browser speaks to it -------------------------------------
+
+async function post(copy, path, body) {
+  const res = await fetch(`${META[copy]}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+/** The queue's live counts as one copy reads them (dev route). */
+async function counts(copy) {
+  const res = await fetch(`${META[copy]}/dev/queue`, { signal: AbortSignal.timeout(15000) });
+  assert(res.status === 200, `GET /dev/queue on copy ${copy} answered ${res.status} — is the test stack up with HC_DEV_OPTIONS=1?`);
+  return await res.json();
+}
+
+/** Every captain this run created, for the teardown. */
+const everyone = [];
+
+/** Join the queue through `copy`. */
+async function join(copy, name, extra = {}) {
+  const res = await post(copy, '/queue/join', { pv: PROTOCOL_VERSION, name, cls: DEFAULT_CLASS_ID, horn: 'standard', ...extra });
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `join via ${copy} failed: ${res.status} ${JSON.stringify(res.body)}`);
+  const captain = { name, ticket: res.body.ticket, joinedVia: copy, stream: null, room: null, welcome: null, frames: [], results: null };
+  everyone.push(captain);
+  return captain;
+}
+
+/**
+ * Open a captain's stream on `copy` and read it the way the browser does:
+ * `fetch` and a stream reader. What arrives is kept on the returned object.
+ */
+async function follow(captain, copy) {
+  const ctrl = new AbortController();
+  const res = await fetch(`${META[copy]}/queue/stream`, { headers: { [TICKET_HEADER]: captain.ticket }, signal: ctrl.signal });
+  const stream = {
+    copy, http: res.status, type: res.headers.get('content-type') ?? '',
+    statuses: [], seats: [], failed: [], gone: 0, ended: false,
+    close: () => ctrl.abort(),
   };
-  queue.onMessage(MSG.queueStatus, (m) => ctx.statuses.push(m));
-  queue.onMessage(MSG.seat, (s) => { ctx.seat = s; });
-  queue.onLeave((code) => { ctx.queueLeft = code; });
-  return ctx;
-}
-
-/** The most recent QueueStatusMsg this captain saw, or null. */
-const last = (ctx) => (ctx.statuses.length > 0 ? ctx.statuses[ctx.statuses.length - 1] : null);
-
-/** Consume the reservation into the arena, then drop the queue socket (the
- *  reservation is held by the matchMaker, not by the queue room — exactly what
- *  client/src/net/connection.ts does). */
-async function board(ctx) {
-  ctx.arena = await ctx.client.consumeSeatReservation(ctx.seat);
-  ctx.arena.onMessage(MSG.welcome, (w) => { ctx.welcome = w; });
-  // Bound but ignored: without a handler the SDK logs an unhandled-type warning
-  // for every frame/results message (Room.dispatchMessage).
-  ctx.arena.onMessage(MSG.frame, () => undefined);
-  ctx.arena.onMessage(MSG.results, () => undefined);
-  ctx.arena.onMessage(MSG.ping, (m) => ctx.arena.send(MSG.ping, { n: m.n }));
-  await leaveQuietly(ctx.queue);
-}
-
-async function waitFor(pred, timeoutMs, label) {
-  const start = Date.now();
-  while (!pred()) {
-    if (Date.now() - start > timeoutMs) throw new Error(`timeout: ${label}`);
-    await sleep(50);
+  captain.stream = stream;
+  if (res.status !== 200) {
+    await res.body?.cancel().catch(() => {});
+    stream.ended = true;
+    return stream;
   }
-}
-
-/**
- * Every step is wrapped in a hard deadline. Nothing in this smoke may block
- * forever: joinOrCreate, consumeSeatReservation and Room.leave are all unbounded
- * SDK promises (leave() in particular never settles against an already-closed
- * socket), and an unbounded smoke is a smoke that hangs CI instead of failing
- * it. Progress rides stderr so a hang is diagnosable from the tail alone.
- */
-async function step(label, ms, fn) {
-  process.stderr.write(`[queueSmoke] ${label}...\n`);
-  let timer;
-  const line = await Promise.race([
-    fn(),
-    new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`step timed out after ${ms}ms: ${label}`)), ms); }),
-  ]).finally(() => clearTimeout(timer));
-  process.stderr.write(`[queueSmoke]   ok: ${line}\n`);
-  return line;
-}
-
-/** Room.leave() that can never hang the teardown. */
-async function leaveQuietly(room) {
-  if (!room) return;
-  let timer;
-  await Promise.race([
-    room.leave().catch(() => undefined),
-    new Promise((res) => { timer = setTimeout(res, 1500); }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-const phase = (ctx) => ctx.arena?.state?.matchPhase ?? 'unknown';
-const seated = (all) => all.filter((c) => c.seat !== null).length;
-
-// --- the leak scan (Story 8.14, absorbed from the deleted poolSmoke) ---------
-
-/**
- * KEYS THAT MAY NEVER REACH A CLIENT. The card economy is entirely
- * server-private: there is no deck any more, no hidden match pool, and the
- * match-wide TAKE LEDGER and the per-ship WEIGHTS that Story 8.14 added are
- * server state that no frame, welcome or schema may ever carry. Only the four
- * offered line ids leave the server.
- *
- * Scanned as OWN KEYS, never as text: a LINE ID riding `offer`/`cards` as a
- * VALUE must never false-positive.
- */
-const FORBIDDEN = ['deck', 'deckList', 'deckId', 'pool', 'takes', 'weights'];
-
-/** The path to the first OWN KEY matching `forbidden` anywhere in `value`, or
- *  null. */
-function findForbiddenKey(value, forbidden, trail = '$') {
-  if (Array.isArray(value)) {
-    for (const [i, entry] of value.entries()) {
-      const hit = findForbiddenKey(entry, forbidden, `${trail}[${i}]`);
-      if (hit !== null) return hit;
-    }
-    return null;
-  }
-  if (value === null || typeof value !== 'object') return null;
-  for (const [key, nested] of Object.entries(value)) {
-    if (forbidden.includes(key)) return `${trail}.${key}`;
-    const hit = findForbiddenKey(nested, forbidden, `${trail}.${key}`);
-    if (hit !== null) return hit;
-  }
-  return null;
-}
-
-/** A private SOLO VS AI room on the direct door — `create()` always mints a
- *  fresh one, so these three probes can never touch the queue's arena. */
-async function createSolo(options) {
-  const client = new Client(endpoint);
-  const room = await client.create('arena', { pv: PROTOCOL_VERSION, solo: true, name: 'ERIC', ...options });
-  const ctx = { room, welcome: null, frames: [] };
-  room.onMessage(MSG.welcome, (m) => { ctx.welcome = m; });
-  room.onMessage(MSG.frame, (f) => ctx.frames.push(f));
-  room.onMessage(MSG.results, () => undefined);
-  room.onMessage(MSG.ping, (m) => room.send(MSG.ping, { n: m.n }));
-  return ctx;
-}
-
-/** This client's frames that actually carry the own-ship block. */
-const ownFrames = (ctx) => ctx.frames.filter((f) => f.you !== undefined && f.you !== null);
-
-// --- proof steps -------------------------------------------------------------
-
-/** Step 0: a missing `pv` must be rejected at the QUEUE's door (amendment 5). */
-async function provePvGate() {
-  const client = new Client(endpoint);
-  let rejected = null;
-  try {
-    await client.joinOrCreate('queue', { name: 'STALE' }); // no pv on purpose
-  } catch (e) {
-    rejected = e;
-  }
-  assert(rejected, "joinOrCreate('queue') without pv was NOT rejected");
-  assert(
-    /refresh/.test(rejected.message ?? ''),
-    `queue pv rejection lacks the refresh message (got: ${rejected.message})`,
-  );
-  return `pv gate: queue rejected a pv-less join with "${rejected.message}"`;
-}
-
-/** What a queue status must read under HC_QUEUE_BOT_FILL: ONE captain arms. */
-function assertBotFillOn(s) {
-  assert(
-    s.min === 1,
-    `queueStatus min=${s.min}, expected 1 — the server was NOT booted with HC_QUEUE_BOT_FILL=${BOT_FILL_SECONDS} (bot fill ON); this smoke needs it`,
-  );
-  assert(s.cap === CAP, `queueStatus cap=${s.cap}, expected ${CAP}`);
-}
-
-/** The first status carrying a numeric countdown, or null. */
-const armedStatus = (ctx) => ctx.statuses.find((m) => typeof m.startsInMs === 'number') ?? null;
-
-/**
- * Step 1: a lone captain ARMS the hold and is not seated before it ends.
- * Returns the hold the server applies as learned from the countdown it
- * published (the cap path compares against THIS, never against CONFIG).
- */
-async function proveLoneCaptainArms(a) {
-  await waitFor(() => last(a) !== null, 5000, 'first queueStatus');
-  assertBotFillOn(last(a));
-  await waitFor(() => armedStatus(a) !== null, 4000, 'a lone captain armed the pool (numeric startsInMs)');
-  const s = armedStatus(a);
-  assert(s.n === 1, `lone captain sees n=${s.n}, expected 1`);
-  assert(s.startsInMs > 0, `lone captain armed with startsInMs=${s.startsInMs}, expected > 0`);
-  assert(
-    s.startsInMs <= EXPECTED_HOLD_MS,
-    `lone captain startsInMs=${s.startsInMs} exceeds the ${EXPECTED_HOLD_MS}ms hold HC_QUEUE_BOT_FILL=${BOT_FILL_SECONDS} sets`,
-  );
-  await sleep(LONE_WAIT_MS);
-  assert(a.seat === null, 'the lone captain was seated BEFORE the hold ended — one captain arms the timer, it must not skip it');
-  return {
-    holdMs: s.startsInMs,
-    line: `lone captain: n=1 min=1 cap=${CAP}, armed with startsInMs=${s.startsInMs} (<= ${EXPECTED_HOLD_MS}ms hold), still unseated after ${LONE_WAIT_MS}ms`,
-  };
-}
-
-/**
- * Step 2: the deadline seats the lone captain into an arena filled to the cap
- * (one human + bots), which counts down and goes active.
- */
-async function proveDeadlineFillsArena(a, holdMs) {
-  const t0 = Date.now();
-  await waitFor(() => a.seat !== null, holdMs + 8000, 'the lone captain is seated at the deadline');
-  const waited = Date.now() - t0;
-  await board(a);
-  await waitFor(() => a.welcome !== null, 10000, 'welcome for the lone captain');
-  await waitFor(() => a.arena.state?.players?.size === CAP, 15000, `arena roster reaches ${CAP}`);
-  await waitFor(() => phase(a) === 'countdown' || phase(a) === 'active', 10000, 'one human armed the countdown');
-  await waitFor(() => phase(a) === 'active', CONFIG.match.countdown + 15000, 'countdown -> active');
-  return `deadline: the lone captain was seated ${waited}ms after step 1's wait and boarded an arena whose roster holds ${a.arena.state.players.size} (one human + ${CAP - 1} bots); the match went ACTIVE`;
-}
-
-/** Step 3: fill a fresh cohort to CAP; the last joiner trips the immediate form. */
-async function proveCapForms(pool, holdMs) {
-  const cohortStart = Date.now();
-  pool.push(await queueUp('CAPTAIN-1'));
-  await waitFor(() => armedStatus(pool[0]) !== null, 4000, 'the cohort armed');
-  // 2..CAP-1 together: this has to land well inside the hold.
-  const rest = await Promise.all(
-    Array.from({ length: CAP - 2 }, (_, i) => queueUp(`CAPTAIN-${i + 2}`)),
-  );
-  pool.push(...rest);
-  await waitFor(
-    () => pool.every((c) => last(c) !== null && last(c).n === CAP - 1),
-    10000,
-    `all ${CAP - 1} captains see the full pool count`,
-  );
-  assert(seated(pool) === 0, `a match formed at ${CAP - 1} captains — below cap and before the deadline`);
-  const roomIds = new Set(pool.map((c) => c.queue.roomId));
-  assert(roomIds.size === 1, `captains scattered across ${roomIds.size} queue rooms: ${[...roomIds].join(',')}`);
-  const spent = Date.now() - cohortStart;
-  assert(
-    spent < holdMs - CAP_TRIP_MARGIN_MS,
-    `queueing ${CAP - 1} captains took ${spent}ms of the ${holdMs}ms hold — too close to tell the cap from the timer`,
-  );
-  // The CAP-th captain: form now, ignore the remaining timer.
-  const formedAt = Date.now();
-  pool.push(await queueUp(`CAPTAIN-${CAP}`));
-  await waitFor(() => seated(pool) === CAP, 15000, `all ${CAP} captains seated`);
-  const into = Date.now() - cohortStart;
-  assert(
-    into < holdMs,
-    `the cap form landed ${into}ms into the cohort — past the ${holdMs}ms hold, so the timer could have formed it`,
-  );
-  return `cap form: ${CAP - 1} pooled captains stayed unseated; the ${CAP}th tripped the cap and all ${CAP} seats landed in ${Date.now() - formedAt}ms, ${into}ms into a ${holdMs}ms hold (remaining timer ignored)`;
-}
-
-/**
- * Step 4: every seat consumes into the SAME arena, and every captain is
- * welcomed. The LAST captain is deliberately held back and boarded in step 5,
- * so this step is also what sets up the boarding-hold oracle: the arena ends it
- * one captain short of `expectedCaptains`.
- */
-async function proveOneArena(pool) {
-  const early = pool.slice(0, CAP - 1);
-  await Promise.all(early.map((c) => board(c)));
-  const arenaIds = new Set(early.map((c) => c.arena.roomId));
-  assert(arenaIds.size === 1, `captains landed in ${arenaIds.size} different arenas: ${[...arenaIds].join(',')}`);
-  const queueIds = new Set(pool.map((c) => c.queue.roomId));
-  assert(!arenaIds.has([...queueIds][0]), 'the arena roomId equals the queue roomId — the seat did not cross rooms');
-  await waitFor(() => early.every((c) => c.welcome !== null), 10000, 'welcome for every boarded captain');
-  const seeds = new Set(early.map((c) => c.welcome.mapSeed));
-  assert(seeds.size === 1, `captains were welcomed onto ${seeds.size} different maps (seeds ${[...seeds].join(',')})`);
-  const sessions = new Set(early.map((c) => c.welcome.sessionId));
-  assert(sessions.size === early.length, `welcome sessionIds are not unique (${sessions.size} of ${early.length})`);
-  await waitFor(() => early.every((c) => c.queueLeft !== null), 8000, 'queue sockets closed');
-  return `one arena: ${early.length} seats consumed into room ${[...arenaIds][0]} (mapSeed ${[...seeds][0]}), ${early.length} welcomes, queue sockets released`;
-}
-
-/**
- * Step 5: THE COUNTDOWN WAITS FOR THE LAST LOADER (amendment 8), then runs 0:10
- * and goes active.
- *
- * The oracle is a real hold, not a stopwatch: with CAP-1 captains aboard the
- * arena must sit in `waiting` — that is the boarding hold — and only the CAP-th
- * consuming its seat may arm the countdown. HOLD_MS is deliberately a small
- * fraction of match.ts's BOARDING_GRACE_MS (20_000, clocked from the FIRST
- * captain aboard), so the backstop cannot be what we observe.
- */
-async function proveBoardingToActive(pool) {
-  const a = pool[0];
-  const lastCaptain = pool[CAP - 1];
-  await waitFor(() => a.arena.state?.players?.size === CAP - 1, 20000, `arena roster reaches ${CAP - 1}`);
-  const heldFrom = Date.now();
-  await sleep(HOLD_MS);
-  assert(
-    phase(a) === 'waiting',
-    `the arena left BOARDING at ${CAP - 1}/${CAP} captains (phase=${phase(a)}) — the countdown must wait for the last loader`,
-  );
-  assert(a.arena.state.zoneState === 'idle', 'the storm timeline anchored during boarding');
-  // The last loader arrives — this, and only this, may arm the countdown.
-  await board(lastCaptain);
-  await waitFor(() => a.arena.state?.players?.size === CAP, 10000, `arena roster reaches ${CAP}`);
-  await waitFor(() => phase(a) === 'countdown' || phase(a) === 'active', 10000, 'last loader -> countdown');
-  const armedIn = Date.now() - heldFrom;
-  assert(
-    armedIn < BOARDED_BY_MS,
-    `the countdown armed ${armedIn}ms into boarding — at that point the ${BOARDING_GRACE_MS}ms backstop, not the "everyone loaded" gate, is the likelier cause`,
-  );
-  assert(lastCaptain.welcome !== null, 'the last loader never received its welcome');
-  await waitFor(() => phase(a) === 'active', CONFIG.match.countdown + 15000, 'countdown -> active');
-  assert(a.arena.state.zoneState !== 'idle', 'storm timeline not anchored at activation');
-  for (const c of pool) {
-    assert(phase(c) === 'active', `${c.name} is in phase ${phase(c)} while the match is active`);
-  }
-  return `boarding held at ${CAP - 1}/${CAP} for ${HOLD_MS}ms in phase 'waiting'; the last loader armed the countdown (${armedIn}ms into a ${BOARDING_GRACE_MS}ms backstop window) and the match went ACTIVE with the storm anchored`;
-}
-
-/**
- * Step 6: THE SHIFT CROSSED THE RESERVATION (Story 10.4 — the seat gun's
- * successor, Story 8.14 amendment 95). Every captain reached the arena through
- * the queue, so every arena join must report the Shift the QUEUE froze into the
- * seat's server-only `auth` payload. These captains send no `shift` at all, so
- * the queue sanitizes it to DEFAULT_SHIFT and the arena must log exactly that —
- * the same transport proof the deck used to give: if `client.auth` arrived
- * empty the arena would fall back to the join option instead, and on this path
- * the two answers happen to agree, so the log line is read together with step
- * 7's DIRECT-door check, where they do not.
- *
- * `deck.illegal` and the 4402 refusal are GONE with the deck door: nothing at
- * either door can refuse a join over the card economy any more, and a line
- * claiming otherwise is a regression.
- */
-async function proveShiftRodeTheSeat(expected) {
-  await sleep(300); // let the last join's line flush through the pipe
-  const joins = serverLines().filter((l) => l.startsWith('info client.join '));
-  assert(
-    joins.length === expected,
-    `saw ${joins.length} arena client.join lines, expected ${expected}`,
-  );
-  const tag = `"shift":"${DEFAULT_SHIFT}"`;
-  const seat = joins.filter((l) => l.includes(tag));
-  assert(
-    seat.length === expected,
-    `only ${seat.length}/${expected} arena joins logged ${tag} — the seat's auth did not reach client.auth: ${joins.filter((l) => !l.includes(tag)).join(' | ')}`,
-  );
-  const refusals = serverLines().filter((l) => l.includes('deck.illegal') || l.includes('deck illegal'));
-  assert(refusals.length === 0, `a deck refusal fired in a codebase with no deck door: ${refusals.join(' | ')}`);
-  return `shift transport: all ${expected} arena joins logged ${tag} (the seat's server-only auth reached client.auth), no deck refusal anywhere`;
-}
-
-/**
- * Step 7: THE SEAT SHIFT AT THE DIRECT DOOR (Story 10.4). Solo joins, each
- * proving one row of the sanitizer's matrix end to end — over a real socket,
- * because `OwnShip.shift` is a WIRE field and no unit test proves it left the
- * server:
- *
- *   - every `SHIFT_IDS` entry -> reaches the arena and the OWN frame reads it;
- *   - `shift: 'bogus'` -> coerced to DEFAULT_SHIFT, never a refusal;
- *   - the legacy `gun: 'flak'` -> ignored (DEFAULT_SHIFT), never a refusal;
- *   - `deckId: 'x'` -> a dead key now: DROPPED like any unknown option, the
- *     join proceeds, and the 4402 refusal that used to fire does not exist.
- */
-async function proveSeatShift() {
-  const cases = [
-    // Every seat id reads back on the own frame exactly as picked.
-    ...SHIFT_IDS.map((id) => ({ label: `shift:'${id}'`, options: { shift: id }, expect: id })),
-    { label: "shift:'bogus'", options: { shift: 'bogus' }, expect: DEFAULT_SHIFT },
-    { label: "legacy gun:'flak'", options: { gun: 'flak' }, expect: DEFAULT_SHIFT },
-    { label: "deckId:'x'", options: { deckId: 'x' }, expect: DEFAULT_SHIFT },
-  ];
-  const seen = [];
-  for (const c of cases) {
-    const ctx = await createSolo(c.options);
+  void (async () => {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
     try {
-      await waitFor(() => ownFrames(ctx).length > 0, 20000, `${c.label}: an own frame`);
-      const shift = ownFrames(ctx)[0].you.shift;
-      assert(shift === c.expect, `${c.label}: own frame reads shift '${shift}', expected '${c.expect}'`);
-      assert(findForbiddenKey(ctx.welcome, FORBIDDEN) === null, `${c.label}: the welcome carries a forbidden key`);
-      for (const [i, f] of ctx.frames.entries()) {
-        const hit = findForbiddenKey(f, FORBIDDEN);
-        assert(hit === null, `${c.label}: frame ${i} carries a forbidden key at ${hit}`);
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
+        buffer = drained.rest;
+        for (const e of drained.events) record(stream, e);
       }
-      seen.push(`${c.label} -> ${shift} (${ctx.frames.length} clean frames)`);
-    } finally {
-      await leaveQuietly(ctx.room);
+    } catch {
+      /* closed by this script */
     }
-  }
-  return `seat shift at the direct door: ${seen.join('; ')}`;
+    stream.ended = true;
+  })();
+  return stream;
 }
 
-// --- main --------------------------------------------------------------------
+function record(stream, e) {
+  const data = JSON.parse(e.data);
+  if (e.event === QUEUE_EVENT.status) stream.statuses.push({ ...data, at: Date.now() });
+  else if (e.event === QUEUE_EVENT.seat) stream.seats.push(data.seat);
+  else if (e.event === QUEUE_EVENT.failed) stream.failed.push(data);
+  else if (e.event === QUEUE_EVENT.gone) stream.gone++;
+}
+
+/** Join through one copy and stream from the OTHER. */
+async function joinAcross(joinCopy, name, extra) {
+  const captain = await join(joinCopy, name, extra);
+  await follow(captain, OTHER[joinCopy]);
+  assert(captain.stream.http === 200, `${name}: the stream on copy ${OTHER[joinCopy]} answered ${captain.stream.http}`);
+  return captain;
+}
+
+const lastStatus = (c) => c.stream.statuses.at(-1) ?? null;
+const seatOf = (c) => c.stream.seats[0] ?? null;
+const seated = (list) => list.filter((c) => seatOf(c) !== null);
+
+// --- a scripted captain aboard a game server -------------------------------------
+
+/** Consume a seat the way the browser does: a Client built for the address the
+ *  seat names. */
+async function board(captain) {
+  const seat = seatOf(captain);
+  assert(GAME.includes(seat.publicAddress), `${captain.name}: the seat names "${seat.publicAddress}", not one of this stack's game servers`);
+  const client = new Client(`ws://${seat.publicAddress}`);
+  const room = await within(client.consumeSeatReservation(seat), 10000, `${captain.name} consuming the seat`);
+  captain.room = room;
+  room.onMessage(MSG.welcome, (m) => { captain.welcome = m; });
+  room.onMessage(MSG.frame, (f) => { captain.frames.push(f); });
+  room.onMessage(MSG.results, (m) => { captain.results = m; });
+  room.onMessage(MSG.ping, (m) => room.send(MSG.ping, { n: m.n }));
+  room.onMessage('*', () => {});
+  return captain;
+}
+
+const phase = (c) => c.room?.state?.matchPhase ?? 'unknown';
+const roster = (c) => c.room?.state?.players?.size ?? 0;
+
+async function leaveQuietly(captain) {
+  if (!captain.room) return;
+  await within(captain.room.leave(), 2000, 'leave').catch(() => {});
+  captain.room = null;
+}
+
+/** Seats must be one match's: one arena, one server, a different session each. */
+function assertOneMatch(list, label) {
+  const seats = list.map(seatOf);
+  assert(seats.every((s) => s !== null), `${label}: ${seats.filter((s) => s === null).length} captain(s) were never seated`);
+  const rooms = new Set(seats.map((s) => `${s.publicAddress}/${s.roomId}`));
+  assert(rooms.size === 1, `${label}: the captains were seated in ${rooms.size} arenas: ${[...rooms].join(', ')}`);
+  const sessions = new Set(seats.map((s) => s.sessionId));
+  assert(sessions.size === seats.length, `${label}: ${seats.length} seats carry only ${sessions.size} different sessions`);
+  for (const c of list) assert(c.stream.seats.length === 1, `${label}: ${c.name} was pushed ${c.stream.seats.length} seats`);
+  return [...rooms][0];
+}
+
+async function poolEmptyOnBoth(label) {
+  await until(async () => {
+    const [a, b] = await Promise.all([counts('A'), counts('B')]);
+    return a.pooled === 0 && b.pooled === 0;
+  }, 5000, `${label}: the pool reading empty on both copies`);
+}
+
+// --- the steps -------------------------------------------------------------------
+
+async function stepDoors() {
+  for (const copy of ['A', 'B']) {
+    const stale = await post(copy, '/queue/join', { name: 'STALE' }); // no pv on purpose
+    assert(stale.status === 409 && stale.body?.kind === 'version', `copy ${copy}: a pv-less join answered ${stale.status} ${JSON.stringify(stale.body)}`);
+    assert(/refresh/.test(stale.body.error ?? ''), `copy ${copy}: the pv refusal lacks the refresh sentence (got: ${stale.body.error})`);
+    const malformed = await post(copy, '/queue/leave', { ticket: 'nope' });
+    assert(malformed.status === 400, `copy ${copy}: a malformed ticket answered ${malformed.status}`);
+    const nobody = await fetch(`${META[copy]}/queue/stream`, { headers: { [TICKET_HEADER]: '0'.repeat(32) }, signal: AbortSignal.timeout(15000) });
+    assert(nobody.status === 404, `copy ${copy}: a stream for a ticket that names nobody answered ${nobody.status}`);
+    await nobody.body?.cancel();
+  }
+  await poolEmptyOnBoth('after the refused joins');
+  return 'both copies refuse a pv-less join with the refresh sentence, a malformed ticket (400) and a stream for a ticket that names nobody (404); nobody was pooled';
+}
+
+async function stepLoneCaptain() {
+  const pick = SHIFT_IDS.find((id) => id !== DEFAULT_SHIFT) ?? DEFAULT_SHIFT;
+  const lone = await joinAcross('A', 'ALPHA', { shift: pick });
+  const joinedAt = Date.now();
+  assert(lone.stream.type.includes('text/event-stream'), `the stream is "${lone.stream.type}", not an event stream`);
+  const first = await until(() => lone.stream.statuses[0], 3000, 'the first status');
+  assert(first.min === 1, `the status reads min=${first.min}, expected 1 — the Meta API copies were NOT started with HC_QUEUE_BOT_FILL (bot fill ON); this smoke needs it`);
+  assert(first.n === 1 && first.cap === CAP, `the lone captain sees n=${first.n} cap=${first.cap}, expected n=1 cap=${CAP}`);
+  const armed = await until(() => lone.stream.statuses.find((s) => typeof s.startsInMs === 'number'), 3000, 'a countdown');
+  assert(armed.startsInMs > 0 && armed.startsInMs <= STACK_HOLD_MS, `the countdown reads ${armed.startsInMs}ms, outside the stack's ${STACK_HOLD_MS}ms hold`);
+  const holdMs = armed.startsInMs + (armed.at - joinedAt);
+
+  // Pushed about once a second while the timer counts, with nothing joining.
+  const from = lone.stream.statuses.length;
+  await sleep(3500);
+  const ticks = lone.stream.statuses.slice(from);
+  assert(ticks.length >= 2 && ticks.length <= 6, `3.5 s of countdown pushed ${ticks.length} statuses, expected about one a second`);
+  assert(ticks.every((s, i) => i === 0 || s.startsInMs < ticks[i - 1].startsInMs), 'the pushed countdown did not count down');
+
+  // The live counts seam, read on BOTH copies.
+  const [a, b] = await Promise.all([counts('A'), counts('B')]);
+  for (const [copy, c] of [['A', a], ['B', b]]) {
+    assert(c.pooled === 1 && c.min === 1 && c.cap === CAP, `copy ${copy} live counts read ${JSON.stringify(c)}`);
+    assert(typeof c.deadlineAt === 'number', `copy ${copy} publishes no deadline for an armed pool`);
+  }
+  assert(a.deadlineAt === b.deadlineAt, `the two copies disagree on the deadline: ${a.deadlineAt} vs ${b.deadlineAt}`);
+  assert(seatOf(lone) === null, 'the lone captain was seated BEFORE the hold ended — one captain arms the timer, it must not skip it');
+
+  await until(() => seatOf(lone), holdMs + 8000, 'the lone captain seated at the deadline');
+  const waited = Date.now() - joinedAt;
+  assert(waited >= holdMs - 1500, `the lone captain was seated ${waited}ms after joining, before the ${holdMs}ms hold`);
+  await until(() => lone.stream.ended, 3000, 'the stream ending once the seat was pushed');
+  assert(lone.stream.seats.length === 1, `the lone captain was pushed ${lone.stream.seats.length} seats`);
+  // A ready match is told its count once more with the countdown cleared;
+  // never anything but its own count.
+  assert(lone.stream.statuses.every((x) => x.n === 1), 'the lone captain was told another cohort’s count');
+
+  await board(lone);
+  await until(() => lone.welcome !== null, 10000, 'the welcome');
+  await until(() => roster(lone) === CAP, 15000, `the arena's roster reaching ${CAP}`);
+  await until(() => phase(lone) === 'countdown' || phase(lone) === 'active', 15000, 'one human arming the countdown');
+  const own = await until(() => lone.frames.find((f) => f.you), 10000, 'an own frame');
+  assert(own.you.shift === pick, `the own frame reads shift "${own.you.shift}", the captain picked "${pick}" at the Meta API's door`);
+  await leaveQuietly(lone);
+  return {
+    holdMs,
+    line: `joined on A, streamed from B: n=1 min=1 cap=${CAP}, countdown ${armed.startsInMs}ms pushed ${ticks.length}x in 3.5 s; both copies' live counts agree; seated ${waited}ms after joining (hold ${holdMs}ms) on ${seatOf(lone).publicAddress}; the arena held ${CAP} (one human + ${CAP - 1} bots) and armed; Shift "${pick}" crossed the seat`,
+  };
+}
+
+async function stepPresence(holdMs) {
+  const ghost = await joinAcross('B', 'GHOST');
+  await until(() => lastStatus(ghost), 3000, 'the first status');
+  ghost.stream.close(); // the tab is gone: no leave, just a closed stream
+  const closedAt = Date.now();
+  assert(GRACE_MS + 3000 < holdMs, `the stack's hold (${holdMs}ms) is too close to the presence grace (${GRACE_MS}ms) to tell a drop from a form`);
+
+  await sleep(GRACE_MS - 3000);
+  const inside = await counts('B');
+  assert(inside.pooled === 1, `${Date.now() - closedAt}ms after the stream closed the pool reads ${inside.pooled} — dropped INSIDE the grace`);
+
+  await until(async () => (await counts('A')).pooled === 0, 6500, 'the captain being dropped after the grace', 250);
+  const droppedAfter = Date.now() - closedAt;
+  assert(droppedAfter < holdMs - 500, `the pool emptied ${droppedAfter}ms after the close — the hold could have done that`);
+  const back = await follow(ghost, 'A');
+  assert(back.http === 404, `the dropped captain's ticket still opens a stream (${back.http})`);
+  await poolEmptyOnBoth('after the drop');
+  const after = await counts('B');
+  assert(after.deadlineAt === null, 'an empty pool still publishes a deadline');
+  return `a closed stream stayed pooled ${GRACE_MS - 3000}ms into the ${GRACE_MS}ms grace, was dropped by ${droppedAfter}ms (hold ${holdMs}ms: never seated), and its ticket then got no stream (404)`;
+}
+
+async function stepSplitCohort(holdMs) {
+  const start = Date.now();
+  const one = await joinAcross('A', 'ONE');
+  const two = await joinAcross('B', 'TWO');
+  const three = await joinAcross('A', 'THREE');
+  const leaver = await joinAcross('B', 'LEAVER'); // stream on A
+  const late = await joinAcross('A', 'LATE'); // stream on B
+  const cohort = [one, two, three, leaver, late];
+  await until(() => cohort.every((c) => lastStatus(c)?.n === 5), 5000, 'all five captains seeing n=5, on either copy');
+
+  // The leave is POSTed to the copy that does NOT hold the leaver's stream.
+  const left = await post('B', '/queue/leave', { ticket: leaver.ticket });
+  assert(left.status === 200 && left.body.left === true, `the leave answered ${left.status} ${JSON.stringify(left.body)}`);
+  await until(() => leaver.stream.gone === 1 && leaver.stream.ended, 3000, 'the leaver’s stream ending with `gone`');
+  const staying = [one, two, three, late];
+  await until(() => [one, two, three].every((c) => lastStatus(c)?.n === 4), 3000, 'the captains who stayed seeing n=4');
+  const again = await post('A', '/queue/leave', { ticket: leaver.ticket });
+  assert(again.status === 200 && again.body.left === false, 'leaving twice was not a quiet no-op');
+
+  // LATE loses their stream a few seconds before the deadline...
+  await sleep(Math.max(0, holdMs - 4000 - (Date.now() - start)));
+  late.stream.close();
+  assert(seated(cohort).length === 0, 'a match formed before the hold ended');
+
+  await until(() => [one, two, three].every((c) => seatOf(c)), 12000, 'the captains with open streams being pushed their seats');
+  const into = Date.now() - start;
+  assert(into >= holdMs - 1500, `the match formed ${into}ms into a ${holdMs}ms hold`);
+  // ...and re-opens it on the OTHER copy after the match formed: the seat waited.
+  await follow(late, 'A');
+  assert(late.stream.http === 200, `LATE's reconnect answered ${late.stream.http}`);
+  await until(() => seatOf(late), 3000, 'the seat that was waiting under the ticket');
+
+  const arena = assertOneMatch(staying, 'the split cohort');
+  await sleep(1500);
+  assert(leaver.stream.seats.length === 0, 'the captain who left was seated');
+  const dead = await follow(leaver, 'B');
+  assert(dead.http === 404, `the leaver's ticket still opens a stream (${dead.http})`);
+
+  await Promise.all(staying.map((c) => board(c)));
+  await until(() => staying.every((c) => c.welcome !== null), 10000, 'a welcome for every seated captain');
+  const seeds = new Set(staying.map((c) => c.welcome.mapSeed));
+  assert(seeds.size === 1, `the captains were welcomed onto ${seeds.size} different maps`);
+  await until(() => roster(one) === CAP, 15000, `the arena's roster reaching ${CAP}`);
+  await Promise.all(staying.map(leaveQuietly));
+  await poolEmptyOnBoth('after the split cohort');
+  return `5 captains criss-crossed over A and B; the leaver (leave POSTed to B, stream on A) got \`gone\` and no seat; the other 4 were seated ${into}ms in (hold ${holdMs}ms) in ONE arena ${arena} with 4 different sessions — one of them collecting a seat that formed while their stream was closed, from the other copy`;
+}
+
+async function stepCapRush(holdMs) {
+  const start = Date.now();
+  const total = CAP + 2;
+  // Everyone at once, half through each copy, each stream on the other one.
+  const rush = await Promise.all(
+    Array.from({ length: total }, (_, i) => joinAcross(i % 2 === 0 ? 'A' : 'B', `RUSH-${i + 1}`)),
+  );
+  await until(() => seated(rush).length >= CAP, 15000, `${CAP} captains seated by the cap`);
+  const formedIn = Date.now() - start;
+  assert(formedIn < holdMs - 3000, `the cap form landed ${formedIn}ms in — too close to the ${holdMs}ms hold to tell the cap from the timer`);
+  await sleep(1500); // anything wrongly seated twice, or a 17th seat, would show by now
+  const first = seated(rush);
+  assert(first.length === CAP, `${first.length} captains were seated at the cap, expected exactly ${CAP}`);
+  const arena = assertOneMatch(first, 'the cap cohort');
+  const surplus = rush.filter((c) => seatOf(c) === null);
+  assert(surplus.every((c) => !c.stream.ended), 'a surplus captain’s stream ended without a seat');
+  await until(() => surplus.every((c) => lastStatus(c)?.n === surplus.length), 5000, 'the surplus seeing its own count');
+  return { rush, first, surplus, start, line: `${total} captains joined A and B at the same instant: exactly ${CAP} seated in ${formedIn}ms (hold ${holdMs}ms ignored) in ONE arena ${arena}, ${CAP} different sessions` };
+}
+
+async function stepLastLoader(first) {
+  const early = first.slice(0, CAP - 1);
+  const lastCaptain = first[CAP - 1];
+  await Promise.all(early.map((c) => board(c)));
+  const a = early[0];
+  await until(() => roster(a) === CAP - 1, 20000, `the arena's roster reaching ${CAP - 1}`);
+  const heldFrom = Date.now();
+  await sleep(BOARDING_HOLD_MS);
+  assert(phase(a) === 'waiting', `the arena left boarding at ${CAP - 1}/${CAP} captains (phase=${phase(a)}) — the countdown must wait for the last loader`);
+  await board(lastCaptain);
+  await until(() => roster(a) === CAP, 10000, `the arena's roster reaching ${CAP}`);
+  await until(() => phase(a) === 'countdown' || phase(a) === 'active', 10000, 'the last loader arming the countdown');
+  const armedIn = Date.now() - heldFrom;
+  await until(() => first.every((c) => c.welcome !== null), 10000, 'a welcome for every captain');
+  return `the arena sat in 'waiting' at ${CAP - 1}/${CAP} for ${BOARDING_HOLD_MS}ms and armed ${armedIn}ms in, when the last captain consumed their seat`;
+}
+
+async function stepSurplus(cap, holdMs) {
+  const { surplus, first, start } = cap;
+  await until(() => surplus.every(seatOf), holdMs + 10000, 'the surplus seated at its own deadline');
+  const into = Date.now() - start;
+  assert(into >= holdMs - 1500, `the surplus was seated ${into}ms after the rush — it did not serve its own hold`);
+  const second = assertOneMatch(surplus, 'the surplus');
+  const firstArena = `${seatOf(first[0]).publicAddress}/${seatOf(first[0]).roomId}`;
+  assert(second !== firstArena, 'the surplus was seated into the cap cohort’s arena');
+  const sessions = new Set(cap.rush.map((c) => `${seatOf(c).roomId}/${seatOf(c).sessionId}`));
+  assert(sessions.size === cap.rush.length, 'two captains of the rush share a seat');
+  await Promise.all(surplus.map((c) => board(c)));
+  await until(() => surplus.every((c) => c.welcome !== null), 10000, 'a welcome for the surplus');
+  await Promise.all(surplus.map(leaveQuietly));
+  await poolEmptyOnBoth('after the rush');
+  return `the ${surplus.length} left over waited their own hold (seated ${into}ms after the rush) and formed a SECOND match ${second}; across the rush, ${cap.rush.length} captains hold ${sessions.size} different seats`;
+}
+
+const META_SERVICES = ['meta-a', 'meta-b'];
+
+/** The cap cohort's match — formed by the queue, all humans — ends for real by
+ *  the most deterministic route the win logic allows: everyone but one captain
+ *  leaves while it is active. */
+async function stepResultOnce(first) {
+  const before = (await logLines(META_SERVICES, 'match.result')).map((l) => l.matchId);
+  const [winner, ...rest] = first;
+  await until(() => phase(winner) === 'active', CONFIG.match.countdown + 40000, 'the cap cohort’s match going active');
+  await Promise.all(rest.map(leaveQuietly));
+  await until(() => winner.results !== null, 30000, 'the results reaching the captain still afloat');
+  assert(winner.results.winnerId === winner.room.sessionId, `the winner is "${winner.results.winnerId}", not the captain still afloat`);
+  const registry = await (await fetch(`${META.A}/dev/servers`, { signal: AbortSignal.timeout(15000) })).json();
+  const serverId = registry.servers.find((x) => x.address === seatOf(winner).publicAddress)?.id;
+  assert(serverId, 'the registry does not list the game server the cohort was seated on');
+  const fresh = async () => (await logLines(META_SERVICES, 'match.result')).filter((l) => !before.includes(l.matchId) && l.mode === 'standard' && l.participants === CAP && l.serverId === serverId);
+  await until(async () => (await fresh()).length > 0, 20000, 'a match.result line on a Meta API copy', 1000);
+  await sleep(3000); // give the other copy every chance to log the same match again
+  const lines = await fresh();
+  assert(lines.length === 1, `expected ONE match.result line for the queue's match across both copies, found ${lines.length}`);
+  const [line] = lines;
+  assert(Object.keys(line).sort().join() === 'durationS,matchId,mode,participants,serverId', `the line carries more than counts: ${Object.keys(line).join(', ')}`);
+  for (const c of first) assert(!JSON.stringify(line).includes(c.name), 'the line names a captain');
+  await leaveQuietly(winner);
+  return `the queue's ${CAP}-captain match went active, ${CAP - 1} left and the last one afloat won; exactly one match.result line across both copies: mode ${line.mode}, ${line.participants} participants, ${line.durationS}s — counts only`;
+}
+
+async function stepBrowser(holdMs) {
+  const pw = await loadPlaywright();
+  assert(pw, 'playwright-core is not installed (npm install; npx playwright-core install chromium)');
+  const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    const seen = { join: null, stream: null, streamType: '', streamTicket: null, socket: null, frames: 0, ticketInUrl: false };
+    page.on('request', (req) => {
+      if (/[?&]ticket=/.test(req.url())) seen.ticketInUrl = true;
+      if (new URL(req.url()).pathname === '/queue/stream') seen.streamTicket = req.headers()[TICKET_HEADER.toLowerCase()] ?? null;
+    });
+    page.on('response', (res) => {
+      const url = res.url();
+      if (url.endsWith('/queue/join')) seen.join = res.status();
+      if (new URL(url).pathname === '/queue/stream') {
+        seen.stream = res.status();
+        seen.streamType = res.headers()['content-type'] ?? '';
+      }
+    });
+    page.on('websocket', (ws) => {
+      const address = GAME.find((x) => ws.url().startsWith(`ws://${x}/`));
+      if (!address) return;
+      seen.socket = address;
+      ws.on('framereceived', ({ payload }) => {
+        if (typeof payload !== 'string') seen.frames++;
+      });
+    });
+    await page.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
+    await page.waitForTimeout(2000);
+    await page.locator('input').first().fill('queuesmoke');
+    await page.locator('[title="Open the class-select layer"]').click();
+    await page.waitForTimeout(700);
+    await page.getByText('CONFIRM SELECTION').click();
+    await page.waitForTimeout(700);
+    await page.getByRole('button', { name: 'SOLO', exact: true }).click();
+    await until(() => seen.join !== null && seen.stream !== null, 20000, 'the browser joining the queue and opening its stream');
+    assert(seen.join === 200, `POST /queue/join answered ${seen.join}`);
+    assert(seen.stream === 200 && seen.streamType.includes('text/event-stream'), `GET /queue/stream answered ${seen.stream} "${seen.streamType}"`);
+    assert(typeof seen.streamTicket === 'string' && seen.streamTicket.length > 0, 'the browser opened its stream without the ticket header');
+    assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
+    // The queue window, exactly as it has always read.
+    const count = page.getByText(`1/${CAP} QUEUED`, { exact: true });
+    await count.waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByRole('button', { name: 'CANCEL', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    assert(seen.socket === null, 'the browser reached a game server before the hold ended');
+    await until(() => seen.frames >= 100, holdMs + 40000, 'the browser receiving frames from a game server', 200);
+    assert(!(await count.isVisible().catch(() => false)), 'the queue window is still up after the match started');
+    return `the built Portal's home screen queued through the Meta API (join 200, an event stream, the ticket in its header), showed "1/${CAP} QUEUED" with CANCEL, and at the hold's end played on ${seen.socket} (${seen.frames} frames)`;
+  } finally {
+    await browser.close();
+  }
+}
+
+// --- run -------------------------------------------------------------------------
+
+async function preflight() {
+  for (const url of [`${META.A}/health`, `${META.B}/health`, ...GAME.map((g) => `http://${g}/health`), `${PORTAL}/`]) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+    assert(res && res.status === 200, `${url} is not answering — is the test stack up? (npm run stack:test)`);
+  }
+  assert(Number.isInteger(PROTOCOL_VERSION), 'shared is not built (npm run build -w shared)');
+  const [a, b] = await Promise.all([counts('A'), counts('B')]);
+  assert(a.pooled === 0 && b.pooled === 0, `the queue is in use (pooled ${a.pooled}/${b.pooled}) — this smoke needs an empty pool`);
+  await holdGates(0); // a flow smoke: the admission gates stay open (stackLib.mjs)
+}
+
+async function teardown() {
+  for (const c of everyone) c.stream?.close();
+  await Promise.all(everyone.map((c) => post(c.joinedVia, '/queue/leave', { ticket: c.ticket }).catch(() => null)));
+  await Promise.all(everyone.map(leaveQuietly));
+  await holdGates(null);
+}
 
 async function main() {
-  // Pre-boot guard (mirrors matchSmoke/metricsSmoke): refuse to boot when a
-  // foreign listener already holds the port, so we never touch a process we
-  // didn't start and never assert against someone else's room state.
-  assert(!(await portOpen(PORT)), `port ${PORT} is already in use — refusing to boot (won't touch a foreign listener)`);
-  const server = bootServer();
-  const log = [];
-  let leaked = false;
-  const pool = [];
-  let lone = null;
+  await preflight();
+  const done = [];
+  let current = '';
+  const step = async (title, budgetMs, fn) => {
+    current = title;
+    const result = await within(fn(), budgetMs, `step "${title}"`);
+    const line = typeof result === 'string' ? result : result.line;
+    console.log(`PASS ${title} — ${line}`);
+    done.push(title);
+    return result;
+  };
   try {
-    await waitForServer(15000);
-
-    log.push(await step('0 pv gate', 15000, () => provePvGate()));
-
-    let holdMs = EXPECTED_HOLD_MS;
-    log.push(await step('1 lone captain arms the hold', 30000, async () => {
-      lone = await queueUp('ALPHA');
-      const r = await proveLoneCaptainArms(lone);
-      holdMs = r.holdMs;
-      return r.line;
-    }));
-
-    log.push(await step('2 deadline seats the lone captain into a full arena', 60000, () =>
-      proveDeadlineFillsArena(lone, holdMs)));
-    await leaveQuietly(lone.arena); // the lone arena has no other human: it disposes
-
-    log.push(await step(`3 fill to cap (${CAP})`, 90000, () => proveCapForms(pool, holdMs)));
-
-    log.push(await step('4 one arena', 60000, () => proveOneArena(pool)));
-    log.push(await step('5 boarding -> active', 90000, () => proveBoardingToActive(pool)));
-    log.push(await step('6 shift rode the seat reservation', 15000, () => proveShiftRodeTheSeat(CAP + 1))); // the cap cohort + the lone captain
-    log.push(await step('7 seat shift at the direct door', 120000, () => proveSeatShift()));
-
-    console.log('QUEUE SMOKE OK:', { queue: pool[0].queue.roomId, arena: pool[0].arena.roomId, trace: log });
+    await step('0 the doors', 30000, stepDoors);
+    const { holdMs } = await step('1 a lone captain, joined on A, streamed from B', 90000, stepLoneCaptain);
+    await step('2 presence and its grace', 60000, () => stepPresence(holdMs));
+    await step('3 one match from captains split across the copies', 90000, () => stepSplitCohort(holdMs));
+    const cap = await step('4 the cap, under a rush on both copies', 60000, () => stepCapRush(holdMs));
+    await step('5 the countdown waits for the last loader', 60000, () => stepLastLoader(cap.first));
+    await step('6 the surplus forms its own match', 90000, () => stepSurplus(cap, holdMs));
+    await step('7 a queue-formed match’s result is taken once', 150000, () => stepResultOnce(cap.first));
+    if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 8 the real home screen (HC_SMOKE_NO_BROWSER=1)');
+    else await step('8 the real home screen queues and lands in a match', 150000, () => stepBrowser(holdMs));
+    console.log(`QUEUE SMOKE OK: ${done.length} steps`);
+    return 0;
+  } catch (err) {
+    console.log(`FAIL ${current} — ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
   } finally {
-    if (lone) {
-      await leaveQuietly(lone.arena);
-      await leaveQuietly(lone.queue);
-    }
-    for (const c of pool) {
-      await leaveQuietly(c.arena);
-      await leaveQuietly(c.queue);
-    }
-    killServer(server, 'SIGTERM');
-    await sleep(600);
-    leaked = await portOpen(PORT);
-    if (leaked) {
-      // SIGTERM didn't free it — escalate and re-check so we never leave an
-      // orphan squatting the port for the next run.
-      killServer(server, 'SIGKILL');
-      await sleep(600);
-      leaked = await portOpen(PORT);
-      if (leaked) console.error(`ERROR: port ${PORT} still open after SIGTERM+SIGKILL (leaked listener)`);
-    }
+    await teardown();
   }
-  process.exit(leaked ? 1 : 0);
 }
 
-main().catch((err) => {
-  console.error('QUEUE SMOKE FAILED:', err.message);
-  process.exit(1);
-});
+main().then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(`queueSmoke could not run: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  },
+);

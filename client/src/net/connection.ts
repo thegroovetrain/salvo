@@ -4,16 +4,26 @@
 // so roomBindings can attach after the welcome resolves without re-registering
 // message handlers.
 //
-// STAGE 1 is `StandardQueueRoom` ('queue'): every waiting captain pools there
-// until the queue forms a match and hands out a seat reservation. STAGE 2 is the
-// arena, entered by consuming that reservation. `connect()` does NOT resolve
+// STAGE 1 is the standard QUEUE, which lives in the Meta API since Story 13.3
+// (net/queue.ts): every waiting captain pools there until the queue forms a
+// match and pushes each one their seat. STAGE 2 is the arena, entered by
+// consuming that seat on the game server it names. `connect()` does NOT resolve
 // until the ARENA welcome lands — startGame() hides the home and stops the
 // ambient scene the instant it resolves, so an early resolve would drop the
 // player onto a black canvas for the whole (minutes-long) queue wait.
 //
-// SOLO VS AI (Story 6.5) skips stage 1 entirely — there is no pool to wait in
-// when the match forms on its only joiner — and calls `client.create('arena')`
-// for a fresh, private, locked room. See `createSoloArena`.
+// SOLO VS AI (Story 6.5) skips stage 1's pool entirely — there is no pool to
+// wait in when the match forms on its only joiner. Since Story 13.3 it asks the
+// META API for its seat (`POST /play/solo`), and since a ready match may wait
+// for a game server with room (epic-13 amendment 15 c) that seat comes down the
+// queue's own stream under a ticket — out of the player's sight, who sees
+// CONNECTING… throughout, as before (amendment 16). See `soloArena`.
+//
+// A SEAT NAMES ITS GAME SERVER (Story 13.3). Every seat carries the server's
+// address, and the browser remembers it beside the resume token so a reload
+// goes straight back to the server holding the ship. Nothing here asks the
+// page's own host for anything: the same-host path is gone (AC 18). What is
+// left of `wsEndpoint` is the dev door's address — see it.
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
@@ -26,12 +36,24 @@ import {
   type ShiftId,
   type HornId,
   type GameMap,
+  type LinkSeat,
   type PingMsg,
-  type QueueStatusMsg,
   type ResultsMsg,
   type WelcomeMsg,
 } from '@salvo/shared';
-import { clearResumeToken, loadResumeToken, saveResumeToken } from './resumeToken.js';
+import {
+  clearResumeToken,
+  loadResumeAddress,
+  loadResumeToken,
+  saveResumeAddress,
+  saveResumeToken,
+} from './resumeToken.js';
+import { gameEndpoint, isGameAddress, metaFetch } from './meta.js';
+import { QueueError, SEAT_DOOR, waitForSeat, type ConnectHooks } from './queue.js';
+
+// The queue's own error and hooks live with the queue (net/queue.ts); every
+// importer keeps finding them here.
+export { QueueError, type ConnectHooks };
 
 /**
  * Deadline for the ARENA welcome handshake ONLY.
@@ -139,21 +161,20 @@ export interface Connection {
 }
 
 /**
- * Client-only server health probe (Story 1.14) for the home status line — NOT a
+ * Client-only server health probe (Story 1.14) for the home's server icon — NOT a
  * new server endpoint (Eric ruling: probe the existing HTTP surface). Fires a
- * best-effort request at the server's HTTP origin, derived from the SAME
- * env/origin logic `connect()` uses (`wsEndpoint()`, ws→http / wss→https), with
- * a short abort timeout. Resolves `true` if the origin answered at all (a CORS-
+ * best-effort request at the Meta API's `/health` (Story 13.3, AC 18: the
+ * program every door on the home leads to), through `metaFetch`, with a short
+ * abort timeout. Resolves `true` if the origin answered at all (a CORS-
  * opaque `no-cors` response still resolves = reachable), `false` on any network
  * failure or timeout. Never throws — a rejected fetch is caught. Independent of
  * the actual matchmake attempt, which still governs CONNECTING / failure copy.
  */
 export async function probeServer(timeoutMs = 4000): Promise<boolean> {
-  const url = wsEndpoint().replace(/^ws/, 'http'); // ws→http, wss→https
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    await fetch(url, { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
+    await metaFetch('/health', { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
     return true;
   } catch {
     return false;
@@ -162,13 +183,20 @@ export async function probeServer(timeoutMs = 4000): Promise<boolean> {
   }
 }
 
-/** WS endpoint: VITE_WS_URL override > dev default :2567 > same origin. */
+/**
+ * THE DEV DOOR'S GAME SERVER — the everyday Compose stack's own (compose.yml
+ * publishes it on :2567). NOT a way into a match for a player: a browser
+ * reaches a game server only through a seat the Meta API handed it, or by
+ * resuming on the address that seat named. The same-host fallback and the
+ * `VITE_WS_URL` override are deleted (Story 13.3, AC 18).
+ *
+ * The ONLY two things that read it:
+ *   - `acquireArena`'s `?direct=1` join (DEV builds only);
+ *   - the resume of a session that came in that way (it kept no address).
+ * The server probe and the live counts ask the Meta API.
+ */
 export function wsEndpoint(): string {
-  const env = import.meta.env;
-  if (env?.VITE_WS_URL) return env.VITE_WS_URL as string;
-  if (env?.DEV) return 'ws://localhost:2567';
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}`;
+  return 'ws://localhost:2567';
 }
 
 function waitForWelcome(room: Room): Promise<WelcomeMsg> {
@@ -196,9 +224,9 @@ function waitForWelcome(room: Room): Promise<WelcomeMsg> {
   });
 }
 
-/** The join options. Sent at the QUEUE door now (Story 6.1) — matchMaker's seat
- *  reservation bypasses `onAuth`, so the arena's gate never runs for a queued
- *  player and the queue re-implements both the `pv` gate and the sanitizers.
+/** The join options. Sent at the QUEUE door (Story 6.1) — the Meta API's, since
+ *  Story 13.3 — which runs both the `pv` gate and the sanitizers: a seated
+ *  captain never passes a game server's own join gate.
  *
  *  `shift` is THE SEAT'S SHIFT (Story 10.4 — the pick that replaced the seat's
  *  gun): the captain's pick, frozen at queue and re-sanitized server-side
@@ -213,10 +241,10 @@ export function joinOptions(
   cls?: string,
   shift: ShiftId = DEFAULT_SHIFT,
 ): Record<string, unknown> {
-  // `pv` is the join-time protocol gate: the server's onAuth rejects a missing
-  // or mismatched PROTOCOL_VERSION with a "version mismatch" ServerError that
-  // startGame() surfaces on the menu status line. Reconnects bypass onAuth, so
-  // they are never re-gated.
+  // `pv` is the join-time protocol gate: the door rejects a missing or
+  // mismatched PROTOCOL_VERSION with a "version mismatch" refusal that
+  // startGame() surfaces on the menu status line. Reconnects bypass the door,
+  // so they are never re-gated.
   const opts: {
     pv: number;
     name?: string;
@@ -233,69 +261,11 @@ export function joinOptions(
   return opts;
 }
 
-/**
- * A failure (or deliberate exit) that happened AFTER the queue room was joined —
- * so it is NOT a "can the client reach the server" problem and must not report
- * as one. `cancelled` marks the player's own CANCEL, which is not a failure at
- * all: the caller un-busies the home and stays in port, with no reload.
- */
-export class QueueError extends Error {
-  readonly cancelled: boolean;
-  constructor(message: string, cancelled = false) {
-    super(message);
-    this.name = 'QueueError';
-    this.cancelled = cancelled;
-  }
-}
-
 /** Did `connect()` reject because the player pressed CANCEL? (Not a failure.) */
 export function isQueueCancelled(err: unknown): boolean {
   return err instanceof QueueError && err.cancelled;
 }
 
-/**
- * Callbacks the connect flow drives while the player is POOLED in the queue.
- * Both are optional so the staged/dev callers can ignore the queue entirely.
- *
- * `onQueued` is handed the canceller the moment the queue is joined, and `null`
- * the moment the wait ends by ANY route (seat, error, cancel) — so the home's
- * CANCEL affordance is on screen exactly while cancelling is meaningful.
- */
-export interface ConnectHooks {
-  onQueue?: (status: QueueStatusMsg) => void;
-  onQueued?: (cancel: (() => void) | null) => void;
-}
-
-/**
- * Wait in the pool until the queue forms a match and reserves us a seat.
- *
- * No timeout, deliberately (see WELCOME_TIMEOUT_MS). The three exits are the
- * seat, a room error, and the player's CANCEL — plus a socket close, which is a
- * genuine failure UNLESS we are the ones who closed it: a cancel leaves the room,
- * so its own onLeave must not be re-reported as a dropped connection.
- */
-function waitForSeat(room: Room, hooks: ConnectHooks): Promise<SeatReservation> {
-  return new Promise((resolve, reject) => {
-    let cancelled = false;
-    room.onMessage(MSG.queueStatus, (msg: QueueStatusMsg) => hooks.onQueue?.(msg));
-    room.onMessage(MSG.seat, (res: SeatReservation) => resolve(res));
-    room.onError((code, message) => reject(new QueueError(`queue error ${code}: ${message ?? ''}`)));
-    room.onLeave((code) => {
-      if (cancelled) return;
-      reject(new QueueError(`queue closed (code ${code})`));
-    });
-    hooks.onQueued?.(() => {
-      cancelled = true;
-      reject(new QueueError('cancelled', true));
-    });
-  });
-}
-
-/**
- * Queue up, then join the arena on the seat the queue reserves and complete the
- * welcome handshake. Throws on failure — and on the player's CANCEL, which is
- * distinguished by `isQueueCancelled(err)`.
- */
 /** `?direct=1` in the URL — the dev-only queue bypass. See acquireArena. */
 function directArenaRequested(): boolean {
   try {
@@ -306,25 +276,16 @@ function directArenaRequested(): boolean {
 }
 
 /**
- * SOLO VS AI (Story 6.5) — the queue-free door.
- *
- * `create()`, NEVER `joinOrCreate()`: create always mints a FRESH room, so a
- * solo request can never land in another captain's match, and the room the
- * server hands back is private and locked at birth. That is the whole security
- * argument for letting `solo` ride on client-supplied join options — the only
- * thing it can buy a hostile client is its own full-cap room.
- *
- * There is nothing to queue for and nothing to wait on: a solo match forms on
- * the first (only) joiner, so this binds NO `MSG.queueStatus`, hands out NO
- * canceller, and never touches the `ConnectHooks` — which is what keeps
- * a queue-wait readout structurally unreachable on this
- * path rather than merely unlikely. The player goes CONNECTING… → the ocean.
- *
- * The `pv` protocol gate still runs: `create()` goes through the matchMaker's
- * `callOnAuth`, exactly as `joinOrCreate` does.
+ * Enter the arena on a seat the Meta API handed over (Story 13.3) — the solo
+ * door's and the queue's alike. The seat names its game server, so the `Client`
+ * that consumes it is built for THAT address, and the address is remembered
+ * beside the resume token for the reload.
  */
-async function createSoloArena(client: Client, opts: Record<string, unknown>): Promise<Room> {
-  return await client.create('arena', { ...opts, solo: true });
+async function boardSeat(seat: LinkSeat): Promise<Room> {
+  const client = new Client(gameEndpoint(seat.publicAddress));
+  const room = await client.consumeSeatReservation(seat as unknown as SeatReservation);
+  saveResumeAddress(seat.publicAddress);
+  return room;
 }
 
 /**
@@ -344,33 +305,47 @@ async function createSoloArena(client: Client, opts: Record<string, unknown>): P
  * the branch from the bundle (NFR17), and the server refuses the direct door
  * unless HC_DEV_OPTIONS=1, which only `npm run dev` sets.
  */
-async function acquireArena(
-  client: Client,
-  opts: Record<string, unknown>,
-  hooks: ConnectHooks,
-  solo: boolean,
-): Promise<Room> {
-  if (solo) return await createSoloArena(client, opts);
-  if (import.meta.env.DEV && directArenaRequested()) return await client.joinOrCreate('arena', opts);
-  // STAGE 1 — the queue. A matchmake failure here is a real "can't reach the
-  // server" failure and keeps the generic status copy; everything AFTER the join
-  // succeeds is a QueueError instead (see connectErrorStatus).
-  const queue = await client.joinOrCreate('queue', opts);
-  let reservation: SeatReservation;
-  try {
-    reservation = await waitForSeat(queue, hooks);
-  } catch (err) {
-    void queue.leave().catch(() => undefined);
-    throw err;
-  } finally {
-    hooks.onQueued?.(null); // cancelling is no longer meaningful, by any route
+async function acquireArena(opts: Record<string, unknown>, hooks: ConnectHooks): Promise<Room> {
+  if (import.meta.env.DEV && directArenaRequested()) {
+    saveResumeAddress(undefined); // a direct join holds no seat: the dev door's address applies
+    return await new Client(wsEndpoint()).joinOrCreate('arena', opts);
   }
-  // The reservation is held by the matchMaker, not by the queue room, so
-  // dropping the queue socket here is safe — and it keeps the player from
-  // holding a second connection open for the whole match.
-  void queue.leave().catch(() => undefined);
-  // STAGE 2 — the arena, entered through the reservation.
-  return await client.consumeSeatReservation(reservation);
+  // STAGE 1 — the queue, in the Meta API (net/queue.ts). A failure to JOIN it
+  // is a real "can't reach the server" failure and keeps the generic status
+  // copy; everything AFTER the join succeeds is a QueueError instead (see
+  // connectErrorStatus). The wait ends with the seat pushed down the stream —
+  // nothing is left open behind it.
+  const seat = await waitForSeat(SEAT_DOOR.queue, opts, hooks);
+  // STAGE 2 — the arena, entered through the seat.
+  return await boardSeat(seat);
+}
+
+/**
+ * SOLO VS AI (Story 6.5) — the queue-free door, through the Meta API since
+ * Story 13.3: "the same path with one captain".
+ *
+ * `POST /play/solo` carries the join options (`pv` included — the protocol gate
+ * runs at the Meta API's door). It answers a ticket, and the seat — a fresh,
+ * private, locked arena of one on a game server with room — comes down the
+ * queue's stream under it, at once when a server has room and whenever one
+ * does when none has (epic-13 amendment 15 c). The seat names the game server,
+ * so the `Client` that consumes it is built for THAT address.
+ *
+ * It is handed NO queue hooks: no window opens and there is nothing to cancel
+ * out of, which keeps a queue-wait readout structurally unreachable on this
+ * path rather than merely unlikely. The player goes CONNECTING… → the ocean,
+ * for as long as the wait takes (amendment 16). And a failure reads as a failed
+ * solo always has — the plain connection line, never the queue's: a
+ * QueueError from the wait is re-thrown as an ordinary Error.
+ */
+async function soloArena(opts: Record<string, unknown>): Promise<Room> {
+  let seat: LinkSeat;
+  try {
+    seat = await waitForSeat(SEAT_DOOR.solo, opts, {});
+  } catch (err) {
+    throw err instanceof QueueError ? new Error(`solo: ${err.message}`) : err;
+  }
+  return await boardSeat(seat);
 }
 
 /**
@@ -443,9 +418,8 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
   //       retry is refused by the server and the SDK gives up in ~200ms, no loop;
   //   (2) exhaustion — against an unreachable server the retries run out across
   //       the whole grace span before giving up.
-  // Story 6.1: this is set on the ARENA room ONLY. On the queue room it would
-  // auto-rejoin a pool the player has already been handed off from (or has
-  // deliberately cancelled out of), so the queue keeps the SDK's own defaults.
+  // This is the ARENA room's policy only. The queue is no room at all since
+  // Story 13.3: its stream has its own, much shorter reconnect (net/queue.ts).
   room.reconnection.enabled = true;
   room.reconnection.maxRetries = RECONNECT_MAX_RETRIES;
   const sink: FrameSink = { handler: () => undefined };
@@ -477,12 +451,13 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
 }
 
 /**
- * PRIVATE LOBBIES (cycle 167): the lobby room hands out the SAME `MSG.seat`
- * reservation the queue does, and from there the arena flow is the queue's
- * stage 2 byte for byte — consume, outfit, welcome. net/lobby.ts owns stage 1.
+ * PRIVATE LOBBIES (cycle 167): the lobby hands out the SAME kind of seat the
+ * queue does, and from there the arena flow is the queue's stage 2 byte for
+ * byte — board the game server the seat names, outfit, welcome. net/lobby.ts
+ * owns stage 1.
  */
-export async function arenaFromSeat(client: Client, reservation: SeatReservation): Promise<Connection> {
-  const room = await client.consumeSeatReservation(reservation);
+export async function arenaFromSeat(seat: LinkSeat): Promise<Connection> {
+  const room = await boardSeat(seat);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -509,7 +484,7 @@ async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): P
 }
 
 /**
- * `solo: true` (Story 6.5) takes the queue-free door — see `createSoloArena`.
+ * `solo: true` (Story 6.5) takes the queue-free door — see `soloArena`.
  * Everything after the room is acquired is identical for both modes: the same
  * arena room, the same welcome handshake, the same reconnect policy.
  */
@@ -520,11 +495,10 @@ export async function connect(
   solo = false,
   shift: ShiftId = DEFAULT_SHIFT,
 ): Promise<Connection> {
-  const client = new Client(wsEndpoint());
   const opts = joinOptions(name, cls, shift);
   // Everything below this line is the pre-6.1 flow byte for byte: `room` is the
   // ARENA room, so bindRoom/buildGame see exactly what they always did.
-  const room = await acquireArena(client, opts, hooks, solo);
+  const room = solo ? await soloArena(opts) : await acquireArena(opts, hooks);
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
 }
@@ -557,7 +531,12 @@ export async function connect(
 export async function resumeConnection(): Promise<Connection | null> {
   const token = loadResumeToken();
   if (token === null) return null;
-  const client = new Client(wsEndpoint());
+  // STRAIGHT TO THE GAME SERVER HOLDING THE SHIP (Story 13.3): the SDK posts a
+  // resume to the matchmake route of the endpoint its Client was built on, so
+  // the Client is built on the address the seat named. With none kept (a
+  // session that came through the dev door) the dev door's server applies.
+  const address = loadResumeAddress();
+  const client = new Client(isGameAddress(address) ? gameEndpoint(address) : wsEndpoint());
   let room: Room;
   try {
     room = await client.reconnect(token);
@@ -574,7 +553,7 @@ export async function resumeConnection(): Promise<Connection | null> {
 }
 
 /**
- * The home status line for a resume that could not land (Story 6.7).
+ * The home notice for a resume that could not land (Story 6.7).
  *
  * The two-part `<STATE> — <REMEDY>` grammar every other denied/info line on this
  * surface already uses (`VERSION MISMATCH — PLEASE REFRESH THE PAGE`, `QUEUE
@@ -598,7 +577,7 @@ export function resumeFailedStatus(): { text: string; tone: 'info' } {
  * welcome timeout is a plain Error). Every other failure keeps the dev-friendly
  * "is the server running" hint rather than leaking a raw socket error.
  *
- * Story 6.1 adds the queue branch FIRST: once the queue room has been joined the
+ * Story 6.1 adds the queue branch FIRST: once the queue has been joined the
  * server is demonstrably reachable, so a drop or error while pooled must stop
  * reading as ":2567 is down". A CANCEL comes through the same door (it rejects
  * `connect()`), and it is not a failure at all — the caller paints it quiet.

@@ -57,16 +57,10 @@ describe('the join-code modal', () => {
     expect(overlay().querySelectorAll('[title]').length).toBe(0);
   });
 
-  it("sits at the queue modal's z rung with a click-blocking backdrop", () => {
+  it('has a click-blocking backdrop', () => {
     open();
-    expect(overlay().style.zIndex).toBe('1150');
     expect(overlay().style.position).toBe('fixed');
     expect(overlay().style.inset).toBe('0px');
-    const panel = overlay().firstElementChild as HTMLElement;
-    expect(panel.style.borderRadius).toBe('12px');
-    expect(panel.style.borderColor).toBe('var(--hc-hairline)');
-    expect(input().style.borderRadius).toBe('8px');
-    expect(joinBtn().style.borderRadius).toBe('8px');
   });
 
   it('uppercases as typed and keeps A–Z only, six at most', () => {

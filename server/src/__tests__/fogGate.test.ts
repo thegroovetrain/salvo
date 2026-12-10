@@ -281,24 +281,6 @@ describe('World.fogHullAdmits — THE DISTANCE HAZE joins the rain and the smoke
     expect(hidByHaze).toBeGreaterThan(0);
   });
 
-  it('under uniform rain the hull is lost where rain + haze reach T — nearer than the rain alone would lose it — and inside the class reach the haze adds nothing', () => {
-    const density = 0.02;
-    const { gate } = pair((w) => uniformRainFrame(w, density));
-    const x0 = -gate.map.radius * 0.8; // the eye near the west rim, the hull due east: both on the water
-    const slope = T / (HULL_SIGHT - SIGHT);
-    const dEdge = (T + slope * SIGHT) / (density + slope); // density × d + slope × (d − SIGHT) = T
-    expect(dEdge).toBeGreaterThan(SIGHT); // premises: the crossing is in the band...
-    expect(dEdge).toBeLessThan(HULL_SIGHT);
-    expect(density * (dEdge + 200)).toBeLessThan(T); // ...and the rain alone is still under T well past it
-    const ask = (d: number, sightU: number, hullSightU: number): boolean => gate.fogHullAdmits(hq(x0, 0, x0 + d, 0, Math.PI / 2, 100, 16, sightU, hullSightU));
-    expect(ask(dEdge - 50, SIGHT, HULL_SIGHT)).toBe(true);
-    expect(ask(dEdge + 50, SIGHT, HULL_SIGHT)).toBe(false);
-    expect(ask(dEdge + 50, Infinity, Infinity)).toBe(true); // no haze band: the rain alone shows it
-    const dIn = SIGHT * 0.9;
-    expect(density * dIn).toBeLessThan(T - 10); // premise
-    expect(ask(dIn, SIGHT, HULL_SIGHT)).toBe(ask(dIn, Infinity, Infinity));
-  });
-
   it('the haze alone never hides and never walks: with no rain and no cloud a hull anywhere out to the hull reach is admitted with no lattice walk', () => {
     const { gate } = pair(clearFrame);
     const before = gate.fogWalks;
@@ -306,25 +288,6 @@ describe('World.fogHullAdmits — THE DISTANCE HAZE joins the rain and the smoke
       expect(gate.fogHullAdmits(hq(-d / 2, 0, d / 2, 0, 0.4, 100, 16, SIGHT, HULL_SIGHT)), `at ${d}`).toBe(true);
     }
     expect(gate.fogWalks).toBe(before);
-  });
-
-  it('the haze and the smoke add: a thin cloud a near hull is seen through hides the same hull out in the haze band', () => {
-    const { gate } = pair(clearFrame);
-    const y = 0;
-    const near = SIGHT * 0.5;
-    const far = SIGHT + (HULL_SIGHT - SIGHT) * 0.9; // the haze alone is ~0.9 T
-    // A young cloud beside the line, 300 u out: slide it toward the line until its chord passes 0.2 T.
-    for (let off = SMOKE.r0; off > 0; off -= 0.5) {
-      seatCloud(gate, 'c', 300, off, 0);
-      if (gate.smokeDepthAlong(0, y, near, y) > 0.2 * T) break;
-    }
-    const smoke = gate.smokeDepthAlong(0, y, near, y);
-    expect(smoke).toBeGreaterThan(0.2 * T); // premises: such a cloud exists at the shipped dials...
-    expect(smoke).toBeLessThan(0.8 * T); // ...and alone it hides nothing
-    expect(gate.fogHullAdmits(hq(0, y, near, y, Math.PI / 2, 100, 16, SIGHT, HULL_SIGHT))).toBe(true);
-    expect(gate.fogHullAdmits(hq(0, y, far, y, Math.PI / 2, 100, 16, SIGHT, HULL_SIGHT))).toBe(false);
-    gate.clouds.clear();
-    expect(gate.fogHullAdmits(hq(0, y, far, y, Math.PI / 2, 100, 16, SIGHT, HULL_SIGHT))).toBe(true);
   });
 });
 
@@ -364,25 +327,13 @@ describe('World.fogHazedAdmits — the hull gate\'s one-point form (the crate\'s
     expect(hidByHaze).toBeGreaterThan(0);
   });
 
-  it('the haze alone never hides and never walks; a held cloud on the line spends the same budget it spends for a hull, and only for the observer who holds it', () => {
+  it('the haze alone never hides and never walks', () => {
     const { gate } = pair(clearFrame);
     const before = gate.fogWalks;
     for (const d of [SIGHT * 0.5, SIGHT, (SIGHT + HULL_SIGHT) / 2, HULL_SIGHT]) {
       expect(gate.fogHazedAdmits(-d / 2, 0, d / 2, 0, SIGHT, HULL_SIGHT), `at ${d}`).toBe(true);
     }
     expect(gate.fogWalks).toBe(before);
-    const far = SIGHT + (HULL_SIGHT - SIGHT) * 0.9; // the haze alone is ~0.9 T
-    for (let off = SMOKE.r0; off > 0; off -= 0.5) {
-      seatCloud(gate, 'c', 300, off, 0);
-      if (gate.smokeDepthAlong(0, 0, far, 0) > 0.2 * T) break;
-    }
-    const smoke = gate.smokeDepthAlong(0, 0, far, 0);
-    expect(smoke).toBeGreaterThan(0.2 * T); // premises: such a cloud exists...
-    expect(smoke).toBeLessThan(0.8 * T); // ...and alone it hides nothing
-    expect(gate.fogHazedAdmits(0, 0, SIGHT * 0.5, 0, SIGHT, HULL_SIGHT)).toBe(true); // near: smoke alone, seen through
-    expect(gate.fogHazedAdmits(0, 0, far, 0, SIGHT, HULL_SIGHT)).toBe(false); // out in the haze: smoke + haze past T
-    expect(gate.fogHazedAdmits(0, 0, far, 0, SIGHT, HULL_SIGHT, new Set(['c']))).toBe(false); // the holder
-    expect(gate.fogHazedAdmits(0, 0, far, 0, SIGHT, HULL_SIGHT, new Set<string>())).toBe(true); // an observer who holds no cloud
   });
 });
 

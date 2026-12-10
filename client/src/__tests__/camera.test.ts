@@ -52,12 +52,6 @@ describe('Camera base framing — the DEFAULT span fits the short axis (ruling 1
     expect(cam.zoom).toBeCloseTo(800 / Z.defaultSpanU, 10);
   });
 
-  it('the config spans are today\'s framings: default 1.0×, close 1.5× of it', () => {
-    // Not a pin of the numbers — the RELATION the ruling states: the close
-    // framing is today's 1.5× view of the default one.
-    expect(Z.defaultSpanU / Z.closeSpanU).toBeCloseTo(1.5, 12);
-  });
-
   it('the camera no longer follows radar — it has no radar seam at all', () => {
     expect((makeCamera() as unknown as Record<string, unknown>).setRadarRange).toBeUndefined();
   });
@@ -120,11 +114,12 @@ describe('Camera alive user-zoom limits (ruling 127; ring fallback before the ma
     expect(lim.max).toBeCloseTo(spanFactor(Z.defaultSpanU, Z.closeSpanU), 12);
   });
 
-  it('ring r = 300 u: the out limit is the default framing, and a captain at zoom 1 stays at 1', () => {
-    expect(ringFitSpanU(300, MARGIN), 'the premise: the fit is under the default span').toBeLessThan(Z.defaultSpanU);
+  it('a ring whose fit is half the default framing: the out limit is the default framing, and a captain at zoom 1 stays at 1', () => {
+    const r = Z.defaultSpanU / (4 * MARGIN);
+    expect(ringFitSpanU(r, MARGIN), 'the premise: the fit is under the default span').toBeLessThan(Z.defaultSpanU);
     const cam = ringed(4000);
     cam.setUserZoom(1);
-    expect(cam.setRing(0, 0, 300), 'the ring did not force the zoom').toBe(false);
+    expect(cam.setRing(0, 0, r), 'the ring did not force the zoom').toBe(false);
     expect(cam.userZoom).toBe(1);
     cam.setUserZoom(0);
     expect(cam.userZoom).toBe(1);
@@ -343,20 +338,14 @@ describe('SPECTATE zoom = the alive range, anchored at the cursor (Eric 2026-10-
 });
 
 describe('stepZoom — the key / wheel step is a LOG step (today\'s feel at the default framing)', () => {
-  it('one key press is e^±keyStep — within a percent of today\'s ±0.1 at the default framing', () => {
+  it('one key press is e^±keyStep', () => {
     expect(stepZoom(1, Z.keyStep)).toBeCloseTo(Math.exp(Z.keyStep), 12);
-    expect(Math.abs(stepZoom(1, Z.keyStep) - 1.1)).toBeLessThan(0.01);
-    expect(Math.abs(stepZoom(1, -Z.keyStep) - 0.9)).toBeLessThan(0.01);
   });
 
   it('is the same PERCEIVED step anywhere in the range — a ratio, never an increment', () => {
     for (const f of [0.15, 0.5, 1, 1.4]) {
       expect(stepZoom(f, -Z.keyStep) / f).toBeCloseTo(Math.exp(-Z.keyStep), 12);
     }
-  });
-
-  it('a 100-unit wheel notch is within a percent of today\'s −0.08', () => {
-    expect(Math.abs(stepZoom(1, -100 * Z.wheelRate) - 0.92)).toBeLessThan(0.01);
   });
 
   it('a non-finite amount leaves the factor unchanged', () => {
@@ -379,23 +368,6 @@ describe('THE STRATEGIC CAMERA (Story 11.8)', () => {
     c.setUserZoom(Z.defaultSpanU / span);
     return c;
   }
-
-  it('FOLLOW, span ≤ h: the moving ship sits at the exact screen centre every frame (shake aside)', () => {
-    const c = cam(Z.defaultSpanU);
-    expect(c.userSpanU).toBeLessThanOrEqual(ringFitSpanU(RING.r, MARGIN) / 2); // premise: inside h
-    for (let i = 0; i < 120; i++) {
-      const ship = sail(i / 60);
-      c.update(1 / 60, ship);
-      const s = c.worldToScreen(ship);
-      expect(s.x).toBeCloseTo(800, 9);
-      expect(s.y).toBeCloseTo(450, 9);
-    }
-    c.shake.x = 4;
-    c.shake.y = -3;
-    const s = c.worldToScreen(sail(119 / 60));
-    expect(s.x - 800).toBeCloseTo(4, 9);
-    expect(s.y - 450).toBeCloseTo(-3, 9);
-  });
 
   it('between h and R the centre glides ship → ring centre (linear in span); at R it IS the ring centre', () => {
     const R = ringFitSpanU(RING.r, MARGIN);

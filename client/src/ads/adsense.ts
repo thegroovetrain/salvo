@@ -136,7 +136,7 @@ let onReadyFired = false;
  * The AdSense publisher client (`ca-pub-…`), from build-time config — NEVER a
  * literal.
  *
- * Same mechanism `VITE_GA_MEASUREMENT_ID` and `VITE_WS_URL` already prove, and
+ * Same mechanism `VITE_GA_MEASUREMENT_ID` and `VITE_META_URL` already prove, and
  * the consequence is the point: a fork, a contributor's local `npm run dev`, or
  * any preview build has no ID, so no loader is injected, no `ads.txt` is emitted
  * and the game runs on the null adapter — byte-identical to having no ad layer

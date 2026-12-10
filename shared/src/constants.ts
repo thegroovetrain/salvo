@@ -3096,14 +3096,15 @@ export const CONFIG = {
     // is only the final "MATCH STARTING" beat, not a gathering window.
     countdown: 10000,
     // ms — 30000 -> 0 (Story 6.1). The arena's own gathering window is RETIRED in
-    // production: StandardQueueRoom holds captains for queueTimerMs instead. Zero
+    // production: the queue (the Meta API's since Story 13.3) holds captains for
+    // queueTimerMs instead. Zero
     // routes notifyRosterChanged straight from waiting to startCountdown via the
     // pre-existing immediate-countdown path. The gathering phase itself is left in
     // the state machine (still reachable via matchOverride, still tested) rather
     // than deleted — see spec-6-1 Design Notes.
     joinWindow: 0,
     minHumans: 2, // humans required to start the countdown
-    // ms — how long StandardQueueRoom holds a pool once it has armed before forming
+    // ms — how long the queue holds a pool once it has armed before forming
     // the match. 120000 -> 60000 (Story 10.11, epic-10 amendment 20 — Eric
     // 2026-10-25: "Solo queue goes down to 1:00 lobby time"). This is the hold with
     // the queue's bot fill OFF (arming at minHumans); with HC_QUEUE_BOT_FILL set

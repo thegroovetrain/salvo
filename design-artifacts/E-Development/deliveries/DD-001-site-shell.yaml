@@ -1,0 +1,171 @@
+# WDS Design Delivery DD-001: The Site Shell
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md; Eric): Front's hero art is the real game capture.
+# Tokens: tokens.md for the website and the WDS-designed windows; DESIGN.md for the in-match game UI. Story 13.4 in epics.md carries the current ACs.
+# Design source: Story 13.2 The Site, Designed (this WDS pass). Build target: Story 13.4 The Site Shell.
+# Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
+
+delivery:
+  id: "DD-001"
+  name: "The Site Shell"
+  type: "feature"
+  status: "ready_for_handoff"   # nobody has accepted it yet
+  priority: "high"
+  created_by: "wds-ux-expert (Freya)"
+  created: "2026-12-07"
+  version: "1.0"
+  target_story: "13.4 The Site Shell (_bmad-output/planning-artifacts/epics.md, Story 13.4; sprint-status key 13-4-the-site-shell)"
+  design_story: "13.2 The Site, Designed"
+  handoff_log: "E-Development/deliveries/handoff-log.md"
+
+description: |
+  The frame every page sits on, and the pages that are only frame: the site-wide top bar
+  (wordmark, Home / Guide / News menu with the Guide dropdown, setup button, play slot,
+  server status, sign-in icon, settings gear), the footer, the design tokens and shared
+  components, the Front page (one screen over a real game capture), the plain-page frame
+  (720 text column + reserved 300 ad gutter) with the 404 page, and the game page's way in
+  and way out as a shell (the site page is replaced by the game; Return to Port goes back).
+  The top bar's controls are drawn and placed here; what PLAY, the setup button, the
+  person icon and the gear open is built in DD-002, DD-005 and DD-003.
+
+user_value:
+  problem: "Every page today is an empty document filled by JavaScript; Google cannot crawl it and the site reads as a game loader, not a website (Epic 13 intro)."
+  solution: "One fixed frame, served whole as HTML on every URL, with the play controls in the same place on every page and the game kept off every reading page."
+  success_criteria:
+    - "Every page URL answers with its full frame and content in the served HTML; JavaScript only adds (13.1 ruling)."
+    - "No site page's module graph reaches pixi.js or the game (13.4 AC)."
+    - "A first-time visitor can see what the game is and reach PLAY on Front without scrolling at 1366x768 (1.1 spec)."
+    - "Nothing in the top bar or footer resizes or moves when state changes (Eric 2026-12-06)."
+
+design_artifacts:
+  scenarios:
+    - id: "1.1-front"
+      path: "C-UX-Scenarios/01-rorys-first-match/1.1-front/1.1-front.md"
+      screens: ["front-top-bar (all children)", "front-hero-*", "front-footer"]
+      picked_mocks:
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/front-options.html (option A)"
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/play-button-options.html"
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/account-options.html (set B)"
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/setup-button-options.html (B)"
+        - "C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/server-status-options.html"
+    - id: "plain-pages (frame and 404)"
+      path: "C-UX-Scenarios/00-plain-pages/plain-pages.md"
+      screens: ["plain frame", "404"]
+      picked_mocks:
+        - "C-UX-Scenarios/00-plain-pages/prototypes/plain-page-options.html (A)"
+    - id: "1.2-game-page (shell only)"
+      path: "C-UX-Scenarios/01-rorys-first-match/1.2-game-page/1.2-game-page.md"
+      screens: ["game-way-in", "game-way-out"]
+  user_flows:
+    - name: "Read any page, reach PLAY"
+      entry: "any URL (search, link, footer)"
+      exit: "PLAY in the top bar (DD-002)"
+    - name: "Way in and way out of a match"
+      entry: "a match fires (DD-002)"
+      exit: "Return to Port, ad break if drawn (DD-002), then the page the player was on"
+  design_system:
+    path: "D-Design-System/"
+    tokens: "D-Design-System/tokens.md (colors, Phosphor rule, type scale, spacing, radii, dim, fixed sizes)"
+    components:
+      - "D-Design-System/components/navigation/top-bar.md"
+      - "D-Design-System/components/navigation/main-menu.md (with the Guide dropdown)"
+      - "D-Design-System/components/navigation/links.md"
+      - "D-Design-System/components/layout/footer.md"
+      - "D-Design-System/components/layout/modal-window.md (the shell every window uses)"
+      - "D-Design-System/components/layout/anchored-panel.md"
+      - "D-Design-System/components/layout/ad-gutter.md (the reserved column in the plain frame)"
+      - "D-Design-System/components/interactive/setup-button.md (drawn here; opens the picker in DD-002)"
+      - "D-Design-System/components/interactive/play-slot.md (drawn here; states in DD-002)"
+      - "D-Design-System/components/interactive/icon-button.md"
+      - "D-Design-System/components/feedback/server-status.md"
+      - "D-Design-System/components/feedback/states.md"
+      - "D-Design-System/components/content/headings-and-text.md"
+
+technical_requirements:
+  decided:
+    - "The Portal is a Render Static Site serving every page from one frame written into the served HTML at build time (13.4 AC; sprint-change-proposal-2026-12-02.md (c))."
+    - "One version of every page: the served HTML is the page, JavaScript only adds (13.1 ruling, epic-13 amendment 3)."
+    - "No site page's module graph reaches pixi.js or the game; the game client is a versioned build (by commit) on the Portal; the previous production build stays published beside the current one (13.4 AC; sprint-change-proposal-2026-11-30.md section 3 point 4)."
+    - "The AdSense loader and consent stay on the Portal's apex; GA4 unchanged (13.4 AC)."
+    - "robots.txt, sitemap.xml and ads.txt are served by the Portal; the dev Portal sends noindex (13.4 AC)."
+    - "Flex / grid flow, never position:absolute (Epic 13 standing constraint; 13.4 AC)."
+    - "Three separate services (Eric 2026-12-08; epic-13 amendment 12): the Portal (this static site) serves every page and nothing else does; the Meta API / Matchmaking owns the queue, lobbies and live counts; game servers only host games. Production is frozen until Eric swaps."
+    - "The live player count and server status read what the Meta API reports: /liveness counts across every server (13.3 AC); today's server icon is client/src/ui/serverStatus.ts."
+    - "PROTOCOL_VERSION unchanged unless the story finds otherwise (Epic 13 standing constraint)."
+    - "No visible copy without Eric's words; every new word in the specs is a draft (Epic 13 constraint; design log 2026-12-07)."
+  integrations:
+    - name: "Meta API (13.3)"
+      purpose: "live player count ('{n} online', '— online' when it can't be fetched) and per-server status and ping for the server tooltip"
+      required: true
+    - name: "Google Fonts or self-hosted Geist / Geist Mono"
+      purpose: "the two typefaces in tokens.md"
+      required: true
+    - name: "Font Awesome (server, faUser, faUserCheck, faGear)"
+      purpose: "top-bar icons (1.1); 13.1 already writes Font Awesome icons as inline SVG at build time (epic-13 amendment 3 (c))"
+      required: true
+  data_models:
+    - name: "Remembered page"
+      fields: ["URL of the page the player was on when the match fired (1.2 game-way-in)"]
+  open_questions:
+    - "How the top bar, and a running queue in it, survive moving between pages while every URL is served whole (one version of every page). The forged idea says the page swaps under the bar; no doc decides the mechanism (A-Product-Brief/05-platform-requirements.md lists it as open for architecture)."
+    - "The game page's URL (/play?) and its loading and connection-lost states (1.2 Open Q2; still today's behavior)."
+    - "The Front hero art: 13.2 and 13.4 say a still of water and islands from the map generator, while Eric's 2026-12-04 Night deck pick is a real game capture (see handoff-log conflicts)."
+    - "The server icon's tint once there are several servers (1.1 Open)."
+    - "Phone layout of reading pages (plain-pages Open Q4); the specs are desktop only."
+    - "Words: the lead line's second half, the <title>, the 404 text (drafts, settled at build)."
+
+acceptance_criteria:
+  functional:
+    - "Every page (Front, plain pages, 404, guide, News, lobby) shows the same top bar: wordmark (links to /), Home · Guide · News, setup button 240x52, play slot 300x52, server icon, person icon, gear, each 44x44 (1.1; top-bar.md)."
+    - "The current section is lit in the menu (color-ink + aria-current='page'); News is lit on /news (main-menu.md)."
+    - "The Guide dropdown opens over the page with the ten topics; 'Ships' opens a second list with the four ships; neither pushes or resizes anything (1.1 front-top-bar-guide-menu)."
+    - "Front at 1366x768 is one screen with no scroll: headline, lead line, live count '{n} online' ('— online' when it can't be fetched), How to play link, footer (1.1)."
+    - "The footer carries About · Contact · Privacy · Terms on every page but the game; the current page's link is lit (footer.md)."
+    - "Plain pages use the frame: a 720 text column, an 80 gap and a reserved 300 ad column, centered; the H1 is the page's only H1 (plain-pages.md)."
+    - "An unknown URL serves the 404 page in the plain frame with the top bar working (plain-pages.md)."
+    - "When a match fires, the site page is replaced by the game, full window, and the URL of the page the player was on is kept (1.2 game-way-in)."
+    - "Return to Port goes back to the remembered page (custom lobby: the front page) after the ad break if one is drawn (1.2 game-way-out; ad break itself in DD-002)."
+    - "Signing in or out swaps only the person icon's glyph and color (faUser amber / faUserCheck phosphor); no name, avatar or chip ever appears in the bar (Eric 2026-12-06)."
+  non_functional:
+    - "Fixed size: nothing resizes or moves its neighbors when its state, text or data changes; the setup button and play slot are sized for their longest content (Eric 2026-12-06; tokens.md Fixed sizes)."
+    - "Checked at 1366x768, 1920x1080 and short (~1366x480); desktop sizes only (13.4 AC; Eric)."
+    - "No text smaller than 14px anywhere (tokens.md; Eric 2026-11-10)."
+    - "Every distance a player reads is in km (Eric 2026-12-07)."
+    - "Colors, type, spacing and radii come from tokens.md; phosphor only where the Phosphor rule allows."
+    - "No position:absolute in the layout (13.4 AC)."
+    - "Structural tests only; no tests that pin copy or ruled numbers (13.4 AC; project test rules)."
+  edge_cases:
+    - "Live count can't be fetched → '— online' (Eric 2026-12-06)."
+    - "Window ~480 tall → reading pages scroll under the fixed top bar; nothing resizes (plain-pages.md)."
+    - "Unknown URL → 404 page; agent default: real HTTP 404 status, noindex (#31), links to Home and the Guide (#35)."
+    - "A server can't be pinged → '—' in the tooltip (server-status.md)."
+
+agent_defaults_to_confirm_with_eric:
+  note: "Rows of _progress/00-design-log.md → 'Agent defaults pending Eric'. None is an Eric ruling; confirm before building."
+  rows: [4, 6, 7, 8, 31, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 50, 56, 57, 58, 60, 61]
+
+testing_guidance:
+  user_testing:
+    - "Eric reads Front, a plain page and the 404 on the dev Portal at his three window sizes and confirms the frame matches the picked mocks."
+  qa_testing:
+    - "View source on every page type: the frame and content are in the served HTML."
+    - "Bundle check: no site page imports pixi.js or the game."
+    - "Resize to 1366x768, 1920x1080 and ~1366x480; nothing overlaps, nothing resizes."
+    - "Chromium and Firefox (playCheck.mjs runs both, 13.5 AC)."
+  design_validation:
+    - "Compare each page against its picked mock and the token values in tokens.md."
+    - "Test scenario: E-Development/test-scenarios/TS-001-site-shell.yaml"
+
+estimated_complexity:
+  label: "agent estimate"
+  size: "L"
+  risk: "high"
+  risk_why: "the Portal leaves the game server for the first time; the bar has to keep a running queue across page loads with no decided mechanism"
+  dependencies: ["13.3 Three Services (the Meta API and the Static Site exist)"]
+  blocks: ["DD-002", "DD-003", "DD-004", "DD-005"]
+  assumptions:
+    - "Today's How to Play and Privacy content moves onto the Portal (13.4 AC); the guide's full page set is DD-004."
+
+notes: |
+  The front page is a one-screen hero, not a scrolling home with Latest News; see the
+  conflicts in handoff-log.md before the story is created. N1 (solid black top bar and
+  footer on Front too) is an agent default; Front A drew a see-through gradient.

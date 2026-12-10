@@ -13,6 +13,8 @@ engine: 'Custom TypeScript (Colyseus 0.17 + PixiJS 8.19, npm-workspaces monorepo
 platform: 'Desktop browser (keyboard + mouse)'
 
 # Source Documents
+
+> **SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns.** Three services, three separate programs, each its own package, start file and image: (1) the **Web Portal** — a static site, the pages and the game client, no server code; (2) the **Meta API / Matchmaking** — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the **Game servers** — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."* See § Amendment 2026-12-01. Any older passage in this document that says otherwise (one deployable, one process, an in-process account store, matchmaking on the game server) is superseded.
 gdd: '_bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/gdd.md'
 epics: '_bmad-output/planning-artifacts/gdds/gdd-Hullcracker.io-2026-07-16/epics.md'
 brief: '_bmad-output/planning-artifacts/briefs/brief-Hullcracker.io-2026-07-15/brief.md'
@@ -354,6 +356,8 @@ the stabilized 0.17 room/adapter layer; doing E1 first would mean redoing the ad
 
 ### Hosting Posture — SUPERSEDED IN PART (Eric, 2026-08-18), THEN DEFERRED (Eric, 2026-08-21)
 
+> **SUPERSEDED — Eric 2026-12-08 (epic-13 amendment 12).** Everything in this section about one deployable, one process, or matchmaking living with the game is history only and must not be built on. SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns. Three services, three separate programs, each its own package, start file and image: (1) the Web Portal — a static site, the pages and the game client, no server code; (2) the Meta API / Matchmaking — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the Game servers — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."*
+
 **The Track-2 trigger fired — open beta IS the first public link — but the destination
 changed.** Rescoped by `sprint-change-proposal-2026-08-18.md`; assigned to Story 7.7, which was
 deliberately the LAST build story of Epic 7 so beta cut clean at `0.1.0` / `0.1.0`.
@@ -540,6 +544,8 @@ section below.)*
   mitigation at launch population.
 
 ### D7 / D8 — Persistence & Scale Plumbing (detail)
+
+*(Superseded in part 2026-12-01 — `sprint-change-proposal-2026-11-30.md`: Redis presence / driver are engaged on Render, not at a Colyseus Cloud move; persistence lives in the Meta API and game servers never touch the database. § Amendment 2026-12-01.)*
 
 - Client: localStorage (name, mute, future keybinds). Server: no player persistence at beta;
   match results are ephemeral (telemetry is Step 8's concern, not a player DB).
@@ -1160,6 +1166,58 @@ private applyDamage(victim: ShipRecord, amount: number, src: DamageSource, byId:
   `decoys` rows, the reveal's `w`) — never for the harness or the bots.
 
 ---
+
+## Amendment 2026-12-01 — The Website and Three Services (E13)
+
+Source: Eric's rulings of 2026-12-01, 12-02, 12-07 and 12-08, recorded verbatim in epic-13 amendment 12 (which corrects the agent-written parts of amendments 9 and 10). Built by Stories 13.3 (services), 13.4 (Portal) and 13.5 (play flow); Epic 14's account layer lands on the Meta API.
+
+### Service boundaries (Eric, 2026-12-08 — epic-13 amendment 12; replaces the agent-written topology and rules that stood here)
+
+**SERVICE BOUNDARIES (Eric, 2026-12-08; epic-13 amendment 12) — total separation of concerns.** Three services, three separate programs, each its own package, start file and image: (1) the **Web Portal** — a static site, the pages and the game client, no server code; (2) the **Meta API / Matchmaking** — a web app + Redis: the door, the queue, private lobbies, forming a match, choosing the game server, live counts, match results, and (Epic 14) accounts and the database; (3) the **Game servers** — one or more; a game server ONLY hosts games: no queue, no lobby, no public join door, no pages, no database. They are linked through Redis. No service contains another's job; there is no all-in-one / single-process mode and no role switch in a shared codebase. Eric: *"this is JUST THE GAME SERVER. THATS IT. IT HAS NO OTHER CONCERNS."*
+
+| Service | Render | Its concern | Never |
+|---|---|---|---|
+| **Web Portal** | Static Site (CDN) | every page, account UI, news; the game client as versioned builds | any server code |
+| **Meta API / Matchmaking** | Web Service, Docker image from `meta/Dockerfile`, Render Standard; a web app + Redis (Render Key Value); stateless, may run more than one instance | the door, the queue, private lobbies, forming a match and choosing the game server for it, live counts, match results; from Epic 14 sign-in, profiles, history and the managed Postgres | run a match or a tick |
+| **Game servers** | one Web Service each, Docker image from `server/Dockerfile`, Render Standard 1 CPU / 2 GB, `numInstances: 1`, own hostname; never autoscaled | hosting games: told "run this match for these captains", it runs the 20 Hz match and reports the result | a queue, a lobby, a public join door, pages, a database |
+
+### Rules
+
+1. **Total separation.** Each service is its own package, start file and image. None imports another's code. There is no all-in-one mode and no role switch.
+2. **Matchmaking is the Meta API's.** The browser talks to the Meta API for everything before a match. The Meta API holds the queue and the lobbies (state in Redis), forms the match, picks the game server, and hands the browser its seat.
+3. **A game server only hosts games.** It creates a match when the Meta API asks, over Redis, and accepts a captain only with a seat it issued for that request (or a resume). The browser's one connection to it is the match's WebSocket.
+4. **Linked through Redis.** Game servers announce themselves and their load; "host this match", the seats and the match result travel the same link. Game servers never open a database connection.
+5. **Capacity grows by adding game servers**, one process on one 1-CPU service each. No in-container router; no multi-process box.
+6. **Environments.** Built and proven locally (Docker Compose, one command), then as the Render dev environment (account-only; a shared key at the Meta API's door until sign-in exists; its Portal sends `noindex`). Production is frozen until Eric swaps it onto the new services.
+7. **Versioned client.** The seat names the game server's build; the client loads that build from the Portal.
+
+
+### The site as designed (2026-12-07)
+
+Source: `sprint-change-proposal-2026-12-07.md` (Eric-approved 2026-12-07; epic-13 amendment 11), after Story 13.2's design pass (`design-artifacts/`). The design asks three things of the Portal that no document had decided. Built by Stories 13.4 and 13.5; a create-story may revise the mechanism with Eric.
+
+1. **Moving between pages.** A click on an in-site link fetches the target URL's served HTML and swaps the page region under the top bar (content, title, history entry). The top bar's module, and the queue's WebSocket inside it, is never torn down, so a running queue survives. Every URL still answers with its whole page (one version of every page), so a crawler, a first visit and a reader with scripting off get the same page. A full reload while queued resumes as it does today.
+2. **The game.** On the seat, the same document hides the frame and mounts the versioned game build loaded from the Portal (the seat is consumed in the same page). Return to Port is a real load of the remembered page, which also drops the game's memory. The game page's URL is settled at 13.5's create-story. No site page's module graph reaches `pixi.js` or the game; the settings window (13.6) opens on a reading page without loading either.
+3. **`/lobby/CODE` and not-found.** One lobby page is served for every code: the Portal rewrites `/lobby/*` to it (one rewrite rule in `render.yaml`, and the same rule on any later host), and the page reads the code from the URL. It sends `noindex`. An unknown URL gets the 404 page with a real 404 status.
+4. **Tokens.** The website and the windows designed in the WDS pass (settings, ship picker, Play dialog) take their tokens from `design-artifacts/D-Design-System/tokens.md`; DESIGN.md stays the source for the in-match game UI.
+5. **Not built.** No ranked queue and no leaderboard until there is a player count to support them (Eric 2026-12-07; Story 14.13 deferred).
+
+### Re-check of the 2026-08 hosting claims (research 2026-11-30, Colyseus 0.18.13, Render docs)
+
+| Claim | Now |
+|---|---|
+| Several instances of ONE service break seat reservations; never autoscale | still true for game servers; the stateless Meta API is unaffected |
+| Render cannot host Colyseus scale-out | wrong now: separate services, each its own `publicAddress`, one Redis |
+| Matchmaking is not a separable service | wrong: matchmaking is the Meta API / Matchmaking service (epic-13 amendment 12) |
+| Presence / Driver injectable | true; `@colyseus/redis-presence` / `redis-driver` already installed |
+
+### Server weight (measured 2026-12-01)
+
+One 16-hull match (1 idle captain + 15 bots, seed 7, 90 s, `tickCost.mjs` under the V8 profiler, M-series Mac, from source): mean 7.6 ms / p99 22.6 ms per 50 ms tick. Split of tick work: per-hull perception (radar shadows, silhouettes, island index, fog, frames) 64%, bot decision-making 18%, simulation 8%, rules 7%, GC 2%. Bots see through the same `observe` a human frame is built from, so a 16-human match costs roughly 80–85% of a bot-filled one plus frame encoding and sending. Matches per 1-CPU Render server: measured in 13.3.
+
+### Evaluated and declined
+
+**Nakama (Heroic Labs), 2026-12-01:** open source is single-node (clustering is Enterprise); the TypeScript runtime is ES5 goja, not Node, so the shared sim is unproven there and a Go rewrite breaks shared-sim prediction; meta-only use needs a Go fleet-manager plugin, a session-trust bridge and two client connections. Revisit if friends / parties / chat / tournaments become goals.
 
 ## Cross-cutting Concerns
 

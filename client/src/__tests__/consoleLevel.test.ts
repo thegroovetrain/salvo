@@ -63,7 +63,6 @@ describe('the chip breath — arm, decay to static, re-arm', () => {
     expect(s).toEqual({ pts: 1, armedAt: 100 });
     expect(chipBreathing(s, 100)).toBe(true);
     expect(CHIP_PULSE_HZ).toBeLessThanOrEqual(CLIENT_CONFIG.settings.pulseCapHz);
-    expect(1 / CHIP_PULSE_HZ).toBeGreaterThanOrEqual(2);
   });
 
   it('decays to static after the unspent window, information kept', () => {

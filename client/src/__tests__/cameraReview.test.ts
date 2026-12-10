@@ -4,7 +4,7 @@
 // framings: the ring radii below are arbitrary late-game sizes.
 
 import { describe, it, expect } from 'vitest';
-import { Camera, ringFitSpanU, stepZoom, type CameraOptions } from '../render/camera.js';
+import { Camera, stepZoom, type CameraOptions } from '../render/camera.js';
 import { followSpectateTarget, type SpectateFollow } from '../render/spectate.js';
 import { CLIENT_CONFIG } from '../config.js';
 
@@ -207,9 +207,5 @@ describe('a key zoom-in with no cursor known stays FOLLOW (fix 8)', () => {
       expect(c.mode).toBe('follow');
       expect(c.anchorPoint).toEqual(ship);
     }
-  });
-
-  it('premise: the ring fit drives that slide (a real ring, not the floor)', () => {
-    expect(ringFitSpanU(MAP_R * 0.8, M)).toBeGreaterThan(2 * Z.defaultSpanU);
   });
 });

@@ -45,6 +45,7 @@ import {
   type MineState,
 } from '../game/equipment/index.js';
 import { circleIsland, flatRaster } from './islandFixture.js';
+import { sternReachU } from './deckGunFixture.js';
 
 // FIVE FIXED-ROLE SLOTS (Story 10.5): [gun, boost, torpedo, mine, shell] on
 // every captain. A hull's class weapon arrives as a card and lands in its
@@ -234,16 +235,7 @@ describe('A4 CONFIG constants', () => {
   });
 });
 
-describe('torpedoes — infinite range + map-edge splash (A3)', () => {
-  it('a torpedo travels past the retired 700u range to strike a distant enemy', () => {
-    const w = bareWorld();
-    const a = torpShip(w, 'a', 0, 0, HALF_PI); // the run: +y
-    const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
-    b.state = { x: 0, y: 750, heading: 0, speed: 0 }; // 750u away (> old 700 cap)
-    for (let i = 0; i < 400 && b.hp === b.stats.maxHp; i++) w.step();
-    expect(b.hp).toBe(b.stats.maxHp - blow(CONFIG.torpedo.damage, b, a));
-  });
-
+describe('torpedoes — map-edge splash (A3)', () => {
   it('a torpedo with no target splashes at the map edge (boom, no victim)', () => {
     const w = bareWorld();
     const edge = w.map.radius;
@@ -263,7 +255,10 @@ describe('torpedoes — infinite range + map-edge splash (A3)', () => {
 });
 
 describe('mines — arm delay, silhouette trigger, owner immunity', () => {
-  // World-posed torpedoBoat silhouette (length 100: bow +50 / stern -50).
+  // World-posed silhouette; a hull centred `S + d` up +y, bow +y, has its
+  // stern outline `d` from the origin (deckGunFixture.sternReachU).
+  const S = sternReachU('bismarck');
+  const T = CONFIG.mine.triggerRadius;
   function hull(id: string, x: number, y: number, heading: number): Target {
     return { id, kind: 'hull', poly: transformPolygon(hullSilhouette('bismarck'), x, y, heading) };
   }
@@ -281,21 +276,19 @@ describe('mines — arm delay, silhouette trigger, owner immunity', () => {
 
   it('does not trigger before it arms', () => {
     const mines = mineAt('a', 0, 0, 3000);
-    const enemy = [hull('b', 0, 20, HALF_PI)]; // silhouette covers the mine
+    const enemy = [hull('b', 0, S - 1, HALF_PI)]; // silhouette covers the mine
     expect(checkMineTriggers(mines, () => enemy, 2999)).toEqual([]);
     expect(checkMineTriggers(mines, () => enemy, 3000)).toHaveLength(1);
   });
 
   it('triggers on the HULL silhouette, not the ship center', () => {
     const mines = mineAt('a', 0, 0, 0);
-    // Center 40u away (> triggerRadius 32) but the stern reaches over the mine
-    // (bow +y: the 100u hull spans y in [-10, 90] — the mine sits inside it).
-    const reaching = [hull('b', 0, 40, HALF_PI)];
+    // Center beyond the trigger ring, but the stern outline inside it.
+    const reaching = [hull('b', 0, S + T - 1, HALF_PI)];
     const triggers = checkMineTriggers(mines, () => reaching, 10);
     expect(triggers.map((t) => t.victimId)).toEqual(['b']);
-    // A hull whose whole silhouette stays beyond triggerRadius does not trip it
-    // (center 90: stern at y=40, 40 > 32 from the mine).
-    const clear = [hull('b', 0, 90, HALF_PI)];
+    // A hull whose whole silhouette stays beyond triggerRadius does not trip it.
+    const clear = [hull('b', 0, S + T + 5, HALF_PI)];
     expect(checkMineTriggers(mineAt('a', 0, 0, 0), () => clear, 10)).toEqual([]);
   });
 
@@ -372,10 +365,11 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
     const { w, o } = minefield();
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined); // trips it (silhouette over the mine)
     b.state = { x: 0, y: 10, heading: 0, speed: 0 };
-    const c = w.addShip('c', 'C', undefined, undefined, undefined, undefined); // second victim: hull well inside 48u
-    c.state = { x: 0, y: -40, heading: 0, speed: 0 };
-    const d = w.addShip('d', 'D', undefined, undefined, undefined, undefined); // bystander: whole silhouette beyond 48u
-    d.state = { x: 0, y: 200, heading: 0, speed: 0 };
+    const B = o.stats.equipment.navalMines.blastRadius;
+    const c = w.addShip('c', 'C', undefined, undefined, undefined, undefined); // second victim: hull well inside the blast
+    c.state = { x: 0, y: -(B - 8), heading: 0, speed: 0 };
+    const d = w.addShip('d', 'D', undefined, undefined, undefined, undefined); // bystander: whole silhouette beyond the blast
+    d.state = { x: 0, y: B + 200, heading: 0, speed: 0 };
     w.step();
     expect(w.mines.size).toBe(0);
     expect(b.hp).toBe(b.stats.maxHp - blow(CONFIG.mine.damage, b, o)); // the full blast
@@ -387,9 +381,9 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
     expect(booms).toEqual([{ k: 'boom', id: 'm1', hit: 'b', x: 0, y: 0 }]);
   });
 
-  it('the OWNER inside its own blast radius takes 0 while the tripping enemy takes 45', () => {
+  it('the OWNER inside its own blast radius takes 0 while the tripping enemy takes the blast', () => {
     const { w, o } = minefield();
-    o.state = { x: 0, y: -40, heading: 0, speed: 0 }; // owner hull well inside 48u
+    o.state = { x: 0, y: -(o.stats.equipment.navalMines.blastRadius - 8), heading: 0, speed: 0 }; // owner hull well inside the blast
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
     b.state = { x: 0, y: 10, heading: 0, speed: 0 }; // trips it
     w.step();
@@ -401,11 +395,11 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
     // The FULL amount is read off its `dmg` event rather than off an hp
     // raised past the hull's own max (an unreachable state — review gate);
     // whether it survives is a fact of the tables, not the contract.
-    const { w } = minefield();
+    const { w, o } = minefield();
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined); // human trips it
     b.state = { x: 0, y: 10, heading: 0, speed: 0 };
     const dr = w.addShip('dr', 'DR', 'captain', 'yamato', undefined, undefined); // a bystander inside the blast
-    dr.state = { x: 0, y: -30, heading: 0, speed: 0 };
+    dr.state = { x: 0, y: -(o.stats.equipment.navalMines.blastRadius - 18), heading: 0, speed: 0 };
     expect(dr.hp).toBe(dr.stats.maxHp);
     w.step();
     const hits = w.tickEvents.filter((e): e is DamageEvent => e.k === 'dmg' && e.id === 'dr');
@@ -420,11 +414,13 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
       kind: 'hull',
       poly: transformPolygon(hullSilhouette('bismarck'), x, y, HALF_PI),
     });
-    // Hull edge within 48 (center 90: stern at y=40, 40 ≤ 48); owner's own hull
-    // ON the mine excluded; a hull whose closest point is beyond 48 excluded.
+    // Hull edge within the blast; owner's own hull ON the mine excluded; a
+    // hull whose closest point is beyond the blast excluded.
     // Story 8.4: mineBlastVictims returns TARGETS (the caller dispatches on kind).
+    const S = sternReachU('bismarck');
+    const B = CONFIG.mine.blastRadius;
     expect(
-      mineBlastVictims(mine, [hull('in', 0, 90), hull('o', 0, 0), hull('out', 0, 110)]).map((t) => t.id),
+      mineBlastVictims(mine, [hull('in', 0, S + B - 8), hull('o', 0, 0), hull('out', 0, S + B + 12)]).map((t) => t.id),
     ).toEqual(['in']);
   });
 
@@ -436,10 +432,11 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
   // nor propagate (naval only, both ways).
 
   it('CHAIN: a trip cascades to another ARMED mine in blast range; an unarmed mine survives', () => {
-    const { w } = minefield();
-    // 45u from m1: inside m1's 48u blast, OUTSIDE the tripping hull's reach —
+    const { w, o } = minefield();
+    // Just inside m1's blast, OUTSIDE the tripping hull's reach —
     // pre-2.8 this survived ("blast ≠ trigger"); the chain now takes it.
-    w.mines.set('m2', { id: 'm2', ownerId: 'o', x: 0, y: -45, armedAt: 0, kind: 'naval', hp: 10 });
+    const y2 = -(o.stats.equipment.navalMines.blastRadius - 3);
+    w.mines.set('m2', { id: 'm2', ownerId: 'o', x: 0, y: y2, armedAt: 0, kind: 'naval', hp: 10 });
     w.mines.set('m3', { id: 'm3', ownerId: 'x', x: -20, y: 0, armedAt: 999_999, kind: 'naval', hp: 10 }); // someone else's, UNARMED
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
     b.state = { x: 0, y: 10, heading: 0, speed: 0 }; // trips only m1
@@ -453,7 +450,7 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
     const booms = w.tickEvents.filter((e) => e.k === 'boom');
     expect(booms).toEqual([
       { k: 'boom', id: 'm1', hit: 'b', x: 0, y: 0 },
-      { k: 'boom', id: 'm2', x: 0, y: -45 },
+      { k: 'boom', id: 'm2', x: 0, y: y2 },
     ]);
   });
 
@@ -463,13 +460,15 @@ describe('mines — Story 1.8 blast resolution (multi-victim, owner-excluded, no
   // blast sets off everything armed in range. Only the ARM delay still saves a
   // mine (and the captive carve-out, pinned separately below).
   it('the chain CASCADES down a daisy line (bounded by the visited set) ACROSS OWNERS, but never into an arming mine', () => {
-    const { w } = minefield();
-    // m1 (0,0) → m2 at 45u → m3 at 90u (inside m2's blast, outside m1's) —
-    // and an ENEMY armed mine at 70u, which amendment 18 now takes with them.
-    w.mines.set('m2', { id: 'm2', ownerId: 'o', x: 0, y: -45, armedAt: 0, kind: 'naval', hp: 10 });
-    w.mines.set('m3', { id: 'm3', ownerId: 'o', x: 0, y: -90, armedAt: 0, kind: 'naval', hp: 10 });
-    w.mines.set('mEnemy', { id: 'mEnemy', ownerId: 'x', x: 0, y: -70, armedAt: 0, kind: 'naval', hp: 10 });
-    w.mines.set('mCold', { id: 'mCold', ownerId: 'o', x: 0, y: -120, armedAt: 999_999, kind: 'naval', hp: 10 });
+    const { w, o } = minefield();
+    // m1 (0,0) → m2 a step down → m3 two steps (inside m2's blast, outside
+    // m1's) — and an ENEMY armed mine between them, which amendment 18 now
+    // takes with them; a step is just inside one blast.
+    const step = o.stats.equipment.navalMines.blastRadius - 3;
+    w.mines.set('m2', { id: 'm2', ownerId: 'o', x: 0, y: -step, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('m3', { id: 'm3', ownerId: 'o', x: 0, y: -2 * step, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('mEnemy', { id: 'mEnemy', ownerId: 'x', x: 0, y: -1.5 * step, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('mCold', { id: 'mCold', ownerId: 'o', x: 0, y: -2.5 * step, armedAt: 999_999, kind: 'naval', hp: 10 });
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
     b.state = { x: 0, y: 10, heading: 0, speed: 0 }; // trips only m1
     w.step();
@@ -492,17 +491,21 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
   }
 
   /** ML `a` at the origin with an enemy `b` parked near a remote minefield:
-   *  b's hull (y ∈ [35..55]) is OUTSIDE the gun's 30u burst at (300,0) but
-   *  INSIDE the mine's 48u blast — any damage b takes is the MINE's. */
+   *  b's hull is OUTSIDE the gun's burst at (300,0) — any damage b takes is
+   *  the MINE's. */
   function board(): { w: World; a: ShipRecord; b: ShipRecord } {
     const w = bareWorld(13);
     const a = w.addShip('a', 'A', 'captain', 'warspite', undefined, undefined);
     mountDeckGun(a);
     a.state = { x: 0, y: 0, heading: 0, speed: 0 };
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
-    b.state = { x: 300, y: 45, heading: 0, speed: 0 };
+    b.state = { x: 300, y: a.stats.equipment.gun.burstRadius + b.cls.hull.beam / 2 + 10, heading: 0, speed: 0 };
     return { w, a, b };
   }
+
+  /** u — a mine this far off the click point is clear of the shell's burst
+   *  and the mine's own marker (read off the row and CONFIG). */
+  const clearOfLanding = (a: ShipRecord): number => a.stats.equipment.gun.burstRadius + CONFIG.mine.hitRadiusU + 15;
 
   /** Click a's gun at (dist, 0) and step until the burst resolves. */
   function shootAt(w: World, dist: number): void {
@@ -516,9 +519,9 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
 
   it('the owner’s shell landing on its ARMED mine pops it: mine gone, NO blast (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated)', () => {
     const { w, a, b } = board();
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 10 }); // armed, at the click point
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 1 }); // armed, at the click point
     shootAt(w, 300);
-    expect(w.mines.size).toBe(0); // popped by the owner's shell (16 dmg >= 10 hp)
+    expect(w.mines.size).toBe(0); // popped by the owner's shell
     // b's hull is outside the gun burst but inside the mine's blast: a shot
     // mine never detonates, so b takes nothing.
     expect(b.hp).toBe(b.stats.maxHp);
@@ -534,7 +537,7 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
   // a deck-gun shell landing on an arming mine takes its hp like any other.
   it('an UNARMED own mine the shell lands on takes the damage and pops (amendment 200)', () => {
     const { w } = board();
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 999_999, kind: 'naval', hp: 10 }); // still arming
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 999_999, kind: 'naval', hp: 1 }); // still arming
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false);
   });
@@ -545,7 +548,7 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
   // fair game, and since amendment 200 the trigger is the shell LANDING on it.
   it('ANY deck-gun shell landing on ANY mine pops it — an enemy field included (amendments 16/200)', () => {
     const { w } = board();
-    w.mines.set('m1', { id: 'm1', ownerId: 'x', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 10 }); // someone ELSE's armed mine
+    w.mines.set('m1', { id: 'm1', ownerId: 'x', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 1 }); // someone ELSE's armed mine
     shootAt(w, 300); // a's shell lands on it
     expect(w.mines.has('m1')).toBe(false);
   });
@@ -581,7 +584,7 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
 
   it('an ARMED CAPTIVE mine the owner’s own shell lands on is DESTROYED: a boom, no blast, no fish (amendment 200)', () => {
     const { w } = lonely();
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'captive', hp: 10 }); // armed, at the click point
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'captive', hp: 1 }); // armed, at the click point
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false);
     // The boom carries no `hit` — nobody tripped it.
@@ -597,29 +600,29 @@ describe('mines — a deck-gun shell LANDING on a mine (any mine, any owner, arm
 
   it('the CONTROL: the very same click detonates an ORDINARY mine with its blast', () => {
     const { w } = lonely(); // no captive chassis — everything else identical
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 10 });
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 1 });
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false); // detonated exactly as it always has
     expect(w.tickEvents.some((e) => e.k === 'boom' && e.id === 'm1')).toBe(true);
   });
 
   it('a CAPTIVE field never chains — destroying one captive leaves its neighbour standing (amendment 200)', () => {
-    const { w } = lonely();
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'captive', hp: 10 }); // under the click
-    w.mines.set('m2', { id: 'm2', ownerId: 'a', x: 340, y: 0, armedAt: 0, kind: 'captive', hp: 10 }); // the chain neighbour
+    const { w, a } = lonely();
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'captive', hp: 1 }); // under the click
+    w.mines.set('m2', { id: 'm2', ownerId: 'a', x: 300 + clearOfLanding(a), y: 0, armedAt: 0, kind: 'captive', hp: 10 }); // the chain neighbour
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false); // destroyed
-    expect(w.mines.has('m2')).toBe(true); // 40u off the landing point, and no chain
-    expect(w.mines.get('m2')!.hp).toBe(CONFIG.mine.hp);
+    expect(w.mines.has('m2')).toBe(true); // clear of the landing point, and no chain
+    expect(w.mines.get('m2')!.hp).toBe(10); // untouched: the hp it was laid with above
   });
 
   it('NO CHAIN THROUGH THE POP (Eric 2026-11-15: a mine shot to 0 hp is destroyed, never detonated): the shot-down naval mine leaves its naval neighbour standing', () => {
-    const { w } = board();
-    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 10 }); // under the click
-    // 40u from m1: inside m1's blast, far outside the 10u landing disc — the
-    // shell never touches it, and a shot mine never detonates, so nothing
-    // cascades into it (a TRIPPED naval mine still chains).
-    w.mines.set('m2', { id: 'm2', ownerId: 'a', x: 340, y: 0, armedAt: 0, kind: 'naval', hp: 10 });
+    const { w, a } = board();
+    w.mines.set('m1', { id: 'm1', ownerId: 'a', x: 300, y: 0, armedAt: 0, kind: 'naval', hp: 1 }); // under the click
+    // Clear of the landing disc — the shell never touches it, and a shot mine
+    // never detonates, so nothing cascades into it (a TRIPPED naval mine still
+    // chains).
+    w.mines.set('m2', { id: 'm2', ownerId: 'a', x: 300 + clearOfLanding(a), y: 0, armedAt: 0, kind: 'naval', hp: 10 });
     shootAt(w, 300);
     expect(w.mines.has('m1')).toBe(false); // popped by the landing shell
     expect(w.mines.has('m2')).toBe(true); // a pop never chains
@@ -807,7 +810,7 @@ describe('LIGHT TORPEDO — the launcher, not a sector (Story 10.6, R6)', () => 
     const w = bareWorld(33);
     for (let n = 1; n <= 3; n += 1) {
       const rec = carrier(w, `t${n}`, 'lightTorpedo', n, 0, SLOT_WEAPON_1);
-      expect(rec.launchers.map((l) => l.tubes.length)).toEqual([CONFIG.lightTorpedo.tubesPerLauncher]); // the kind's own count (Eric 2026-11-25)
+      for (const l of rec.launchers) expect(l.tubes.length).toBe(CONFIG.lightTorpedo.tubesPerLauncher); // the kind's own count (Eric 2026-11-25)
     }
   });
 
@@ -816,7 +819,6 @@ describe('LIGHT TORPEDO — the launcher, not a sector (Story 10.6, R6)', () => 
     const ship = carrier(w, 'a', 'lightTorpedo', 1, Math.PI / 2, SLOT_WEAPON_1);
     const fish = fireTorpedo(ship, 0, mkId, 'lightTorpedo')!;
     expect(fish.damage).toBe(CONFIG.lightTorpedo.damage);
-    expect(fish.damage).not.toBe(CONFIG.torpedo.damage);
     expect(Math.hypot(fish.vx, fish.vy)).toBeCloseTo(CONFIG.lightTorpedo.speed, 6);
     expect(ship.loadout[SLOT_WEAPON_1].state).toEqual({
       n: ship.stats.equipment.lightTorpedo.maxAmmo - 1,

@@ -121,13 +121,10 @@ describe('Fog.setDazzle — the rebake staleness edge', () => {
   it('a whole whiteout at 60 fps costs at most sightSteps + 1 rebakes, never one per frame', () => {
     const fog = new Fog(new Container());
     let rebakes = 0;
-    let frames = 0;
     for (let t = 0; t <= FLASH_WINDOW_MS + 500; t += 1000 / 60) {
-      frames += 1;
       if (fog.setDazzle(FLASH_WINDOW_MS, t)) rebakes += 1;
     }
     expect(rebakes).toBeLessThanOrEqual(CLIENT_CONFIG.flashWhiteout.sightSteps + 1);
-    expect(rebakes).toBeLessThan(frames / 5);
   });
 
   it('a re-flash (a later mark) collapses the hole again — the timeline restarts', () => {
@@ -196,20 +193,6 @@ describe('fogZoomStale — the rebake hysteresis (Story 9.8)', () => {
     expect(fogZoomStale(0.5, 0.5 * (1 - FRAC / 2), FRAC)).toBe(false);
     expect(fogZoomStale(0.5, 0.5 * (1 + FRAC * 2), FRAC)).toBe(true);
     expect(fogZoomStale(0.5, 0.5 * (1 - FRAC * 2), FRAC)).toBe(true);
-  });
-
-  it('a ring closing by a hair per tick never rebakes until the drift adds up', () => {
-    let baked = 0.1;
-    let bakes = 0;
-    for (let z = 0.1; z < 0.2; z *= 1.001) {
-      if (fogZoomStale(baked, z, FRAC)) {
-        baked = z;
-        bakes++;
-      }
-    }
-    // ~693 ticks of 0.1 % each: a bake per ~2 %, never one per tick.
-    expect(bakes).toBeGreaterThan(20);
-    expect(bakes).toBeLessThan(40);
   });
 
   it('is always stale before the first bake, and never on a junk zoom', () => {

@@ -10,7 +10,7 @@
 //
 // READ-ONLY, exactly like BotCollector: every number is read off public World
 // state (`ship.shift`, `ship.loadout`, `ship.level`, `world.mineCount` — the
-// same getter the room's `/metrics` minesLivePeak feed reads — and
+// same getter the batch readouts have always read — and
 // `world.takes`, the weapon-weighting ledger itself). Nothing here writes to
 // the sim, and nothing in server/src imports it.
 //

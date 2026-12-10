@@ -1,164 +1,96 @@
-// LOAD TEST (Story 7-8, task 2) — the load leg of AR12 / NFR10.
+// LOAD TEST (Story 7-8, task 2; rewritten for three services by Story 13.3) —
+// the load leg of AR12 / NFR10.
 //
-// Three epics assumed this file existed. It did not. This is it: a real-socket
-// connection SPIKE against a real Colyseus server, driving real `"i"` input
-// traffic at the real 20 Hz cadence, asserting against the SAME `/metrics`
-// numbers ops will watch in production. It is not a unit test and not a smoke —
-// the smokes prove a flow is CORRECT, this proves the process stays INSIDE its
+// A real-socket connection SPIKE against a running stack, driving real `"i"`
+// input traffic at the real 20 Hz cadence, asserting against the SAME numbers
+// ops will watch: the game servers' announcements, read from the Meta API's
+// key-gated `GET /dev/servers` (epic-13 amendment 14 a — there is no public
+// `/metrics`). Not a unit test and not a smoke — the
+// smokes prove a flow is CORRECT, this proves a game server stays INSIDE its
 // tick budget while a plausible worst-minute of arrivals lands on it at once.
 //
-// SERVER BOOT (Story 10.11): run this with the standard queue's bot fill OFF —
-// HC_QUEUE_BOT_FILL UNSET (or 0), which is what the self-boot gives (it does not
-// set it) and what a deployed target must have. With it ON, one captain arms the
-// queue, so the surplus pool left after the cap cohorts form would itself form a
-// bot-filled arena mid-measurement and change what is being measured.
+// ============================================================================
+// THE PATH A CAPTAIN TAKES (Story 13.3)
+// ============================================================================
+//
+// Exactly a browser's: every captain asks the META API for a seat —
+// `POST /queue/join` then the pushed `GET /queue/stream` (the seat arrives as
+// the stream's `seat` event), or `POST /play/solo` (a ticket, then the same
+// stream) — and then connects straight to the GAME SERVER the seat names. A
+// match that is ready while every game server is full or closed WAITS for
+// room (amendment 15), so a spike past the stack's capacity shows up here as
+// seats that arrive late, not as failures. Nothing here
+// knocks on a game server's own door; it has none. There is no self-boot: the
+// game server is never a stand-alone program in front of players any more, so
+// this runs against a stack that is already up.
+//
+//   npm run stack:test                              # the local test stack
+//   node server/scripts/loadTest.mjs                # Meta API http://localhost:2580
+//   HC_LOAD_META=https://meta-host HC_DEV_KEY=… node server/scripts/loadTest.mjs --assert
+//   npm run stack:test:down
+//
+// HC_DEV_KEY, when set, rides every Meta API request as `Authorization: Bearer
+// <key>` (the door, AC 7). It never goes to a game server. The Meta API must
+// run with HC_DEV_OPTIONS=1: the numbers come from its `/dev/servers`.
 //
 // ============================================================================
 // THE DECLARED THRESHOLD, AND WHY IT IS THAT NUMBER
 // ============================================================================
 //
-//   SELF-BOOT (default):  tick p95 <= HC_LOAD_P95_MS (default 40 ms)  ENFORCED
-//   DEPLOYED:             the same number, REPORT-ONLY unless `--assert`
+//   tick p95 <= HC_LOAD_P95_MS (default 40 ms) on EVERY game server the seats
+//   named — REPORT-ONLY unless `--assert`.
 //
 // The server runs an authoritative fixed 20 Hz simulation: `CONFIG.tick.simDtMs`
-// is 50 ms, and that is the WHOLE budget for one room's `update()`. A room whose
-// update costs more than 50 ms cannot hold 20 Hz at all — it falls behind by
-// construction, and every client's prediction reconciles against a clock that is
-// slipping. So the bar is a FRACTION of that hard ceiling, not a taste number:
+// is 50 ms, and that is the WHOLE budget for one room's `update()`. 40 ms is 80 %
+// of it, leaving 10 ms of headroom for GC pauses, socket flushes and OS jitter
+// on the same thread. A p95 and not a max: one 60 ms outlier during a map
+// generation is a hiccup the fixed-step loop absorbs; one step in twenty over
+// budget is a process that is structurally late.
 //
-//   40 ms = 80 % of the 50 ms step, leaving 20 % (10 ms) of headroom for GC
-//   pauses, socket flushes, matchmaking work and OS scheduling jitter — all of
-//   which land on the same single thread between steps and none of which the
-//   per-step timer sees.
-//
-// It is deliberately a p95 and not a max: one 60 ms outlier during a map
-// generation is a hiccup the fixed-step loop absorbs, while one step in twenty
-// over budget is a process that is structurally late.
-//
-// WHY DEPLOYED MODE DOES NOT ENFORCE IT BY DEFAULT. The staging tier is
-// `starter` (0.5 CPU / 512 MB) against production's `pro` (2 CPU / 4 GB) — see
-// the deploy table in CLAUDE.md. A tick p95 measured on half a core is a LOWER
-// BOUND on what production can do, not a verdict on it: a staging FAIL does not
-// prove production fails, and a staging PASS is strictly good news. Reporting it
-// and refusing to grade it is the honest reading. Pass `--assert` when you have
-// deliberately raised the dev plan and want the number to gate.
-//
-// SELF-BOOT MEASUREMENT CAVEAT, stated rather than hidden: the harness and the
-// server share one machine, so ~44 SDK clients decoding ~840 frames/s compete
-// for the same cores as the process being measured. That biases the number
-// UPWARD (pessimistic), which is the safe direction for a gate.
+// Report-only by default because a local stack shares one machine with this
+// harness (its ~40 SDK clients decode frames on the same cores — the number is
+// biased UPWARD) and a Docker Desktop VM is not the hosted plan. `--assert`
+// gates on it when the target is the hosted game server.
 //
 // ============================================================================
 // THE SPIKE SHAPE
 // ============================================================================
 //
-// Default self-boot profile: 44 connections, all launched without a stagger.
+// Default: 34 queue captains + 2 solo captains, every request launched at once.
+// The queue forms at the cap (CONFIG.map.playerCap) on its next step, so 34 is
+// two full cohorts plus a surplus; with the queue's bot fill ON (the stacks run
+// it on) the surplus waits out the hold and forms a bot-filled match too, and
+// with it OFF the surplus stays pooled — a real production state either way.
+// Each solo is a full playerCap-hull arena (1 human + bots), so the bot-AI cost
+// is in the measurement.
 //
-//   * 1 SEED queue client, awaited first. This is the one concession to
-//     determinism and it is load-bearing: `joinOrCreate('queue')` fired 42×
-//     concurrently against a server with NO queue room yet can legitimately mint
-//     several pools, and three pools of fourteen never reach
-//     `CONFIG.map.playerCap` — the spike would then form zero arenas and measure
-//     nothing. Seeding one pool first means the concurrent wave finds an
-//     existing unlocked room (StandardQueueRoom sets no `maxClients`) and lands
-//     in it. The wave itself is still a genuine 43-connection storm.
-//   * 41 more queue joiners, concurrent. 42 pooled captains → the policy in
-//     `rooms/queue.ts` forms at the cap (CONFIG.map.playerCap) TWICE on successive
-//     1 Hz steps (16 + 16 at a cap of 16) and leaves the surplus pooled, which is a deliberate part of the profile: a
-//     partially-armed pool is a real production state.
-//   * 2 SOLO VS AI creates, concurrent. Each mints its own playerCap-hull arena
-//     (1 human + cap-1 bots), so the bot-AI cost is in the measurement.
+// The per-address create throttle (the Meta API's, AC 7) counts solo creates.
+// Every harness client shares one source address, so solo creates are clamped
+// to MAX_SOLO; bring a stack up with the throttle off (the test stack's
+// default) to measure past it.
 //
-// That is 4 simulating arenas, of which the cap cohorts are driven by this
-// harness's own sockets and the solo arenas' bots by server-side bot AI.
+// Knobs (all optional): HC_LOAD_META, HC_LOAD_CLIENTS (queue captains),
+// HC_LOAD_SOLO, HC_LOAD_SECONDS, HC_LOAD_P95_MS. Any off-default knob CHANGES
+// THE OUTPUT FILENAME (perf-gate's own rule) so a variant run can never
+// overwrite the record a default run wrote. `--no-evidence` writes none.
 //
-// DEPLOYED default is gentler on purpose (21 connections: 1 seed + 19 queue + 1 solo
-// create — sized when the cap was 20; at a smaller cap the surplus stays pooled) because of the tier gap above AND because
-// every harness client shares ONE source IP against the per-IP solo-create
-// throttle the same cycle added (default 6 admitted creates/min). Solo creates
-// are HARD-CLAMPED to `MAX_DEPLOYED_SOLO` (4) in deployed mode so the harness
-// can never be the thing that trips it.
-//
-// ============================================================================
-// DEPLOYED-MODE AUTH — how a Node client gets past the staging password
-// ============================================================================
-//
-// There is exactly ONE channel, and it is the `Cookie` request header. Read
-// `server/src/stagingGate.ts`:
-//
-//   * :64   `GATE_COOKIE = 'hc_gate'`
-//   * :83   `gateDigest()` = `sha256(HC_STAGING_KEY)` as hex — the cookie
-//           carries the DIGEST, never the password
-//   * :119  `stagingGateError(cookieHeader)` — a pure string function over the
-//           raw Cookie header; returns `GATE_JOIN_ERROR` or null
-//   * `ArenaRoom.ts:192` and `StandardQueueRoom.ts:138` both call it as
-//     `stagingGateError(context?.headers?.get('cookie') ?? undefined)`
-//
-// So the ONLY thing either door inspects is `AuthContext.headers.get('cookie')`.
-// There is NO join-option channel: nothing anywhere reads a digest out of
-// `options`, and the matchmake body is not consulted by the gate at all. A
-// harness that tried to pass the digest as a room option would be silently
-// refused.
-//
-// The SDK does support this from Node, without a shim and without a dependency
-// (RE-PINNED to @colyseus/sdk 0.18.2, Story 8.0 — behaviour identical to
-// 0.17.43, only the line numbers moved):
-// `new Client(endpoint, { headers })` stores them as the HTTP client's base
-// headers (`@colyseus/sdk/build/Client.mjs:74-76`), `executeRequest` merges base
-// headers UNDER the per-request `Accept`/`Content-Type`
-// (`HTTP.mjs:141-143`, unmoved) so `cookie` survives into the matchmake POST,
-// and the same header bag is forwarded to the websocket handshake
-// (`Client.mjs:149` → `room.connect(..., this.http.options.headers)`). Node's
-// `fetch` (undici) does NOT enforce the browser's forbidden-header list, so a
-// `Cookie` header set this way really is sent — verified against a local
-// `http.createServer` before this script was written.
-//
-// The same cookie is sent in SELF-BOOT mode too whenever `HC_STAGING_KEY` is
-// set, and the booted child inherits the variable. That is not ceremony: it
-// makes the entire deployed auth path exercisable on localhost, so the code path
-// below is not "clean by inspection only".
-//
-// ============================================================================
-// USAGE
-// ============================================================================
-//
-//   node server/scripts/loadTest.mjs                    # self-boot, scratch port 2609
-//   HC_LOAD_TARGET=https://host node server/scripts/loadTest.mjs
-//   HC_LOAD_TARGET=https://host HC_STAGING_KEY=… node server/scripts/loadTest.mjs
-//   HC_LOAD_TARGET=https://host node server/scripts/loadTest.mjs --assert
-//
-// Knobs (all optional): HC_LOAD_CLIENTS, HC_LOAD_SOLO, HC_LOAD_SECONDS,
-// HC_LOAD_P95_MS, HC_LOAD_PORT. Any off-default knob CHANGES THE OUTPUT
-// FILENAME (perf-gate's own rule) so a variant run can never overwrite the
-// record a default run wrote.
-//
-// Evidence: _bmad-output/implementation-artifacts/perf-gate/loadtest-<mode>-<date>.json
-//
-// Process hygiene: this script kills ONLY the server it booted itself, refuses
-// to boot when the scratch port is already held by a foreign listener, and tears
-// down on assertion failure, on an exception, and on SIGINT/SIGTERM.
+// Evidence: _bmad-output/implementation-artifacts/perf-gate/loadtest-<target>-<date>.json
 
-import { spawn } from 'node:child_process';
-import net from 'node:net';
 import fs from 'node:fs';
-import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
-import { CONFIG, MSG, PROTOCOL_VERSION, SHIP_CLASS_IDS } from '@salvo/shared';
+import { CONFIG, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EVIDENCE_DIR = path.join(REPO, '_bmad-output/implementation-artifacts/perf-gate');
-
-// Scratch port. NEVER 2567 (the dev game server) and never 5173 (Vite). Free of
-// every other smoke: matchSmoke/zoneSmoke 2599, reconnect/latency 2601,
-// queue 2603, solo 2604/2605, metrics 2631.
-const DEFAULT_PORT = 2609;
-/** Hard ceiling on solo creates in deployed mode — see the header. */
-const MAX_DEPLOYED_SOLO = 4;
+const DEFAULT_META = 'http://localhost:2580';
+/** Hard ceiling on solo creates: they share one source address. */
+const MAX_SOLO = 4;
 /** The tick budget the threshold is a fraction of. */
 const TICK_BUDGET_MS = CONFIG.tick.simDtMs; // 50
-const CAP = CONFIG.map.playerCap; // 16
+const CAP = CONFIG.map.playerCap;
+const HULLS = SHIP_CLASS_IDS;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nowMs = () => Date.now();
@@ -178,146 +110,86 @@ function intEnv(name, fallback) {
 }
 
 function resolveProfile() {
-  const target = process.env.HC_LOAD_TARGET ? stripSlash(process.env.HC_LOAD_TARGET) : null;
-  const mode = target ? 'deployed' : 'selfboot';
-  const port = intEnv('HC_LOAD_PORT', DEFAULT_PORT);
-  const clients = intEnv('HC_LOAD_CLIENTS', mode === 'deployed' ? 21 : 44);
-  const soloRaw = intEnv('HC_LOAD_SOLO', mode === 'deployed' ? 1 : 2);
+  const meta = stripSlash(process.env.HC_LOAD_META || DEFAULT_META);
+  const queue = intEnv('HC_LOAD_CLIENTS', 2 * CAP + 2);
+  const soloRaw = intEnv('HC_LOAD_SOLO', 2);
   const seconds = intEnv('HC_LOAD_SECONDS', 60);
   const p95 = intEnv('HC_LOAD_P95_MS', 40);
-  // The clamp is a SAFETY rail, not a preference: it protects the deployed
-  // tier's per-IP solo-create throttle from this harness.
-  const solo = mode === 'deployed' ? Math.min(soloRaw.value, MAX_DEPLOYED_SOLO) : soloRaw.value;
-  if (solo > clients.value) throw new Error(`HC_LOAD_SOLO (${solo}) exceeds HC_LOAD_CLIENTS (${clients.value})`);
-  const origin = target ?? `http://localhost:${port.value}`;
-  const custom = [clients, soloRaw, seconds, p95, port].some((k) => k.custom) || solo !== soloRaw.value;
+  const solo = Math.min(soloRaw.value, MAX_SOLO);
   return {
-    mode,
-    origin,
-    port: port.value,
-    clients: clients.value,
+    meta,
+    local: meta === DEFAULT_META,
+    queueClients: queue.value,
     solo,
-    queueClients: clients.value - solo,
     seconds: seconds.value,
     p95Ms: p95.value,
-    enforceP95: mode === 'selfboot' || process.argv.includes('--assert'),
-    custom,
-    stagingKeySet: Boolean(process.env.HC_STAGING_KEY),
+    enforceP95: process.argv.includes('--assert'),
+    evidence: !process.argv.includes('--no-evidence'),
+    custom: [queue, soloRaw, seconds, p95].some((k) => k.custom) || solo !== soloRaw.value,
+    devKeySent: Boolean(process.env.HC_DEV_KEY?.trim()),
   };
 }
 
-/** `hc_gate=<sha256(HC_STAGING_KEY)>` — the ONLY channel either room's onAuth
- *  reads (stagingGate.ts:64/83/119). Undefined when no key is configured, in
- *  which case the gate is inert server-side and the header is omitted. */
-function gateHeaders() {
-  const key = process.env.HC_STAGING_KEY;
-  if (!key) return undefined;
-  const digest = createHash('sha256').update(key).digest('hex');
-  return { cookie: `hc_gate=${digest}` };
+/** The Meta API's request headers: JSON, and the dev key when this run has one. */
+function metaHeaders(json = false) {
+  const headers = {};
+  if (json) headers['Content-Type'] = 'application/json';
+  const key = process.env.HC_DEV_KEY?.trim();
+  if (key) headers.Authorization = `Bearer ${key}`;
+  return headers;
 }
 
-// --- server lifecycle (self-boot only; the shared smoke harness) ---------------
-
-function portOpenOn(port, host) {
-  return new Promise((resolve) => {
-    const sock = net.connect(port, host);
-    sock.once('connect', () => { sock.destroy(); resolve(true); });
-    sock.once('error', () => resolve(false));
+async function metaPost(cfg, pathname, body) {
+  const res = await fetch(`${cfg.meta}${pathname}`, {
+    method: 'POST',
+    headers: metaHeaders(true),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
+  const json = await res.json().catch(() => null);
+  if (res.status !== 200) throw refusal(res.status, json);
+  return json;
 }
 
-/** True if anything listens on the port via IPv4 or IPv6 loopback. */
-async function portOpen(port) {
-  return (await portOpenOn(port, '127.0.0.1')) || portOpenOn(port, '::1');
+/** A Meta API refusal as an Error carrying its status and its `kind`. */
+function refusal(status, body) {
+  const err = new Error(`${status} ${body?.kind ?? ''} ${body?.error ?? ''}`.trim());
+  err.status = status;
+  err.kind = body?.kind ?? null;
+  return err;
 }
 
-function bootServer(port) {
-  const tsx = path.join(REPO, 'node_modules/.bin/tsx');
-  return spawn(tsx, ['src/index.ts'], {
-    cwd: path.join(REPO, 'server'),
-    detached: true, // own process group, so we can kill tsx + its node child
-    env: {
-      ...process.env,
-      NODE_ENV: 'development',
-      PORT: String(port),
-      // NO HC_DEV_OPTIONS: every door this harness knocks on (the queue, and
-      // create('arena',{solo:true})) is a PRODUCTION door. Booting with dev
-      // options on would measure a server no player ever meets.
-      HC_DEV_OPTIONS: '',
-      // The per-IP solo-create throttle is DISABLED for the self-boot spike:
-      // every client here shares one loopback IP by construction, so a
-      // production-shaped throttle would refuse the profile's own solo creates
-      // and turn a load measurement into a throttle test. Deployed mode leaves
-      // it alone and stays under it by clamping solo creates instead.
-      HC_SOLO_CREATE_LIMIT: '0',
-    },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
+/** A game server's ws:// or wss:// origin from the bare host a seat names. */
+function gameOrigin(cfg, address) {
+  return `${cfg.meta.startsWith('https:') ? 'wss' : 'ws'}://${address}`;
 }
 
-async function waitForServer(port, timeoutMs) {
-  const start = nowMs();
-  while (nowMs() - start < timeoutMs) {
-    if (await portOpen(port)) return;
-    await sleep(200);
-  }
-  throw new Error(`server did not open port ${port} within ${timeoutMs}ms`);
-}
-
-function signalGroup(proc, signal) {
-  try {
-    process.kill(-proc.pid, signal); // whole group — our own PID only
-  } catch {
-    // already gone
-  }
-}
-
-/** Kill the server WE booted and report whether the port leaked. */
-async function shutdownServer(proc, port) {
-  if (!proc) return false;
-  signalGroup(proc, 'SIGTERM');
-  await sleep(700);
-  if (!(await portOpen(port))) return false;
-  signalGroup(proc, 'SIGKILL');
-  await sleep(700);
-  const leaked = await portOpen(port);
-  if (leaked) console.error(`ERROR: port ${port} still open after SIGTERM+SIGKILL (leaked listener)`);
-  return leaked;
+function gameHttp(cfg, address) {
+  return `${cfg.meta.startsWith('https:') ? 'https' : 'http'}://${address}`;
 }
 
 // --- refusal classification ----------------------------------------------------
 
 /**
- * Bucket a matchmake rejection by CAUSE. The doors return human-readable
- * strings (stagingGate.ts GATE_JOIN_ERROR, roomOptions.ts protocolVersionError,
- * soloThrottle.ts SOLO_CREATE_THROTTLE_ERROR, @colyseus/core's own lock/full
- * messages), so the message is the signal; the numeric code is recorded
- * alongside it but never relied on for the bucket — @colyseus/core reports an
- * `onAuth` refusal as a generic AUTH_FAILED whatever the reason, so every one
- * of ours would collapse into a single bucket if the code decided it.
- *
- * ORDER IS LOAD-BEARING and each arm is anchored to a phrase its own source
- * owns: gate → "password-protected", pv → "refresh", throttle → "too many".
- * Verified against the shipped strings, not guessed.
+ * Bucket a failed request by CAUSE: the Meta API's status and `kind` first
+ * (401 = the door; `version`; 429 = the create throttle; `unavailable` = no
+ * match could be formed), then the transport's own words.
  */
 function refusalCause(err) {
+  if (err?.status === 401) return 'door';
+  if (err?.kind === 'version') return 'pv';
+  if (err?.status === 429) return 'throttle';
+  if (err?.kind === 'unavailable') return 'capacity';
   const msg = String(err?.message ?? '');
-  if (/password-protected|staging server/i.test(msg)) return 'gate';
-  if (/refresh|protocol/i.test(msg)) return 'pv';
-  if (/locked|is full|no rooms|maxClients|not found/i.test(msg)) return 'capacity';
-  if (/too many|throttl|rate limit|slow down|try again/i.test(msg)) return 'throttle';
-  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|fetch failed/i.test(msg)) return 'network';
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|socket hang up|fetch failed|aborted|timeout/i.test(msg)) return 'network';
   return 'other';
 }
 
-// --- client harness ------------------------------------------------------------
-
-/** Everything a connection can end up as. Exactly one of these per attempt. */
 function makeLedger() {
   return {
     attempted: 0,
     joined: 0,
-    refused: { gate: 0, pv: 0, capacity: 0, throttle: 0, network: 0, other: 0 },
+    refused: { door: 0, pv: 0, capacity: 0, throttle: 0, network: 0, other: 0 },
     refusalSamples: [],
     errored: 0,
     errorSamples: [],
@@ -326,14 +198,106 @@ function makeLedger() {
   };
 }
 
-function recordRefusal(ledger, kind, err) {
-  ledger.refused[kind] += 1;
-  if (ledger.refusalSamples.length < 5) {
-    ledger.refusalSamples.push({ cause: kind, code: err?.code ?? null, message: String(err?.message ?? '') });
+/**
+ * Every non-join outcome lands in exactly one bucket. A network failure or a
+ * harness deadline is an ERROR (no server verdict); anything the Meta API
+ * answered is a REFUSAL, filed by cause.
+ */
+function classifyFailure(ledger, reason) {
+  const cause = refusalCause(reason);
+  if (cause === 'network') {
+    ledger.errored += 1;
+    if (ledger.errorSamples.length < 5) ledger.errorSamples.push(String(reason?.message ?? reason));
+    return;
   }
+  ledger.refused[cause] += 1;
+  if (ledger.refusalSamples.length < 5) ledger.refusalSamples.push({ cause, message: String(reason?.message ?? '') });
 }
 
-/** Reject a connection attempt that never settles, so the spike cannot hang. */
+// --- client harness ------------------------------------------------------------
+
+function makeCtx(id, kind, hash) {
+  return { id, kind, hash, ticket: null, stream: null, seat: null, arena: null, welcome: null, frames: 0, seq: 0, inputs: 0, arenaLeft: null, failed: null };
+}
+
+function joinOptions(ctx) {
+  return { pv: PROTOCOL_VERSION, name: ctx.id, cls: HULLS[ctx.hash % HULLS.length], horn: 'standard' };
+}
+
+/** Read the queue's pushed stream until the seat (or the end), in the background. */
+async function followQueue(cfg, ctx) {
+  const ctrl = new AbortController();
+  ctx.stream = ctrl;
+  const res = await fetch(`${cfg.meta}/queue/stream`, { headers: { ...metaHeaders(), [TICKET_HEADER]: ctx.ticket }, signal: ctrl.signal });
+  if (res.status !== 200) throw refusal(res.status, await res.json().catch(() => null));
+  void (async () => {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
+        buffer = drained.rest;
+        for (const e of drained.events) onQueueEvent(ctx, e.event, JSON.parse(e.data));
+      }
+    } catch {
+      /* closed by this script */
+    }
+  })();
+}
+
+function onQueueEvent(ctx, event, data) {
+  if (event === QUEUE_EVENT.seat) ctx.seat = data.seat;
+  if (event === QUEUE_EVENT.failed) ctx.failed = data;
+}
+
+/** One QUEUE captain: the door every standard-match player walks through. */
+async function joinQueue(cfg, ctx) {
+  const res = await metaPost(cfg, '/queue/join', joinOptions(ctx));
+  ctx.ticket = res.ticket;
+  await followQueue(cfg, ctx);
+  return ctx;
+}
+
+/** One SOLO VS AI captain: `POST /play/solo` answers a ticket; the seat is
+ *  pushed down that ticket's stream, as soon as a game server has room. */
+async function createSolo(cfg, ctx) {
+  const res = await metaPost(cfg, '/play/solo', joinOptions(ctx));
+  ctx.ticket = res.ticket;
+  await followQueue(cfg, ctx);
+  const start = nowMs();
+  while (ctx.seat === null && ctx.failed === null && nowMs() - start < 90000) await sleep(100);
+  if (ctx.seat === null) throw new Error(`${ctx.id}: no solo seat (${ctx.failed ? JSON.stringify(ctx.failed) : 'still waiting for room'})`);
+  await board(cfg, ctx);
+  return ctx;
+}
+
+/**
+ * Bind the message handlers a real client binds. The SDK WARNS AND DISCARDS a
+ * message whose type has no handler, so every channel the arena can emit gets
+ * one — including MSG.ping, echoed exactly as the shipped client echoes it (the
+ * RTT estimator depends on the echo).
+ */
+function bindArena(ctx, room) {
+  ctx.arena = room;
+  room.onMessage(MSG.welcome, (w) => { ctx.welcome = w; });
+  room.onMessage(MSG.frame, () => { ctx.frames += 1; });
+  room.onMessage(MSG.results, () => undefined);
+  room.onMessage(MSG.requeue, () => undefined);
+  room.onMessage(MSG.ping, (m) => { try { room.send(MSG.ping, { n: m.n }); } catch { /* closing */ } });
+  room.onMessage('*', () => undefined);
+  room.onLeave((code) => { ctx.arenaLeft = code; });
+}
+
+/** Consume the seat on the game server it names — what client/src/net/connection.ts does. */
+async function board(cfg, ctx) {
+  const client = new Client(gameOrigin(cfg, ctx.seat.publicAddress));
+  const room = await withDeadline(client.consumeSeatReservation(ctx.seat), 30000, `${ctx.id} consumeSeatReservation`);
+  bindArena(ctx, room);
+}
+
 function withDeadline(promise, ms, label) {
   let timer;
   return Promise.race([
@@ -342,82 +306,7 @@ function withDeadline(promise, ms, label) {
   ]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Bind the message handlers a real client binds. The SDK WARNS AND DISCARDS a
- * message whose type has no handler (Room.dispatchMessage), so every channel the
- * arena can emit gets one — including MSG.ping, which is echoed exactly as the
- * shipped client echoes it (the RTT estimator in server/src/game/rtt.ts depends
- * on the echo, and a harness that ignored it would measure a server with no RTT
- * traffic at all).
- */
-function bindArena(ctx, room) {
-  ctx.arena = room;
-  room.onMessage(MSG.welcome, (w) => { ctx.welcome = w; });
-  room.onMessage(MSG.frame, (f) => { ctx.frames += 1; if (f.you) ctx.you = f.you; });
-  room.onMessage(MSG.results, () => undefined);
-  room.onMessage(MSG.requeue, () => undefined);
-  room.onMessage(MSG.ping, (m) => { try { room.send(MSG.ping, { n: m.n }); } catch { /* closing */ } });
-  room.onLeave((code) => { ctx.arenaLeft = code; });
-}
-
-const HULLS = SHIP_CLASS_IDS; // Story 10.4: the four battleships
-
-function makeCtx(id, kind) {
-  return {
-    id, kind,
-    client: null, queue: null, arena: null,
-    seat: null, welcome: null, you: null,
-    frames: 0, inputs: 0, seq: 0,
-    queueLeft: null, arenaLeft: null,
-    expectQueueLeave: false,
-  };
-}
-
-/** One QUEUE captain: the door every standard-match player walks through. */
-async function joinQueue(cfg, ctx, headers) {
-  ctx.client = new Client(cfg.origin, headers ? { headers } : undefined);
-  ctx.queue = await withDeadline(
-    ctx.client.joinOrCreate('queue', {
-      name: ctx.id,
-      pv: PROTOCOL_VERSION,
-      cls: HULLS[ctx.hash % HULLS.length],
-      horn: 'standard',
-    }),
-    30000,
-    `${ctx.id} joinOrCreate('queue')`,
-  );
-  ctx.queue.onMessage(MSG.queueStatus, () => undefined);
-  ctx.queue.onMessage(MSG.seat, (s) => { ctx.seat = s; });
-  ctx.queue.onLeave((code) => { ctx.queueLeft = code; });
-  return ctx;
-}
-
-/** One SOLO VS AI captain: `create('arena', {solo:true})` mints a fresh playerCap-hull
- *  room (1 human + cap-1 bots). `create`, never `joinOrCreate` — see epic-6
- *  amendment 29; joining someone else's solo room is not a thing. */
-async function createSolo(cfg, ctx, headers) {
-  ctx.client = new Client(cfg.origin, headers ? { headers } : undefined);
-  const room = await withDeadline(
-    ctx.client.create('arena', { name: ctx.id, pv: PROTOCOL_VERSION, solo: true, cls: 'yamato' }),
-    45000, // a solo create runs a full map generation + bot fleet build
-    `${ctx.id} create('arena',{solo:true})`,
-  );
-  bindArena(ctx, room);
-  return ctx;
-}
-
-/** Consume a seat into the arena and release the queue socket — verbatim what
- *  client/src/net/connection.ts does (the reservation is held by the matchMaker,
- *  not by the queue room). */
-async function board(ctx) {
-  const room = await withDeadline(ctx.client.consumeSeatReservation(ctx.seat), 30000, `${ctx.id} consumeSeatReservation`);
-  bindArena(ctx, room);
-  ctx.expectQueueLeave = true;
-  await leaveQuietly(ctx.queue);
-}
-
-/** Room.leave() that can never hang the teardown (leave() never settles against
- *  an already-closed socket). */
+/** Room.leave() that can never hang the teardown. */
 async function leaveQuietly(room) {
   if (!room) return;
   let timer;
@@ -430,17 +319,10 @@ async function leaveQuietly(room) {
 // --- the input driver ----------------------------------------------------------
 
 /**
- * REAL input traffic at the REAL cadence. `client/src/sim/inputSampler.ts` sends
- * one `"i"` per 50 ms sim step, so this does the same — one shared 50 ms timer
- * over every arena-connected client rather than N timers, which keeps the
- * harness's own scheduling out of the server's measurement.
- *
- * Helm axes and aim VARY per client and over time on purpose: a fleet of ships
- * all sending `throttle:0` never moves, never collides, never grounds and never
- * exercises the collision/zone/wake legs of the step order — it would measure an
- * idle world wearing a load test's name. Nothing fires (`fireSeq` stays 0): the
- * spike is about the per-tick simulation cost, and ordnance would make the
- * roster decay unpredictably inside the measurement window.
+ * REAL input traffic at the REAL cadence: one `"i"` per 50 ms sim step, from
+ * one shared timer. Helm and aim VARY per client and over time so the world
+ * moves, collides and grounds; nothing fires, so the roster does not decay
+ * unpredictably inside the measurement window.
  */
 function makeInputDriver(clients) {
   let timer = null;
@@ -453,22 +335,13 @@ function makeInputDriver(clients) {
       const phase = (ctx.hash + ticks) * 0.037;
       try {
         ctx.arena.send(MSG.input, {
-          seq: ++ctx.seq,
-          throttle: Math.sin(phase) > 0 ? 1 : 0.5,
-          rudder: Math.sin(phase * 0.31),
-          aim: (phase % (Math.PI * 2)),
-          fireSeq: 0,
-          aimDist: 0,
-          slot: 0,
-          fireT: 0,
-          actSeq: 0,
-          act: 0,
-          hornSeq: 0, held: false, sec: false,
+          seq: ++ctx.seq, throttle: Math.sin(phase) > 0 ? 1 : 0.5, rudder: Math.sin(phase * 0.31), aim: phase % (Math.PI * 2),
+          fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false,
         });
         ctx.inputs += 1;
         sent += 1;
       } catch {
-        // socket closing mid-flush; the drop ledger is what records it
+        // socket closing mid-flush; the drop ledger records it
       }
     }
   };
@@ -479,288 +352,171 @@ function makeInputDriver(clients) {
   };
 }
 
-// --- /metrics polling ----------------------------------------------------------
+// --- the game servers' numbers, from the Meta API's /dev/servers -------------------
 
-async function fetchMetrics(cfg, headers) {
-  const res = await fetch(`${cfg.origin}/metrics`, { headers: headers ?? undefined });
-  if (!res.ok) throw new Error(`/metrics returned ${res.status}`);
-  return res.json();
+async function metaGet(cfg, pathname) {
+  const res = await fetch(`${cfg.meta}${pathname}`, { headers: metaHeaders(), signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`${pathname} returned ${res.status}`);
+  return await res.json();
 }
 
-/** Poll every 5 s throughout, keeping the whole series (the table reports peak
- *  and end; the JSON carries every sample so a suspicious run is re-readable). */
-function makeMetricsPoller(cfg, headers) {
+/** Every 5 s, keep what each game server the seats named last announced
+ *  (matches, players, the tick and whole-server load timings, open or closed). */
+function makeMetricsPoller(cfg) {
+  const servers = new Set();
   const samples = [];
   const errors = [];
   let timer = null;
   const poll = async (label) => {
     try {
-      const body = await fetchMetrics(cfg, headers);
-      samples.push({ t: nowMs(), label, ...body });
-      return body;
+      const body = await metaGet(cfg, '/dev/servers');
+      for (const s of body.servers) if (servers.has(s.address)) samples.push({ t: nowMs(), label, server: s.address, ...s });
     } catch (e) {
       errors.push({ t: nowMs(), label, message: String(e?.message ?? e) });
-      return null;
     }
   };
   return {
+    add(address) { servers.add(address); },
     poll,
     start(label) { if (!timer) timer = setInterval(() => { void poll(label); }, 5000); },
     stop() { if (timer) { clearInterval(timer); timer = null; } },
+    get servers() { return [...servers]; },
     get samples() { return samples; },
     get errors() { return errors; },
   };
 }
 
-/** The worst p95 the process reported while under load, and the final reading. */
+/** Per game server: the worst p95 it reported in the window, and its last reading. */
 function summarizeMetrics(samples, sinceT) {
-  const window = samples.filter((s) => s.t >= sinceT);
-  const pool = window.length > 0 ? window : samples;
-  if (pool.length === 0) return null;
-  let peak = pool[0];
-  for (const s of pool) if (s.tick.p95 > peak.tick.p95) peak = s;
-  return { peak, end: pool[pool.length - 1], count: pool.length };
+  const out = {};
+  for (const s of samples.filter((x) => x.t >= sinceT)) {
+    const row = out[s.server] ?? (out[s.server] = { peak: s, end: s, count: 0 });
+    if (s.tick.p95 > row.peak.tick.p95) row.peak = s;
+    row.end = s;
+    row.count += 1;
+  }
+  return out;
 }
 
 // --- phases --------------------------------------------------------------------
 
-/**
- * THE SPIKE. One awaited seed queue join (see the header — without it a
- * concurrent wave can mint several pools and form zero arenas), then everything
- * else launched at once with no stagger.
- */
-async function runSpike(cfg, headers, ledger) {
-  const clients = [];
-  const seed = makeCtx('LOAD-SEED-000', 'queue');
-  seed.hash = 0;
-  ledger.attempted += 1;
-  // The seed goes through the SAME ledger as the wave and its failure is NOT
-  // fatal. It is one connection like any other: a refused seed (a staging host
-  // with no cookie is the obvious case) must be reported as a refusal WITH ITS
-  // CAUSE in the table, not thrown as a bare message that leaves the other 43
-  // attempts unaccounted for. Without the seed the wave may mint several pools
-  // and form no arena — which the "drove a live simulation" assertion catches
-  // with a far clearer verdict than a crash gives.
-  try {
-    await joinQueue(cfg, seed, headers);
-    ledger.joined += 1;
-    clients.push(seed);
-  } catch (e) {
-    classifyFailure(ledger, e);
-    console.error(`[loadTest] seed queue join failed (${refusalCause(e)}): ${e?.message ?? e}`);
-  }
-
+/** THE SPIKE: every queue join and every solo create launched at once. */
+async function runSpike(cfg, ledger) {
   const attempts = [];
-  for (let i = 1; i < cfg.queueClients; i++) {
-    const ctx = makeCtx(`LOAD-Q-${String(i).padStart(3, '0')}`, 'queue');
-    ctx.hash = i * 7;
-    attempts.push({ ctx, run: () => joinQueue(cfg, ctx, headers) });
+  for (let i = 0; i < cfg.queueClients; i++) {
+    const ctx = makeCtx(`LOAD-Q-${String(i).padStart(3, '0')}`, 'queue', i * 7);
+    attempts.push({ ctx, run: () => joinQueue(cfg, ctx) });
   }
   for (let i = 0; i < cfg.solo; i++) {
-    const ctx = makeCtx(`LOAD-SOLO-${String(i).padStart(3, '0')}`, 'solo');
-    ctx.hash = 500 + i * 13;
-    attempts.push({ ctx, run: () => createSolo(cfg, ctx, headers) });
+    const ctx = makeCtx(`LOAD-SOLO-${String(i).padStart(3, '0')}`, 'solo', 500 + i * 13);
+    attempts.push({ ctx, run: () => createSolo(cfg, ctx) });
   }
   ledger.attempted += attempts.length;
-
+  const clients = [];
   const settled = await Promise.allSettled(attempts.map((a) => a.run()));
   settled.forEach((res, i) => {
-    const { ctx } = attempts[i];
     if (res.status === 'fulfilled') {
       ledger.joined += 1;
-      clients.push(ctx);
-      return;
-    }
-    classifyFailure(ledger, res.reason);
+      clients.push(attempts[i].ctx);
+    } else classifyFailure(ledger, res.reason);
   });
   return clients;
 }
 
 /**
- * Every non-join outcome lands in exactly one bucket. A network failure or a
- * harness deadline is an ERROR (we never reached a server verdict); anything
- * with a server-issued message is a REFUSAL, filed by cause.
+ * How many queue seats to wait for: every captain when the queue's minimum is
+ * one (its bot fill is on — the surplus forms after the hold), else whole
+ * cohorts only (the surplus stays pooled). Learned from the queue's own live
+ * counts (`/dev/queue`), never assumed.
  */
-function classifyFailure(ledger, reason) {
-  const cause = refusalCause(reason);
-  if (cause === 'network' || /^timeout after/.test(String(reason?.message ?? ''))) {
-    ledger.errored += 1;
-    if (ledger.errorSamples.length < 5) ledger.errorSamples.push(String(reason?.message ?? reason));
-    return;
-  }
-  recordRefusal(ledger, cause, reason);
+async function expectedQueueSeats(cfg, queued) {
+  const min = (await metaGet(cfg, '/dev/queue').catch(() => null))?.min ?? CAP;
+  return min <= 1 ? queued.length : Math.floor(queued.length / CAP) * CAP;
 }
 
-/** Wait for the queue to seat whole cohorts, then board every seat that landed. */
-async function boardSeats(clients, expectedSeats, timeoutMs) {
+/** Wait for the queue to hand out its seats, then board every one that landed. */
+async function boardSeats(cfg, clients, timeoutMs) {
   const queued = clients.filter((c) => c.kind === 'queue');
+  const expected = await expectedQueueSeats(cfg, queued);
   const start = nowMs();
-  while (nowMs() - start < timeoutMs) {
-    if (queued.filter((c) => c.seat !== null).length >= expectedSeats) break;
-    await sleep(200);
-  }
+  while (nowMs() - start < timeoutMs && queued.filter((c) => c.seat !== null).length < expected) await sleep(200);
   const withSeats = queued.filter((c) => c.seat !== null);
-  const settled = await Promise.allSettled(withSeats.map((c) => board(c)));
+  const settled = await Promise.allSettled(withSeats.map((c) => board(cfg, c)));
   const failed = settled.filter((s) => s.status === 'rejected');
-  return { seats: withSeats.length, boarded: settled.length - failed.length, boardFailures: failed.map((f) => String(f.reason?.message ?? f.reason)) };
+  return { expected, seats: withSeats.length, boarded: settled.length - failed.length, boardFailures: failed.map((f) => String(f.reason?.message ?? f.reason)) };
 }
 
 const phaseOf = (ctx) => ctx.arena?.state?.matchPhase ?? 'unknown';
 
 /** Best-effort: hold until the arenas go live, so the measured window is the
- *  ACTIVE simulation and not a countdown. Not an assertion — a room that never
- *  activates shows up in the table as `active: 0` and fails the meaningful-run
- *  check instead, with a clearer message than a timeout would give. */
+ *  ACTIVE simulation and not a countdown. */
 async function waitForActive(clients, timeoutMs) {
   const inArena = clients.filter((c) => c.arena);
-  if (inArena.length === 0) return 0; // nothing to wait for — don't burn the timeout
+  if (inArena.length === 0) return 0;
   const start = nowMs();
-  while (nowMs() - start < timeoutMs) {
-    if (inArena.length > 0 && inArena.every((c) => phaseOf(c) === 'active')) break;
-    await sleep(250);
-  }
+  while (nowMs() - start < timeoutMs && !inArena.every((c) => phaseOf(c) === 'active')) await sleep(250);
   return inArena.filter((c) => phaseOf(c) === 'active').length;
 }
 
 /** An arena socket that closed while we were still driving it is a DROP. */
 function tallyDrops(clients, ledger) {
   for (const ctx of clients) {
-    if (ctx.arenaLeft !== null) {
-      ledger.drops += 1;
-      if (ledger.dropSamples.length < 5) ledger.dropSamples.push({ id: ctx.id, where: 'arena', code: ctx.arenaLeft });
-      continue;
-    }
-    // A queue socket closing once a seat exists is the DESIGNED handover, not a
-    // drop — whether or not we got round to consuming it (the surplus pool can
-    // legitimately form its own cohort mid-run once the queue timer elapses). One
-    // that closed with NO seat at all is a real drop.
-    if (ctx.queueLeft !== null && !ctx.expectQueueLeave && ctx.seat === null) {
-      ledger.drops += 1;
-      if (ledger.dropSamples.length < 5) ledger.dropSamples.push({ id: ctx.id, where: 'queue', code: ctx.queueLeft });
-    }
+    if (ctx.arenaLeft === null) continue;
+    ledger.drops += 1;
+    if (ledger.dropSamples.length < 5) ledger.dropSamples.push({ id: ctx.id, code: ctx.arenaLeft });
   }
 }
 
 // --- assertions ----------------------------------------------------------------
 
-function assertions(cfg, ledger, board, activeCount, metrics, inputsSent, expectedSeats) {
+function assertions(cfg, ledger, seated, activeCount, metrics, inputsSent) {
   const refusedTotal = Object.values(ledger.refused).reduce((a, b) => a + b, 0);
   const out = [];
   const add = (name, pass, detail) => out.push({ name, pass, detail });
-
-  add(
-    'every connection accounted for',
-    ledger.attempted === ledger.joined + refusedTotal + ledger.errored,
-    `attempted=${ledger.attempted} joined=${ledger.joined} refused=${refusedTotal} errored=${ledger.errored}`,
-  );
+  add('every connection accounted for', ledger.attempted === ledger.joined + refusedTotal + ledger.errored,
+    `attempted=${ledger.attempted} joined=${ledger.joined} refused=${refusedTotal} errored=${ledger.errored}`);
   add('no connection errors', ledger.errored === 0, ledger.errorSamples.join(' | ') || 'none');
+  add('no refusals', refusedTotal === 0, JSON.stringify(ledger.refusalSamples));
   add('no unexplained socket drops', ledger.drops === 0, JSON.stringify(ledger.dropSamples));
-  add('every seat boarded', board.boardFailures.length === 0, `seats=${board.seats} boarded=${board.boarded} ${board.boardFailures.join(' | ')}`);
-  // A run whose queue leg forms zero cohorts (every join refused/errored, or the
-  // seed never landed) can still pass "every seat boarded" vacuously — 0
-  // failures against 0 seats. This row is the one that actually requires the
-  // queue leg to have DONE something: every whole cohort the profile expected
-  // must have both formed (gotten a seat) AND boarded (consumed it).
-  add(
-    'every expected cohort formed and boarded',
-    board.boarded >= expectedSeats,
-    `boarded=${board.boarded} expectedSeats=${expectedSeats}`,
-  );
+  add('every seat boarded', seated.boardFailures.length === 0, `seats=${seated.seats} boarded=${seated.boarded} ${seated.boardFailures.join(' | ')}`);
+  add('every expected queue seat formed and boarded', seated.boarded >= seated.expected, `boarded=${seated.boarded} expected=${seated.expected}`);
   add('the spike drove a live simulation', activeCount > 0 && inputsSent > 0, `active clients=${activeCount}, inputs sent=${inputsSent}`);
-  add('/metrics answered throughout', metrics !== null && metrics.count >= 2, metrics ? `${metrics.count} samples in the measured window` : 'no samples');
-  add('tick samples > 0', metrics !== null && metrics.end.tick.samples > 0, metrics ? `samples=${metrics.end.tick.samples}` : 'n/a');
-
-  const p95 = metrics?.peak.tick.p95 ?? Infinity;
-  const within = p95 <= cfg.p95Ms;
-  if (cfg.enforceP95) {
-    add(`tick p95 <= ${cfg.p95Ms}ms (${Math.round((cfg.p95Ms / TICK_BUDGET_MS) * 100)}% of the ${TICK_BUDGET_MS}ms step)`, within, `peak p95=${p95}ms`);
-  } else {
-    add(`tick p95 (report-only on a ${cfg.mode} tier; --assert to enforce)`, true, `peak p95=${p95}ms vs a ${cfg.p95Ms}ms reference — ${within ? 'within' : 'OVER'}`);
-  }
+  const rows = Object.entries(metrics);
+  add('/dev/servers listed every game server throughout', rows.length > 0 && rows.every(([, m]) => m.count >= 2),
+    rows.map(([s, m]) => `${s}: ${m.count} samples`).join(', ') || 'no samples');
+  const worst = rows.reduce((w, [, m]) => Math.max(w, m.peak.tick.p95), rows.length > 0 ? 0 : Infinity);
+  const within = worst <= cfg.p95Ms;
+  const label = cfg.enforceP95
+    ? `tick p95 <= ${cfg.p95Ms}ms on every game server (${Math.round((cfg.p95Ms / TICK_BUDGET_MS) * 100)}% of the ${TICK_BUDGET_MS}ms step)`
+    : 'tick p95 (report-only; --assert to enforce)';
+  add(label, cfg.enforceP95 ? within : true, `worst peak p95=${worst}ms vs ${cfg.p95Ms}ms — ${within ? 'within' : 'OVER'}`);
   return out;
 }
 
 // --- output --------------------------------------------------------------------
 
-function pad(s, w) {
-  const str = String(s);
-  return str.length >= w ? str : str + ' '.repeat(w - str.length);
-}
-function padL(s, w) {
-  const str = String(s);
-  return str.length >= w ? str : ' '.repeat(w - str.length) + str;
-}
-
-function printRows(title, rows) {
-  const w = Math.max(...rows.map(([k]) => String(k).length), title.length);
-  console.log(`\n${title}`);
-  console.log('-'.repeat(w + 26));
-  for (const [k, v] of rows) console.log(`${pad(k, w)}  ${padL(v, 22)}`);
-}
-
-function resultTable(cfg, ledger, board, activeCount, metrics, inputsSent, elapsedS, soloArenas) {
+function printTable(cfg, ledger, seated, activeCount, metrics, inputsSent, elapsedS) {
   const refusedTotal = Object.values(ledger.refused).reduce((a, b) => a + b, 0);
-  printRows('CONNECTIONS', [
-    ['mode', cfg.mode],
-    ['endpoint', cfg.origin],
-    ['attempted', ledger.attempted],
-    ['joined', ledger.joined],
-    ['refused (total)', refusedTotal],
-    ['  ...gate (401)', ledger.refused.gate],
-    ['  ...protocol version', ledger.refused.pv],
-    ['  ...capacity', ledger.refused.capacity],
-    ['  ...throttle', ledger.refused.throttle],
-    ['  ...network', ledger.refused.network],
-    ['  ...other', ledger.refused.other],
-    ['errored', ledger.errored],
-    ['dropped mid-run', ledger.drops],
-    ['queue seats consumed', board.boarded],
-    // The ADMITTED solo creates, not the configured count: on a refused run the
-    // configured number would report arenas that were never minted.
-    ['solo arenas created', soloArenas],
-    ['clients in an ACTIVE match', activeCount],
-  ]);
-  printRows('TRAFFIC', [
-    ['input "i" messages sent', inputsSent],
-    ['drive window (s)', elapsedS],
-    ['send cadence (Hz)', Math.round(1000 / CONFIG.tick.simDtMs)],
-  ]);
-  const peak = metrics?.peak;
-  const end = metrics?.end;
-  printRows('SERVER /metrics', [
-    ['tick p50 @ peak (ms)', peak ? peak.tick.p50 : 'n/a'],
-    ['tick p95 @ peak (ms)', peak ? peak.tick.p95 : 'n/a'],
-    ['tick max @ peak (ms)', peak ? peak.tick.max : 'n/a'],
-    ['tick p50 @ end (ms)', end ? end.tick.p50 : 'n/a'],
-    ['tick p95 @ end (ms)', end ? end.tick.p95 : 'n/a'],
-    ['tick max @ end (ms)', end ? end.tick.max : 'n/a'],
-    ['tick samples @ end', end ? end.tick.samples : 'n/a'],
-    ['rooms @ end', end ? end.rooms : 'n/a'],
-    ['players @ end', end ? end.players : 'n/a'],
-    ['messages/sec @ end', end ? end.messages.ratePerSec : 'n/a'],
-    ['messages total @ end', end ? end.messages.total : 'n/a'],
-    ['tick budget (ms)', TICK_BUDGET_MS],
-    ['p95 threshold (ms)', `${cfg.p95Ms}${cfg.enforceP95 ? '' : ' (report-only)'}`],
-  ]);
+  console.log('\nCONNECTIONS');
+  console.log(`  Meta API ${cfg.meta}; attempted ${ledger.attempted}, joined ${ledger.joined}, refused ${refusedTotal} ${JSON.stringify(ledger.refused)}, errored ${ledger.errored}, dropped ${ledger.drops}`);
+  console.log(`  queue seats ${seated.seats} (expected ${seated.expected}), boarded ${seated.boarded}; solo arenas ${ledger.soloArenas}; clients in an ACTIVE match ${activeCount}`);
+  console.log(`TRAFFIC\n  ${inputsSent} "i" messages over ${elapsedS}s at ${Math.round(1000 / CONFIG.tick.simDtMs)} Hz`);
+  console.log('GAME SERVERS (the Meta API\'s /dev/servers)');
+  for (const [server, m] of Object.entries(metrics)) {
+    console.log(`  ${server}: peak tick p50/p95/max ${m.peak.tick.p50}/${m.peak.tick.p95}/${m.peak.tick.max} ms, whole-server load p95 ${m.peak.load.p95} ms; end matches ${m.end.matches}/${m.end.capacity}, players ${m.end.players}, ${m.end.open ? 'open' : 'CLOSED'}`);
+  }
 }
 
 function printVerdicts(checks) {
-  const w = Math.max(...checks.map((c) => c.name.length));
   console.log('\nASSERTIONS');
-  console.log('-'.repeat(w + 34));
-  for (const c of checks) console.log(`${pad(c.name, w)}  ${pad(c.pass ? 'PASS' : 'FAIL', 6)}  ${c.detail}`);
+  for (const c of checks) console.log(`  ${c.pass ? 'PASS' : 'FAIL'}  ${c.name} — ${c.detail}`);
 }
 
-/** perf-gate's own rule: an off-default knob CHANGES the filename, so a variant
- *  run cannot overwrite the record a default run wrote. */
-function evidencePath(cfg) {
-  const date = new Date().toISOString().slice(0, 10);
-  const variant = cfg.custom ? `-n${cfg.clients}x${cfg.solo}-${cfg.seconds}s` : '';
-  return path.join(EVIDENCE_DIR, `loadtest-${cfg.mode}${variant}-${date}.json`);
-}
-
+/** perf-gate's own rule: an off-default knob CHANGES the filename. */
 function writeEvidence(cfg, payload) {
-  const file = evidencePath(cfg);
+  const date = new Date().toISOString().slice(0, 10);
+  const variant = cfg.custom ? `-n${cfg.queueClients}x${cfg.solo}-${cfg.seconds}s` : '';
+  const file = path.join(EVIDENCE_DIR, `loadtest-${cfg.local ? 'local' : 'hosted'}${variant}-${date}.json`);
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(payload, null, 2)}\n`);
   return file;
@@ -768,105 +524,82 @@ function writeEvidence(cfg, payload) {
 
 // --- main ----------------------------------------------------------------------
 
+async function measure(cfg, state) {
+  const ledger = state.ledger;
+  const poller = (state.poller = makeMetricsPoller(cfg));
+  console.log('[loadTest] spike: launching every connection with no stagger...');
+  const spikeStart = nowMs();
+  state.clients = await runSpike(cfg, ledger);
+  console.log(`[loadTest] spike settled in ${nowMs() - spikeStart}ms: ${ledger.joined}/${ledger.attempted} joined`);
+
+  const seated = await boardSeats(cfg, state.clients, 90000);
+  ledger.soloArenas = state.clients.filter((c) => c.kind === 'solo' && c.arena).length;
+  for (const c of state.clients) if (c.seat) poller.add(c.seat.publicAddress);
+  console.log(`[loadTest] boarded ${seated.boarded} of ${seated.seats} queue seats (expected ${seated.expected}); game servers: ${poller.servers.join(', ') || 'none'}`);
+  poller.start('run');
+
+  const driver = (state.driver = makeInputDriver(state.clients));
+  driver.start();
+  const activeCount = await waitForActive(state.clients, 60000);
+  console.log(`[loadTest] ${activeCount} clients in an ACTIVE match; driving inputs for ${cfg.seconds}s...`);
+
+  const windowStart = nowMs();
+  await poller.poll('window');
+  await sleep(cfg.seconds * 1000);
+  const elapsedS = Math.round((nowMs() - windowStart) / 1000);
+  await poller.poll('final');
+  driver.stop();
+
+  tallyDrops(state.clients, ledger);
+  const metrics = summarizeMetrics(poller.samples, windowStart);
+  const checks = assertions(cfg, ledger, seated, activeCount, metrics, driver.sent);
+  printTable(cfg, ledger, seated, activeCount, metrics, driver.sent, elapsedS);
+  printVerdicts(checks);
+  return { seated, activeCount, metrics, checks, elapsedS, inputsSent: driver.sent };
+}
+
 async function main() {
   const cfg = resolveProfile();
-  const headers = gateHeaders();
-  const ledger = makeLedger();
+  const state = { ledger: makeLedger(), clients: [], driver: null, poller: null };
   const startedAt = new Date().toISOString();
-
-  let server = null;
-  let clients = [];
-  let driver = null;
-  let poller = null;
-  let leaked = false;
-
   const teardown = async () => {
-    driver?.stop();
-    poller?.stop();
-    for (const ctx of clients) {
+    state.driver?.stop();
+    state.poller?.stop();
+    for (const ctx of state.clients) {
+      ctx.stream?.abort();
+      if (ctx.ticket && !ctx.seat) await metaPost(cfg, '/queue/leave', { ticket: ctx.ticket }).catch(() => undefined);
       await leaveQuietly(ctx.arena);
-      await leaveQuietly(ctx.queue);
     }
-    if (server) leaked = await shutdownServer(server, cfg.port);
   };
-  // Ctrl-C must not orphan a booted server on a scratch port.
   const onSignal = () => { void teardown().finally(() => process.exit(130)); };
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
 
   try {
-    console.log(`[loadTest] mode=${cfg.mode} endpoint=${cfg.origin} clients=${cfg.clients} (queue ${cfg.queueClients} + solo ${cfg.solo}) drive=${cfg.seconds}s p95<=${cfg.p95Ms}ms${cfg.enforceP95 ? '' : ' (report-only)'}`);
-    if (headers) console.log('[loadTest] staging gate: sending hc_gate cookie (sha256 of HC_STAGING_KEY)');
-
-    if (cfg.mode === 'selfboot') {
-      if (await portOpen(cfg.port)) {
-        throw new Error(`port ${cfg.port} is already in use — refusing to boot (won't touch a listener we didn't start)`);
-      }
-      server = bootServer(cfg.port);
-      await waitForServer(cfg.port, 20000);
+    console.log(`[loadTest] Meta API ${cfg.meta}: queue ${cfg.queueClients} + solo ${cfg.solo}, drive ${cfg.seconds}s, p95<=${cfg.p95Ms}ms${cfg.enforceP95 ? '' : ' (report-only)'}${cfg.devKeySent ? ', dev key sent' : ''}`);
+    const health = await fetch(`${cfg.meta}/health`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+    if (!health?.ok) throw new Error(`${cfg.meta}/health did not answer — is the stack up? (npm run stack:test)`);
+    const run = await measure(cfg, state);
+    const failed = run.checks.filter((c) => !c.pass);
+    if (cfg.evidence) {
+      const file = writeEvidence(cfg, {
+        story: '7-8 / 13.3', harness: 'server/scripts/loadTest.mjs', startedAt, finishedAt: new Date().toISOString(),
+        verdict: failed.length === 0 ? 'PASS' : 'FAIL', node: process.version, platform: `${process.platform} ${process.arch}`,
+        protocolVersion: PROTOCOL_VERSION, profile: cfg, tickBudgetMs: TICK_BUDGET_MS,
+        connections: { ...state.ledger, ...run.seated, activeInMatch: run.activeCount },
+        traffic: { inputMessagesSent: run.inputsSent, driveSeconds: run.elapsedS },
+        metrics: { perServer: run.metrics, series: state.poller.samples, pollErrors: state.poller.errors },
+        assertions: run.checks,
+      });
+      console.log(`\nevidence: ${file}`);
     }
-
-    poller = makeMetricsPoller(cfg, headers);
-    const baseline = await poller.poll('baseline');
-    if (!baseline) throw new Error(`/metrics unreachable at ${cfg.origin}/metrics — cannot gate on numbers we cannot read`);
-    console.log(`[loadTest] baseline /metrics: rooms=${baseline.rooms} players=${baseline.players}`);
-    poller.start('run');
-
-    console.log('[loadTest] spike: launching every remaining connection with no stagger...');
-    const spikeStart = nowMs();
-    clients = await runSpike(cfg, headers, ledger);
-    console.log(`[loadTest] spike settled in ${nowMs() - spikeStart}ms: ${ledger.joined}/${ledger.attempted} joined`);
-
-    // Whole cohorts only: the queue seats CAP at a time and holds the surplus.
-    const expectedSeats = Math.floor(clients.filter((c) => c.kind === 'queue').length / CAP) * CAP;
-    const board = await boardSeats(clients, expectedSeats, 90000);
-    console.log(`[loadTest] boarded ${board.boarded} of ${board.seats} seats (expected whole cohorts: ${expectedSeats})`);
-
-    driver = makeInputDriver(clients);
-    driver.start();
-    const activeCount = await waitForActive(clients, 60000);
-    console.log(`[loadTest] ${activeCount} clients in an ACTIVE match; driving inputs for ${cfg.seconds}s...`);
-
-    const windowStart = nowMs();
-    await sleep(cfg.seconds * 1000);
-    const elapsedS = Math.round((nowMs() - windowStart) / 1000);
-    await poller.poll('final');
-    driver.stop();
-
-    tallyDrops(clients, ledger);
-    const metrics = summarizeMetrics(poller.samples, windowStart);
-    const inputsSent = driver.sent;
-    const checks = assertions(cfg, ledger, board, activeCount, metrics, inputsSent, expectedSeats);
-    const soloArenas = clients.filter((c) => c.kind === 'solo' && c.arena).length;
-
-    resultTable(cfg, ledger, board, activeCount, metrics, inputsSent, elapsedS, soloArenas);
-    printVerdicts(checks);
-
-    const failed = checks.filter((c) => !c.pass);
-    const file = writeEvidence(cfg, {
-      story: '7-8', harness: 'server/scripts/loadTest.mjs',
-      startedAt, finishedAt: new Date().toISOString(),
-      verdict: failed.length === 0 ? 'PASS' : 'FAIL',
-      node: process.version, platform: `${process.platform} ${process.arch}`,
-      protocolVersion: PROTOCOL_VERSION,
-      profile: { ...cfg, stagingCookieSent: Boolean(headers) },
-      tickBudgetMs: TICK_BUDGET_MS,
-      connections: { ...ledger, boarded: board.boarded, seats: board.seats, boardFailures: board.boardFailures, activeInMatch: activeCount, soloArenas },
-      traffic: { inputMessagesSent: inputsSent, cadenceHz: Math.round(1000 / CONFIG.tick.simDtMs), driveSeconds: elapsedS },
-      metrics: { peak: metrics?.peak ?? null, end: metrics?.end ?? null, series: poller.samples, pollErrors: poller.errors },
-      assertions: checks,
-    });
-
-    console.log(`\nevidence: ${file}`);
+    await teardown();
     if (failed.length > 0) {
-      console.error(`\nLOAD TEST FAILED (${failed.length} assertion${failed.length === 1 ? '' : 's'}):`);
-      for (const c of failed) console.error(`  - ${c.name}: ${c.detail}`);
-      await teardown();
+      console.error(`\nLOAD TEST FAILED (${failed.length} assertion${failed.length === 1 ? '' : 's'})`);
       process.exit(1);
     }
     console.log('\nLOAD TEST OK');
-    await teardown();
-    process.exit(leaked ? 1 : 0);
+    process.exit(0);
   } catch (err) {
     console.error(`\nLOAD TEST FAILED: ${err?.message ?? err}`);
     await teardown();

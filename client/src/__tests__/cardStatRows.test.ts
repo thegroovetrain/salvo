@@ -321,19 +321,6 @@ describe('cardStatRows — a TIER card prints its reload step AND every authored
       stats,
     );
   }
-
-  // THE DECK GUN FACE (amendment 71, read since amendment 197 as ONE ROW PER
-  // AUTHORED STEP — 198(a)): it is a LADDER, not an equipment line, so it never
-  // touches the tier-card rule and its tier-derived reload cut stays silent.
-  // Under Eric's 16/16/18/18/21 (2026-10-02) the rungs to II and IV author a
-  // barrel alone, the rung to III damage plus a turret, the rung to V damage
-  // alone, printed with the copy table's existing words `ROUNDS` and
-  // `SHELLS PER SHOT`.
-  it('prints the CANNON face one row per authored step — one at II, two at III, one at IV and V, plus RANGE', () => {
-    // Story 9.8 (ruling 125): every rung also steps the cannon's reach.
-    const rowsAt = (k: number): number => cardStatRows(CATALOG.deckGun, k, held('deckGun', k)).length;
-    expect([0, 1, 2, 3].map(rowsAt)).toEqual([2, 3, 2, 2]);
-  });
 });
 
 // --- THE CANNON AND FLAK FACES (amendment 197, 198(a)) -------------------------

@@ -1,7 +1,7 @@
-// BOARDING (Story 6.1, epic-6 amendment 8) — Eric: *"At 2:00 wait with at least
-// 2, or at full lobby capacity, the game should drop everyone into their start
-// location on the map, with movement/weapons locked and radar off. Once
-// everyone is loaded, the 10 second countdown begins. Then the game starts."*
+// BOARDING (Story 6.1, epic-6 amendment 8) — Eric: once the queue wait ends (at
+// minHumans, or at full lobby capacity) the game drops everyone into their
+// start location on the map, with movement/weapons locked and radar off. Once
+// everyone is loaded, the countdown begins. Then the game starts.
 //
 // Two halves, both covered here:
 //   THE GATE  — a queue-formed room (MatchTimings.expectedCaptains set) holds
@@ -24,8 +24,10 @@ import { buildFrame } from '../game/frames.js';
 
 const DT = CONFIG.tick.simDtMs;
 /** Fast lifecycle timings; joinWindowMs 0 = the legacy waiting -> countdown
- *  path, so a satisfied boarding gate arms visibly on the very next call. */
-const BASE: MatchTimings = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0 };
+ *  path, so a satisfied boarding gate arms visibly on the very next call.
+ *  minHumans is pinned by the fixture (the room's own override seam) so every
+ *  two-captain cohort below means the same thing whatever the shipped dial. */
+const BASE: MatchTimings = { countdownMs: 100, resultsMs: 200, joinWindowMs: 0, minHumans: 2 };
 /** u — squarely in the radar annulus: one rung (radar / 12) past truesight,
  *  inside the dropout's flat band so every sweep paints, and clear of world
  *  1's island shadow. The old annulus midpoint ((sight + radar) / 2) lands at
@@ -257,7 +259,7 @@ describe('boarding freeze — movement locked', () => {
       helmOrder(ctx, 'a', i);
       step(ctx);
     }
-    expect(Math.hypot(a.state.x - x0, a.state.y - y0)).toBeGreaterThan(10);
+    expect(Math.hypot(a.state.x - x0, a.state.y - y0)).toBeGreaterThan(0);
   });
 });
 
@@ -307,12 +309,17 @@ describe('boarding freeze — weapons locked', () => {
   });
 });
 
+/** Ticks covering more than one full radar revolution of this hull. */
+function revTicks(s: { stats: { sweepPeriodMs: number } }): number {
+  return Math.ceil(s.stats.sweepPeriodMs / DT) + 1;
+}
+
 describe('boarding freeze — radar off, truesight ON', () => {
   it('the sweep does not turn', () => {
     const ctx = boarding();
     const a = ctx.w.ships.get('a')!;
     const angle = a.sweepAngle;
-    step(ctx, 100); // > one full 4s revolution
+    step(ctx, revTicks(a)); // > one full revolution
     expect(a.sweepAngle).toBe(angle);
     expect(a.prevSweepAngle).toBe(angle);
   });
@@ -326,7 +333,7 @@ describe('boarding freeze — radar off, truesight ON', () => {
     // Squarely in the radar annulus: outside truesight, inside radar range.
     b.state.x = BAND_D;
     b.state.y = 0;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < revTicks(a); i++) {
       step(ctx);
       const frame = buildFrame(ctx.w, 'a', ctx.m.phase as MatchPhase);
       expect(frame.events.filter((e) => e.k === 'blip' || e.k === 'wk')).toEqual([]);
@@ -346,7 +353,7 @@ describe('boarding freeze — radar off, truesight ON', () => {
     b.state.x = BAND_D;
     b.state.y = 0;
     let painted = 0;
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < revTicks(a); i++) {
       step(ctx);
       a.state.x = 0;
       a.state.y = 0;

@@ -83,7 +83,7 @@ describe('rack capacity', () => {
       const cap = rackCapacity(stats, id);
       expect(Number.isInteger(cap)).toBe(true);
       expect(cap * stats.mineRacks).toBe(equipmentMaxAmmo(stats, id));
-      expect(cap).toBe(base + stats.rackBonus); // EXPANDED: +1 on EACH rack
+      expect(cap).toBe(base + stats.rackBonus); // EXPANDED: the bonus on EACH rack
       const b = initialRacks(stats, id);
       expect(counts(b)).toEqual(Array.from({ length: stats.mineRacks }, () => cap)); // arrives FULL
       expect(clocks(b).every((c) => c === 0)).toBe(true);

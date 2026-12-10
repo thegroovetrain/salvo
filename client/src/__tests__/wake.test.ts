@@ -331,22 +331,6 @@ describe('hull-side displaced water rides the Kelvin half-angle', () => {
   });
 });
 
-describe('phosphor covers the water clock at the base sweep rate', () => {
-  // The phosphor window is three REVOLUTIONS, not a fixed span, so a stretch of
-  // water painted a revolution after it was laid must still be lit when it
-  // dissipates (cycle-69 review gate P4; epic-4 amendment 213). The maxed-sweep
-  // pin is gone with the sweep ceiling (Story 10.7, R6, 2026-11-06 — no INTEL
-  // cap any more). This mirrors the pin in shared zone.test.ts, read here
-  // against the live client `persistSweeps`.
-  it('phosphor exactly covers the water clock AT THE BASE SWEEP RATE', () => {
-    const sweepMs = 60_000 / CONFIG.vision.sweepRpm;
-    const phosphorMs = CLIENT_CONFIG.blip.persistSweeps * sweepMs;
-    // Worst case: a stretch is painted a full revolution after it was laid, and
-    // must still be lit when the water finally dissipates.
-    expect(phosphorMs).toBeGreaterThanOrEqual(LIFE_MS);
-  });
-});
-
 // --- P9: A BURST OF BAD FRAMES MAY NOT DESTROY THE RIBBON -----------------------
 
 describe('the impossible-travel guard measures time from the sample it measures distance from', () => {

@@ -1,0 +1,139 @@
+# THE LOCAL STACK — EVERYDAY DEV (Story 13.3, AC 22). One command, nothing else
+# to install or hand-make:
+#
+#   docker compose up            (or: npm run dev)       — Ctrl-C stops it
+#   docker compose down          (or: npm run dev:down)
+#
+# Four containers: Redis, one Meta API (http://localhost:2570), one game server
+# (http://localhost:2567, dev door open: HC_DEV_OPTIONS=1) and the Portal on
+# Vite's dev server (http://localhost:5173). Every value below is a local-only
+# default; a host port already taken can be moved with HC_META_PORT,
+# HC_GAME_PORT or HC_PORTAL_PORT.
+#
+# RELOAD ON SAVE. Each container runs from its Dockerfile's `dev` stage with the
+# source bind-mounted over the image's copy; node_modules are the image's own,
+# never the host's.
+#   - meta/src, server/src: `tsx watch` restarts the program on save.
+#   - shared/src: the Meta API and the game server each run `tsc -w` on shared,
+#     re-emitting shared/dist inside their container; tsx watch sees the new
+#     dist and restarts. The Portal aliases shared to its source (vite.config),
+#     so Vite reloads it directly.
+#   - client/: Vite HMR.
+# A change to a package.json, a lockfile or a tsconfig needs an image rebuild:
+#   docker compose up --build
+#
+# The production-shaped test stack (two Meta APIs, two game servers, the built
+# Portal) is a separate project in compose.test.yml.
+
+x-node-health: &node-health
+  interval: 5s
+  timeout: 3s
+  retries: 20
+  start_period: 30s
+
+# WATCHING BY POLLING. tsx watch follows each imported FILE, and so does Vite
+# for a file outside its root (shared/src); on a Docker Desktop bind mount an
+# atomic save (write a temp file, rename it over the old one — what most
+# editors and agent tools do) reaches such a watch as nothing at all and
+# silently ends it. Polling sees every save. Both read these variables
+# (their bundled chokidar).
+x-watch-polling: &watch-polling
+  CHOKIDAR_USEPOLLING: "1"
+  CHOKIDAR_INTERVAL: "500"
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  meta:
+    build:
+      context: .
+      dockerfile: meta/Dockerfile
+      target: dev
+    init: true
+    command: ["sh", "-c", "npx tsc -p ../shared/tsconfig.json --watch --preserveWatchOutput & exec npm run dev"]
+    environment:
+      PORT: "2570"
+      REDIS_URL: redis://redis:6379
+      <<: *watch-polling
+      HC_PORTAL_ORIGIN: http://localhost:${HC_PORTAL_PORT:-5173}
+      HC_REGION: us
+      # Bot fill ON locally (Eric 2026-12-08): seconds the queue holds before
+      # bots fill the match; the same value production and the dev stack use.
+      HC_QUEUE_BOT_FILL: "60"
+      # The dev-only /dev/* routes (the game server's own dev-door convention).
+      HC_DEV_OPTIONS: "1"
+      # The per-address create throttle OFF locally, as it always was: every
+      # browser on this machine reaches the Meta API from one address (Docker's
+      # gateway), so one bucket would meter the whole desk.
+      HC_SOLO_CREATE_LIMIT: "0"
+      # The queue join limit (epic-13 amendment 14 b) is off here for the same
+      # reason.
+      HC_QUEUE_JOIN_LIMIT: "0"
+    ports:
+      - "${HC_META_PORT:-2570}:2570"
+    volumes:
+      - ./meta/src:/app/meta/src:ro
+      - ./shared/src:/app/shared/src:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2570/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  game:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: dev
+    init: true
+    command: ["sh", "-c", "npx tsc -p ../shared/tsconfig.json --watch --preserveWatchOutput & exec npm run dev"]
+    environment:
+      PORT: "2567"
+      HC_DEV_OPTIONS: "1"
+      <<: *watch-polling
+      REDIS_URL: redis://redis:6379
+      HC_REGION: us
+      HC_PUBLIC_ADDRESS: localhost:${HC_GAME_PORT:-2567}
+      # How many matches this server may hold at once. A local-only figure: the
+      # real one is measured on the hosted server (Story 13.3, AC 3).
+      HC_CAPACITY: "8"
+      # The only origin whose pages may read this server's HTTP answers.
+      HC_PORTAL_ORIGIN: http://localhost:${HC_PORTAL_PORT:-5173}
+    ports:
+      - "${HC_GAME_PORT:-2567}:2567"
+    volumes:
+      - ./server/src:/app/server/src:ro
+      - ./shared/src:/app/shared/src:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2567/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  portal:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+      target: dev
+    init: true
+    environment:
+      <<: *watch-polling
+      VITE_META_URL: http://localhost:${HC_META_PORT:-2570}
+    ports:
+      - "${HC_PORTAL_PORT:-5173}:5173"
+    volumes:
+      - ./client:/app/client
+      # The image's client/node_modules, never the host's.
+      - /app/client/node_modules
+      - ./shared/src:/app/shared/src:ro
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]

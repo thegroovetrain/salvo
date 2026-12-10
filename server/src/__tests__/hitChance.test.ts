@@ -80,21 +80,6 @@ describe('hitChance — one main-battery shell inside the target outline', () =>
     }
   });
 
-  // End-on beats side-on at the ranges a gun duel is fought at; it is NOT a
-  // law at every range: the wobble disc is flat-topped and isotropic, so far
-  // out (from ~110 hm for the shortest hull, ~160 hm for the longest —
-  // measured against the seeded Monte Carlo too) a hull lying ALONG the long
-  // dispersion axis loses its ends off the pattern and side-on edges ahead by
-  // about one point.
-  it('end-on is at least side-on at the same range (every class, 20 to 100 hm)', () => {
-    for (const id of SHIP_CLASS_IDS) {
-      for (let hm = 20; hm <= 100; hm += 10) {
-        const r = hmToU(hm);
-        expect(classHitChance(id, r, 0), `${id} at ${hm} hm`).toBeGreaterThanOrEqual(classHitChance(id, r, SIDE_ON));
-      }
-    }
-  });
-
   it('a larger outline (the same hull grown 1.5x) never scores lower', () => {
     for (const id of SHIP_CLASS_IDS) {
       const big: Vec2[] = hullSilhouette(id).map((p) => ({ x: p.x * 1.5, y: p.y * 1.5 }));

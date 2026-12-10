@@ -12,13 +12,19 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { LivenessPayload } from '@salvo/shared';
 import {
   fetchLiveness,
-  livenessUrl,
+  livenessPath,
   localizeDeadline,
   parseLiveness,
   presenceId,
   skewOffsetMs,
   startLivenessPoll,
 } from '../net/liveness.js';
+import { metaUrl } from '../net/meta.js';
+
+/** The URL a read is sent to: the Meta API's, with the route's path. */
+function livenessUrl(countMe = true): string {
+  return `${metaUrl()}${livenessPath(countMe)}`;
+}
 
 /** A well-formed payload; spread over it to build the malformed variants. */
 function payload(over: Partial<LivenessPayload> = {}): LivenessPayload {
@@ -37,14 +43,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('livenessUrl — the origin idiom probeServer uses', () => {
-  it('is the ws endpoint rewritten to http, with the route appended once', () => {
+describe('the liveness route — asked of the Meta API', () => {
+  it('is the Meta API\'s own origin with the route appended once', () => {
     const url = livenessUrl();
-    expect(url.startsWith('http')).toBe(true);
-    expect(url).not.toContain('ws://');
+    expect(url.startsWith(metaUrl())).toBe(true);
     expect(url.match(/\/liveness/g)).toHaveLength(1);
     expect(url).not.toContain('//liveness'); // a trailing-slash origin must not double up
     expect(new URL(url).pathname).toBe('/liveness');
+  });
+
+  it('the real fetch goes to the Meta API, never to a game server', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchLiveness();
+    expect(new URL(fetchMock.mock.calls[0][0] as string).origin).toBe(new URL(metaUrl()).origin);
   });
 });
 

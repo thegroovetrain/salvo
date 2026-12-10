@@ -1,5 +1,5 @@
 // THE CARD FOLD ENGINE (sim/effects.ts + sim/boons.ts) — the "two homes +
-// hooks" law under catalog v3. The CONTENT pins (29 lines, caps, kinds, the
+// hooks" law under catalog v3. The CONTENT pins (lines, caps, kinds, the
 // stub set, the validator, order-independence) live in catalog.test.ts; this
 // suite is about the ENGINE:
 //   - the four-effect vocabulary (`slotReplace` and, since Story 10.5, `stock`
@@ -165,10 +165,10 @@ describe('BOON_STAT_PATHS — GENERATED from EQUIPMENT_STAT_FIELDS (Story 8.1)',
       'equipment.captiveMines.triggerRadius',
       'equipment.foulingMines.triggerRadius',
       // THE CAPTIVE'S BURST IS FIXED (epic-8 amendment 84d): its tier steps
-      // the TRIP RING, never the 32 u bang, so there is no blast path either.
+      // the TRIP RING, never the bang, so there is no blast path either.
       'equipment.captiveMines.blastRadius',
       // THE FLAK BLAST AND BODYBLOCK ARE FIXED (amendment 105, Story 8.15
-      // review): no ladder grows the 50 u blast, and the 4 hp bodyblock is a
+      // review): no ladder grows the blast, and the bodyblock is a
       // CONFIG constant — the whitelist is the authoring gate, so neither is
       // addressable (the captive's fixed-burst precedent above).
       'equipment.flak.burstRadius',
@@ -298,8 +298,8 @@ describe('stat effects — home 1 (effectiveStats), fail-closed folds', () => {
 describe('cardCounts / boonStackCount — the copy-count spine', () => {
   it('counts occurrences, caps at the line cap, drops junk, and keeps CATALOG order', () => {
     const counts = cardCounts(['reload', 'armor', 'reload', 'nope', 'constructor', 'armor', 'armor']);
-    expect([...counts]).toEqual([['armor', 3], ['reload', 2]]); // catalog order: armor before reload
-    expect(cardCounts(new Array<string>(9).fill('reload')).get('reload')).toBe(5); // capped
+    expect([...counts]).toEqual([['armor', Math.min(3, CATALOG.armor.cap)], ['reload', Math.min(2, CATALOG.reload.cap)]]); // catalog order: armor before reload
+    expect(cardCounts(new Array<string>(CATALOG.reload.cap + 4).fill('reload')).get('reload')).toBe(CATALOG.reload.cap); // capped
     expect([...cardCounts([])]).toEqual([]);
   });
 

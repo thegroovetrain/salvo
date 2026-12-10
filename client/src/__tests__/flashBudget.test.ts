@@ -1,6 +1,6 @@
 // THE AGGREGATE FLASH BUDGET (Story 4.8, amendment 240) — the mechanism behind
-// the ratified floor "no element or screen region flashes more than 3x/s
-// regardless of how many compliant events stack". These tests pin the two
+// the ratified floor "no element or screen region flashes more than the
+// ratified rate regardless of how many compliant events stack". These tests pin the two
 // stages (coalesce, then degrade), the never-delete guarantee, and the two
 // properties that quietly break it: a degraded flash must not consume budget,
 // and the window must slide BY TIMESTAMP so a tab restore cannot burst-degrade.
@@ -30,7 +30,7 @@ describe('claim — the per-key sliding window', () => {
   it('a DEGRADED onset consumes no budget — it did not flash', () => {
     // The trap: charging a refused flash would hold the window permanently full
     // under a heavy stack and starve every animation that followed it. Here, 20
-    // refused onsets at t=1000 leave the window holding exactly the 3 that were
+    // refused onsets at t=1000 leave the window holding exactly the ones that were
     // granted, so the window frees up on schedule rather than on the last click.
     const b = createFlashBudget();
     for (let i = 0; i < FB.maxPerSecond; i++) b.claim(KEY, 1_000);
@@ -52,10 +52,10 @@ describe('claim — the per-key sliding window', () => {
   it('expires onsets one at a time as the window rolls forward', () => {
     const b = createFlashBudget();
     for (let i = 0; i < FB.maxPerSecond; i++) b.claim(KEY, 1_000 + i * 100);
-    expect(b.claim(KEY, 1_300)).toBe('degrade');
-    // The first onset (t=1000) leaves the window at t=2000; one slot frees up.
-    expect(b.claim(KEY, 2_000)).toBe('animate');
-    expect(b.claim(KEY, 2_001)).toBe('degrade');
+    expect(b.claim(KEY, 1_000 + FB.maxPerSecond * 100)).toBe('degrade');
+    // The first onset (t=1000) leaves the window at 1000 + windowMs; one slot frees up.
+    expect(b.claim(KEY, 1_000 + FB.windowMs)).toBe('animate');
+    expect(b.claim(KEY, 1_000 + FB.windowMs + 1)).toBe('degrade');
   });
 
   it('a FUTURE-stamped onset never survives the window (and a same-instant one still counts)', () => {
@@ -72,7 +72,7 @@ describe('claim — the per-key sliding window', () => {
     expect(b.claim(KEY, 1_000)).toBe('animate'); // the real now is not held hostage
     expect(b.claim(KEY, 1_001)).toBe('animate');
     // ...and the correction must not overshoot: a same-frame claim (difference 0)
-    // is IN the window, so three of them still fill it.
+    // is IN the window, so maxPerSecond of them still fill it.
     const c = createFlashBudget();
     for (let i = 0; i < FB.maxPerSecond; i++) expect(c.claim(KEY, 1_000)).toBe('animate');
     expect(c.claim(KEY, 1_000)).toBe('degrade');
@@ -121,8 +121,8 @@ describe('coalesce — one frame, one cue (amendment 37 extended to visuals)', (
   it('does not collapse a different position or a different kind', () => {
     const b = createFlashBudget();
     expect(b.coalesce('spark', 100, 200, 7)).toBe(true);
-    expect(b.coalesce('spark', 140, 200, 7)).toBe(true);
-    expect(b.coalesce('spark', 100, 260, 7)).toBe(true);
+    expect(b.coalesce('spark', 100 + FB.coalesceQuantumU, 200, 7)).toBe(true);
+    expect(b.coalesce('spark', 100, 200 + FB.coalesceQuantumU, 7)).toBe(true);
     expect(b.coalesce('muzzle', 100, 200, 7)).toBe(true);
   });
 
@@ -184,9 +184,9 @@ describe('regionKey — a stable fraction of the screen at any resolution', () =
 describe('the budget never deletes', () => {
   it('degrade is a VERDICT, not a drop — every claimant gets an answer', () => {
     // The contract the render sites rely on: `claim` only ever says how to draw,
-    // it never says "do not draw". 12 flashes in one region in one second are 3
-    // animated ramps and 9 flat marks — all 12 still on screen at their true
-    // positions (amendment 240: presence, position and weight survive).
+    // it never says "do not draw". 12 flashes in one region in one second are
+    // maxPerSecond animated ramps and the rest flat marks — all 12 still on
+    // screen at their true positions (amendment 240: presence, position and weight survive).
     const b = createFlashBudget();
     const verdicts = Array.from({ length: 12 }, (_, i) => b.claim(KEY, 1_000 + i * 10));
     expect(verdicts.filter((v) => v === 'animate').length).toBe(FB.maxPerSecond);

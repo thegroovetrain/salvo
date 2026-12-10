@@ -39,24 +39,23 @@ describe('blipAlpha — linear 1 → 0 over the paint LIFE', () => {
 // --- Story 4.2 / amendment 9: three-paint persistence ------------------------
 // A paint used to die exactly as the beam came back around. It now lives
 // `persistSweeps` periods, so a contact leaves a plottable track: the live paint
-// plus two decaying ghosts, whose SPACING encodes speed.
+// plus decaying ghosts, whose SPACING encodes speed.
 
 describe('blipLifeMs — a paint lives persistSweeps sweep periods', () => {
   it('multiplies the OBSERVER sweep period, so an upgraded sweep shortens the track', () => {
     expect(blipLifeMs(PERIOD)).toBe(PERIOD * SWEEPS);
     expect(blipLifeMs(PERIOD / 2)).toBe((PERIOD / 2) * SWEEPS);
-    expect(SWEEPS).toBeGreaterThan(1); // the whole point: ghosts exist
   });
 
   it('leaves the ghosts alive across the sweeps that spawned them', () => {
     const life = blipLifeMs(PERIOD);
-    // One and two sweeps old (the two ghosts) are still visible...
+    // One and two sweeps old (the ghosts) are still visible...
     expect(blipAlpha(PERIOD, life)).toBeCloseTo(1 - 1 / SWEEPS, 12);
     expect(blipAlpha(PERIOD * 2, life)).toBeCloseTo(1 - 2 / SWEEPS, 12);
     // ...and each is dimmer than the one before it (newest reads brightest).
     expect(blipAlpha(PERIOD * 2, life)).toBeLessThan(blipAlpha(PERIOD, life));
     expect(blipAlpha(PERIOD, life)).toBeLessThan(blipAlpha(0, life));
-    // The third sweep retires it — exactly persistSweeps periods, not one.
+    // Exactly persistSweeps periods retire it, not one.
     expect(blipAlpha(life, life)).toBe(0);
     expect(blipAlpha(PERIOD * (SWEEPS - 0.001), life)).toBeGreaterThan(0);
   });
@@ -86,7 +85,7 @@ describe('lerpColor — per-channel interpolation', () => {
 
 // blipTint SETS a color, so it belongs to the pre-join ambient scope only
 // (its dots have no owner and no class) — see the phosphor.ts header.
-describe('blipTint — bright → dark phosphor over the first ~30% of life', () => {
+describe('blipTint — bright → dark phosphor over the first TINT_FADE_FRACTION of life', () => {
   it('starts bright and is fully dark from the fade fraction onward', () => {
     expect(blipTint(0, PERIOD)).toBe(BLIP_BRIGHT);
     expect(blipTint(PERIOD * TINT_FADE_FRACTION, PERIOD)).toBe(BLIP_DARK);

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front layout options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;800&display=swap">
+<style>
+/* VOICE  occasion: a game's front door, night at sea, few words
+   IDEA   the real game is the page; three places for the one Play
+   PICTURE the real Vs AI capture, full bleed, darkened under text
+   COLOUR black, white ink, #C9CED6 second ink, phosphor #00FF88 only on PLAY, live count, .io
+   TYPE   Geist 800 headline, Geist 400-600 body and menu
+   LAYOUT each option drawn as a 1440-wide desktop screen, scaled to fit the pane */
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.intro{padding:40px max(5vw,16px) 8px;max-width:1240px}
+.intro h1{margin:0 0 8px;font-size:clamp(28px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+.intro p{margin:0;color:var(--ink2);max-width:68ch}
+.opt{padding:32px max(5vw,16px) 8px}
+.opt h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+.opt>p{margin:0 0 16px;color:var(--ink2);max-width:72ch}
+.frame{container-type:inline-size;width:100%;max-width:1440px;border:1px solid #2a2f36;border-radius:6px;overflow:hidden}
+/* inside a frame: u = one px of a 1440-wide screen */
+.scr{--u:calc(100cqw/1440);position:relative;width:100%;aspect-ratio:1440/900;display:flex;flex-direction:column;font-size:calc(var(--u)*16);color:var(--ink);background:#000}
+.art{background-image:linear-gradient(90deg,rgba(0,0,0,.93) 0%,rgba(0,0,0,.78) 36%,rgba(0,0,0,.12) 72%),url(hero.jpg);background-size:cover;background-position:center right}
+.art-c{background-image:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.2) 40%,rgba(0,0,0,.92) 100%),url(hero.jpg);background-size:cover;background-position:center}
+.bar{display:flex;align-items:center;gap:calc(var(--u)*40);padding:0 calc(var(--u)*56);height:calc(var(--u)*84);background:linear-gradient(180deg,rgba(0,0,0,.88),rgba(0,0,0,0))}
+.wm{font-weight:800;font-size:calc(var(--u)*24);letter-spacing:.01em;color:#fff;text-decoration:none;white-space:nowrap}
+.wm span{color:var(--ph)}
+.nav{display:flex;gap:calc(var(--u)*32);font-size:calc(var(--u)*17);font-weight:600}
+.nav a{color:var(--ink2);text-decoration:none}.nav a[aria-current]{color:#fff}
+.sp{flex:1}
+.strip{display:flex;align-items:center;gap:calc(var(--u)*10)}
+.pick{display:flex;align-items:center;gap:calc(var(--u)*8);height:calc(var(--u)*48);padding:0 calc(var(--u)*16);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;font:600 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4);white-space:nowrap}
+.pick.m{color:var(--ink2);font-weight:500}
+.pick svg{width:calc(var(--u)*14);height:calc(var(--u)*14)}
+.play{height:calc(var(--u)*48);padding:0 calc(var(--u)*38);background:var(--ph);border:0;color:#000;font:800 calc(var(--u)*19) Geist,sans-serif;letter-spacing:.06em;border-radius:calc(var(--u)*4)}
+.signin{font-size:calc(var(--u)*16);color:var(--ink2);text-decoration:none;margin-left:calc(var(--u)*14);white-space:nowrap}
+.hero{flex:1;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*26);padding:0 calc(var(--u)*56);max-width:calc(var(--u)*760)}
+.hero h3{margin:0;font-size:calc(var(--u)*76);line-height:1;font-weight:800;letter-spacing:-.03em}
+.lead{margin:0;font-size:calc(var(--u)*22);line-height:1.45;color:var(--ink2)}
+.live{display:flex;gap:calc(var(--u)*28);align-items:center;font-size:calc(var(--u)*18);color:var(--ink2)}
+.live b{color:var(--ph);font-weight:600}
+.live a{color:#fff;font-weight:600;text-decoration:none}
+.foot{display:flex;gap:calc(var(--u)*28);padding:0 calc(var(--u)*56);height:calc(var(--u)*56);align-items:center;font-size:calc(var(--u)*15);color:var(--ink3);background:rgba(0,0,0,.65)}
+.foot a{color:var(--ink3);text-decoration:none}
+/* B: bottom dock */
+.dockwrap{display:flex;justify-content:center;padding-bottom:calc(var(--u)*28)}
+.dock{display:flex;align-items:center;gap:calc(var(--u)*12);padding:calc(var(--u)*12);background:rgba(8,10,12,.86);border:1px solid rgba(255,255,255,.18);border-radius:calc(var(--u)*8)}
+.dock .pick{height:calc(var(--u)*60);font-size:calc(var(--u)*18);padding:0 calc(var(--u)*22)}
+.dock .play{height:calc(var(--u)*60);padding:0 calc(var(--u)*72);font-size:calc(var(--u)*24)}
+.dock .lbl{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15}
+.dock .lbl small{font-size:calc(var(--u)*13);color:var(--ink3);font-weight:500}
+.heroB{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:calc(var(--u)*22);padding:0 calc(var(--u)*56) calc(var(--u)*44);max-width:calc(var(--u)*900)}
+.heroB h3{margin:0;font-size:calc(var(--u)*76);line-height:1;font-weight:800;letter-spacing:-.03em}
+.footB{display:flex;gap:calc(var(--u)*24);padding:0 calc(var(--u)*56) calc(var(--u)*18);font-size:calc(var(--u)*14);color:var(--ink3)}
+.footB a{color:var(--ink3);text-decoration:none}
+/* C: a front that scrolls */
+.scrC{--u:calc(100cqw/1440);display:flex;flex-direction:column;font-size:calc(var(--u)*16);background:#000}
+.firstC{position:relative;height:calc(var(--u)*680);display:flex;flex-direction:column}
+.heroC{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:calc(var(--u)*22);padding:0 calc(var(--u)*56) calc(var(--u)*56)}
+.heroC h3{margin:0;font-size:calc(var(--u)*76);line-height:1;font-weight:800;letter-spacing:-.03em;max-width:calc(var(--u)*900)}
+.fold{position:relative;height:0;border-top:1px dashed rgba(255,255,255,.35)}
+.fold span{position:absolute;right:calc(var(--u)*56);top:calc(var(--u)*6);font-size:calc(var(--u)*13);color:var(--ink3)}
+.below{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(var(--u)*40);padding:calc(var(--u)*56) calc(var(--u)*56) calc(var(--u)*64);background:#06080a}
+.card h4{margin:0 0 calc(var(--u)*10);font-size:calc(var(--u)*26);letter-spacing:-.01em}
+.card p{margin:0 0 calc(var(--u)*18);font-size:calc(var(--u)*17);color:var(--ink2);line-height:1.5}
+.card a{color:#fff;font-weight:600;font-size:calc(var(--u)*17);text-decoration:none}
+.card .btns{display:flex;gap:calc(var(--u)*10);flex-wrap:wrap}
+.ghost{height:calc(var(--u)*44);padding:0 calc(var(--u)*18);background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;font:600 calc(var(--u)*16) Geist,sans-serif;border-radius:calc(var(--u)*4)}
+.news{list-style:none;margin:0;padding:0;display:grid;gap:calc(var(--u)*12)}
+.news li{display:flex;justify-content:space-between;gap:calc(var(--u)*16);font-size:calc(var(--u)*17);border-bottom:1px solid #1d2228;padding-bottom:calc(var(--u)*10)}
+.news time{color:var(--ink3);white-space:nowrap}
+.sample{padding:20px max(5vw,16px) 48px;color:var(--ink3);font-size:14px}
+a:focus-visible,button:focus-visible{outline:2px solid var(--ph);outline-offset:2px}
+@media(max-width:600px){.opt{padding-top:24px}}
+</style>
+</head>
+<body>
+<header class="intro">
+<h1>Front: three layouts</h1>
+<p>Same look (Night deck), same real capture. They differ in where ship · mode · PLAY lives on every page, and in how much Front holds.</p>
+</header>
+
+<section class="opt" id="a">
+<h2>A · Top bar</h2>
+<p>Ship · mode · PLAY sits at the right of the menu on every page. Front is one screen: what the game is, how many are on, and the guide one click away.</p>
+<div class="frame"><div class="scr art">
+  <div class="bar">
+    <a class="wm" href="#a">HULLCRACKER<span>.io</span></a>
+    <nav class="nav" aria-label="Main"><a href="#a" aria-current="page">Home</a><a href="#a">Guide</a><a href="#a">Lobbies</a><a href="#a">News</a></nav>
+    <div class="sp"></div>
+    <div class="strip">
+      <button class="pick" type="button">Bismarck <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="pick m" type="button">Casual · Solo <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="play" type="button">PLAY</button>
+    </div>
+    <a class="signin" href="#a">Sign in</a>
+  </div>
+  <div class="hero">
+    <h3>Naval battle royale in your browser.</h3>
+    <p class="lead">Last hull floating wins. Free, no download, no pay-to-win.</p>
+    <div class="live"><span><b>412</b> online</span><a href="#a">How to play →</a></div>
+  </div>
+  <footer class="foot"><a href="#a">About</a><a href="#a">Contact</a><a href="#a">Privacy</a><a href="#a">Terms</a></footer>
+</div></div>
+</section>
+
+<section class="opt" id="b">
+<h2>B · Bottom dock</h2>
+<p>The menu is only for getting around. Ship · mode · PLAY is a big bar docked at the bottom center of every page, so Play is the center and never moves.</p>
+<div class="frame"><div class="scr art">
+  <div class="bar">
+    <a class="wm" href="#b">HULLCRACKER<span>.io</span></a>
+    <nav class="nav" aria-label="Main"><a href="#b" aria-current="page">Home</a><a href="#b">Guide</a><a href="#b">Lobbies</a><a href="#b">News</a></nav>
+    <div class="sp"></div>
+    <a class="signin" href="#b">Sign in</a>
+  </div>
+  <div class="heroB">
+    <h3>Naval battle royale in your browser.</h3>
+    <p class="lead">Last hull floating wins. Free, no download, no pay-to-win.</p>
+    <div class="live"><span><b>412</b> online</span><a href="#b">How to play →</a></div>
+  </div>
+  <div class="dockwrap">
+    <div class="dock">
+      <button class="pick" type="button"><span class="lbl"><small>Ship</small>Bismarck</span> <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="pick m" type="button"><span class="lbl"><small>Mode</small>Casual · Solo</span> <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="play" type="button">PLAY</button>
+    </div>
+  </div>
+  <div class="footB"><a href="#b">About</a><a href="#b">Contact</a><a href="#b">Privacy</a><a href="#b">Terms</a></div>
+</div></div>
+</section>
+
+<section class="opt" id="c">
+<h2>C · Front that scrolls</h2>
+<p>The top bar from A. The first screen is shorter; below it, the three ways in that aren't quick Play: your own lobby, the guide, the latest news.</p>
+<div class="frame"><div class="scrC">
+  <div class="firstC art-c">
+    <div class="bar">
+      <a class="wm" href="#c">HULLCRACKER<span>.io</span></a>
+      <nav class="nav" aria-label="Main"><a href="#c" aria-current="page">Home</a><a href="#c">Guide</a><a href="#c">Lobbies</a><a href="#c">News</a></nav>
+      <div class="sp"></div>
+      <div class="strip">
+        <button class="pick" type="button">Bismarck <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="pick m" type="button">Casual · Solo <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="play" type="button">PLAY</button>
+      </div>
+      <a class="signin" href="#c">Sign in</a>
+    </div>
+    <div class="heroC">
+      <h3>Naval battle royale in your browser.</h3>
+      <p class="lead">Last hull floating wins. Free, no download, no pay-to-win.</p>
+      <div class="live"><span><b>412</b> online</span></div>
+    </div>
+  </div>
+  <div class="fold"><span>end of first screen at 1440×900</span></div>
+  <div class="below">
+    <div class="card">
+      <h4>Play with your people</h4>
+      <p>Open a private lobby and share the code, or join one you were sent.</p>
+      <div class="btns"><button class="ghost" type="button">Create lobby</button><button class="ghost" type="button">Join by code</button></div>
+    </div>
+    <div class="card">
+      <h4>Learn the game</h4>
+      <p>Radar, fog, the storm and all four ships, on one page.</p>
+      <a href="#c">Read the guide →</a>
+    </div>
+    <div class="card">
+      <h4>News</h4>
+      <ul class="news">
+        <li><span>Torpedo tubes by kind</span><time>Nov 27</time></li>
+        <li><span>Shell speed raised</span><time>Nov 23</time></li>
+        <li><span>Mines drop off the stern</span><time>Nov 23</time></li>
+      </ul>
+    </div>
+  </div>
+  <footer class="foot" style="background:#000"><a href="#c">About</a><a href="#c">Contact</a><a href="#c">Privacy</a><a href="#c">Terms</a></footer>
+</div></div>
+</section>
+
+<p class="sample">Sample: the player count, the news headlines and the line under the headline. The headline is the approved home description. Each frame is a 1440-wide desktop screen scaled to fit.</p>
+</body>
+</html>

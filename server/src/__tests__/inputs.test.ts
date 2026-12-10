@@ -61,7 +61,7 @@ describe('sanitizeInput — validation table', () => {
     ['boolean fireSeq (old wire shape)', { ...valid(), fireSeq: true }],
     ['string aimDist', { ...valid(), aimDist: '240' }],
     ['slot out of range (12)', { ...valid(), slot: 12 }],
-    ['slot just past the last index', { ...valid(), slot: SLOT_COUNT }], // SLOT_COUNT (five since Story 10.5): SLOT_COUNT - 1 is the last
+    ['slot just past the last index', { ...valid(), slot: SLOT_COUNT }], // SLOT_COUNT - 1 is the last
     ['negative slot', { ...valid(), slot: -1 }],
     ['fractional slot', { ...valid(), slot: 1.5 }],
     ['NaN slot', { ...valid(), slot: NaN }],
@@ -152,8 +152,6 @@ describe('sanitizeInput — validation table', () => {
     // never get silently clamped at the transport layer; the real clamp to
     // effective gun range is per-shot in equipment/guns.ts.
     expect(AIM_DIST_MAX).toBe(4 * CONFIG.map.baseRadius);
-    expect(AIM_DIST_MAX).toBeGreaterThan(CONFIG.vision.radar); // admits any radar-range click unclamped
-    expect(sanitizeInput({ ...valid(), aimDist: CONFIG.vision.radar }, 0)?.aimDist).toBe(CONFIG.vision.radar);
   });
 
   it('accepts every in-range integer slot 0..SLOT_COUNT-1', () => {

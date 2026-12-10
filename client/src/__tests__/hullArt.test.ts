@@ -14,8 +14,10 @@ import { artBox, hullArtSvg, restingPrims, sharedFitPxPerU, svgLineWidth } from 
 import { ShipView } from '../render/ships.js';
 import { hullLineColor, relationStroke, relationStyle, type Relation } from '../render/relationColor.js';
 import { cssHex } from '../util/color.js';
+import { CLIENT_CONFIG } from '../config.js';
 
 const RELATIONS: readonly Relation[] = ['own', 'enemy'];
+const ART = CLIENT_CONFIG.ship.art;
 
 function points(p: Prim): Vec2[] {
   if (p.kind === 'poly') return [...p.pts];
@@ -99,11 +101,11 @@ describe('the hull line is the shared silhouette (what you see is what gets hit)
     }
   });
 
-  it('weighs the lines as amendment 7(o): inner about a third of the hull line, rails / cranes 1.5× inner', () => {
-    expect(lineWidthU('inner') / lineWidthU('hull')).toBeCloseTo(1 / 3, 6);
-    expect(lineWidthU('heavy') / lineWidthU('inner')).toBeCloseTo(1.5, 6);
-    expect(svgLineWidth('inner', 3) / svgLineWidth('hull', 3)).toBeCloseTo(1 / 3, 6);
-    expect(svgLineWidth('heavy', 3) / svgLineWidth('inner', 3)).toBeCloseTo(1.5, 6);
+  it('weighs the lines off CLIENT_CONFIG.ship.art: inner = hull × innerLineFrac, rails / cranes = inner × heavyLineMult', () => {
+    expect(lineWidthU('inner') / lineWidthU('hull')).toBeCloseTo(ART.innerLineFrac, 6);
+    expect(lineWidthU('heavy') / lineWidthU('inner')).toBeCloseTo(ART.heavyLineMult, 6);
+    expect(svgLineWidth('inner', 3) / svgLineWidth('hull', 3)).toBeCloseTo(ART.innerLineFrac, 6);
+    expect(svgLineWidth('heavy', 3) / svgLineWidth('inner', 3)).toBeCloseTo(ART.heavyLineMult, 6);
   });
 });
 
@@ -127,7 +129,7 @@ describe('hullArtSvg — the DOM art, from the same shapes', () => {
     const widthOf = (id: (typeof SHIP_CLASS_IDS)[number]): number =>
       Number(/width="([\d.]+)"/.exec(hullArtSvg(id, 'own', { pxPerU: k }))![1]);
     for (const a of SHIP_CLASS_IDS) {
-      expect(widthOf(a)).toBeLessThanOrEqual(300 + 1e-6 + 2 * 2.5); // + the line margin
+      expect(widthOf(a)).toBeLessThanOrEqual(300 + 1e-6 + 2 * ART.svgHullPx); // + the line margin
       for (const b of SHIP_CLASS_IDS) {
         const la = artBox(a).maxX - artBox(a).minX;
         const lb = artBox(b).maxX - artBox(b).minX;

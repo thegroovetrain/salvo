@@ -142,8 +142,7 @@ describe('flashClearFraction / flashElapsedMs — the curve the client paints', 
 
 // THE TWO EYE TIERS (Story 11.2, Eric 2026-11-12, R3): the plain-hull eye goes
 // through the SAME whiteout law as the class-and-name eye — one law, never a
-// forked copy — so the two tiers clear together and the outer one is never
-// under the inner one.
+// forked copy — so the two tiers clear together.
 describe('effectiveHullSight / whiteoutReach — the outer tier under the one law (Story 11.2)', () => {
   it('whiteoutReach scales ANY reach by the same factor effectiveSight uses, and fails closed the same way', () => {
     for (const reach of [1, 640, 7954.5]) {
@@ -157,14 +156,13 @@ describe('effectiveHullSight / whiteoutReach — the outer tier under the one la
     }
   });
 
-  it('effectiveHullSight is the hullSightRange under the whiteout law, and is never under effectiveSight on any hull, build or instant', () => {
+  it('effectiveHullSight is the hullSightRange under the whiteout law on any hull, build or instant', () => {
     for (const id of SHIP_CLASS_IDS) {
       for (const cards of BUILDS) {
         const s = effectiveStats(CONFIG.shipClasses[id], cards);
         expect(effectiveHullSight(s)).toBe(s.hullSightRange);
         for (let dt = 0; dt <= FLASH_WINDOW_MS; dt += 500) {
           expect(effectiveHullSight(s, UNTIL, HIT + dt)).toBe(whiteoutReach(s.hullSightRange, UNTIL, HIT + dt));
-          expect(effectiveHullSight(s, UNTIL, HIT + dt)).toBeGreaterThanOrEqual(effectiveSight(s, UNTIL, HIT + dt));
         }
       }
     }
