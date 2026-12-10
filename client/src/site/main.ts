@@ -24,7 +24,7 @@
 import { analytics } from '../analytics/index.js';
 import { adoptDevKey } from '../net/devKey.js';
 import { menuEls, startBarScroll, startMenu } from './menu.js';
-import { startFront } from './live.js';
+import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
 import { paintSetupButton } from './setup.js';
 import { runPage, type Starters } from './starters.js';
@@ -51,7 +51,10 @@ function boot(): void {
   const menu = menuEls();
   if (menu !== null) startMenu(menu);
   const bar = document.querySelector<HTMLElement>('.site-bar');
-  if (bar !== null) startBarScroll(bar);
+  if (bar !== null) {
+    startBarScroll(bar);
+    startLiveCount(bar);
+  }
   const tip = serverTipEls();
   if (tip !== null) startServerTip(tip);
   paintSetupButton();

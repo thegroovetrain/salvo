@@ -15,7 +15,7 @@ import { LEAVE_GRACE_MS, menuEls, startBarScroll, startMenu } from '../site/menu
 import { startSwap } from '../site/swap.js';
 import { updatesSection } from '../site/pages.js';
 import { serverTipEls, startServerTip, type PingDeps } from '../site/serverTip.js';
-import { rememberLiveness, startFront } from '../site/live.js';
+import { rememberLiveness, startFront, startLiveCount } from '../site/live.js';
 import { paintSetupButton } from '../site/setup.js';
 import { SHIPS } from '../site/links.js';
 import { PING_UNKNOWN } from '../site/copy.js';
@@ -483,20 +483,27 @@ describe('the server tooltip', () => {
 
 // --- Front's live count -----------------------------------------------------------
 
-describe("Front's live count", () => {
+describe("Front's title screen and the bar's live count", () => {
   const count = (): string => document.getElementById('live-count')?.textContent ?? '';
 
-  it('the title screen holds the H1, then the tagline line, then the count, and no link', () => {
+  it('the title screen holds the H1, then the tagline line, and no link', () => {
     const title = document.querySelector('.title-screen') as HTMLElement;
-    expect([...title.children].map((c) => c.tagName)).toEqual(['H1', 'P', 'P']);
+    expect([...title.children].map((c) => c.tagName)).toEqual(['H1', 'P']);
     expect(title.querySelector('a')).toBeNull();
-    expect(title.lastElementChild?.contains(document.getElementById('live-count'))).toBe(true);
+  });
+
+  it('the count sits in the top bar between the left group and the right group', () => {
+    const bar = document.querySelector('.site-bar') as HTMLElement;
+    const kids = [...bar.children];
+    const mid = kids.findIndex((c) => c.contains(document.getElementById('live-count')));
+    expect(mid).toBeGreaterThan(kids.findIndex((c) => c.classList.contains('bar-left')));
+    expect(mid).toBeLessThan(kids.findIndex((c) => c.classList.contains('bar-right')));
   });
 
   it('serves the tagline line empty and the page script fills it from the pool', () => {
     const tagline = document.getElementById('front-tagline') as HTMLElement;
     expect(tagline.textContent).toBe('');
-    teardown.push(startFront(document.getElementById('page') as HTMLElement, { fetchOnce: async () => null }));
+    teardown.push(startFront(document.getElementById('page') as HTMLElement));
     expect(HOME_TAGLINES).toContain(tagline.textContent);
   });
 
@@ -517,7 +524,7 @@ describe("Front's live count", () => {
     const served = count();
     const answers: (LivenessPayload | null)[] = [payload([], 42), null];
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const stop = startFront(document.getElementById('page') as HTMLElement, { fetchOnce: async () => answers.shift() ?? null });
+    const stop = startLiveCount(document.querySelector('.site-bar') as HTMLElement, { fetchOnce: async () => answers.shift() ?? null });
     teardown.push(stop);
     await flush();
     expect(count()).toBe('42');
@@ -529,7 +536,7 @@ describe("Front's live count", () => {
   it('stops polling when stopped', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const fetchOnce = vi.fn(async () => payload([]));
-    const stop = startFront(document.getElementById('page') as HTMLElement, { fetchOnce });
+    const stop = startLiveCount(document.querySelector('.site-bar') as HTMLElement, { fetchOnce });
     await flush();
     stop();
     const calls = fetchOnce.mock.calls.length;

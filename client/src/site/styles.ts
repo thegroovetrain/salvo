@@ -56,6 +56,7 @@ const BAR = [
     'text-decoration:none;white-space:nowrap}',
   '.wordmark-tld{color:var(--color-phosphor)}',
   '.bar-left{flex:none;display:flex;align-items:center;gap:var(--space-sm)}',
+  '.bar-mid{flex:1 1 0;min-width:0;display:flex;justify-content:center}',
   '.bar-right{flex:none;display:flex;align-items:center;gap:var(--space-sm);margin-left:auto}',
   '.bar-sep{flex:none;width:1px;height:28px;background:var(--rule-separator)}',
 ];
@@ -204,7 +205,7 @@ const FRONT_RULES = [
   // The tagline's line is reserved (served empty, filled by the page script).
   '.tagline{margin:0;min-height:1.2em;font:500 var(--text-lg)/1.2 var(--font-mono);letter-spacing:.44em;text-indent:.44em;' +
     'text-transform:uppercase;white-space:nowrap;text-align:center;color:var(--color-phosphor)}',
-  '.live{margin:var(--space-lg) 0 0;font-size:var(--text-lg);color:var(--color-ink-2);white-space:nowrap;text-align:center}',
+  '.live{margin:0;font-size:var(--text-lg);color:var(--color-ink-2);white-space:nowrap;text-align:center}',
   // The number's box is reserved, so a count arriving never moves the label.
   '.live-n{display:inline-block;min-width:3ch;text-align:right;font-family:var(--font-mono);font-weight:600;' +
     'font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',

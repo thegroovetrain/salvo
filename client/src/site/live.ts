@@ -1,11 +1,11 @@
 // THE SITE'S LIVE DATA (Story 13.4, T5; AC 6; spec R8): Front's "{n} online"
 // and the latest `/liveness` answer the server tooltip may reuse.
 //
-// Front polls exactly like today's game home: `net/liveness.ts`'s
+// The bar polls (every page, amendment 29) exactly like today's game home: `net/liveness.ts`'s
 // `startLivenessPoll` (same interval, timeout, strict parse and this tab's
 // `?c=` presence id — Front is where a visitor stands before choosing to play,
 // today's meaning of "online"). Like the home's poll it pays no attention to
-// tab visibility. Other pages do not poll.
+// tab visibility.
 
 import type { LivenessPayload } from '@salvo/shared';
 import { startLivenessPoll, type LivenessPoll, type LivenessPollOpts } from '../net/liveness.js';
@@ -34,13 +34,20 @@ export function onlineText(payload: LivenessPayload | null): string {
 }
 
 /** Front's starter: write a random tagline from the game's pool into its
- *  reserved line (Eric 2026-12-10, amendment 25), and poll `/liveness` and
- *  write the count into `#live-count` ("—" until a count arrives and whenever
- *  a read fails). */
-export function startFront(main: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
+ *  reserved line (Eric 2026-12-10, amendment 25). */
+export function startFront(main: HTMLElement): StopPage {
   const tagline = main.querySelector<HTMLElement>('#front-tagline');
   if (tagline !== null) tagline.textContent = pickTagline();
-  const el = main.querySelector<HTMLElement>('#live-count');
+  return () => {};
+}
+
+/** The top bar's "{n} online" (Eric 2026-12-10, amendment 29: in the bar
+ *  between the wordmark and the setup button, so on every page): poll
+ *  `/liveness` for as long as the page lives (the bar is never swapped) and
+ *  write the count into `#live-count` ("—" until a count arrives and whenever a
+ *  read fails). */
+export function startLiveCount(bar: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
+  const el = bar.querySelector<HTMLElement>('#live-count');
   const poll: LivenessPoll = startLivenessPoll((payload) => {
     rememberLiveness(payload);
     if (el !== null) el.textContent = onlineText(payload);

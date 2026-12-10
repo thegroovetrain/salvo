@@ -34,15 +34,14 @@ export const FRONT_POSTS: readonly UpdatePost[] = [];
  * The title screen (1.1-front.md § Title screen; Eric 2026-12-10, "1 · Title
  * screen"): the big wordmark (the H1), the tagline's reserved line (the page
  * script writes a random one from the game's pool; served empty so nothing
- * moves when it lands), and "{n} online" ("—" until a count arrives; Eric
- * 2026-12-06). The capture is the section's background.
+ * moves when it lands). The live count moved to the top bar (amendment 29).
+ * The capture is the section's background.
  */
 function titleScreen(): string {
   return (
     `<section class="title-screen">` +
     `<h1 class="title-mark">${escapeHtml(TITLE_WORDMARK.name)}<span class="title-tld">${escapeHtml(TITLE_WORDMARK.tld)}</span></h1>` +
     `<p class="tagline" id="front-tagline"></p>` +
-    `<p class="live"><span class="live-n" id="live-count">${escapeHtml(FRONT.onlineUnknown)}</span> ${escapeHtml(FRONT.onlineLabel)}</p>` +
     `</section>`
   );
 }

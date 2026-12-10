@@ -24,7 +24,7 @@ import { faBars, faChevronRight, faGear, faServer, faUser } from '@fortawesome/f
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
-import { BAR, DRAFT_MARK, WORDMARK } from './copy.js';
+import { BAR, DRAFT_MARK, FRONT, WORDMARK } from './copy.js';
 import { hullSvg } from './hullArt.js';
 import {
   FOOTER,
@@ -159,7 +159,19 @@ export function topBar(lit: Lit): string {
   const wordmark =
     `<a class="wordmark" href="${MENU.home.href}">${escapeHtml(WORDMARK.name)}` +
     `<span class="wordmark-tld">${escapeHtml(WORDMARK.tld)}</span></a>`;
-  return `<header class="site-bar"><div class="bar-left">${mainMenu(lit)}${wordmark}</div>${barRight()}</header>`;
+  return (
+    `<header class="site-bar"><div class="bar-left">${mainMenu(lit)}${wordmark}</div>${liveCount()}${barRight()}</header>`
+  );
+}
+
+/** "{n} online", centered in the space between the wordmark and the setup
+ *  button (Eric 2026-12-10, amendment 29). "—" until a count arrives (Eric
+ *  2026-12-06); its number box is reserved so a count never moves the label. */
+function liveCount(): string {
+  return (
+    `<div class="bar-mid"><p class="live"><span class="live-n" id="live-count">${escapeHtml(FRONT.onlineUnknown)}</span> ` +
+    `${escapeHtml(FRONT.onlineLabel)}</p></div>`
+  );
 }
 
 /** The footer: About · Contact · Privacy · Terms. */
