@@ -145,7 +145,9 @@ export function topBar(lit: Lit): string {
 /** The footer: About · Contact · Privacy · Terms. */
 export function siteFooter(lit: Lit): string {
   const items = (Object.keys(FOOTER) as FooterKey[])
-    .map((k) => `<li>${anchor(FOOTER[k], 'footer-item', lit.footer === k)}</li>`)
+    // `data-label` feeds the invisible bold copy that reserves the lit (600) width,
+    // so lighting a link never widens it or moves its neighbors (AC 2).
+    .map((k) => `<li>${anchor(FOOTER[k], 'footer-item', lit.footer === k, ` data-label="${escapeHtml(FOOTER[k].label)}"`)}</li>`)
     .join('');
   return `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav></footer>`;
 }
