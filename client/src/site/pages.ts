@@ -7,7 +7,6 @@ import {
   AD_LABEL,
   DRAFT_MARK,
   FRONT,
-  FRONT_GAME_LABEL,
   FRONT_GAME_TEXT,
   FRONT_UPDATES_ALL,
   FRONT_UPDATES_LABEL,
@@ -46,11 +45,12 @@ function titleScreen(): string {
   );
 }
 
-/** The game section: label, the H2, Eric's paragraphs. */
+/** The game section: the H2 and Eric's paragraphs. No label above the
+ *  heading (Eric 2026-12-10, epic-13 amendment 27). */
 function gameSection(): string {
   const text = FRONT_GAME_TEXT.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
   return (
-    `<section class="front-section front-game">${DRAFT_MARK}<p class="sec-label">${escapeHtml(FRONT_GAME_LABEL)}</p>` +
+    `<section class="front-section front-game">` +
     `<h2>${escapeHtml(FRONT.headline)}</h2>${text}</section>`
   );
 }

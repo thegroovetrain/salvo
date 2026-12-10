@@ -24,9 +24,6 @@ export const FRONT = {
   onlineUnknown: '—',
 } as const;
 
-/** The game section's label (1.1-front.md `front-game-label`). DRAFT. */
-export const FRONT_GAME_LABEL = 'The game';
-
 /** The game section's paragraphs (`front-game-text`): Eric's words, one string
  *  per paragraph. Empty renders no paragraph. */
 export const FRONT_GAME_TEXT: readonly string[] = [];

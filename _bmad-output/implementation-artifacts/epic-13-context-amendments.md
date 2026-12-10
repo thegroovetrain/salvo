@@ -210,3 +210,5 @@ Rulings for this cycle are amendments 13–15 above. Local works; the Render dev
 26. **13.4 BUILDS AMENDMENT 25 ON THE SAME PR; FRONT'S GAME SECTION IS THE HEADING ONLY; NO UPDATES SECTION UNTIL NEWS.** Eric 2026-12-10, after the design revisit merged ("design has been updated. you'll need to rebase to the latest development branch to see it"): the 13.4 branch takes `development` (merged, not rebased: the PR is open) and builds the menu icon + title-screen Front on PR #418.
    - (a) **The game section:** "Heading only for now" — the H2 "Naval battle royale in your browser." with no sentences under it; Eric adds the words later (`client/src/site/copy.ts` `FRONT_GAME_TEXT`).
    - (b) **Latest updates:** "Leave it out" — no section until News posts exist (a later story); it appears by itself then. Not filled from `CHANGELOG.md`.
+
+27. **NO "THE GAME" LABEL ABOVE THE FRONT'S HEADING.** Eric 2026-12-10, on the dev stack: *"the 'Naval battle royale in your browser' is the heading, not 'THE GAME.' That's kinda silly? 100% looks like AI lol."* The game section is the H2 alone (plus his sentences later); `front-game-label` in `1.1-front.md` is superseded.
