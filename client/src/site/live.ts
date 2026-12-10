@@ -9,6 +9,7 @@
 
 import type { LivenessPayload } from '@salvo/shared';
 import { startLivenessPoll, type LivenessPoll, type LivenessPollOpts } from '../net/liveness.js';
+import { pickTagline } from '../ui/taglines.js';
 import { FRONT } from './copy.js';
 import type { StopPage } from './starters.js';
 
@@ -32,9 +33,13 @@ export function onlineText(payload: LivenessPayload | null): string {
   return payload === null ? FRONT.onlineUnknown : String(payload.playersOnline);
 }
 
-/** Front's starter: poll `/liveness` and write the count into `#live-count`
- *  ("—" until a count arrives and whenever a read fails). */
+/** Front's starter: write a random tagline from the game's pool into its
+ *  reserved line (Eric 2026-12-10, amendment 25), and poll `/liveness` and
+ *  write the count into `#live-count` ("—" until a count arrives and whenever
+ *  a read fails). */
 export function startFront(main: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
+  const tagline = main.querySelector<HTMLElement>('#front-tagline');
+  if (tagline !== null) tagline.textContent = pickTagline();
   const el = main.querySelector<HTMLElement>('#live-count');
   const poll: LivenessPoll = startLivenessPoll((payload) => {
     rememberLiveness(payload);

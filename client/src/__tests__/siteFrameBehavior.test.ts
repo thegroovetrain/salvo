@@ -1,7 +1,8 @@
-// THE SITE FRAME'S BEHAVIOR (Story 13.4, T2 / T5; AC 2, 6) — the Guide
-// dropdown's keyboard and pointer paths, the server tooltip, Front's live
-// count and the setup button, on the REAL served Front document. Behavior and
-// structure only: no copy, token, size, interval or ruled number is pinned.
+// THE SITE FRAME'S BEHAVIOR (Story 13.4, T2 / T5; AC 2, 6; amendment 25) —
+// the menu's keyboard and pointer paths, Front's bar on scroll, the server
+// tooltip, Front's title screen and live count and the setup button, on the
+// REAL served Front document. Behavior and structure only: no copy, token,
+// size, interval or ruled number is pinned.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -10,13 +11,15 @@ import type { LivenessPayload, LivenessServer } from '@salvo/shared';
 import { DEFAULT_CLASS_ID, SHIP_CLASS_IDS } from '@salvo/shared';
 import { crawlableDocument } from '../seo/crawlable.js';
 import { SITE_PAGES } from '../seo/site.js';
-import { guideEls, startGuideMenu } from '../site/guideMenu.js';
+import { menuEls, startBarScroll, startMenu } from '../site/menu.js';
+import { updatesSection } from '../site/pages.js';
 import { serverTipEls, startServerTip, type PingDeps } from '../site/serverTip.js';
 import { rememberLiveness, startFront } from '../site/live.js';
 import { paintSetupButton } from '../site/setup.js';
 import { SHIPS } from '../site/links.js';
 import { PING_UNKNOWN } from '../site/copy.js';
 import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
+import { HOME_TAGLINES } from '../ui/taglines.js';
 
 function loadFront(): void {
   const page = SITE_PAGES.find((p) => p.key === 'front');
@@ -58,101 +61,164 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// --- the Guide dropdown -------------------------------------------------------
+// --- the menu -------------------------------------------------------------------
 
-describe('the Guide dropdown', () => {
-  function start(): NonNullable<ReturnType<typeof guideEls>> {
-    const els = guideEls();
-    if (els === null) throw new Error('the frame has no Guide dropdown hooks');
-    teardown.push(startGuideMenu(els));
+describe('the menu', () => {
+  type Els = NonNullable<ReturnType<typeof menuEls>>;
+  function start(): Els {
+    const els = menuEls();
+    if (els === null) throw new Error('the frame has no menu hooks');
+    teardown.push(startMenu(els));
     return els;
   }
   const key = (el: Element, k: string): void => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-  const topics = (els: ReturnType<typeof start>): HTMLElement[] =>
-    [...els.topics.children].map((li) => li.querySelector<HTMLElement>(':scope > [role="menuitem"]') as HTMLElement);
-  const ships = (els: ReturnType<typeof start>): HTMLElement[] => [...els.shipsList.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const links = (list: HTMLElement): HTMLElement[] => [...list.children].map((li) => li.querySelector<HTMLElement>(':scope > a') as HTMLElement);
+  const rows = (els: Els): HTMLElement[] => links(els.panel.querySelector('ul') as HTMLElement);
   const isOpen = (el: HTMLElement): boolean => el.dataset.open === 'true';
+  /** Open the panel from the keyboard: focus lands on its first row. */
+  const keyOpen = (els: Els): void => {
+    els.button.focus();
+    key(els.button, 'ArrowDown');
+  };
 
-  it('starts closed, its items out of the Tab order', () => {
+  it('is a real button with aria-expanded, first in the bar, controlling a Main nav panel', () => {
     const els = start();
-    expect(isOpen(els.menu)).toBe(false);
-    expect(els.toggle.getAttribute('aria-expanded')).toBe('false');
-    for (const a of [...topics(els), ...ships(els)]) expect(a.tabIndex).toBe(-1);
+    expect(els.button.tagName).toBe('BUTTON');
+    expect(els.button.getAttribute('aria-label')).toBeTruthy();
+    expect(els.button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById(els.button.getAttribute('aria-controls') ?? '')).toBe(els.panel);
+    expect(els.panel.matches('nav[aria-label="Main"]')).toBe(true);
+    expect(document.querySelector('.site-bar a, .site-bar button')).toBe(els.button);
+    for (const list of [els.topics, els.shipsList]) expect(list.getAttribute('role')).toBe('menu');
   });
 
-  it.each(['ArrowDown', 'Enter', ' '])('%s on the toggle opens it and focuses the first topic', (k) => {
+  it('starts closed, its level items out of the Tab order', () => {
     const els = start();
-    els.toggle.focus();
-    key(els.toggle, k);
-    expect(isOpen(els.menu)).toBe(true);
-    expect(els.toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(topics(els)[0]);
+    expect(isOpen(els.wrap)).toBe(false);
+    for (const a of [...links(els.topics), ...links(els.shipsList)]) expect(a.tabIndex).toBe(-1);
   });
 
-  it('Up / Down move through the topics and wrap', () => {
+  it('opens on a click and closes on a second click', () => {
     const els = start();
-    const list = topics(els);
-    els.toggle.focus();
-    key(els.toggle, 'ArrowDown');
-    key(document.activeElement as Element, 'ArrowDown');
-    expect(document.activeElement).toBe(list[1]);
-    key(document.activeElement as Element, 'ArrowUp');
+    els.button.click();
+    expect(isOpen(els.wrap)).toBe(true);
+    expect(els.button.getAttribute('aria-expanded')).toBe('true');
+    els.button.click();
+    expect(isOpen(els.wrap)).toBe(false);
+    expect(els.button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on a press outside it, and not on a press inside it', () => {
+    const els = start();
+    els.button.click();
+    els.panel.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(isOpen(els.wrap)).toBe(true);
+    document.getElementById('page')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(isOpen(els.wrap)).toBe(false);
+  });
+
+  it('closes on Esc, returning focus to the button when it was inside', () => {
+    const els = start();
+    els.button.click();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(isOpen(els.wrap)).toBe(false);
+    keyOpen(els);
+    expect(document.activeElement).toBe(rows(els)[0]);
+    key(document.activeElement as Element, 'Escape');
+    expect(isOpen(els.wrap)).toBe(false);
+    expect(document.activeElement).toBe(els.button);
+  });
+
+  it('a pick closes it', () => {
+    const els = start();
+    els.button.click();
+    const pick = rows(els)[rows(els).length - 1];
+    pick.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    pick.click();
+    expect(isOpen(els.wrap)).toBe(false);
+  });
+
+  it('Up / Down move through the rows and wrap', () => {
+    const els = start();
+    const list = rows(els);
+    keyOpen(els);
     key(document.activeElement as Element, 'ArrowUp');
     expect(document.activeElement).toBe(list[list.length - 1]);
     key(document.activeElement as Element, 'ArrowDown');
     expect(document.activeElement).toBe(list[0]);
   });
 
-  it('Right on Ships opens the ships and focuses the first; Left goes back to Ships', () => {
+  it('Guide opens its topics on hover and on focus, and closes them when left', () => {
     const els = start();
-    const shipsItem = els.ships.querySelector<HTMLElement>(':scope > [role="menuitem"]') as HTMLElement;
-    els.toggle.focus();
-    key(els.toggle, 'ArrowDown');
-    while (document.activeElement !== shipsItem) key(document.activeElement as Element, 'ArrowDown');
-    expect(isOpen(els.ships)).toBe(false);
-    key(shipsItem, 'ArrowRight');
+    els.button.click();
+    els.guide.dispatchEvent(new Event('pointerenter'));
+    expect(isOpen(els.guide)).toBe(true);
+    expect(els.guideRow.getAttribute('aria-expanded')).toBe('true');
+    els.guide.dispatchEvent(new Event('pointerleave'));
+    expect(isOpen(els.guide)).toBe(false);
+    keyOpen(els);
+    while (document.activeElement !== els.guideRow) key(document.activeElement as Element, 'ArrowDown');
+    expect(isOpen(els.guide)).toBe(true);
+    key(els.guideRow, 'ArrowDown');
+    expect(isOpen(els.guide)).toBe(false);
+  });
+
+  it('Right on Guide and on Ships opens each level and focuses its first item; Left closes it and goes back', () => {
+    const els = start();
+    keyOpen(els);
+    els.guideRow.focus();
+    key(els.guideRow, 'ArrowRight');
+    expect(document.activeElement).toBe(links(els.topics)[0]);
+    els.shipsRow.focus();
     expect(isOpen(els.ships)).toBe(true);
-    expect(document.activeElement).toBe(ships(els)[0]);
+    key(els.shipsRow, 'ArrowRight');
+    expect(document.activeElement).toBe(links(els.shipsList)[0]);
     key(document.activeElement as Element, 'ArrowUp');
-    expect(document.activeElement).toBe(ships(els)[ships(els).length - 1]);
+    expect(document.activeElement).toBe(links(els.shipsList)[links(els.shipsList).length - 1]);
     key(document.activeElement as Element, 'ArrowLeft');
     expect(isOpen(els.ships)).toBe(false);
-    expect(document.activeElement).toBe(shipsItem);
+    expect(document.activeElement).toBe(els.shipsRow);
+    key(els.shipsRow, 'ArrowLeft');
+    expect(isOpen(els.guide)).toBe(false);
+    expect(document.activeElement).toBe(els.guideRow);
+    expect(isOpen(els.wrap)).toBe(true);
   });
 
-  it('Esc closes everything and returns focus to the toggle', () => {
+  it('Esc from a level closes everything', () => {
     const els = start();
-    els.toggle.focus();
-    key(els.toggle, 'ArrowDown');
-    const shipsItem = els.ships.querySelector<HTMLElement>(':scope > [role="menuitem"]') as HTMLElement;
-    shipsItem.focus();
-    key(shipsItem, 'ArrowRight');
+    keyOpen(els);
+    els.guideRow.focus();
+    key(els.guideRow, 'ArrowRight');
+    els.shipsRow.focus();
+    key(els.shipsRow, 'ArrowRight');
     key(document.activeElement as Element, 'Escape');
-    expect(isOpen(els.menu)).toBe(false);
-    expect(isOpen(els.ships)).toBe(false);
-    expect(els.toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(document.activeElement).toBe(els.toggle);
-  });
-
-  it('opens on hover and closes when the pointer leaves; a pick closes it', () => {
-    const els = start();
-    els.menu.dispatchEvent(new Event('pointerenter'));
-    expect(isOpen(els.menu)).toBe(true);
-    els.menu.dispatchEvent(new Event('pointerleave'));
-    expect(isOpen(els.menu)).toBe(false);
-    els.menu.dispatchEvent(new Event('pointerenter'));
-    topics(els)[1].addEventListener('click', (e) => e.preventDefault(), { once: true });
-    topics(els)[1].click();
-    expect(isOpen(els.menu)).toBe(false);
+    for (const el of [els.wrap, els.guide, els.ships]) expect(isOpen(el)).toBe(false);
+    expect(document.activeElement).toBe(els.button);
   });
 
   it('closes when focus leaves it', () => {
     const els = start();
-    els.toggle.focus();
-    key(els.toggle, 'ArrowDown');
-    const outside = document.querySelector<HTMLElement>('#play-slot') as HTMLElement;
-    outside.focus();
-    expect(isOpen(els.menu)).toBe(false);
+    keyOpen(els);
+    (document.querySelector<HTMLElement>('#play-slot') as HTMLElement).focus();
+    expect(isOpen(els.wrap)).toBe(false);
+  });
+});
+
+// --- Front's bar on scroll ------------------------------------------------------
+
+describe("Front's top bar on scroll", () => {
+  it('is served in its top state and marks itself scrolled once the page leaves its top', () => {
+    const bar = document.querySelector<HTMLElement>('.site-bar') as HTMLElement;
+    expect(bar.hasAttribute('data-scrolled')).toBe(false);
+    const y = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(0);
+    teardown.push(startBarScroll(bar));
+    expect(bar.hasAttribute('data-scrolled')).toBe(false);
+    y.mockReturnValue(300);
+    window.dispatchEvent(new Event('scroll'));
+    expect(bar.hasAttribute('data-scrolled')).toBe(true);
+    y.mockReturnValue(0);
+    window.dispatchEvent(new Event('scroll'));
+    expect(bar.hasAttribute('data-scrolled')).toBe(false);
   });
 });
 
@@ -306,15 +372,31 @@ describe('the server tooltip', () => {
 describe("Front's live count", () => {
   const count = (): string => document.getElementById('live-count')?.textContent ?? '';
 
-  it('has no link to how-to-play in the hero, and the live row holds only the count', () => {
-    const hero = document.querySelector('.hero') as HTMLElement;
-    expect(hero.querySelector('a')).toBeNull();
-    expect(document.querySelector('.live')?.children).toHaveLength(1);
-    expect(document.querySelector('.live')?.firstElementChild?.contains(document.getElementById('live-count'))).toBe(true);
+  it('the title screen holds the H1, then the tagline line, then the count, and no link', () => {
+    const title = document.querySelector('.title-screen') as HTMLElement;
+    expect([...title.children].map((c) => c.tagName)).toEqual(['H1', 'P', 'P']);
+    expect(title.querySelector('a')).toBeNull();
+    expect(title.lastElementChild?.contains(document.getElementById('live-count'))).toBe(true);
   });
 
-  it('serves a lead with no draft marker inside it', () => {
-    expect(document.querySelector('.lead')?.innerHTML).not.toContain('<!--');
+  it('serves the tagline line empty and the page script fills it from the pool', () => {
+    const tagline = document.getElementById('front-tagline') as HTMLElement;
+    expect(tagline.textContent).toBe('');
+    teardown.push(startFront(document.getElementById('page') as HTMLElement, { fetchOnce: async () => null }));
+    expect(HOME_TAGLINES).toContain(tagline.textContent);
+  });
+
+  it('the sections follow the title screen; the game section opens with an H2', () => {
+    const below = document.querySelector('.title-screen + .front-below') as HTMLElement;
+    expect(below.querySelector('section h2')).not.toBeNull();
+  });
+
+  it('the latest-updates markup is nothing with no posts, and one link per post otherwise', () => {
+    expect(updatesSection([])).toBe('');
+    const post = { date: 'd', version: 'v', title: 't', firstLine: 'f', href: '/news/x' };
+    const host = document.createElement('div');
+    host.innerHTML = updatesSection([post, { ...post, href: '/news/y' }]);
+    expect(host.querySelectorAll('li a')).toHaveLength(2);
   });
 
   it('shows the number on a good read and the unknown mark on a failed one', async () => {

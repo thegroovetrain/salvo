@@ -48,10 +48,15 @@ const COLOR: Readonly<Record<string, string>> = {
   // the left, 78% at 36%, 12% from 72%).
   'gradient-capture':
     'linear-gradient(90deg, rgba(0, 0, 0, 0.93) 0%, rgba(0, 0, 0, 0.78) 36%, rgba(0, 0, 0, 0.12) 72%)',
-  // Front's see-through bars (Eric ruling 4, amendment 20): the top bar a black
-  // fade 88% → 0%, the footer black 65%. Front only; every other page is solid.
+  // Front's title screen (1.1-front.md § Title screen, 2026-12-10): the capture
+  // darkened evenly, black 72% → 62%, fading into the page at the bottom (the
+  // picked mock's stops).
+  'gradient-title':
+    'linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.62) 70%, var(--color-page) 100%)',
+  // Front's see-through top bar at the top of the page (Eric ruling 4,
+  // amendment 20): a black fade 88% → 0%. Front only, and only until the page
+  // is scrolled; every other page is solid.
   'bar-fade-front': 'linear-gradient(180deg, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0))',
-  'footer-front': 'rgba(0, 0, 0, 0.65)',
 };
 
 /** Type sizes (tokens.md § Type); nothing on the site is below `text-xs`. */

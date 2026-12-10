@@ -4,13 +4,15 @@
 // The page itself is in the served HTML (one version of every page,
 // amendment 3): the top bar, `<main id="page" data-page="…">` and the footer
 // are written at build time (`site/document.ts`), styled by the one served
-// `<style>`, and work with scripting off (links are links, the Guide dropdown
-// opens on hover and keyboard focus in CSS). This module only ADDS behavior:
+// `<style>`, and work with scripting off (links are links, the menu panel and
+// its Guide levels open on hover and keyboard focus in CSS). This module only
+// ADDS behavior:
 //   1. the dev key (`#key=…`) is taken off the URL before anything else runs;
 //   2. analytics boots exactly as the game boots it (consent defaults + the
 //      GA4 tag, inert without a measurement id), and the page shown is counted
 //      (one `page_view`; each swap counts its own — Eric 2026-12-10);
-//   3. the frame: the Guide dropdown, the server tooltip, the setup button;
+//   3. the frame: the menu, Front's bar turning solid on scroll, the server
+//      tooltip, the setup button;
 //   4. the page swap, and the running page's own behavior (`starters.ts`).
 //
 // BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
@@ -21,7 +23,7 @@
 
 import { analytics } from '../analytics/index.js';
 import { adoptDevKey } from '../net/devKey.js';
-import { guideEls, startGuideMenu } from './guideMenu.js';
+import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
 import { paintSetupButton } from './setup.js';
@@ -46,8 +48,10 @@ export function currentPage(): string {
 function boot(): void {
   adoptDevKey();
   analytics.boot();
-  const guide = guideEls();
-  if (guide !== null) startGuideMenu(guide);
+  const menu = menuEls();
+  if (menu !== null) startMenu(menu);
+  const bar = document.querySelector<HTMLElement>('.site-bar');
+  if (bar !== null) startBarScroll(bar);
   const tip = serverTipEls();
   if (tip !== null) startServerTip(tip);
   paintSetupButton();

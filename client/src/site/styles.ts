@@ -9,18 +9,23 @@
 //
 // FLOW LAYOUT ONLY (Eric: "absolute positioning is the devil"; spec R10). The
 // top bar is `position: sticky` — in the flow, pinned while reading pages
-// scroll under it. The Guide dropdown and the server tooltip float WITHOUT
-// absolute positioning: each sits in a zero-size anchor box placed in the flow
-// right where it attaches (under the Guide item; under the server icon's right
-// edge, via `justify-content: flex-end`), and overflows it. A zero-size box
-// adds nothing to its parent's size, so the float never pushes or resizes
-// anything, and it paints above the page because the bar is a stacking context
-// above `<main>`. The dropdown opens on hover and keyboard focus with CSS
-// alone (scripting off still works); the page script may force it with
-// `data-open="true" | "false"` on `#guide-menu` / `#guide-ships`.
+// scroll under it. The menu panel, its Guide levels and the server tooltip
+// float WITHOUT absolute positioning: each sits in a zero-size anchor box
+// placed in the flow right where it attaches (under the menu button; at the
+// right edge of the Guide / Ships row; under the server icon's right edge, via
+// `justify-content: flex-end`), and overflows it. A zero-size box adds nothing
+// to its parent's size, so the float never pushes or resizes anything, and it
+// paints above the page because the bar is a stacking context above `<main>`.
+// With scripting off the menu opens on hover and keyboard focus (`:hover`,
+// `:focus-within`) with CSS alone, so every link stays reachable; once the
+// page script runs it owns the state through `data-open="true" | "false"` on
+// `#main-menu`, `#guide-menu` and `#guide-ships` (the panel then opens on a
+// click; the levels on hover / focus).
 //
-// Front (`main[data-page="front"]`) carries the capture and its see-through
-// bars (Eric ruling 4); every other page is the solid frame. The page swap
+// Front (`main[data-page="front"]`) runs its title screen up under a
+// see-through top bar (Eric ruling 4), which turns solid once the page is
+// scrolled (`data-scrolled` on the bar, set by the page script; the served
+// page is the top state). Every other page is the solid frame. The page swap
 // replaces `<main>`, and `:has()` follows it.
 
 import { SHIPS } from './links.js';
@@ -39,7 +44,7 @@ const BASE = [
     'color:var(--color-ink);font:400 var(--text-md)/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}',
   'button{font:inherit;color:inherit}',
   ':focus-visible{outline:2px solid var(--color-ink);outline-offset:2px}',
-  '.menu-list,.footer-list,.pop-panel{list-style:none;margin:0;padding:0}',
+  '.pop-list,.footer-list,.pop-panel,.updates{list-style:none;margin:0;padding:0}',
   'main{flex:1 0 auto;display:flex;flex-direction:column}',
 ];
 
@@ -50,45 +55,47 @@ const BAR = [
   '.wordmark{flex:none;font-size:var(--text-2xl);font-weight:800;letter-spacing:.01em;color:var(--color-ink);' +
     'text-decoration:none;white-space:nowrap}',
   '.wordmark-tld{color:var(--color-phosphor)}',
-  '.menu{align-self:stretch;flex:none}',
-  '.menu-list{display:flex;gap:var(--space-xl);height:100%}',
-  '.menu-list>li{display:flex;align-items:center}',
-  '.menu-item{font-size:var(--text-lg);font-weight:600;color:var(--color-ink-2);text-decoration:none;white-space:nowrap}',
-  '.menu-item:hover,.menu-item[aria-current="page"]{color:var(--color-ink)}',
+  '.bar-left{flex:none;display:flex;align-items:center;gap:var(--space-sm)}',
   '.bar-right{flex:none;display:flex;align-items:center;gap:var(--space-sm);margin-left:auto}',
   '.bar-sep{flex:none;width:1px;height:28px;background:var(--rule-separator)}',
 ];
 
-/** The Guide item and its two-level dropdown (main-menu.md; design log row 57:
- *  the anchored-panel look, equal rows, hovered row `tint-row`). */
-const GUIDE = [
-  '.menu-list>li.guide{flex-direction:column;align-items:flex-start}',
-  '.guide-head{flex:1;display:flex;align-items:center;gap:var(--space-3xs)}',
-  '.guide-toggle{display:grid;place-items:center;width:var(--space-md);height:24px;padding:0;border:0;' +
-    'border-radius:var(--radius-sm);background:none;color:var(--color-ink-2);cursor:pointer}',
-  '.guide-toggle:hover{color:var(--color-ink)}',
+/** The menu button, its panel and the Guide levels beside it (main-menu.md;
+ *  the anchored-panel look, equal 40px rows, hovered row `tint-row`). */
+const MENU = [
+  '.menu-wrap{--menu-row:40px;flex:none;display:flex;flex-direction:column;height:var(--size-icon-bar)}',
+  '.icon-menu{color:var(--color-phosphor)}',
   '.pop-anchor{flex:none;width:0;height:0}',
   '.pop{display:none;width:max-content}',
-  '.pop-below{padding-top:var(--space-xs)}',
-  '.pop-panel{background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
+  // The panel's top sits `space-xs` under the icon (the picked frame,
+  // `front-revisit/menu-front-open.html`); the gap is padding, so the pointer
+  // never leaves the menu on its way down.
+  '.menu-pop{padding-top:var(--space-xs)}',
+  '.pop-panel{display:block;min-width:200px;background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
     'border-radius:var(--radius-md);padding:var(--space-xs) 0}',
-  '.pop-item{display:flex;align-items:center;height:40px;padding:0 var(--space-md);font-size:var(--text-md);' +
-    'color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
-  '.pop-item:hover,.pop-item:focus-visible{background:var(--tint-row);color:var(--color-ink)}',
-  // A short window: each panel scrolls inside itself rather than running
-  // below the fold (no taller than the window under the bar).
-  '.pop-panel{max-height:calc(100vh - var(--bar-h) - 2 * var(--space-xs));overflow-y:auto;overscroll-behavior:contain}',
+  '.pop-item{display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);height:var(--menu-row);' +
+    'padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
+  '.pop-item svg{flex:none;display:block}',
+  '.pop-item:hover,.pop-item:focus-visible,.pop-item[aria-expanded="true"],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}',
   '.pop-sub{display:flex;align-items:flex-start}',
   '.pop-sub>.pop-item{flex:1}',
-  // The ships panel sits inside the topics panel, which now scrolls and so
-  // clips what overflows it: `position: fixed` with no offsets keeps the panel
-  // at its place in the flow (beside "Ships") but lifts it out of that clip
+  // Each level starts level with the row that opens it (its panel's edge and
+  // padding pulled up), a hairline beside the panel it hangs off.
+  '.pop-side{padding-left:calc(1px + var(--space-2xs));margin-top:calc(-1px - var(--space-xs))}',
+  // A short window: a level scrolls inside itself rather than running below
+  // the fold (the topics start one row under the panel's top, which is the
+  // icon's bottom edge plus `space-xs`).
+  '.pop-level{max-height:calc(100vh - (var(--bar-h) + var(--size-icon-bar)) / 2 - var(--menu-row) - 3 * var(--space-xs));' +
+    'overflow-y:auto;overscroll-behavior:contain}',
+  // The ships level sits inside the topics level, which scrolls and so clips
+  // what overflows it: `position: fixed` with no offsets keeps the level at
+  // its place in the flow (beside "Ships") but lifts it out of that clip
   // (spec R10: the floats are placed by flow / fixed positioning).
-  '.pop-side{position:fixed;padding-left:var(--space-2xs);margin-top:calc(-1px - var(--space-xs))}',
-  '.guide:hover .pop-below,.guide:focus-within .pop-below,.guide[data-open="true"] .pop-below{display:block}',
-  '.guide[data-open="false"] .pop-below{display:none}',
-  '.pop-sub:hover .pop-side,.pop-sub:focus-within .pop-side,.pop-sub[data-open="true"] .pop-side{display:block}',
-  '.pop-sub[data-open="false"] .pop-side{display:none}',
+  '.pop-lift{position:fixed}',
+  '.menu-wrap:hover>.pop-anchor>.pop,.menu-wrap:focus-within>.pop-anchor>.pop,.menu-wrap[data-open="true"]>.pop-anchor>.pop{display:block}',
+  '.menu-wrap[data-open="false"]>.pop-anchor>.pop{display:none}',
+  '.pop-sub:hover>.pop-anchor>.pop,.pop-sub:focus-within>.pop-anchor>.pop,.pop-sub[data-open="true"]>.pop-anchor>.pop{display:block}',
+  '.pop-sub[data-open="false"]>.pop-anchor>.pop{display:none}',
 ];
 
 /**
@@ -162,21 +169,47 @@ const FOOTER = [
   '.footer-item[aria-current="page"]{color:var(--color-ink);font-weight:600}',
 ];
 
-/** Front, Layout A (1.1-front.md): the capture under both bars, the hero
- *  centered between them. */
+/** Front, the scrolling title screen (1.1-front.md, Eric 2026-12-10): the
+ *  capture screen up under the see-through bar, then the two sections in one
+ *  centered 720 column on `color-page`; the footer ends the page. */
 const FRONT_RULES = [
-  `${FRONT}{background-color:var(--color-bar);background-image:var(--gradient-capture),url(${HERO_JPEG});` +
-    `background-image:var(--gradient-capture),image-set(url(${HERO_WEBP}) type("image/webp"),url(${HERO_JPEG}) type("image/jpeg"));` +
-    'background-size:cover;background-position:center right;background-repeat:no-repeat}',
   `${FRONT} .site-bar{background:var(--bar-fade-front);border-bottom-color:transparent}`,
-  `${FRONT} .site-footer{background:var(--footer-front);border-top-color:transparent}`,
-  '.front{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 var(--page-margin)}',
-  '.hero{display:flex;flex-direction:column;gap:var(--space-lg);max-width:760px}',
-  '.h-hero{margin:0;font-size:var(--text-hero);font-weight:800;letter-spacing:-.03em;line-height:1}',
-  '.lead{margin:0;font-size:var(--text-xl);line-height:1.45;color:var(--color-ink-2)}',
-  '.live{margin:0;display:flex;align-items:center;gap:calc(var(--space-xl) - var(--space-2xs));font-size:var(--text-lg);color:var(--color-ink-2)}',
-  '.live-online{flex:none;width:6em;white-space:nowrap}',
-  '.live-n{font-family:var(--font-mono);font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
+  `${FRONT} .site-bar[data-scrolled]{background:var(--color-bar);border-bottom-color:var(--color-line-1)}`,
+  '.front{flex:1;display:flex;flex-direction:column}',
+  // The window's height less 96, so the first section's label shows above the
+  // fold; it runs up under the bar (pulled up by the bar's height, padded back).
+  '.title-screen{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-lg);' +
+    'min-height:calc(100vh - 96px);margin-top:calc(-1 * var(--bar-h));padding:var(--bar-h) var(--page-margin) 0;' +
+    `background-color:var(--color-bar);background-image:var(--gradient-title),url(${HERO_JPEG});` +
+    `background-image:var(--gradient-title),image-set(url(${HERO_WEBP}) type("image/webp"),url(${HERO_JPEG}) type("image/jpeg"));` +
+    'background-size:cover;background-position:center right;background-repeat:no-repeat}',
+  // The game's home wordmark (ui/home.ts makeWordmark): 700, 0.14em, one line,
+  // with the window between 28 and 104; the indent centers the spaced line.
+  '.title-mark{margin:0;font-family:var(--font-sans);font-weight:700;letter-spacing:.14em;text-indent:.14em;line-height:1;' +
+    'white-space:nowrap;text-align:center;font-size:clamp(28px,6.6vw,104px);color:var(--color-ink)}',
+  '.title-tld{color:var(--color-phosphor-hover)}',
+  // The tagline's line is reserved (served empty, filled by the page script).
+  '.tagline{margin:0;min-height:1.2em;font:500 var(--text-lg)/1.2 var(--font-mono);letter-spacing:.44em;text-indent:.44em;' +
+    'text-transform:uppercase;white-space:nowrap;text-align:center;color:var(--color-phosphor)}',
+  '.live{margin:var(--space-lg) 0 0;font-size:var(--text-lg);color:var(--color-ink-2);white-space:nowrap;text-align:center}',
+  // The number's box is reserved, so a count arriving never moves the label.
+  '.live-n{display:inline-block;min-width:3ch;text-align:right;font-family:var(--font-mono);font-weight:600;' +
+    'font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
+  '.front-below{display:flex;flex-direction:column;align-items:center;gap:96px;padding:var(--space-3xl) var(--page-margin) 96px}',
+  '.front-section{width:720px;max-width:100%}',
+  '.sec-label{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}',
+  '.front-game h2{margin:0 0 var(--space-lg);font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}',
+  '.front-game p:not(.sec-label){margin:0 0 14px;font-size:var(--text-xl);line-height:1.6;color:var(--color-ink-2)}',
+  '.updates li{padding:var(--space-md) 0;border-top:1px solid var(--color-line-1)}',
+  '.updates li:first-child{border-top:0;padding-top:0}',
+  '.updates a{display:block;color:inherit;text-decoration:none}',
+  '.up-meta{display:block;font:500 var(--text-xs)/1.4 var(--font-mono);color:var(--color-ink-3)}',
+  '.up-meta b{font-weight:500;color:var(--color-phosphor)}',
+  '.up-title{display:block;margin-top:var(--space-2xs);font-size:var(--text-xl);font-weight:700;color:var(--color-ink)}',
+  '.up-body{display:block;margin-top:var(--space-2xs);font-size:var(--text-md);color:var(--color-ink-2)}',
+  '.updates a:hover .up-title{text-decoration:underline;text-underline-offset:3px}',
+  '.all-news{display:inline-block;margin-top:var(--space-md);font-size:var(--text-lg);font-weight:600;color:var(--color-ink);' +
+    'text-decoration:underline;text-underline-offset:3px}',
 ];
 
 /** The plain frame (plain-pages.md § Frame) and its text styles — reading
@@ -223,7 +256,7 @@ export function siteCss(): string {
     siteTokenCss(),
     ...BASE,
     ...BAR,
-    ...GUIDE,
+    ...MENU,
     ...setupAndPlay(),
     ...ICONS,
     ...FOOTER,

@@ -11,16 +11,30 @@ export const DRAFT_MARK = '<!-- draft: Eric settles at build -->';
 /** The wordmark: "HULLCRACKER" + ".io" (1.1-front.md § Wordmark). */
 export const WORDMARK = { name: 'HULLCRACKER', tld: '.io' } as const;
 
-/** Front's hero (1.1-front.md § Hero). */
+/** The big wordmark on Front's title screen: the game's home wordmark,
+ *  "HULLCRACKER" + ".IO" (1.1-front.md § Title screen). */
+export const TITLE_WORDMARK = { name: 'HULLCRACKER', tld: '.IO' } as const;
+
+/** Front's fixed words (1.1-front.md). */
 export const FRONT = {
-  /** Approved: the 13.1 home description. */
+  /** Approved: the 13.1 home description; the game section's H2. */
   headline: 'Naval battle royale in your browser.',
-  /** Approved. */
-  leadApproved: 'Last hull floating wins.',
   /** "{n} online" — Eric 2026-12-06: "— online" until a count arrives. */
   onlineLabel: 'online',
   onlineUnknown: '—',
 } as const;
+
+/** The game section's label (1.1-front.md `front-game-label`). DRAFT. */
+export const FRONT_GAME_LABEL = 'The game';
+
+/** The game section's paragraphs (`front-game-text`): Eric's words, one string
+ *  per paragraph. Empty renders no paragraph. */
+export const FRONT_GAME_TEXT: readonly string[] = [];
+
+/** The latest-updates section's label and its link to News
+ *  (`front-updates-label`, `front-updates-all`). DRAFTS. */
+export const FRONT_UPDATES_LABEL = 'Latest updates';
+export const FRONT_UPDATES_ALL = 'All news';
 
 /** The 404 page (plain-pages.md § Pages: title, one line, navigation). All
  *  drafts. */
@@ -34,7 +48,7 @@ export const NOT_FOUND = {
 /** The top bar's controls. Drafts (the specs' own drafts where they name one). */
 export const BAR = {
   play: 'PLAY',
-  guideMenu: 'Guide topics',
+  menu: 'Menu',
   serverStatus: 'Server status',
   serverTitle: 'Servers',
   signIn: 'Sign in',

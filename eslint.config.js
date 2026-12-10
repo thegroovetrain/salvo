@@ -154,6 +154,8 @@ export default tseslint.config(
       'client/src/net/devKey.ts',
       'client/src/util/savedSetup.ts',
       'client/src/util/text.ts',
+      // Front's random tagline: the game's approved pool (zero imports).
+      'client/src/ui/taglines.ts',
     ],
     rules: {
       'no-restricted-imports': 'off',

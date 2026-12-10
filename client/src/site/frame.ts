@@ -2,22 +2,25 @@
 // page wears, as build-time markup. Node-safe; written into the served HTML by
 // `site/document.ts`, so the frame works with scripting off.
 //
-// Structure (top-bar.md, footer.md; the picked mocks' order):
-//   <header class="site-bar">  wordmark · <nav aria-label="Main"> · (auto margin) ·
-//     setup button · PLAY · server icon (+ tooltip) | person · gear
+// Structure (top-bar.md, main-menu.md, footer.md; the picked mocks' order —
+// the menu button left of the wordmark, Eric 2026-12-10, amendment 25):
+//   <header class="site-bar">  menu button (+ its panel: <nav aria-label="Main">
+//     Home · Guide (+ topics, + ships beside "Ships") · News) · wordmark ·
+//     (auto margin) · setup button · PLAY · server icon (+ tooltip) | person · gear
 //   <main id="page" data-page="…">   ← the swap region (spec R4), the page's own
 //   <footer class="site-footer"><nav aria-label="Site">
 //
 // The current section and page are lit at BUILD time: `aria-current="page"`
-// on the item, which the stylesheet paints `color-ink`.
+// on the row, which the stylesheet paints `color-ink` on `tint-row`.
 //
 // THE HOOKS THE PAGE SCRIPT USES (B2) are these element ids and data
-// attributes: guide-menu, guide-ships (both take `data-open`), guide-toggle,
-// setup-button (`data-class`), setup-callsign, setup-ship, server-slot,
-// server-tip, server-rows, account-button, settings-button, play-slot;
-// nothing else in this markup is addressed by script.
+// attributes: main-menu, guide-menu, guide-ships (all take `data-open`),
+// menu-button, main-menu-panel, guide-row, guide-topics, ships-row,
+// guide-ships-list, setup-button (`data-class`), setup-callsign, setup-ship,
+// server-slot, server-tip, server-rows, account-button, settings-button,
+// play-slot; nothing else in this markup is addressed by script.
 
-import { faChevronDown, faGear, faServer, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBars, faChevronRight, faGear, faServer, faUser } from '@fortawesome/free-solid-svg-icons';
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
@@ -45,8 +48,8 @@ export interface Lit {
 
 /** The top-bar icon glyph size (tokens.md `size-icon-bar`: glyph 22). */
 const ICON_PX = 22;
-/** The Guide disclosure chevron — the smallest glyph on the site, 14 like the
- *  smallest text. */
+/** The "more beside" chevron on the Guide and Ships rows — the smallest glyph
+ *  on the site, 14 like the smallest text. */
 const CHEVRON_PX = 14;
 
 function current(on: boolean): string {
@@ -57,40 +60,55 @@ function anchor(link: SiteLink, cls: string, lit = false, extra = ''): string {
   return `<a class="${cls}" href="${escapeHtml(link.href)}"${current(lit)}${extra}>${escapeHtml(link.label)}</a>`;
 }
 
-/** The Guide dropdown: the ten topics; "Ships" carries the four ships beside it. */
+/** A row that opens a level beside it: a link with a disclosure state
+ *  (`aria-expanded`) and the right chevron. */
+function opener(link: SiteLink, id: string, controls: string, lit: boolean, role = ''): string {
+  return (
+    `<a class="pop-item" id="${id}" href="${escapeHtml(link.href)}"${current(lit)}${role} aria-haspopup="menu" ` +
+    `aria-expanded="false" aria-controls="${controls}"><span>${escapeHtml(link.label)}</span>` +
+    `${faIconSvg(faChevronRight, CHEVRON_PX)}</a>`
+  );
+}
+
+/** A level beside its row: a zero-size anchor holding a floating list. `lift`
+ *  takes it out of a scrolling parent's clip (see styles.ts). */
+function sideLevel(id: string, label: string, items: string, lift: boolean): string {
+  return (
+    `<div class="pop-anchor"><div class="pop pop-side${lift ? ' pop-lift' : ''}">` +
+    `<ul class="pop-panel pop-level" role="menu" id="${id}" aria-label="${escapeHtml(label)}">${items}</ul></div></div>`
+  );
+}
+
+/** The Guide's ten topics; "Ships" carries the four ships beside it. */
 function guideTopics(): string {
   const item = (name: string): string => {
-    const link = anchor({ label: name, href: topicHref(name) }, 'pop-item', false, ' role="menuitem"');
-    if (name !== SHIPS_TOPIC) return `<li role="none">${link}</li>`;
+    const link = { label: name, href: topicHref(name) };
+    if (name !== SHIPS_TOPIC) return `<li role="none">${anchor(link, 'pop-item', false, ' role="menuitem"')}</li>`;
     const ships = SHIPS.map(
       (s) => `<li role="none">${anchor({ label: s.name, href: shipHref(s) }, 'pop-item', false, ' role="menuitem"')}</li>`,
     ).join('');
     return (
-      `<li role="none" class="pop-sub" id="guide-ships">${link}` +
-      `<div class="pop-anchor pop-anchor-side"><div class="pop pop-side">` +
-      `<ul class="pop-panel" role="menu" id="guide-ships-list" aria-label="${escapeHtml(SHIPS_TOPIC)}">${ships}</ul>` +
-      `</div></div></li>`
+      `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
+      `${sideLevel('guide-ships-list', SHIPS_TOPIC, ships, true)}</li>`
     );
   };
-  return (
-    `<div class="pop-anchor"><div class="pop pop-below">` +
-    `<ul class="pop-panel" role="menu" id="guide-topics" aria-label="${escapeHtml(MENU.guide.label)}">` +
-    `${GUIDE_TOPIC_NAMES.map(item).join('')}</ul></div></div>`
-  );
+  return sideLevel('guide-topics', MENU.guide.label, GUIDE_TOPIC_NAMES.map(item).join(''), false);
 }
 
-/** Home · Guide (link + disclosure + dropdown) · News. */
+/** The menu button and its panel (main-menu.md): Home · Guide (+ its levels) ·
+ *  News, under the three-line icon. */
 function mainMenu(lit: Lit): string {
-  const guideHead =
-    `<div class="guide-head">${anchor(MENU.guide, 'menu-item', lit.menu === 'guide')}` +
-    `<button type="button" class="guide-toggle" id="guide-toggle" aria-expanded="false" aria-controls="guide-topics" ` +
-    `aria-label="${escapeHtml(BAR.guideMenu)}">${faIconSvg(faChevronDown, CHEVRON_PX)}</button>${DRAFT_MARK}</div>`;
+  const panel =
+    `<nav aria-label="Main" class="pop-panel" id="main-menu-panel"><ul class="pop-list">` +
+    `<li>${anchor(MENU.home, 'pop-item', lit.menu === 'home')}</li>` +
+    `<li class="pop-sub" id="guide-menu">${opener(MENU.guide, 'guide-row', 'guide-topics', lit.menu === 'guide')}${guideTopics()}</li>` +
+    `<li>${anchor(MENU.news, 'pop-item', lit.menu === 'news')}</li>` +
+    `</ul>${DRAFT_MARK}</nav>`;
   return (
-    `<nav aria-label="Main" class="menu"><ul class="menu-list">` +
-    `<li>${anchor(MENU.home, 'menu-item', lit.menu === 'home')}</li>` +
-    `<li class="guide" id="guide-menu">${guideHead}${guideTopics()}</li>` +
-    `<li>${anchor(MENU.news, 'menu-item', lit.menu === 'news')}</li>` +
-    `${DRAFT_MARK}</ul></nav>`
+    `<div class="menu-wrap" id="main-menu">` +
+    `<button type="button" class="icon-slot icon-menu" id="menu-button" aria-label="${escapeHtml(BAR.menu)}" ` +
+    `aria-expanded="false" aria-controls="main-menu-panel">${faIconSvg(faBars, ICON_PX)}</button>${DRAFT_MARK}` +
+    `<div class="pop-anchor"><div class="pop menu-pop">${panel}</div></div></div>`
   );
 }
 
@@ -139,7 +157,7 @@ export function topBar(lit: Lit): string {
   const wordmark =
     `<a class="wordmark" href="${MENU.home.href}">${escapeHtml(WORDMARK.name)}` +
     `<span class="wordmark-tld">${escapeHtml(WORDMARK.tld)}</span></a>`;
-  return `<header class="site-bar">${wordmark}${mainMenu(lit)}${barRight()}</header>`;
+  return `<header class="site-bar"><div class="bar-left">${mainMenu(lit)}${wordmark}</div>${barRight()}</header>`;
 }
 
 /** The footer: About · Contact · Privacy · Terms. */
