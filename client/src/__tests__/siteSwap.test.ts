@@ -284,4 +284,31 @@ describe('the swap', () => {
     expect(ticks).toBe(ticked);
     expect(keys).toBe(keyed);
   });
+
+  it('takes a malformed fragment without throwing (scrolls to the top)', async () => {
+    swapper = startSwap({ starters: {}, fetchImpl: vi.fn(async () => htmlResponse(PAGES.privacy)), navigate: vi.fn() });
+    await expect(swapper.go(new URL('/privacy/#%', location.href), true)).resolves.toBeUndefined();
+    expect(location.pathname).toBe('/privacy/');
+    expect(document.getElementById('page')?.dataset.page).toBe(
+      new DOMParser().parseFromString(PAGES.privacy, 'text/html').getElementById('page')?.dataset.page,
+    );
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+  });
+
+  it("Back restores the scroll position the page had when it was left", async () => {
+    const answers: Record<string, string> = { '/': PAGES.front, '/privacy/': PAGES.privacy };
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => htmlResponse(answers[new URL(String(url)).pathname]));
+    swapper = startSwap({ starters: {}, fetchImpl: fetchImpl as unknown as typeof fetch, navigate: vi.fn() });
+    const left = 432;
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: left });
+    await swapper.go(new URL('/privacy/', location.href), true);
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    history.back();
+    await new Promise<void>((r) => window.addEventListener('popstate', () => r(), { once: true }));
+    await flush();
+    expect(location.pathname).toBe('/');
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, left);
+  });
 });

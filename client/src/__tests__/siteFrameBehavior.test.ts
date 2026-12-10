@@ -243,6 +243,51 @@ describe('the server tooltip', () => {
     expect(els.slot.dataset.open).toBe('false');
   });
 
+  it('a click pins it open after hover or focus already showed it; a second click closes; Esc closes and keeps focus', async () => {
+    const els = start(async () => payload([server('A', 'good.example')]), okPing());
+    const isOpen = (): boolean => els.slot.dataset.open === 'true' && els.button.getAttribute('aria-expanded') === 'true';
+    const isClosed = (): boolean => els.slot.dataset.open === 'false' && els.button.getAttribute('aria-expanded') === 'false';
+
+    // focus, then the activating click (keyboard Enter / Space fire the same click on a button)
+    els.button.focus();
+    expect(isOpen()).toBe(true);
+    els.button.click();
+    expect(isOpen()).toBe(true);
+    // a second click closes it, even with focus still on the button
+    els.button.click();
+    expect(isClosed()).toBe(true);
+    expect(document.activeElement).toBe(els.button);
+    els.button.blur();
+    expect(isClosed()).toBe(true);
+
+    // hover, then click: stays open, and stays open after the pointer leaves (a tap)
+    els.slot.dispatchEvent(new Event('pointerenter'));
+    expect(isOpen()).toBe(true);
+    els.button.click();
+    expect(isOpen()).toBe(true);
+    els.slot.dispatchEvent(new Event('pointerleave'));
+    expect(isOpen()).toBe(true);
+
+    // Esc closes it and leaves focus where it is
+    els.button.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(isClosed()).toBe(true);
+    expect(document.activeElement).toBe(els.button);
+    // once focus has left, focusing again shows it again
+    els.button.blur();
+    els.button.focus();
+    expect(isOpen()).toBe(true);
+    els.button.blur();
+    expect(isClosed()).toBe(true);
+
+    // a click outside unpins it
+    els.button.click();
+    expect(isOpen()).toBe(true);
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(isClosed()).toBe(true);
+    await flush();
+  });
+
   it('re-measures the pings while open', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ping = okPing();

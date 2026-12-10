@@ -106,6 +106,11 @@ describe('indexing', () => {
 
 describe('the site stylesheet', () => {
   it('positions nothing absolutely (floats are held in flow)', () => {
-    expect(siteCss()).not.toMatch(/position\s*:\s*(absolute|fixed)/);
+    const css = siteCss();
+    expect(css).not.toMatch(/position\s*:\s*absolute/);
+    // `fixed` only as a float left at its place in the flow (no offsets): the
+    // ships panel, lifted out of the scrolling topics panel's clip (spec R10).
+    const fixedRules = [...css.matchAll(/[^{}]*\{([^{}]*position\s*:\s*fixed[^{}]*)\}/g)].map((m) => m[1]);
+    for (const decls of fixedRules) expect(decls).not.toMatch(/(^|;)\s*(top|right|bottom|left|inset)\s*:/);
   });
 });

@@ -51,11 +51,12 @@ const ADS_TXT_AUTHORITY_ID = 'f08c47fec0942fa0';
  * game's own entry is named and everything else is excluded by construction.
  *
  * The policy Story 7.4 ships states the interstitial is the only place an ad can
- * appear, and the static pages load no Google ADVERTISING or ANALYTICS script,
- * so an EEA visitor reading the privacy policy is never shown a dialog and no
- * cookie is written there. (They do still fetch Google Fonts — an IP disclosure
- * the policy itself calls out — which is why that sentence names the two script
- * families rather than claiming "no Google anything".)
+ * appear, so the AdSense loader (and the consent dialog it delivers) is on the
+ * game document at `/play/` only: no site page loads a Google ADVERTISING script.
+ * Site pages DO boot GA4 since Story 13.4 (`src/site/main.ts`), under the same
+ * Consent Mode defaults the game sets — denied for the EEA/UK/CH region list —
+ * so an EEA visitor on a site page is shown no dialog and gets no analytics
+ * cookie until consent is granted.
  *
  * The game document lives at `client/play/index.html` since Story 13.4 (served
  * at `/play/`); the site's own `client/index.html` (Front) is NOT this entry.

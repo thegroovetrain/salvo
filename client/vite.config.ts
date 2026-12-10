@@ -1,5 +1,5 @@
 import { defineConfig, loadEnv, runnerImport } from 'vite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // The PURE half of the ad-tag injection. `src/ads/adsense.ts` is the only file
@@ -10,21 +10,29 @@ import { adsTxtContent, injectAdsHead, isGameIndexPath } from './src/ads/adsHead
 // Types only — erased, so they load nothing.
 import type { CrawlableOptions } from './src/seo/crawlable.js';
 import { isMetaUrl } from './src/net/metaUrlRule.js';
+import { isUnknownPage } from './src/seo/devNotFound.js';
 import { robotsTxt, sitemapXml } from './src/seo/robots.js';
 import { communityLinks } from './src/ui/communityLinks.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf-8'));
 
-/** The connect-style middleware shape the dev server's `use()` takes. Declared
- *  locally so this config needs no `@types/connect` dependency. */
+/** The connect-style middleware shape the dev and preview servers' `use()`
+ *  takes. Declared locally so this config needs no `@types/connect`
+ *  dependency. */
 type DevServer = { middlewares: { use: (fn: DevMiddleware) => void } };
 
 type DevMiddleware = (
-  req: { url?: string },
-  res: { statusCode: number; setHeader: (k: string, v: string) => void; end: () => void },
-  next: () => void,
+  req: { url?: string; method?: string },
+  res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
+  next: (err?: unknown) => void,
 ) => void;
+
+/** The dev server, as far as the 404 handler uses it. */
+type DevServerWithHtml = DevServer & { transformIndexHtml: (url: string, html: string) => Promise<string> };
+
+/** The preview server, as far as the 404 handler uses it. */
+type PreviewServer = DevServer & { config: { root: string; build: { outDir: string } } };
 
 /**
  * THE BARE PATHS THAT NEED THE TRAILING-SLASH 301. One entry per static page
@@ -63,6 +71,41 @@ const staticPageRedirect: DevMiddleware = (req, res, next) => {
   res.end();
 };
 
+/** Whether a URL path names a file under any of `dirs`. */
+function fileIn(dirs: string[]): (path: string) => boolean {
+  return (path) =>
+    dirs.some((dir) => {
+      try {
+        return statSync(resolve(dir, `.${path}`)).isFile();
+      } catch {
+        return false;
+      }
+    });
+}
+
+/**
+ * THE 404 IN DEV AND PREVIEW (Story 13.4, R7): an unknown page path answers
+ * status 404 with the 404 page, as production does (`src/seo/devNotFound.ts`
+ * decides which paths). Installed AFTER Vite's own handlers (the function
+ * `configureServer` / `configurePreviewServer` return), so every file, module
+ * and HTML entry is already served; with `appType: 'mpa'` nothing is rewritten
+ * to Front first. `page()` reads the 404 document per request.
+ */
+function notFoundPage(isFile: (path: string) => boolean, page: () => Promise<string>): DevMiddleware {
+  return (req, res, next) => {
+    const method = req.method ?? 'GET';
+    if ((method !== 'GET' && method !== 'HEAD') || !isUnknownPage(req.url ?? '/', isFile)) return next();
+    page().then(
+      (html) => {
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(method === 'HEAD' ? undefined : html);
+      },
+      (err: unknown) => next(err),
+    );
+  };
+}
+
 /**
  * THE ADSENSE HEAD INJECTION + `ads.txt` (Story 7.4).
  *
@@ -75,9 +118,9 @@ const staticPageRedirect: DevMiddleware = (req, res, next) => {
  *
  * `order: 'pre'` puts our block in before any other html transform can reorder
  * the head. The page filter is `isGameIndexPath`: the loader ships on the GAME's
- * entry only, so `/privacy` and `/how-to-play` load no Google ADVERTISING or
- * ANALYTICS script, and an EEA visitor reading the policy is shown no dialog and
- * given no cookie there.
+ * entry (`/play/`) only, so no site page loads a Google ADVERTISING script or
+ * the consent dialog it delivers. Site pages do boot GA4 (`src/site/main.ts`),
+ * with the region-denied Consent Mode defaults the game sets.
  *
  * THE `injected` FLAG IS THE POINT OF THE CLOSURE. The emit used to be gated on
  * the client ID being non-empty, which is a WEAKER statement than the one
@@ -292,14 +335,15 @@ function baseFor(target: Target, commit: string, mode: string): string {
 /**
  * The `build` block per target. The game build writes its own folder beside
  * the site build's output (`dist/game/<commit>`) and never empties anything
- * else; the site build (run first) empties `dist` and writes the Rollup
- * manifest — the record of which chunks each page loads. (The perf build's
- * `--outDir dist-perf --emptyOutDir` on the command line overrides both.)
+ * else; the site build (run first) empties `dist`. No Vite manifest is
+ * written: the site bundle check reads Rollup's `moduleIds`, and nothing else
+ * reads one. (The perf build's `--outDir dist-perf --emptyOutDir` on the
+ * command line overrides both.)
  */
 function buildOptions(target: Target, commit: string) {
   const rollupOptions = { input: INPUTS[target] };
   if (target === 'game') return { rollupOptions, outDir: `dist/game/${commit}`, emptyOutDir: false };
-  return { rollupOptions, manifest: target === 'site' };
+  return { rollupOptions };
 }
 
 /** `build.txt` belongs to the site (one per deploy, at the root); the bundle
@@ -352,6 +396,9 @@ export default defineConfig(({ command, mode }) => {
 
   return {
   base: baseFor(target, commit, mode),
+  // Several HTML documents, no SPA fallback: an unknown path is NOT answered
+  // with Front (the 404 handler in `hc-static-page-dev-url` answers it).
+  appType: 'mpa' as const,
   // `public/` holds the website's static files (the Front capture, Story
   // 13.4); Vite copies it into the outDir, so the game build (written into
   // `dist/game/<commit>/`) takes none of it.
@@ -398,8 +445,8 @@ export default defineConfig(({ command, mode }) => {
        * MAKE `/privacy` MEAN IN DEV WHAT IT MEANS IN PRODUCTION (Story 7.2).
        *
        * `express.static` redirects a bare directory path to its trailing-slash
-       * form and serves the index; Vite's dev server instead hands `/privacy`
-       * to the SPA html-fallback, which returns Front (`index.html`). The URL Eric ruled on
+       * form and serves the index; Vite's dev server does not (and, before
+       * `appType: 'mpa'`, handed `/privacy` to the SPA fallback, i.e. Front). The URL Eric ruled on
        * is `/privacy`, and the home link, the privacy policy's own canonical
        * address and any QA pass all use it — so dev has to agree with prod or
        * every check of this feature is run against the wrong page.
@@ -411,15 +458,22 @@ export default defineConfig(({ command, mode }) => {
        */
       name: 'hc-static-page-dev-url',
       apply: 'serve' as const,
-      configureServer(server: DevServer) {
+      configureServer(server: DevServerWithHtml) {
         server.middlewares.use(staticPageRedirect);
+        const page404 = resolve(__dirname, '404.html');
+        const page = async (): Promise<string> => server.transformIndexHtml('/404.html', readFileSync(page404, 'utf-8'));
+        // Returned: installed after Vite's own middlewares (the last resort).
+        return () => server.middlewares.use(notFoundPage(fileIn([__dirname, resolve(__dirname, 'public')]), page));
       },
       // `vite preview` serves the BUILT dist and is the closest local stand-in
       // for production, so it needs the same redirect: `apply: 'serve'` covers
       // the dev server only, and without this `/privacy` behaved differently in
-      // preview than in either dev or prod (review gate).
-      configurePreviewServer(server: DevServer) {
+      // preview than in either dev or prod (review gate). Likewise the 404.
+      configurePreviewServer(server: PreviewServer) {
         server.middlewares.use(staticPageRedirect);
+        const dist = resolve(server.config.root, server.config.build.outDir);
+        const page = async (): Promise<string> => readFileSync(resolve(dist, '404.html'), 'utf-8');
+        return () => server.middlewares.use(notFoundPage(fileIn([dist]), page));
       },
     },
     // The ad loader rides the game document only (`isGameIndexPath`), so its

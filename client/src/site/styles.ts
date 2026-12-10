@@ -75,9 +75,16 @@ const GUIDE = [
   '.pop-item{display:flex;align-items:center;height:40px;padding:0 var(--space-md);font-size:var(--text-md);' +
     'color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
   '.pop-item:hover,.pop-item:focus-visible{background:var(--tint-row);color:var(--color-ink)}',
+  // A short window: each panel scrolls inside itself rather than running
+  // below the fold (no taller than the window under the bar).
+  '.pop-panel{max-height:calc(100vh - var(--bar-h) - 2 * var(--space-xs));overflow-y:auto;overscroll-behavior:contain}',
   '.pop-sub{display:flex;align-items:flex-start}',
   '.pop-sub>.pop-item{flex:1}',
-  '.pop-side{padding-left:var(--space-2xs);margin-top:calc(-1px - var(--space-xs))}',
+  // The ships panel sits inside the topics panel, which now scrolls and so
+  // clips what overflows it: `position: fixed` with no offsets keeps the panel
+  // at its place in the flow (beside "Ships") but lifts it out of that clip
+  // (spec R10: the floats are placed by flow / fixed positioning).
+  '.pop-side{position:fixed;padding-left:var(--space-2xs);margin-top:calc(-1px - var(--space-xs))}',
   '.guide:hover .pop-below,.guide:focus-within .pop-below,.guide[data-open="true"] .pop-below{display:block}',
   '.guide[data-open="false"] .pop-below{display:none}',
   '.pop-sub:hover .pop-side,.pop-sub:focus-within .pop-side,.pop-sub[data-open="true"] .pop-side{display:block}',

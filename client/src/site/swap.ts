@@ -10,7 +10,8 @@
 //     page's own header and footer;
 //   - the bar and the footer ELEMENTS are never replaced (13.5's queue rides
 //     on the bar's module staying up).
-// Then history, scroll, focus (the new H1), and the page's own behavior
+// Then history, scroll (Back / Forward restore the position noted when the
+// entry was left), focus (the new H1), and the page's own behavior
 // (`starters.ts`). Anything the swap cannot take — a network error, a status
 // other than 200 / 404, an answer that is not HTML or holds no `#page` — is a
 // real navigation instead. With scripting off none of this exists and every
@@ -113,12 +114,41 @@ export function applyDocument(from: Document): HTMLElement | null {
   return main;
 }
 
-/** Scroll to the URL's fragment target, or to the top. */
-function scrollFor(url: URL): void {
-  const id = url.hash === '' ? '' : decodeURIComponent(url.hash.slice(1));
+/** The fragment's element id; the raw fragment when it does not decode
+ *  (`#%`), so a malformed hash never throws. */
+function fragmentId(url: URL): string {
+  const raw = url.hash.slice(1);
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** The scroll position a history entry recorded when it was left, if any. */
+function savedScroll(state: unknown): number | null {
+  const y = (state as { scrollY?: unknown } | null)?.scrollY;
+  return typeof y === 'number' && Number.isFinite(y) ? y : null;
+}
+
+/** Back / Forward: the entry's recorded position. Otherwise the URL's
+ *  fragment target, or the top. */
+function scrollFor(url: URL, restore: number | null): void {
+  if (restore !== null) {
+    window.scrollTo(0, restore);
+    return;
+  }
+  const id = fragmentId(url);
   const target = id === '' ? null : document.getElementById(id);
   if (target !== null) target.scrollIntoView();
   else window.scrollTo(0, 0);
+}
+
+/** Record the current entry's scroll position on it (its other state kept),
+ *  so Back to it can put the reader where they were. */
+function rememberScroll(): void {
+  const state = (history.state ?? {}) as Record<string, unknown>;
+  history.replaceState({ ...state, scrollY: window.scrollY }, '', location.href);
 }
 
 /** Move focus to the new page's H1 (made focusable for it if need be). */
@@ -177,16 +207,20 @@ async function fetchPage(url: URL, fetchImpl: typeof fetch, signal: AbortSignal)
   }
 }
 
-/** Record the URL (a click pushes; Back / Forward only corrects a redirect),
- *  put the page in, start it, scroll, focus its H1. */
+/** Record the URL (a click pushes, after noting the scroll position on the
+ *  entry it leaves; Back / Forward only corrects a redirect), put the page in,
+ *  start it, scroll (Back / Forward: to the entry's noted position), focus its
+ *  H1. */
 function showPage(doc: Document, url: URL, push: boolean, starters: Starters): void {
+  const restore = push ? null : savedScroll(history.state);
+  if (push) rememberScroll();
   if (url.href !== location.href) {
     if (push) history.pushState(null, '', url.href);
-    else history.replaceState(null, '', url.href);
+    else history.replaceState(history.state, '', url.href);
   }
   const main = applyDocument(doc);
   runPage(main, starters);
-  scrollFor(url);
+  scrollFor(url, restore);
   if (main !== null) focusHeading(main);
 }
 

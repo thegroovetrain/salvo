@@ -141,6 +141,19 @@ export default tseslint.config(
       'client/src/util/shownDamage.ts',
       'client/src/util/radarFalloff.ts',
       'client/src/config.ts',
+      // What site/main.ts reaches outside site/ (analytics boot, the live count
+      // and server tooltip's Meta API reads, the setup button's saved setup).
+      // client/src/__tests__/siteImportGraph.test.ts walks the graph and fails
+      // when a reached file is missing from this list.
+      'client/src/analytics/index.ts',
+      'client/src/analytics/ga.ts',
+      'client/src/analytics/consent.ts',
+      'client/src/analytics/consentMarker.ts',
+      'client/src/net/liveness.ts',
+      'client/src/net/meta.ts',
+      'client/src/net/devKey.ts',
+      'client/src/util/savedSetup.ts',
+      'client/src/util/text.ts',
     ],
     rules: {
       'no-restricted-imports': 'off',

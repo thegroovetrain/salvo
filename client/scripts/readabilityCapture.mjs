@@ -151,12 +151,23 @@ function verifyBundle() {
     console.error(`No production build at ${DIST_DIR}.\nRun:  npm run build -w client`);
     return 2;
   }
+  // Only what THIS build produced: `dist/game/<commit>/` folders other than the
+  // one `build.txt` names are a previous deploy's game, brought in by
+  // scripts/gameBuilds.mjs (Story 13.4, R6), and are not this bundle.
+  const stamp = join(DIST_DIR, 'build.txt');
+  if (!existsSync(stamp)) {
+    console.error(`No ${stamp.slice(REPO.length + 1)} — the build did not finish.\nRun:  npm run build -w client`);
+    return 2;
+  }
+  const gameRoot = join(DIST_DIR, 'game');
+  const current = join(gameRoot, readFileSync(stamp, 'utf8').trim());
+  const otherBuild = (dir) => dirname(dir) === gameRoot && dir !== current;
   const hits = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(p);
+        if (!otherBuild(p)) walk(p);
         continue;
       }
       if (!/\.(js|css|html|map)$/.test(entry.name)) continue;

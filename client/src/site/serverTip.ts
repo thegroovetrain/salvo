@@ -1,8 +1,9 @@
 // THE SERVER TOOLTIP (Story 13.4, T5; AC 6; server-status.md; spec R5). The
 // served markup is the icon and an empty tooltip (CSS shows it on hover and
 // focus with scripting off). This adds:
-//   - open on hover, focus or a click (a click toggles); close on Esc, when the
-//     pointer leaves, or when focus leaves it; `aria-expanded` / `aria-controls`;
+//   - open while hovered or focused, or pinned by a click (Enter / Space): a
+//     click pins it, a click on a pinned tip closes it; Esc closes it (focus
+//     stays); a click outside unpins; `aria-expanded` / `aria-controls`;
 //   - while open, one row per game server from `/liveness` (Front's last answer
 //     when it is under ten seconds old, else one read that claims no presence:
 //     only Front counts a viewer, spec R8): name · status · ping;
@@ -123,6 +124,45 @@ export function serverTipEls(): ServerTipEls | null {
   return slot && button && tip && rows ? { slot, button, tip, rows } : null;
 }
 
+/**
+ * What opens and closes the tooltip. Two sources: transient (the pointer over
+ * it, or focus within it) and pinned (a click — Enter / Space on the button
+ * are clicks). Visible = pinned || transient, unless dismissed (a click that
+ * unpins, or Esc, which leaves focus where it is); a dismissal lasts until the
+ * pointer and focus have both left. A click outside unpins. Returns the
+ * unbinding.
+ */
+function listenOpenSources(els: ServerTipEls, setOpen: (open: boolean) => void): () => void {
+  const view = { hover: false, focus: false, pinned: false, dismissed: false };
+  let shown = false;
+  const set = (patch: Partial<typeof view>): void => {
+    Object.assign(view, patch);
+    const transient = view.hover || view.focus;
+    if (!transient) view.dismissed = false;
+    shown = !view.dismissed && (view.pinned || transient);
+    setOpen(shown);
+  };
+  const onClick = (): void => set(view.pinned ? { pinned: false, dismissed: true } : { pinned: true, dismissed: false });
+  const onFocusOut = (ev: Event): void => {
+    if (!els.slot.contains((ev as FocusEvent).relatedTarget as Node | null)) set({ focus: false });
+  };
+  const onOutside = (ev: Event): void => {
+    if (view.pinned && !els.slot.contains(ev.target as Node | null)) set({ pinned: false });
+  };
+  const onKey = (ev: Event): void => {
+    if ((ev as KeyboardEvent).key === 'Escape' && shown) set({ pinned: false, dismissed: true });
+  };
+  return listen([
+    [els.slot, 'pointerenter', () => set({ hover: true })],
+    [els.slot, 'pointerleave', () => set({ hover: false })],
+    [els.slot, 'focusin', () => set({ focus: true })],
+    [els.slot, 'focusout', onFocusOut],
+    [els.button, 'click', onClick],
+    [document, 'pointerdown', onOutside],
+    [document, 'keydown', onKey],
+  ]);
+}
+
 /** Wire the tooltip. Returns its teardown. */
 export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () => void {
   const read = deps.readLiveness ?? ((c: AbortSignal) => fetchLiveness(undefined, c, false));
@@ -163,14 +203,7 @@ export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () 
   els.button.setAttribute('aria-controls', els.tip.id);
   els.button.setAttribute('aria-expanded', 'false');
   els.slot.dataset.open = 'false';
-  const unlisten = listen([
-    [els.slot, 'pointerenter', () => setOpen(true)],
-    [els.slot, 'pointerleave', () => setOpen(false)],
-    [els.slot, 'focusin', () => setOpen(true)],
-    [els.slot, 'focusout', (ev) => !els.slot.contains((ev as FocusEvent).relatedTarget as Node | null) && setOpen(false)],
-    [els.button, 'click', () => setOpen(!open)],
-    [document, 'keydown', (ev) => (ev as KeyboardEvent).key === 'Escape' && setOpen(false)],
-  ]);
+  const unlisten = listenOpenSources(els, setOpen);
   return () => {
     setOpen(false);
     unlisten();
