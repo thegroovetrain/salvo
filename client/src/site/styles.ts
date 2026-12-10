@@ -213,7 +213,7 @@ const FRONT_RULES = [
   '.front-below{display:flex;flex-direction:column;align-items:center;gap:96px;padding:var(--space-3xl) var(--page-margin) 96px}',
   '.front-section{width:960px;max-width:100%}',
   '.sec-label{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}',
-  '.front-game h2{margin:0 0 var(--space-lg);font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}',
+  '.front-game h2{margin:0 0 var(--space-lg);text-wrap:balance;font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}',
   '.front-game p:not(.sec-label){margin:0 0 14px;font-size:var(--text-xl);line-height:1.6;color:var(--color-ink-2)}',
   '.front-link{display:inline-block;margin-top:var(--space-md);font-size:var(--text-lg);font-weight:600;color:var(--color-ink);text-decoration:none}',
   '.updates li{padding:var(--space-md) 0;border-top:1px solid var(--color-line-1)}',

@@ -6,7 +6,6 @@ import { escapeHtml } from '../seo/escape.js';
 import {
   AD_LABEL,
   DRAFT_MARK,
-  FRONT,
   FRONT_GAME,
   FRONT_UPDATES_ALL,
   FRONT_UPDATES_LABEL,
@@ -47,13 +46,12 @@ function titleScreen(): string {
 }
 
 /** The game section (epic-13 amendment 28, in the section's original styling):
- *  the label "What is Hullcracker?", the H2 "Naval battle royale in your
- *  browser.", Eric's line, then a link to How to Play. */
+ *  the label, the H2, Eric's lines, then a link to How to Play. */
 function gameSection(): string {
   const lines = FRONT_GAME.lines.map((p) => `<p>${escapeHtml(p)}</p>`).join('');
   return (
     `<section class="front-section front-game"><p class="sec-label">${escapeHtml(FRONT_GAME.label)}</p>` +
-    `<h2>${escapeHtml(FRONT.headline)}</h2>${lines}` +
+    `<h2>${escapeHtml(FRONT_GAME.heading)}</h2>${lines}` +
     `<a class="front-link" href="${HOW_TO_PLAY_PATH}">${escapeHtml(FRONT_GAME.howToPlay)}</a></section>`
   );
 }

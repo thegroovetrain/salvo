@@ -17,19 +17,22 @@ export const TITLE_WORDMARK = { name: 'HULLCRACKER', tld: '.IO' } as const;
 
 /** Front's fixed words (1.1-front.md). */
 export const FRONT = {
-  /** Approved: the 13.1 home description; the game section's H2. */
-  headline: 'Naval battle royale in your browser.',
   /** "{n} online" — Eric 2026-12-06: "— online" until a count arrives. */
   onlineLabel: 'online',
   onlineUnknown: '—',
 } as const;
 
-/** The game section (Eric 2026-12-10, epic-13 amendment 28, his words): the
- *  label, then (FRONT.headline as the H2) one line, then a link to How to Play
- *  (`link-action`: "How to play →", the original 1.1 spec's words). */
+/** The game section, Eric's words (2026-12-10, epic-13 amendments 28 and 34):
+ *  the label, the H2, his lines, then a link to How to Play (`link-action`:
+ *  "How to play →", the original 1.1 spec's words). */
 export const FRONT_GAME = {
   label: 'What is Hullcracker?',
-  lines: ['Fast-paced, free-to-play. Last hull floating wins.'],
+  heading: 'Fast-paced, free-to-play naval battle royale in your browser.',
+  lines: [
+    'Many ships, one ocean, one winner. Sink or swim in this battle for supremacy.',
+    'A nasty storm is closing in. Stay inside the ring or it will drown you.',
+    'Last hull floating wins.',
+  ],
   howToPlay: 'How to play →',
 } as const;
 
