@@ -53,10 +53,7 @@ projects:
                   name: hullcracker-kv
                   property: connectionString
               - key: HC_PORTAL_ORIGIN
-                fromService:
-                  type: web
-                  name: hullcracker-portal
-                  envVarKey: RENDER_EXTERNAL_URL
+                value: https://hullcracker.io,https://hullcracker-portal.onrender.com
               - key: HC_REGION
                 value: us
               - key: HC_QUEUE_BOT_FILL
@@ -92,10 +89,7 @@ projects:
               - key: HC_REGION
                 value: us
               - key: HC_PORTAL_ORIGIN
-                fromService:
-                  type: web
-                  name: hullcracker-portal
-                  envVarKey: RENDER_EXTERNAL_URL
+                value: https://hullcracker.io,https://hullcracker-portal.onrender.com
               - key: HC_CAPACITY
                 value: "8"
 
