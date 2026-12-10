@@ -50,3 +50,20 @@ export const BAR = {
 
 /** The reserved ad gutter's accessible name (ad-gutter.md). */
 export const AD_LABEL = 'Advertisement';
+
+/** The server tooltip's status words (AC 6: Online / Maintenance / Down — the
+ *  AC's own words, not drafts), keyed by the `/liveness` row status. */
+export const SERVER_STATUS = {
+  online: 'Online',
+  maintenance: 'Maintenance',
+  down: 'Down',
+} as const;
+
+/** The tooltip's one row when the server list cannot be read (the fetch
+ *  failed, or no game server is listed). DRAFT (states.md has no words for
+ *  it); Eric settles it at build. The page script writes it, so it carries no
+ *  `DRAFT_MARK` in the markup — this comment is its mark. */
+export const SERVER_UNREADABLE = 'Server status unavailable';
+
+/** A ping that cannot be measured (server-status.md: "—"). */
+export const PING_UNKNOWN = '—';

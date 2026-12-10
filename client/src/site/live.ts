@@ -1,0 +1,44 @@
+// THE SITE'S LIVE DATA (Story 13.4, T5; AC 6; spec R8): Front's "{n} online"
+// and the latest `/liveness` answer the server tooltip may reuse.
+//
+// Front polls exactly like today's game home: `net/liveness.ts`'s
+// `startLivenessPoll` (same interval, timeout, strict parse and this tab's
+// `?c=` presence id — Front is where a visitor stands before choosing to play,
+// today's meaning of "online"). Like the home's poll it pays no attention to
+// tab visibility. Other pages do not poll.
+
+import type { LivenessPayload } from '@salvo/shared';
+import { startLivenessPoll, type LivenessPoll, type LivenessPollOpts } from '../net/liveness.js';
+import { FRONT } from './copy.js';
+import type { StopPage } from './starters.js';
+
+/** How old a remembered answer may be and still stand in for a fresh read. */
+const FRESH_MS = 10_000;
+
+let latest: { payload: LivenessPayload; at: number } | null = null;
+
+/** Remember an answer (a failed read forgets the last one). */
+export function rememberLiveness(payload: LivenessPayload | null, now = Date.now()): void {
+  latest = payload === null ? null : { payload, at: now };
+}
+
+/** The last answer if it is still fresh, else null. */
+export function freshLiveness(now = Date.now()): LivenessPayload | null {
+  return latest !== null && now - latest.at <= FRESH_MS ? latest.payload : null;
+}
+
+/** The live count's text: the number, or the unknown mark. */
+export function onlineText(payload: LivenessPayload | null): string {
+  return payload === null ? FRONT.onlineUnknown : String(payload.playersOnline);
+}
+
+/** Front's starter: poll `/liveness` and write the count into `#live-count`
+ *  ("—" until a count arrives and whenever a read fails). */
+export function startFront(main: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
+  const el = main.querySelector<HTMLElement>('#live-count');
+  const poll: LivenessPoll = startLivenessPoll((payload) => {
+    rememberLiveness(payload);
+    if (el !== null) el.textContent = onlineText(payload);
+  }, pollOpts);
+  return () => poll.stop();
+}

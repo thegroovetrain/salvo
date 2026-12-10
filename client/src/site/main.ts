@@ -5,14 +5,32 @@
 // amendment 3): the top bar, `<main id="page" data-page="…">` and the footer
 // are written at build time (`site/document.ts`), styled by the one served
 // `<style>`, and work with scripting off (links are links, the Guide dropdown
-// opens on hover and keyboard focus in CSS). This module only ADDS behavior,
-// started from the page's `data-page`.
+// opens on hover and keyboard focus in CSS). This module only ADDS behavior:
+//   1. the dev key (`#key=…`) is taken off the URL before anything else runs;
+//   2. analytics boots exactly as the game boots it (consent defaults + the
+//      GA4 tag, inert without a measurement id);
+//   3. the frame: the Guide dropdown, the server tooltip, the setup button;
+//   4. the page swap, and the running page's own behavior (`starters.ts`).
 //
 // BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
 // Colyseus or the game (ESLint block + the `hc-site-bundle-check` build plugin),
 // nor `site/frame.ts`, `site/hullArt.ts`, `site/document.ts` or `site/styles.ts`
 // — those are the build-time page builders and pull `@salvo/shared` values.
 // `site/links.ts` and `site/copy.ts` are plain data and safe here.
+
+import { analytics } from '../analytics/index.js';
+import { adoptDevKey } from '../net/devKey.js';
+import { guideEls, startGuideMenu } from './guideMenu.js';
+import { startFront } from './live.js';
+import { serverTipEls, startServerTip } from './serverTip.js';
+import { paintSetupButton } from './setup.js';
+import { runPage, type Starters } from './starters.js';
+import { startSwap } from './swap.js';
+
+/** Each page's own behavior, by `data-page`. Pages with none are absent. */
+export const STARTERS: Starters = {
+  front: (main) => startFront(main),
+};
 
 /** The swap region: the one element whose content changes per page. */
 export function pageRegion(): HTMLElement | null {
@@ -23,3 +41,17 @@ export function pageRegion(): HTMLElement | null {
 export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }
+
+function boot(): void {
+  adoptDevKey();
+  analytics.boot();
+  const guide = guideEls();
+  if (guide !== null) startGuideMenu(guide);
+  const tip = serverTipEls();
+  if (tip !== null) startServerTip(tip);
+  paintSetupButton();
+  startSwap({ starters: STARTERS });
+  runPage(pageRegion(), STARTERS);
+}
+
+boot();

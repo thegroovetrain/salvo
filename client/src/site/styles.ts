@@ -129,11 +129,13 @@ const ICONS = [
   '.tip{display:none;flex:none;width:340px;margin-top:calc((var(--bar-h) - var(--size-icon-bar)) / 2 + var(--space-xs));' +
     'padding:var(--space-sm) var(--space-md);background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
     'border-radius:var(--radius-md);pointer-events:none}',
-  '.icon-anchor:hover .tip,.icon-anchor:focus-within .tip{display:block}',
+  '.icon-anchor:hover .tip,.icon-anchor:focus-within .tip,.icon-anchor[data-open="true"] .tip{display:block}',
+  '.icon-anchor[data-open="false"] .tip{display:none}',
   '.tip-title{margin:0 0 var(--space-xs);font-size:var(--text-sm);font-weight:600;color:var(--color-ink-3)}',
   '.tip-row{display:grid;grid-template-columns:1fr auto 70px;gap:14px;align-items:center;padding:6px 0;' +
     'font-size:var(--text-md);border-top:1px solid var(--color-line-1)}',
   '.tip-row:first-child{border-top:0}',
+  '.tip-unreadable>.tip-name{grid-column:1/-1}',
   '.tip-status{display:flex;align-items:center;gap:var(--space-xs);font-weight:600;white-space:nowrap}',
   '.tip-dot{flex:none;width:9px;height:9px;border-radius:50%;background:currentColor}',
   '.tip-status[data-status="online"]{color:var(--color-phosphor)}',
