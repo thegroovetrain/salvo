@@ -24,10 +24,12 @@ import {
   consentDefaultsScript,
   injectAdsHead,
   inlineJson,
-  isGameIndexPath,
+  isServedDocumentPath,
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
+import { SITE_PAGES } from '../seo/site.js';
+import { crawlableDocument } from '../seo/crawlable.js';
 import {
   AD_SCRIPT_SRC,
   adBreak,
@@ -157,23 +159,77 @@ describe('the build-time head injection', () => {
     expect(injectAdsHead(HTML, CLIENT).injected).toBe(true);
   });
 
-  it('reaches the GAME entry only \u2014 never the privacy or how-to-play pages', () => {
-    expect(isGameIndexPath('/repo/client/play/index.html')).toBe(true);
-    expect(isGameIndexPath('C:\\repo\\client\\play\\index.html')).toBe(true);
-    expect(isGameIndexPath('/repo/client/index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/404.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/privacy/index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/how-to-play/index.html')).toBe(false);
-    expect(isGameIndexPath('C:\\repo\\client\\privacy\\index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/assets/main.js')).toBe(false);
+  it('reaches every served document \u2014 the website and the game alike (Eric 2026-12-10)', () => {
+    for (const page of SITE_PAGES) {
+      expect(isServedDocumentPath(`/repo${page.sourceSuffix}`), page.key).toBe(true);
+      expect(isServedDocumentPath(`C:\\repo${page.sourceSuffix.replace(/\//g, '\\')}`), page.key).toBe(true);
+      expect(isServedDocumentPath(page.sourceSuffix.replace(/^\/client\//, '')), page.key).toBe(true);
+    }
+    expect(isServedDocumentPath('/repo/client/assets/main.js')).toBe(false);
   });
 
   it('EXCLUDES A PAGE NOBODY HAS WRITTEN YET \u2014 the list is an allowlist', () => {
-    // The denylist form opted every future Rollup entry IN: a fourth page would
+    // The denylist form opted every future Rollup entry IN: a new page would
     // have silently inherited the loader AND the consent block.
-    expect(isGameIndexPath('/repo/client/leaderboard/index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/press/kit/index.html')).toBe(false);
-    expect(isGameIndexPath('C:\\repo\\client\\leaderboard\\index.html')).toBe(false);
+    expect(isServedDocumentPath('/repo/client/leaderboard/index.html')).toBe(false);
+    expect(isServedDocumentPath('/repo/client/press/kit/index.html')).toBe(false);
+    expect(isServedDocumentPath('C:\\repo\\client\\leaderboard\\index.html')).toBe(false);
+    expect(isServedDocumentPath('leaderboard/index.html')).toBe(false);
+  });
+});
+
+// --- every served document, through the whole build-time pipeline -----------
+//
+// The `hc-adsense` transform runs first (`order: 'pre'`), then `hc-crawlable`
+// builds the page around it. This drives both over each real source document,
+// the way a build does, and reads what would ship.
+
+describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
+  const OPTS = { version: '9.9.9', community: [] };
+  const sourceOf = (suffix: string): { abs: string; html: string } => {
+    const abs = join(process.cwd(), suffix.replace(/^\/client\//, ''));
+    return { abs, html: readFileSync(abs, 'utf8') };
+  };
+  const built = (suffix: string, clientId: string): { html: string; injected: boolean } => {
+    const { abs, html } = sourceOf(suffix);
+    const out = isServedDocumentPath(abs) ? injectAdsHead(html, clientId) : { html, injected: false };
+    return { html: crawlableDocument(out.html, abs, OPTS), injected: out.injected };
+  };
+  const headOf = (html: string): string => html.slice(0, html.indexOf('</head>'));
+
+  it('every one of them carries the consent defaults and the loader, in its head, when a client is set', () => {
+    for (const page of SITE_PAGES) {
+      const { html, injected } = built(page.sourceSuffix, CLIENT);
+      expect(injected, page.key).toBe(true);
+      const head = headOf(html);
+      expect(head, page.key).toContain(adsLoaderTag(CLIENT));
+      expect(head, page.key).toContain(consentDefaultsScript());
+      expect(head.indexOf(consentDefaultsScript()), page.key).toBeLessThan(head.indexOf(adsLoaderTag(CLIENT)));
+    }
+  });
+
+  it('the block is the SAME on a site page as on the game page \u2014 one consent setup', () => {
+    const blockOf = (suffix: string): string => {
+      const head = headOf(built(suffix, CLIENT).html);
+      return head.slice(head.indexOf(consentDefaultsScript()), head.indexOf(adsLoaderTag(CLIENT)) + adsLoaderTag(CLIENT).length);
+    };
+    const game = blockOf('/client/play/index.html');
+    for (const page of SITE_PAGES) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
+  });
+
+  it('none of them carries anything of it when no client is set', () => {
+    for (const page of SITE_PAGES) {
+      const { html, injected } = built(page.sourceSuffix, '');
+      expect(injected, page.key).toBe(false);
+      expect(html, page.key).not.toContain(AD_SCRIPT_SRC);
+      expect(html, page.key).not.toContain(CONSENT_DEFAULTS_MARKER);
+    }
+  });
+
+  it('adds no ad unit to any of them', () => {
+    for (const page of SITE_PAGES) {
+      expect(built(page.sourceSuffix, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
+    }
   });
 });
 

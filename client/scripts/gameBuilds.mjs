@@ -5,9 +5,10 @@
 //
 //   1. the game document: dist/game/<commit>/play/index.html MOVES to
 //      dist/play/index.html (its asset URLs already name /game/<commit>/);
-//   2. ads.txt: the game build emits it beside the game (the ad loader rides
-//      the game document only); it moves to dist/ads.txt — and the step FAILS
-//      unless ads.txt is at the root exactly when VITE_ADSENSE_CLIENT is set;
+//   2. ads.txt: the SITE build emits it at the dist root (the ad head belongs
+//      to the website, Eric 2026-12-10); this step only checks it — and FAILS
+//      unless ads.txt is at the root exactly when VITE_ADSENSE_CLIENT is set
+//      (gameBuildsLib.mjs `adsTxtProblem`);
 //   3. the previous build: brought in from the live Portal named by
 //      HC_PREVIOUS_BUILDS_FROM (gameBuildsLib.mjs `bringPrevious`);
 //   4. dist/game/builds.json: { current: { commit, files }, previous? }.
@@ -19,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
-import { bringPrevious, manifestFor } from './gameBuildsLib.mjs';
+import { adsTxtProblem, bringPrevious, manifestFor } from './gameBuildsLib.mjs';
 
 const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(CLIENT, 'dist');
@@ -55,16 +56,11 @@ mkdirSync(join(DIST, 'play'), { recursive: true });
 renameSync(gameDoc, join(DIST, 'play', 'index.html'));
 rmdirSync(join(gameDir, 'play'));
 
-// 2. ads.txt to the root, and the iff that guards it
-const gameAds = join(gameDir, 'ads.txt');
-if (existsSync(gameAds)) renameSync(gameAds, join(DIST, 'ads.txt'));
+// 2. ads.txt: the site build's, at the root — and the iff that guards it
 const adsClient = (loadEnv('production', CLIENT, 'VITE_').VITE_ADSENSE_CLIENT ?? '').trim();
 const adsAtRoot = existsSync(join(DIST, 'ads.txt'));
-if (adsAtRoot !== (adsClient !== '')) {
-  fail(adsClient === ''
-    ? 'dist/ads.txt exists but VITE_ADSENSE_CLIENT is empty'
-    : 'VITE_ADSENSE_CLIENT is set but no ads.txt was emitted (malformed id, or the game document took no ad head)');
-}
+const adsProblem = adsTxtProblem({ configured: adsClient !== '', atRoot: adsAtRoot, inGameDir: existsSync(join(gameDir, 'ads.txt')) });
+if (adsProblem !== null) fail(adsProblem);
 
 // 3. the previous build, 4. the manifest
 const current = { commit, files: listFiles(gameDir) };

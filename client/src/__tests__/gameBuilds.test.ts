@@ -4,7 +4,7 @@
 // decisions, driven through an injected fetch — no network, no disk.
 
 import { describe, it, expect } from 'vitest';
-import { bringPrevious, type BuildsManifest, type FetchLike } from '../../scripts/gameBuildsLib.mjs';
+import { adsTxtProblem, bringPrevious, type BuildsManifest, type FetchLike } from '../../scripts/gameBuildsLib.mjs';
 
 const ORIGIN = 'https://portal.test';
 
@@ -121,5 +121,24 @@ describe('bringPrevious', () => {
       ORIGIN,
     );
     await expect(r.result).rejects.toThrow();
+  });
+});
+
+// The site build emits ads.txt at the root (the ad head belongs to the website,
+// Eric 2026-12-10); the post-build step only checks the iff.
+describe('adsTxtProblem', () => {
+  it('passes when ads.txt is at the root exactly when a publisher id is set', () => {
+    expect(adsTxtProblem({ configured: true, atRoot: true, inGameDir: false })).toBeNull();
+    expect(adsTxtProblem({ configured: false, atRoot: false, inGameDir: false })).toBeNull();
+  });
+
+  it('fails a configured build with no ads.txt, and an unconfigured build with one', () => {
+    expect(adsTxtProblem({ configured: true, atRoot: false, inGameDir: false })).not.toBeNull();
+    expect(adsTxtProblem({ configured: false, atRoot: true, inGameDir: false })).not.toBeNull();
+  });
+
+  it('fails when the game build wrote an ads.txt beside the game', () => {
+    expect(adsTxtProblem({ configured: true, atRoot: true, inGameDir: true })).not.toBeNull();
+    expect(adsTxtProblem({ configured: false, atRoot: false, inGameDir: true })).not.toBeNull();
   });
 });

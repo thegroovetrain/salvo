@@ -8,6 +8,20 @@
 // `files` are paths under `/game/<commit>/`. Kept: the current build and ONE
 // previous one, so a tab opened before a deploy can still load its lazy chunks.
 
+/**
+ * The `ads.txt` check (Eric 2026-12-10: the ad head belongs to the website, so
+ * the SITE build emits `ads.txt` at the dist root). The file is at the root
+ * exactly when `VITE_ADSENSE_CLIENT` is set, and the game build never writes
+ * one beside the game. Returns the failure line, or null when all holds.
+ */
+export function adsTxtProblem({ configured, atRoot, inGameDir }) {
+  if (inGameDir) return 'the game build emitted an ads.txt — only the site build may (it belongs at the dist root)';
+  if (atRoot === configured) return null;
+  return configured
+    ? 'VITE_ADSENSE_CLIENT is set but the site build emitted no ads.txt (malformed id, or no served document took the ad head)'
+    : 'dist/ads.txt exists but VITE_ADSENSE_CLIENT is empty';
+}
+
 /** A commit names a URL path segment: a plain token only. */
 const COMMIT_SHAPE = /^[A-Za-z0-9._-]{1,64}$/;
 

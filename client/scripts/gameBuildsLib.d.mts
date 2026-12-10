@@ -25,3 +25,4 @@ export function bringPrevious(opts: {
   writeFile: (pathUnderGameDir: string, bytes: Uint8Array) => Promise<void> | void;
   log: (line: string) => void;
 }): Promise<BuildEntry | undefined>;
+export function adsTxtProblem(facts: { configured: boolean; atRoot: boolean; inGameDir: boolean }): string | null;

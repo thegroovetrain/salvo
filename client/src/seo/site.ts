@@ -49,7 +49,7 @@ export function canonicalUrl(page: SitePage): string {
 /**
  * The site page an html entry's absolute filename belongs to, or `undefined`
  * (an unlisted page gets nothing — the table is an allowlist, like
- * `isGameIndexPath`). Windows separators are normalized first.
+ * `isServedDocumentPath`). Windows separators are normalized first.
  */
 export function pageForHtmlPath(filename: string): SitePage | undefined {
   const norm = filename.replace(/\\/g, '/');

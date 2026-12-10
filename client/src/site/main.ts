@@ -8,7 +8,8 @@
 // opens on hover and keyboard focus in CSS). This module only ADDS behavior:
 //   1. the dev key (`#key=…`) is taken off the URL before anything else runs;
 //   2. analytics boots exactly as the game boots it (consent defaults + the
-//      GA4 tag, inert without a measurement id);
+//      GA4 tag, inert without a measurement id), and the page shown is counted
+//      (one `page_view`; each swap counts its own — Eric 2026-12-10);
 //   3. the frame: the Guide dropdown, the server tooltip, the setup button;
 //   4. the page swap, and the running page's own behavior (`starters.ts`).
 //
@@ -52,6 +53,7 @@ function boot(): void {
   paintSetupButton();
   startSwap({ starters: STARTERS });
   runPage(pageRegion(), STARTERS);
+  analytics.pageView();
 }
 
 boot();

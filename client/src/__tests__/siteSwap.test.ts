@@ -10,6 +10,7 @@ import { crawlableDocument } from '../seo/crawlable.js';
 import { SITE_PAGES, type SitePageKey } from '../seo/site.js';
 import { anchorTarget, startSwap, swapTarget, type Swapper } from '../site/swap.js';
 import { runPage, stopPage, type Starters } from '../site/starters.js';
+import { analytics } from '../analytics/index.js';
 
 const OPTS = { version: '9.9.9', community: [] };
 
@@ -310,5 +311,57 @@ describe('the swap', () => {
     await flush();
     expect(location.pathname).toBe('/');
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, left);
+  });
+});
+
+// Site pages count visits (Eric 2026-12-10): one page view per page SHOWN. The
+// swap counts the page it puts in; a fallback navigation counts nothing here
+// (the page it lands on counts itself on its cold load).
+describe('the swap counts the page it shows', () => {
+  it("a swap sends one page view, after the URL and the title are the new page's", async () => {
+    const seen: { path: string; title: string }[] = [];
+    vi.spyOn(analytics, 'pageView').mockImplementation(() => {
+      seen.push({ path: location.pathname, title: document.title });
+    });
+    swapper = startSwap({ starters: {}, fetchImpl: vi.fn(async () => htmlResponse(PAGES.privacy)), navigate: vi.fn() });
+    await swapper.go(new URL('/privacy/', location.href), true);
+    const target = new DOMParser().parseFromString(PAGES.privacy, 'text/html');
+    expect(seen).toEqual([{ path: '/privacy/', title: target.title }]);
+  });
+
+  it('each swap counts once, Back / Forward included', async () => {
+    const spy = vi.spyOn(analytics, 'pageView').mockImplementation(() => undefined);
+    const answers: Record<string, string> = { '/': PAGES.front, '/privacy/': PAGES.privacy, '/how-to-play/': PAGES.howToPlay };
+    const fetchImpl = vi.fn(async (url: string | URL | Request) => htmlResponse(answers[new URL(String(url)).pathname]));
+    swapper = startSwap({ starters: {}, fetchImpl: fetchImpl as unknown as typeof fetch, navigate: vi.fn() });
+    await swapper.go(new URL('/privacy/', location.href), true);
+    await swapper.go(new URL('/how-to-play/', location.href), true);
+    expect(spy).toHaveBeenCalledTimes(2);
+    history.back();
+    await new Promise<void>((r) => window.addEventListener('popstate', () => r(), { once: true }));
+    await flush();
+    expect(location.pathname).toBe('/privacy/');
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('a fallback to a real navigation counts nothing, and neither does a stale answer', async () => {
+    const spy = vi.spyOn(analytics, 'pageView').mockImplementation(() => undefined);
+    const s = startSwap({ starters: {}, fetchImpl: vi.fn(async () => htmlResponse('<p>oops</p>', 500)), navigate: vi.fn() });
+    await s.go(new URL('/privacy/', location.href), true);
+    s.destroy();
+    expect(spy).not.toHaveBeenCalled();
+
+    let releaseFirst: (r: Response) => void = () => undefined;
+    const first = new Promise<Response>((r) => (releaseFirst = r));
+    const fetchImpl = vi.fn((url: string | URL | Request) =>
+      String(url).includes('privacy') ? first : Promise.resolve(htmlResponse(PAGES.howToPlay)),
+    );
+    swapper = startSwap({ starters: {}, fetchImpl: fetchImpl as unknown as typeof fetch, navigate: vi.fn() });
+    const older = swapper.go(new URL('/privacy/', location.href), true);
+    await swapper.go(new URL('/how-to-play/', location.href), true);
+    releaseFirst(htmlResponse(PAGES.privacy));
+    await older;
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

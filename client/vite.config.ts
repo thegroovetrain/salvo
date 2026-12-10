@@ -4,7 +4,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // The PURE half of the ad-tag injection. `src/ads/adsense.ts` is the only file
 // that names the vendor's origin or client ID; this config names neither.
-import { adsTxtContent, injectAdsHead, isGameIndexPath } from './src/ads/adsHead.js';
+import { adsTxtContent, injectAdsHead, isServedDocumentPath } from './src/ads/adsHead.js';
 // The crawlable documents' builder (Story 13.1) is NOT imported here: its ~35
 // client files would join this config's dependency graph (see `crawlablePlugin`).
 // Types only — erased, so they load nothing.
@@ -117,10 +117,14 @@ function notFoundPage(isFile: (path: string) => boolean, page: () => Promise<str
  * worse than none.
  *
  * `order: 'pre'` puts our block in before any other html transform can reorder
- * the head. The page filter is `isGameIndexPath`: the loader ships on the GAME's
- * entry (`/play/`) only, so no site page loads a Google ADVERTISING script or
- * the consent dialog it delivers. Site pages do boot GA4 (`src/site/main.ts`),
- * with the region-denied Consent Mode defaults the game sets.
+ * the head. The page filter is `isServedDocumentPath`: the head belongs to the
+ * WEBSITE (Eric 2026-12-10), so every served document — Front, How to Play,
+ * Privacy, the 404 page, and the game at `/play/` — carries the same consent
+ * defaults and loader, and so the same consent setup. No ad unit comes with it.
+ *
+ * `ads.txt` IS THE SITE BUILD'S (`emitAdsTxt`): it sits at the dist root, which
+ * the site build writes; the game build (under `dist/game/<commit>/`) injects
+ * the head into its one document and emits no file.
  *
  * THE `injected` FLAG IS THE POINT OF THE CLOSURE. The emit used to be gated on
  * the client ID being non-empty, which is a WEAKER statement than the one
@@ -131,21 +135,21 @@ function notFoundPage(isFile: (path: string) => boolean, page: () => Promise<str
  * than assumed — and it lives per plugin instance rather than at module scope so
  * two builds in one process cannot inherit each other's answer.
  */
-function adsensePlugin(adsClient: string) {
+function adsensePlugin(adsClient: string, emitAdsTxt: boolean) {
   let injected = false;
   return {
     name: 'hc-adsense',
     transformIndexHtml: {
       order: 'pre' as const,
       handler(html: string, ctx: { filename: string }) {
-        if (!isGameIndexPath(ctx.filename)) return html;
+        if (!isServedDocumentPath(ctx.filename)) return html;
         const out = injectAdsHead(html, adsClient);
         if (out.injected) injected = true;
         return out.html;
       },
     },
     generateBundle(this: EmitContext) {
-      if (!injected) return;
+      if (!emitAdsTxt || !injected) return;
       this.emitFile({ type: 'asset', fileName: 'ads.txt', source: adsTxtContent(adsClient) });
     },
   };
@@ -476,10 +480,9 @@ export default defineConfig(({ command, mode }) => {
         return () => server.middlewares.use(notFoundPage(fileIn([dist]), page));
       },
     },
-    // The ad loader rides the game document only (`isGameIndexPath`), so its
-    // `ads.txt` comes out of the game build; scripts/gameBuilds.mjs moves it
-    // to the site root.
-    adsensePlugin(adsClient),
+    // The ad head rides every served document (`isServedDocumentPath`);
+    // `ads.txt` comes out of the site build, at the dist root.
+    adsensePlugin(adsClient, target !== 'game'),
     crawlablePlugin(crawlable, alias, target !== 'game'),
     ...targetPlugins(target, commit),
   ],

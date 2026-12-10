@@ -11,12 +11,15 @@
 //   - the bar and the footer ELEMENTS are never replaced (13.5's queue rides
 //     on the bar's module staying up).
 // Then history, scroll (Back / Forward restore the position noted when the
-// entry was left), focus (the new H1), and the page's own behavior
-// (`starters.ts`). Anything the swap cannot take — a network error, a status
+// entry was left), focus (the new H1), the page's own behavior
+// (`starters.ts`), and one `page_view` for the page now shown (Eric
+// 2026-12-10; a fallback to a real navigation is counted by that page's own
+// cold load, never here). Anything the swap cannot take — a network error, a status
 // other than 200 / 404, an answer that is not HTML or holds no `#page` — is a
 // real navigation instead. With scripting off none of this exists and every
 // link is an ordinary link.
 
+import { analytics } from '../analytics/index.js';
 import { runPage, type Starters } from './starters.js';
 
 /** The game's own paths: never swapped, always a real navigation. */
@@ -209,8 +212,8 @@ async function fetchPage(url: URL, fetchImpl: typeof fetch, signal: AbortSignal)
 
 /** Record the URL (a click pushes, after noting the scroll position on the
  *  entry it leaves; Back / Forward only corrects a redirect), put the page in,
- *  start it, scroll (Back / Forward: to the entry's noted position), focus its
- *  H1. */
+ *  count it (after the URL and title are the new page's), start it, scroll
+ *  (Back / Forward: to the entry's noted position), focus its H1. */
 function showPage(doc: Document, url: URL, push: boolean, starters: Starters): void {
   const restore = push ? null : savedScroll(history.state);
   if (push) rememberScroll();
@@ -219,6 +222,7 @@ function showPage(doc: Document, url: URL, push: boolean, starters: Starters): v
     else history.replaceState(history.state, '', url.href);
   }
   const main = applyDocument(doc);
+  if (main !== null) analytics.pageView();
   runPage(main, starters);
   scrollFor(url, restore);
   if (main !== null) focusHeading(main);
