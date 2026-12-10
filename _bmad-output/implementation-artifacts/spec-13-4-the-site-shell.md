@@ -43,7 +43,7 @@ The dev server (`npm run dev`, Compose `:5173`) serves everything at base `/`: `
 ## Rulings (orchestrator, 2026-12-09 — Eric may veto any)
 
 - **R1** Build shape as above. The game document moves to `/play/` (story T3 "interim, until 13.5 settles its URL").
-- **R2 Bundle check** = a site-build Rollup plugin whose `generateBundle` reads every emitted chunk's `moduleIds` and THROWS if any id is under `node_modules/pixi.js`, `node_modules/colyseus.js`, `node_modules/@colyseus/`, or `client/src/{render,stage,app}/`, `client/src/net/connection*`, `client/src/main.ts`. It reads the bundle graph, not text. The site build also writes `build.manifest: true`.
+- **R2 Bundle check** = a site-build Rollup plugin whose `generateBundle` reads every emitted chunk's `moduleIds` and THROWS if any id is under `node_modules/pixi.js`, `node_modules/colyseus.js`, `node_modules/@colyseus/`, or `client/src/{render,stage,app}/`, `client/src/net/connection*`, `client/src/main.ts`. It reads the bundle graph, not text. (No Vite manifest is written: nothing reads it.)
 - **R3 Site entry**: every site page loads ONE module, `client/src/site/main.ts` (frame behavior + per-page starters chosen from the page's `data-page` attribute on `<main>`). Page content is written at build time by `seo/crawlable.ts` dispatching on the HTML file (one version of every page).
 - **R4 Swap region** = the `<main id="page">` element; the header and footer stay mounted. The swap reads the fetched page's served HTML (DOMParser), never a template or JSON.
 - **R5 Per-server liveness** — `LivenessPayload.servers: { name: string; status: 'online' | 'maintenance' | 'down'; address: string }[]`. One row per FRESH announcement → `online`. `down` only if the registry can observe a known server whose announcement has gone stale WITHOUT new state; if it cannot, no `down` row is sent (the tooltip's empty / failed state covers it) — the agent reports which. `maintenance` is in the type and never sent. `name` = the region upper-cased (`US`), with ` 1`, ` 2` … appended by sorted address only when two servers share a region — a draft label Eric settles. `address` is the public host[:port] already handed to browsers in seats; nothing ops-related (load, tick, capacity, build, id, matches, players) is added. PV 118 → 119.
@@ -51,8 +51,23 @@ The dev server (`npm run dev`, Compose `:5173`) serves everything at base `/`: `
 - **R7 `/play/` and `/game/*`** carry `noindex` (meta on the document + `X-Robots-Tag` header in `render.new.yaml` and nginx). `404.html` carries `noindex` meta; Render/nginx serve it with status 404 for unknown paths.
 - **R8 Home viewers** — the Front's poll sends `?c=<tab id>` like today's home does, because Front is now where a visitor reads before choosing to play, which is today's meaning of "online" (Eric 2026-08-18). Other site pages do not poll. Today's `/play/` home keeps beaconing as it does. (Veto point for Eric.)
 - **R9 Draft words** stay drafts in the markup (lead line second half, `<title>`s, "How to play →", 404 text, server names); Eric settles them on the rendered pages at step 5.
-- **R10** No `position:absolute` anywhere in site CSS. The bar is `position: fixed`/sticky; the dropdown and tooltip are floats placed by grid/fixed positioning; any exception is justified here.
+- **R10** No `position:absolute` anywhere in site CSS. The bar is `position: fixed`/sticky; the dropdown and tooltip are floats placed by grid/fixed positioning; any exception is justified here. Exception taken: the Guide's Ships side panel (`.pop-side`) is `position: fixed` with no offsets so it is not clipped by the scrolling topic list in short windows; it stays where the flow puts it.
 
 ## Record
 
-(filled at PR: what shipped, deviations, Render 404 answer, hero image bytes, build retention, screenshots, PV bump, open threads)
+**Status 2026-12-10: built, reviewed and accepted on the test stack; the PR waits for Eric's top-bar design pass (epic-13 amendment 23 (a)).**
+
+What shipped on the branch:
+- **Two builds, one config** (R1): site at `/` (Front, How to Play, Privacy, 404), game at `/play/` loading `/game/<commit>/`. `hc-site-bundle-check` fails the site build on any Pixi / Colyseus / game module; an ESLint fence and `siteImportGraph.test.ts` guard the same graph before the build. Site JS: one ~17 kB chunk.
+- **Versioned game builds** (R6): `gameBuilds.mjs` keeps the current build and ONE previous (from the live Portal's `/game/builds.json`); a 404 for the manifest = first deploy (logged); any other failure fails the build.
+- **The frame and pages**: tokens from `tokens.md` in one served style; top bar + footer written at build into every page; Guide dropdown (CSS open; keyboard by script); Front layout A over the capture (`client/public/site/hero.webp` 66,150 bytes, `hero.jpg` 140,731 bytes; the source is 1400 px wide); How to Play and Privacy on the plain frame; 404 `noindex`; sitemap = built pages.
+- **Behavior**: in-site page swap under a bar that is never torn down (Back/Forward, scroll restore, focus to H1, fallbacks to real navigation); Front live count; server tooltip (one row per game server, status, ping); setup button from the saved callsign/class.
+- **Meta API**: `/liveness` gains `servers` rows (name · status · address); `PROTOCOL_VERSION` 118 → 119. Only `online` rows are sent: a stale server cannot be seen without new state (`meta/src/registry.ts`).
+- **Eric's rulings during the run**: amendments 21 (AdSense loader + consent on every page; site pages send a GA4 page view on load and each swap), 22 (no How to play link on Front, no draft lead, no CALLSIGN placeholder, no tagline, callsign 16 px), 23 (top bar back to design; the short privacy policy ships).
+- **Deviation from T6**: `/` never sent a page view before 13.4 (`send_page_view: false`); site page views exist only by Eric's amendment 21 (b).
+
+Checks: client ~4630 tests, server 2709, meta 389, shared 1412 (per-workspace runs during the cycle); review gate Fable + Codex (both flagged the tooltip click; Fable: dev 404, ESLint fence, small items; Codex: malformed fragment) — all fixed with regression tests. Test stack at 4efb4abd: every smoke first try (stack, queue, lobby, solo, liveness, reconnect, match, weapons, failure, door, admission); 404 status and noindex headers; bar boxes identical across pages and sizes in Chromium and Firefox; no Front scroll at 1366×768. Screenshots: `spec-13-4-shots/final/` (untracked, 2.5 MB; the review page carries the ones Eric saw).
+
+Render 404 answer: not in Render's docs; verify on the first dev deploy (`deferred-work.md`). Build retention: current + one previous.
+
+Open: the top bar (blocks the PR), site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.

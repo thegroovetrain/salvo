@@ -39,41 +39,41 @@ From `epics.md` Story 13.4 (2026-12-07), with amendment 20 folded in. AC 9's "Pr
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — Site / game split and the Vite build** (AC 1, 9)
-  - [ ] Split `client/src` into site modules (`client/src/site/…`: frame, pages, top bar, swap, live data) and the game (everything `main.ts` reaches today). Site entries import nothing from `render/`, `stage/`, `app/`, `net/connection*`, `colyseus.js` or `pixi.js`.
-  - [ ] ESLint `@typescript-eslint/no-restricted-imports` block for `client/src/site/**` and the page builders it reaches (same style as the bots / meta blocks in `eslint.config.js`): forbid `pixi.js`, `colyseus.js`, `@colyseus/*` and the game folders. `how-to-play/pageMarkup.ts` reaches `render/equipmentIcons.ts` (type-only pixi import at :80): move the icon data it needs out of `render/` so the rule holds without `allowTypeImports`.
-  - [ ] A build check (alongside `readabilityCapture.mjs --verify-bundle`, run by `npm run build`) that fails if any site page's emitted chunks import pixi / Colyseus — read the Rollup manifest, don't grep copy.
-  - [ ] The game client builds with `base: /game/<commit>/` (commit = `HC_BUILD` || `RENDER_GIT_COMMIT`, the same value `hc-build-stamp` writes to `build.txt`).
-- [ ] **T2 — Tokens and the frame** (AC 2, 11)
-  - [ ] Site tokens from `tokens.md` as CSS custom properties in one served `<style>` (build-time, like `themeCss()` today). These are separate from the game's `client/src/config.ts` `COLORS` / DESIGN.md tokens (amendment 11 (f)). Extend `tokens.test.ts`'s color-literal scan to the site folder.
-  - [ ] Frame markup builder (Node-safe, used by `seo/crawlable.ts`): `<header>` + `<nav aria-label="Main">`, the page region, `<footer>` + `<nav aria-label="Site">`. Font Awesome glyphs (`faServer`, `faUser`, `faGear`, `faChevronDown` if wanted) inline at build time via `seo/socialIcons.ts` `faIconSvg`.
-  - [ ] The Guide dropdown: the ten topics and the Ships sub-list from `1.1-front.md` § Guide dropdown; it floats over the page, never pushes; hover / focus opens, a click on Guide goes to `/guide`, Esc / pointer-leave / pick closes; `aria-expanded`, `role="menu"`, arrow keys, Right opens Ships, Left closes.
-  - [ ] The setup button reads today's saved callsign and class (the same storage today's home uses — find it, don't duplicate it) and draws the hull silhouette (56 × 16, `color-phosphor`) from existing hull art data without loading the game's renderer. No saved setup → today's defaults.
-- [ ] **T3 — Pages** (AC 3, 4, 5, 10)
-  - [ ] Front: hero over the capture. Make a resized, compressed copy of the capture under `client/` (e.g. WebP/AVIF + JPEG fallback, sized for 1920 wide) and record the byte size in the spec. Headline is the H1 "Naval battle royale in your browser." (approved, 13.1); the meta description stays as ruled in amendment 2. Draft words (lead second half, `<title>`, "How to play →", 404 text) are drafts until Eric settles them at build (design log 2026-12-07) — ask him with the rendered page, not abstractly.
-  - [ ] "How to play →" points at today's `/how-to-play/` (a built page) until 13.7.
-  - [ ] Plain frame: How to Play and Privacy (`how-to-play/pageMarkup.ts`, `privacy/pageMarkup.ts`) re-hosted in the 720 column with their text unchanged; restyle onto the site tokens only as far as the frame requires (body `text-lg`/1.65, H1 `title-page`). Their old "BACK TO PORT" nav and ESC → home binding retire (the top bar replaces them).
-  - [ ] 404 page: `404.html` in the plain frame, `noindex`, links to Home and the Guide. Unbuilt links (ruling 1) reach it.
-  - [ ] `sitemap.xml` lists only built pages; `robots.txt` and `ads.txt` keep coming from the build (`hc-crawlable`, `hc-adsense`).
-  - [ ] Game page (interim, until 13.5 settles its URL): today's game `index.html` moves to `/play/` and loads the current `/game/<commit>/` build; `noindex`; no site frame. Resume after reload still works there; check every place that assumes the game lives at `/` (`returnToPort.ts` reload target, `tryResumeMatch`, the `#key=` dev-key adoption, `stackSmoke.mjs` `enterSolo`, `playCheck.mjs`, `metaUrlRule`, the `hc-static-page-dev-url` redirects). Return to Port goes to `/` until 13.5 builds the remembered page.
-- [ ] **T4 — Page swap** (AC 7)
-  - [ ] A same-origin in-site `<a>` click (no modifier keys, no `target`, not a download, not `/play/`) fetches the URL's served HTML, swaps the page region, `<title>`, meta description, canonical and `robots` meta, lit menu / footer item, pushes history, scrolls to top and moves focus to the new H1; `popstate` does the same. A failed fetch or a non-HTML answer falls back to a real navigation. A 404 answer swaps in the 404 page (it is still a page).
-  - [ ] Page-specific scripts (Front's live count) start and stop on swap; no listener or timer survives its page.
-- [ ] **T5 — Live data** (AC 6)
-  - [ ] Front's "{n} online" reads `playersOnline` from `GET /liveness` (reuse `net/liveness.ts`'s `parseLiveness` / poll after checking it is site-safe — it must not pull Colyseus). "— online" until a count arrives and whenever a poll fails. Number in `color-phosphor` 600, Geist Mono tabular; nothing changes width.
-  - [ ] Server tooltip: today `/liveness` has no per-server list (`shared/src/types.ts:77`). Add one: each announced game server's display name and status (Online while announced and fresh; Down when stale; Maintenance is never sent until a drain story exists). Nothing ops-related (load, tick time, capacity) goes public (amendment 14 (a)). Ping: browser round-trip to that server's public `/health` if the server's public address is in the list and CORS allows the Portal origin; otherwise "—". This changes a Meta API payload in `shared/` → bump `PROTOCOL_VERSION` per the CLAUDE.md rule and say so in the spec.
-  - [ ] The site does not count itself as a "home viewer" (`?c=` presence) unless that number is what Eric expects "online" to mean — check `foldLiveness` (`meta/src/liveness.ts:93-106`) and keep today's meaning of PLAYERS ONLINE.
-- [ ] **T6 — Ads, consent, analytics** (AC 9)
-  - [ ] AdSense loader and consent defaults stay on the game page (`/play/`) exactly as today (`ads/adsHead.ts` `isGameIndexPath` must follow the move). `ads.txt` keeps being emitted.
-  - [ ] GA4 unchanged: today `/` boots GA4 through `main.ts`. Front moves off the game, so boot the same analytics (consent defaults + gtag, `analytics/index.ts`) on site pages too — a site-safe import — so `/` keeps its page_view; a swap sends a page_view for the new URL.
-- [ ] **T7 — Render, Compose, versioned builds** (AC 1, 9, 10)
-  - [ ] `render.new.yaml` Portal services (prod + dev): 404 handling (Render static sites serve a root `404.html` for unknown paths — verify in Render's docs at build time and record the answer in the spec); keep the dev `X-Robots-Tag: noindex` header; add `noindex` headers for `/play/*` and `/game/*` on both. No keys in the file (amendment 19 (e)).
-  - [ ] Previous production build beside the current one: at build, fetch the live Portal's `/game/builds.json` (current + previous commit) and copy the previous build's files into `dist/game/<prev>/`, then write the new manifest. First build with no manifest: only the current one. A failed fetch fails the build loudly (halt rule) — do not silently drop the previous build. Write down in the spec how long a build is kept (current + one previous).
-  - [ ] `client/Dockerfile` nginx: `error_page 404 /404.html` with the real 404 status; same paths as Render. `compose.test.yml` and `stackSmoke.mjs` follow the move to `/play/`.
+- [x] **T1 — Site / game split and the Vite build** (AC 1, 9)
+  - [x] Split `client/src` into site modules (`client/src/site/…`: frame, pages, top bar, swap, live data) and the game (everything `main.ts` reaches today). Site entries import nothing from `render/`, `stage/`, `app/`, `net/connection*`, `colyseus.js` or `pixi.js`.
+  - [x] ESLint `@typescript-eslint/no-restricted-imports` block for `client/src/site/**` and the page builders it reaches (same style as the bots / meta blocks in `eslint.config.js`): forbid `pixi.js`, `colyseus.js`, `@colyseus/*` and the game folders. `how-to-play/pageMarkup.ts` reaches `render/equipmentIcons.ts` (type-only pixi import at :80): move the icon data it needs out of `render/` so the rule holds without `allowTypeImports`.
+  - [x] A build check (alongside `readabilityCapture.mjs --verify-bundle`, run by `npm run build`) that fails if any site page's emitted chunks import pixi / Colyseus — read the Rollup manifest, don't grep copy.
+  - [x] The game client builds with `base: /game/<commit>/` (commit = `HC_BUILD` || `RENDER_GIT_COMMIT`, the same value `hc-build-stamp` writes to `build.txt`).
+- [x] **T2 — Tokens and the frame** (AC 2, 11)
+  - [x] Site tokens from `tokens.md` as CSS custom properties in one served `<style>` (build-time, like `themeCss()` today). These are separate from the game's `client/src/config.ts` `COLORS` / DESIGN.md tokens (amendment 11 (f)). Extend `tokens.test.ts`'s color-literal scan to the site folder.
+  - [x] Frame markup builder (Node-safe, used by `seo/crawlable.ts`): `<header>` + `<nav aria-label="Main">`, the page region, `<footer>` + `<nav aria-label="Site">`. Font Awesome glyphs (`faServer`, `faUser`, `faGear`, `faChevronDown` if wanted) inline at build time via `seo/socialIcons.ts` `faIconSvg`.
+  - [x] The Guide dropdown: the ten topics and the Ships sub-list from `1.1-front.md` § Guide dropdown; it floats over the page, never pushes; hover / focus opens, a click on Guide goes to `/guide`, Esc / pointer-leave / pick closes; `aria-expanded`, `role="menu"`, arrow keys, Right opens Ships, Left closes.
+  - [x] The setup button reads today's saved callsign and class (the same storage today's home uses — find it, don't duplicate it) and draws the hull silhouette (56 × 16, `color-phosphor`) from existing hull art data without loading the game's renderer. No saved setup → today's defaults.
+- [x] **T3 — Pages** (AC 3, 4, 5, 10)
+  - [x] Front: hero over the capture. Make a resized, compressed copy of the capture under `client/` (e.g. WebP/AVIF + JPEG fallback, sized for 1920 wide) and record the byte size in the spec. Headline is the H1 "Naval battle royale in your browser." (approved, 13.1); the meta description stays as ruled in amendment 2. Draft words (lead second half, `<title>`, "How to play →", 404 text) are drafts until Eric settles them at build (design log 2026-12-07) — ask him with the rendered page, not abstractly.
+  - [x] "How to play →" points at today's `/how-to-play/` (a built page) until 13.7.
+  - [x] Plain frame: How to Play and Privacy (`how-to-play/pageMarkup.ts`, `privacy/pageMarkup.ts`) re-hosted in the 720 column with their text unchanged; restyle onto the site tokens only as far as the frame requires (body `text-lg`/1.65, H1 `title-page`). Their old "BACK TO PORT" nav and ESC → home binding retire (the top bar replaces them).
+  - [x] 404 page: `404.html` in the plain frame, `noindex`, links to Home and the Guide. Unbuilt links (ruling 1) reach it.
+  - [x] `sitemap.xml` lists only built pages; `robots.txt` and `ads.txt` keep coming from the build (`hc-crawlable`, `hc-adsense`).
+  - [x] Game page (interim, until 13.5 settles its URL): today's game `index.html` moves to `/play/` and loads the current `/game/<commit>/` build; `noindex`; no site frame. Resume after reload still works there; check every place that assumes the game lives at `/` (`returnToPort.ts` reload target, `tryResumeMatch`, the `#key=` dev-key adoption, `stackSmoke.mjs` `enterSolo`, `playCheck.mjs`, `metaUrlRule`, the `hc-static-page-dev-url` redirects). Return to Port goes to `/` until 13.5 builds the remembered page.
+- [x] **T4 — Page swap** (AC 7)
+  - [x] A same-origin in-site `<a>` click (no modifier keys, no `target`, not a download, not `/play/`) fetches the URL's served HTML, swaps the page region, `<title>`, meta description, canonical and `robots` meta, lit menu / footer item, pushes history, scrolls to top and moves focus to the new H1; `popstate` does the same. A failed fetch or a non-HTML answer falls back to a real navigation. A 404 answer swaps in the 404 page (it is still a page).
+  - [x] Page-specific scripts (Front's live count) start and stop on swap; no listener or timer survives its page.
+- [x] **T5 — Live data** (AC 6)
+  - [x] Front's "{n} online" reads `playersOnline` from `GET /liveness` (reuse `net/liveness.ts`'s `parseLiveness` / poll after checking it is site-safe — it must not pull Colyseus). "— online" until a count arrives and whenever a poll fails. Number in `color-phosphor` 600, Geist Mono tabular; nothing changes width.
+  - [x] Server tooltip: today `/liveness` has no per-server list (`shared/src/types.ts:77`). Add one: each announced game server's display name and status (Online while announced and fresh; Down when stale; Maintenance is never sent until a drain story exists). Nothing ops-related (load, tick time, capacity) goes public (amendment 14 (a)). Ping: browser round-trip to that server's public `/health` if the server's public address is in the list and CORS allows the Portal origin; otherwise "—". This changes a Meta API payload in `shared/` → bump `PROTOCOL_VERSION` per the CLAUDE.md rule and say so in the spec.
+  - [x] The site does not count itself as a "home viewer" (`?c=` presence) unless that number is what Eric expects "online" to mean — check `foldLiveness` (`meta/src/liveness.ts:93-106`) and keep today's meaning of PLAYERS ONLINE.
+- [x] **T6 — Ads, consent, analytics** (AC 9)
+  - [x] AdSense loader and consent defaults stay on the game page (`/play/`) exactly as today (`ads/adsHead.ts` `isGameIndexPath` must follow the move). `ads.txt` keeps being emitted.
+  - [x] GA4 unchanged: today `/` boots GA4 through `main.ts`. Front moves off the game, so boot the same analytics (consent defaults + gtag, `analytics/index.ts`) on site pages too — a site-safe import — so `/` keeps its page_view; a swap sends a page_view for the new URL.
+- [x] **T7 — Render, Compose, versioned builds** (AC 1, 9, 10)
+  - [x] `render.new.yaml` Portal services (prod + dev): 404 handling (Render static sites serve a root `404.html` for unknown paths — verify in Render's docs at build time and record the answer in the spec); keep the dev `X-Robots-Tag: noindex` header; add `noindex` headers for `/play/*` and `/game/*` on both. No keys in the file (amendment 19 (e)).
+  - [x] Previous production build beside the current one: at build, fetch the live Portal's `/game/builds.json` (current + previous commit) and copy the previous build's files into `dist/game/<prev>/`, then write the new manifest. First build with no manifest: only the current one. A failed fetch fails the build loudly (halt rule) — do not silently drop the previous build. Write down in the spec how long a build is kept (current + one previous).
+  - [x] `client/Dockerfile` nginx: `error_page 404 /404.html` with the real 404 status; same paths as Render. `compose.test.yml` and `stackSmoke.mjs` follow the move to `/play/`.
 - [ ] **T8 — Tests, checks, records** (AC 11)
-  - [ ] Structural tests only (CLAUDE.md, memory): every served page has one H1, the header / Main nav / footer / Site nav landmarks, the same top-bar markup; the 404 is `noindex`; the sitemap holds only built pages; no site entry's module graph reaches pixi / Colyseus. No test pins copy, a token value or a ruled number.
-  - [ ] Visual check on a production build (`npm run stack:test`) at 1366 × 768, 1920 × 1080, 1366 × 480, Chromium and Firefox, muted, bounded runs: no scroll on Front at 1366 × 768; reading pages scroll under the fixed bar; nothing overlaps or resizes; a running solo match still starts from `/play/`. Screenshots into the spec for Eric.
-  - [ ] `stackSmoke.mjs` first-try on the test stack; `npm run check` once at the end.
+  - [x] Structural tests only (CLAUDE.md, memory): every served page has one H1, the header / Main nav / footer / Site nav landmarks, the same top-bar markup; the 404 is `noindex`; the sitemap holds only built pages; no site entry's module graph reaches pixi / Colyseus. No test pins copy, a token value or a ruled number.
+  - [x] Visual check on a production build (`npm run stack:test`) at 1366 × 768, 1920 × 1080, 1366 × 480, Chromium and Firefox, muted, bounded runs: no scroll on Front at 1366 × 768; reading pages scroll under the fixed bar; nothing overlaps or resizes; a running solo match still starts from `/play/`. Screenshots into the spec for Eric.
+  - [x] `stackSmoke.mjs` first-try on the test stack; `npm run check` once at the end.
   - [ ] Records at PR: `spec-13-4-the-site-shell.md`, epic-13 amendments for any ruling taken during the run, one-line tracker stamps, `VERSION` + root `package.json` +1 patch (0.20.18 if nothing else lands first — fetch origin before numbering), `deferred-work.md` for open threads.
 
 ## Dev Notes
@@ -141,14 +141,75 @@ From `epics.md` Story 13.4 (2026-12-07), with amendment 20 folded in. AC 9's "Pr
 
 ### Agent Model Used
 
+Orchestrated (`/orchestrate`, Claude Opus 5.5): Opus implementers (build split, liveness, frame/pages, behavior, review fixes, rulings), Sonnet for mechanical follow-ups (smokes, Front fixes, privacy text), Fable review gate + Codex (`gpt-5.6-sol`) cross-model review.
+
 ### Debug Log References
+
+- Test-stack acceptance at 4efb4abd: every smoke first try (see `spec-13-4-the-site-shell.md` § Record).
 
 ### Completion Notes List
 
 - 2026-12-09 create-story: DD-001 agent defaults confirmed with Eric; four rulings (unbuilt links → 404, person icon inert, setup button → game client, Front A's see-through bars) — epic-13 amendment 20. Ultimate context engine analysis completed - comprehensive developer guide created.
+- 2026-12-10 dev-story: T1–T7 built and T8 checks done (structural tests, review gate, test-stack walk in Chromium + Firefox at three sizes, smokes). Eric's rulings during the run: epic-13 amendments 21 (AdSense on every page; site page views), 22 (Front: no How to play link, no draft lead, no CALLSIGN placeholder, no tagline; 16 px callsign), 23 (top bar back to the design agent; the short privacy policy ships). **Not complete:** the top bar waits for Eric's design pass; T8's records bullet (version, trackers, PR) waits with it. Open threads in `deferred-work.md`. Full record: `spec-13-4-the-site-shell.md`.
 
 ### File List
+
+- client/404.html
+- client/Dockerfile
+- client/how-to-play/index.html
+- client/index.html
+- client/package.json
+- client/play/index.html (moved from client/index.html)
+- client/privacy/index.html
+- client/public/site/hero.jpg
+- client/public/site/hero.webp
+- client/scripts/gameBuilds.mjs
+- client/scripts/gameBuildsLib.d.mts
+- client/scripts/gameBuildsLib.mjs
+- client/scripts/glBudget.mjs
+- client/scripts/homeCadence.mjs
+- client/scripts/loadCapture.mjs
+- client/scripts/perfCapture.mjs
+- client/scripts/perfLib.mjs
+- client/scripts/playCheck.mjs
+- client/scripts/readabilityCapture.mjs
+- client/src/__tests__/{ads,analytics,crawlableNode,devNotFound,gameBuilds,home,howToPlay,liveness,nameplatesAboveTerrain,privacyPolicy,seo,siteFrameBehavior,siteImportGraph,siteMain,siteShell,siteSwap,tokens}.test.ts
+- client/src/ads/adsHead.ts
+- client/src/analytics/ga.ts
+- client/src/analytics/index.ts
+- client/src/config.ts
+- client/src/glyphs/equipmentGlyphs.ts
+- client/src/how-to-play/main.ts (deleted)
+- client/src/how-to-play/pageMarkup.ts
+- client/src/how-to-play/weaponTables.ts
+- client/src/main.ts
+- client/src/net/liveness.ts
+- client/src/privacy/main.ts (deleted)
+- client/src/privacy/pageMarkup.ts
+- client/src/privacy/policyCopy.ts
+- client/src/render/console/readouts.ts
+- client/src/render/equipmentIcons.ts
+- client/src/render/radarFalloff.ts
+- client/src/seo/{crawlable,devNotFound,robots,site}.ts
+- client/src/site/{copy,document,frame,guideMenu,hullArt,links,listen,live,main,pages,serverTip,setup,starters,styles,swap,tokens}.ts
+- client/src/ui/home.ts
+- client/src/util/{radarFalloff,savedSetup,shownDamage}.ts
+- client/vite.config.ts
+- docs/deploy.md
+- eslint.config.js
+- meta/src/__tests__/liveness.test.ts
+- meta/src/liveness.ts
+- render.new.yaml
+- scripts/stackSmoke.mjs
+- server/scripts/{admissionSmoke,doorSmoke,livenessSmoke,lobbySmoke,queueSmoke}.mjs
+- server/src/__tests__/healthCors.test.ts
+- server/src/app.config.ts
+- server/src/health.ts
+- shared/src/index.ts
+- shared/src/types.ts
+- _bmad-output/implementation-artifacts/{13-4-the-site-shell.md,spec-13-4-the-site-shell.md,epic-13-context-amendments.md,deferred-work.md,sprint-status.yaml}
 
 ## Change Log
 
 - 2026-12-09: story created (gds-create-story), status ready-for-dev.
+- 2026-12-10: dev-story: site shell built, reviewed (Fable + Codex) and accepted on the test stack; Eric's rulings amendments 21–23; paused in-progress for Eric's top-bar design pass.
