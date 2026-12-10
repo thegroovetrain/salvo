@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-12-09 (13-3 Three Services merged; production moved to the three-services stack, 0.20.17, PV 118, epic-13 amendments 16-19)
+# last_updated: 2026-12-09 (13-4 The Site Shell story created, ready-for-dev; epic-13 amendment 20)
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -392,7 +392,7 @@ development_status:
   13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8-publisher-approval
   13-2-the-site-designed: done  # 2026-12-07 MERGED PR #402 WDS website design Phases 1-4 (design-artifacts/; docs only, no build cycle); Epic 13/14 AC conflicts in design-artifacts/E-Development/deliveries/handoff-log.md
   13-3-three-services: review  # 2026-12-09 PR #405 merged; production on the new stack (PRs #409-#414), 0.20.17, PV 118, amendments 13-19; the capacity run (AC 3) is still open
-  13-4-the-site-shell: backlog  # DD-001: static Portal, top bar + footer frame, Front over the real capture, plain frame + 404, versioned game client
+  13-4-the-site-shell: ready-for-dev  # 2026-12-09 story created (13-4-the-site-shell.md), amendment 20; DD-001: static Portal, top bar + footer frame, Front over the real capture, plain frame + 404, versioned game client
   13-5-the-play-flow: backlog  # DD-002: play slot, Play dialog (Casual / Vs AI, no Ranked), lobby page /lobby/CODE, ship picker, game on the seat, marble bag
   13-6-settings: backlog  # DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
   13-7-the-content-pages: backlog  # DD-004: the Guide (10 topics + 4 ships), News reader (Markdown), About, Contact, Privacy, Terms; km in the game; no leaderboard scaffold

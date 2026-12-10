@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-09 13-3 Three Services merged (PR #405); production moved to the three-services stack (PRs #409-#414, 0.20.17, PV 118, epic-13 amendments 16-19)'
+last_updated: '2026-12-09 13-4 The Site Shell story created, ready-for-dev (13-4-the-site-shell.md; epic-13 amendment 20)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
