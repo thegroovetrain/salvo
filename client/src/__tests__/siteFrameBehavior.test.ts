@@ -306,6 +306,17 @@ describe('the server tooltip', () => {
 describe("Front's live count", () => {
   const count = (): string => document.getElementById('live-count')?.textContent ?? '';
 
+  it('has no link to how-to-play in the hero, and the live row holds only the count', () => {
+    const hero = document.querySelector('.hero') as HTMLElement;
+    expect(hero.querySelector('a')).toBeNull();
+    expect(document.querySelector('.live')?.children).toHaveLength(1);
+    expect(document.querySelector('.live')?.firstElementChild?.contains(document.getElementById('live-count'))).toBe(true);
+  });
+
+  it('serves a lead with no draft marker inside it', () => {
+    expect(document.querySelector('.lead')?.innerHTML).not.toContain('<!--');
+  });
+
   it('shows the number on a good read and the unknown mark on a failed one', async () => {
     const served = count();
     const answers: (LivenessPayload | null)[] = [payload([], 42), null];
@@ -353,12 +364,22 @@ describe('the setup button', () => {
     expect([...SHIPS.map((s) => s.id)].sort()).toEqual([...SHIP_CLASS_IDS].sort());
   });
 
-  it("keeps the served placeholder with no saved callsign, and shows today's default ship for an unknown class", () => {
-    const placeholder = text('setup-callsign');
+  it("serves no word in the callsign slot with no saved callsign, and shows today's default ship for an unknown class", () => {
+    const slot = document.getElementById('setup-callsign') as HTMLElement;
+    expect(slot.textContent).toBe('');
+    expect(slot.parentElement?.contains(document.getElementById('setup-ship'))).toBe(true);
     localStorage.setItem(CLASS_KEY, 'not-a-ship');
     paintSetupButton();
-    expect(text('setup-callsign')).toBe(placeholder);
+    expect(text('setup-callsign')).toBe('');
     expect(button().dataset.class).toBe(DEFAULT_CLASS_ID);
     expect(text('setup-ship')).toBe(SHIPS.find((s) => s.id === DEFAULT_CLASS_ID)?.name);
+  });
+
+  it('keeps the same structure when a callsign is later saved (the slot is filled, nothing is added)', () => {
+    const before = button().querySelectorAll('*').length;
+    localStorage.setItem(NAME_KEY, 'Rory');
+    paintSetupButton();
+    expect(button().querySelectorAll('*').length).toBe(before);
+    expect(text('setup-callsign')).toBe('Rory');
   });
 });

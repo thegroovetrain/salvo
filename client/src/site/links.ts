@@ -91,7 +91,3 @@ export type FooterKey = keyof typeof FOOTER;
 /** Where PLAY and the setup button go until 13.5 (ruling 3): today's game
  *  client, with its home menu, queue, lobby and ship select unchanged. */
 export const PLAY_HREF = '/play/';
-
-/** Front's "How to play →": today's built page until the Guide replaces it in
- *  13.7. */
-export const HOW_TO_PLAY_HREF = '/how-to-play/';

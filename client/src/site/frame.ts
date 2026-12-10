@@ -102,7 +102,7 @@ function setupButton(): string {
   return (
     `<a class="setup" id="setup-button" href="${PLAY_HREF}" data-class="${ship.id}">` +
     `<span class="setup-hull">${SHIPS.map((s) => hullSvg(s.id)).join('')}</span>` +
-    `<span class="setup-text"><span class="setup-callsign" id="setup-callsign">${escapeHtml(BAR.callsignUnset)}</span>${DRAFT_MARK}` +
+    `<span class="setup-text"><span class="setup-callsign" id="setup-callsign"></span>` +
     `<span class="setup-ship" id="setup-ship">${escapeHtml(ship.name)}</span></span></a>`
   );
 }

@@ -17,13 +17,9 @@ export const FRONT = {
   headline: 'Naval battle royale in your browser.',
   /** Approved. */
   leadApproved: 'Last hull floating wins.',
-  /** Draft (1.1 Open Q5). */
-  leadDraft: 'Free, no download, no pay-to-win.',
   /** "{n} online" — Eric 2026-12-06: "— online" until a count arrives. */
   onlineLabel: 'online',
   onlineUnknown: '—',
-  /** Draft. */
-  howToPlay: 'How to play →',
 } as const;
 
 /** The 404 page (plain-pages.md § Pages: title, one line, navigation). All
@@ -43,9 +39,6 @@ export const BAR = {
   serverTitle: 'Servers',
   signIn: 'Sign in',
   settings: 'Settings',
-  /** Today's game shows this word in the empty callsign field (ui/home.ts);
-   *  the site shows it until a saved callsign is read (1.1 Open Q8). */
-  callsignUnset: 'CALLSIGN',
 } as const;
 
 /** The reserved ad gutter's accessible name (ad-gutter.md). */

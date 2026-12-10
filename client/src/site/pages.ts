@@ -4,12 +4,11 @@
 
 import { escapeHtml } from '../seo/escape.js';
 import { AD_LABEL, DRAFT_MARK, FRONT, NOT_FOUND } from './copy.js';
-import { HOW_TO_PLAY_HREF, MENU } from './links.js';
+import { MENU } from './links.js';
 
 /**
- * Front, Layout A (1.1-front.md § Hero): the H1, the lead line, the live row
- * ("— online" until the page script has a count; Eric 2026-12-06) and "How to
- * play →". The capture and its darkening are the page's background (the
+ * Front, Layout A (1.1-front.md § Hero): the H1, the lead line, and the live row
+ * ("— online" until the page script has a count; Eric 2026-12-06). The capture and its darkening are the page's background (the
  * stylesheet's Front rules), so nothing here is decoration.
  */
 export function frontContent(): string {
@@ -19,9 +18,8 @@ export function frontContent(): string {
   return (
     `<div class="front"><section class="hero">` +
     `<h1 class="h-hero">${escapeHtml(FRONT.headline)}</h1>` +
-    `<p class="lead">${escapeHtml(FRONT.leadApproved)} ${DRAFT_MARK}${escapeHtml(FRONT.leadDraft)}</p>` +
-    `<p class="live">${online}` +
-    `<a class="link-action" href="${HOW_TO_PLAY_HREF}">${DRAFT_MARK}${escapeHtml(FRONT.howToPlay)}</a></p>` +
+    `<p class="lead">${escapeHtml(FRONT.leadApproved)}</p>` +
+    `<p class="live">${online}</p>` +
     `</section></div>`
   );
 }

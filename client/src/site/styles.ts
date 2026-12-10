@@ -112,7 +112,7 @@ function setupAndPlay(): string[] {
     ...hullRules,
     '.hull .turrets{fill:var(--color-line-1)}',
     '.setup-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}',
-    '.setup-callsign{font:500 var(--text-md)/1.2 var(--font-mono);text-transform:uppercase;' +
+    '.setup-callsign{min-height:1.2em;font:500 var(--text-md)/1.2 var(--font-mono);text-transform:uppercase;' +
       'white-space:nowrap;overflow:hidden;text-overflow:clip}',
     '.setup-ship{font-size:var(--text-xs);font-weight:600;color:var(--color-ink-2);white-space:nowrap;overflow:hidden}',
     '.play{flex:none;display:grid;place-items:center;width:var(--size-play-w);height:var(--size-play-h);' +
@@ -177,7 +177,6 @@ const FRONT_RULES = [
   '.live{margin:0;display:flex;align-items:center;gap:calc(var(--space-xl) - var(--space-2xs));font-size:var(--text-lg);color:var(--color-ink-2)}',
   '.live-online{flex:none;width:6em;white-space:nowrap}',
   '.live-n{font-family:var(--font-mono);font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
-  '.link-action{color:var(--color-ink);font-weight:600;text-decoration:none;white-space:nowrap}',
 ];
 
 /** The plain frame (plain-pages.md § Frame) and its text styles — reading
