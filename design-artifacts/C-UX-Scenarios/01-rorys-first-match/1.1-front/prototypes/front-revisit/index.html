@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front page revisit</title>
+<meta name="claude:search" content="A review sheet for the Hullcracker.io website front page. Four new top bar layouts and three scrolling front page layouts, each shown as a live 1366 by 768 mock page you can scroll inside. Dark page with large framed mock screens and short trade-off notes under each.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* One dark theme by choice: every mock on the sheet is the site's own Night deck.
+   Layout: one column up to 1400 wide; each option is a band of name, verdict,
+   live frames at the true 1366 x 768 scaled to fit, then its trade-offs. */
+:root{color-scheme:dark;--bg:#07090a;--panel:#111416;--line:#23292c;--ink:#f2f5f4;--ink2:#a9b3b0;--ph:#00f08c;--amber:#ffb020;
+  --sans:Geist,system-ui,sans-serif;--mono:'Geist Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip}
+.wrap{max-width:1400px;margin:0 auto;padding:0 max(2vw,16px)}
+header{padding:56px 0 8px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 14px;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:32px;line-height:1.15;margin:88px 0 10px;font-weight:800;letter-spacing:-.02em}
+h3{font-size:24px;margin:0;font-weight:700}
+p{margin:0 0 12px;max-width:74ch}
+.lead{color:var(--ink2);font-size:18px}
+nav.jump{display:flex;gap:24px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-top:20px;white-space:nowrap;overflow-x:auto}
+nav.jump a{color:var(--ink);text-decoration:none;font-weight:600}
+nav.jump a:hover{color:var(--ph)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.opt{display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--line);padding-top:28px;margin-top:40px}
+.verdict{font-size:18px;font-weight:600;margin:0}
+.pick{color:var(--ph)}
+.no{color:var(--amber)}
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:18px}
+.frames.one{grid-template-columns:1fr}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+.frame{--s:1;height:calc(768px * var(--s));overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#000}
+.frame iframe{display:block;width:1366px;height:768px;border:0;transform:scale(var(--s));transform-origin:0 0}
+.frame.real{overflow:auto;height:768px}
+.frame.real iframe{transform:none}
+figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--ink2);font-size:15px}
+.size{flex:none;height:32px;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:4px;color:var(--ink);font:600 14px var(--sans);cursor:pointer}
+.size:hover{border-color:var(--ink2)}
+ul.tr{margin:0;padding-left:20px;max-width:74ch}
+ul.tr li{margin:4px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:18px;font-size:15px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--ink2);font-weight:600}
+td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:15px;color:var(--ink2)}
+footer{padding:72px 0 56px;color:var(--ink2);font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Front page revisit</h1>
+  <p class="lead">Two things to pick: where the menu, the ship button and PLAY live, and what the front page shows. Every frame is a live page at 1366 × 768, built from the real site shell's styles. Scroll inside a frame; "Actual size" shows it unscaled.</p>
+  <nav class="jump" aria-label="Sections"><a href="#bar">Top bar</a><a href="#front">Front page</a><a href="#together">My picks together</a></nav>
+</header>
+
+<section id="bar">
+  <h2>Top bar</h2>
+  <p>One row is full at three menu items, and squeezing it buys one or two more at best (last sheet's A, C and D). Real room means the menu or the play controls leave that row. Last sheet's B gave the menu its own row. These are four other ways. Lobbies, Leaderboard and Store are stand-in items, only there to test space.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Layout</th><th>Menu items that fit at 1366</th><th>Pinned height, reading pages</th><th>Cost</th></tr></thead>
+    <tbody>
+      <tr><td>Today</td><td class="n">3</td><td class="n">84</td><td>Full</td></tr>
+      <tr><td>B · Menu row (last sheet)</td><td class="n">about 10</td><td class="n">129</td><td>A taller bar with an empty stretch in its top row</td></tr>
+      <tr><td>E · Play dock</td><td class="n">about 9</td><td class="n">140</td><td>Two pinned bars on reading pages</td></tr>
+      <tr><td>F · Two-line left</td><td class="n">5</td><td class="n">104</td><td>Little growth: a sixth item overflows by 9 px</td></tr>
+      <tr><td>G · Menu button</td><td class="n">any</td><td class="n">84</td><td>Sections are one click away and no longer visible</td></tr>
+      <tr><td>H · Side rail</td><td class="n">about 11</td><td class="n">84</td><td>224 px off every page's width; the News reader no longer fits</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="opt">
+    <h3>Today</h3>
+    <div class="frames one"><figure><div class="frame"><iframe src="today-front.html" title="Today's front page" loading="lazy"></iframe></div><figcaption><span>Front, 3 items. 9 px to spare.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
+  </div>
+
+  <div class="opt">
+    <h3>E · Play dock</h3>
+    <p class="verdict pick">My pick. The ship button and PLAY move to a bar pinned at the bottom of every page; the footer links ride in it.</p>
+    <div class="frames">
+      <figure><div class="frame"><iframe src="dock-front.html" title="Play dock, front page" loading="lazy"></iframe></div><figcaption><span>Front, 3 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+      <figure><div class="frame"><iframe src="dock-plain-6.html" title="Play dock, reading page with six items" loading="lazy"></iframe></div><figcaption><span>Reading page, 6 items. Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    </div>
+    <ul class="tr">
+      <li>The top bar drops from 84 to 64 tall and holds only the wordmark, the menu and the three icons. Six items leave 289 px free.</li>
+      <li>On the front page the two bars take 140 px, the same as today's bar plus footer.</li>
+      <li>On reading pages the pinned height goes from 84 to 140, and the footer links are always on screen.</li>
+      <li>PLAY is no longer at the top. It was picked there over a bottom dock on 2026-12-06, before the space problem showed.</li>
+    </ul>
+  </div>
+
+  <div class="opt">
+    <h3>F · Two-line left</h3>
+    <p class="verdict">One bar. The wordmark sits over the menu; the ship button, PLAY and the icons stay where they are.</p>
+    <div class="frames">
+      <figure><div class="frame"><iframe src="stack-front.html" title="Two-line bar, front page" loading="lazy"></iframe></div><figcaption><span>Front, 3 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+      <figure><div class="frame"><iframe src="stack-plain-6.html" title="Two-line bar, reading page with six items" loading="lazy"></iframe></div><figcaption><span>Reading page, 6 items: the gear is cut off.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    </div>
+    <ul class="tr">
+      <li>20 px taller (84 to 104). Nothing else moves.</li>
+      <li>Five items fit. It is full again at the first item after Leaderboard and Store.</li>
+    </ul>
+  </div>
+
+  <div class="opt">
+    <h3>G · Menu button</h3>
+    <p class="verdict">One bar, same height. Every section sits behind one button.</p>
+    <div class="frames">
+      <figure><div class="frame"><iframe src="menu-front.html" title="Menu button, closed" loading="lazy"></iframe></div><figcaption><span>Front, closed. Click Menu.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+      <figure><div class="frame"><iframe src="menu-front-open.html" title="Menu button, open with six items" loading="lazy"></iframe></div><figcaption><span>Open, 6 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    </div>
+    <ul class="tr">
+      <li>Never fills up, and the Guide's topics and ships open inside the same panel.</li>
+      <li>A new visitor no longer sees Guide or News without clicking, and the bar doesn't show which section you are in.</li>
+    </ul>
+  </div>
+
+  <div class="opt">
+    <h3>H · Side rail</h3>
+    <p class="verdict no">Works on the front page. Breaks the News reader at 1366.</p>
+    <div class="frames">
+      <figure><div class="frame"><iframe src="rail-front.html" title="Side rail, front page" loading="lazy"></iframe></div><figcaption><span>Front, 3 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+      <figure><div class="frame"><iframe src="rail-plain-6.html" title="Side rail, reading page with six items" loading="lazy"></iframe></div><figcaption><span>Reading page, 6 items.</span><button class="size" type="button">Actual size</button></figcaption></figure>
+    </div>
+    <ul class="tr">
+      <li>The menu runs down the left edge with the footer links at its foot. No footer bar.</li>
+      <li>It takes 224 px from every page. A plain page still fits with its gaps cut from 80 and 56 to 40. The News reader's three columns need 1352 px and get 1142.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="front">
+  <h2>Front page</h2>
+  <p>The big HULLCRACKER.IO and a random tagline from the game's own pool of twenty come back, and the page scrolls to a section about the game and one with the latest updates. Reload a frame for another tagline. All three are shown under today's bar; any of them works with any bar above.</p>
+  <ul class="tr">
+    <li>The top bar is see-through only at the top of the page and turns solid black once you scroll.</li>
+    <li>The game section's text is your How to Play sentences. The updates are the changelog's three newest entries, which stop at 0.19.20 (Nov 12). "The game", "Latest updates" and "All news" are stand-in words.</li>
+    <li>This undoes the 2026-12-06 pick of a one-screen front page.</li>
+  </ul>
+
+  <div class="opt">
+    <h3>1 · Title screen</h3>
+    <p class="verdict">Today's home title, centered, on a screen of its own. The sections follow one under the other.</p>
+    <div class="frames one"><figure><div class="frame"><iframe src="front-title.html" title="Front option 1, title screen" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
+    <ul class="tr"><li>Same letter-spaced wordmark and tagline as the game's home screen today.</li><li>The longest page: about 2.3 screens at 1366 × 768.</li></ul>
+  </div>
+
+  <div class="opt">
+    <h3>2 · Title left, sections side by side</h3>
+    <p class="verdict pick">My pick. The title in the website's heavy type at the left; the first screen stops short so both sections show under it.</p>
+    <div class="frames one"><figure><div class="frame"><iframe src="front-left.html" title="Front option 2, title left" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
+    <ul class="tr"><li>The game and the latest updates sit side by side, so the page is about 1.7 screens.</li><li>The section headings are visible before any scrolling, which tells a visitor there is more.</li></ul>
+  </div>
+
+  <div class="opt">
+    <h3>3 · Updates on the first screen</h3>
+    <p class="verdict">The title at the left, the latest updates in a panel at the right. Only the game section needs a scroll.</p>
+    <div class="frames one"><figure><div class="frame"><iframe src="front-side.html" title="Front option 3, updates on the first screen" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
+    <ul class="tr"><li>A returning player sees what changed without scrolling.</li><li>The panel covers the brightest part of the game capture, and the title is smaller to make room.</li></ul>
+  </div>
+</section>
+
+<section id="together">
+  <h2>My picks together</h2>
+  <p>E · Play dock with front page 2.</p>
+  <div class="frames one"><figure><div class="frame"><iframe src="pick.html" title="Play dock with front option 2" loading="lazy"></iframe></div><figcaption><span>Scroll it.</span><button class="size" type="button">Actual size</button></figcaption></figure></div>
+</section>
+
+<footer>Files: design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/front-revisit/</footer>
+</div>
+<script>
+{
+  const fit = (f) => { if (!f.classList.contains('real')) f.style.setProperty('--s', String(Math.min(1, f.clientWidth / 1366))); };
+  const ro = new ResizeObserver((es) => { for (const e of es) fit(e.target); });
+  for (const f of document.querySelectorAll('.frame')) { fit(f); ro.observe(f); }
+  for (const b of document.querySelectorAll('.size')) {
+    b.addEventListener('click', () => {
+      const f = b.closest('figure').querySelector('.frame');
+      const real = f.classList.toggle('real');
+      b.textContent = real ? 'Fit to width' : 'Actual size';
+      fit(f);
+    });
+  }
+}
+</script>
+</body>
+</html>
