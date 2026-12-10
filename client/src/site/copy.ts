@@ -17,20 +17,20 @@ export const TITLE_WORDMARK = { name: 'HULLCRACKER', tld: '.IO' } as const;
 
 /** Front's fixed words (1.1-front.md). */
 export const FRONT = {
-  /** Approved: the 13.1 home description; the game section's first line. */
+  /** Approved: the 13.1 home description; the game section's H2. */
   headline: 'Naval battle royale in your browser.',
   /** "{n} online" — Eric 2026-12-06: "— online" until a count arrives. */
   onlineLabel: 'online',
   onlineUnknown: '—',
 } as const;
 
-/** The game section (Eric 2026-12-10, epic-13 amendment 28, his words):
- *  heading, then the approved description, then one line, then a link to How
- *  to Play (the link's words are the page's own name). */
+/** The game section (Eric 2026-12-10, epic-13 amendment 28, his words): the
+ *  label, then (FRONT.headline as the H2) one line, then a link to How to Play
+ *  (`link-action`: "How to play →", the original 1.1 spec's words). */
 export const FRONT_GAME = {
-  heading: 'What is Hullcracker?',
+  label: 'What is Hullcracker?',
   lines: ['Fast-paced, free-to-play. Last hull floating wins.'],
-  howToPlay: 'How to play',
+  howToPlay: 'How to play →',
 } as const;
 
 /** The latest-updates section's label and its link to News
