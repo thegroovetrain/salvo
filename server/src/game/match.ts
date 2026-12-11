@@ -465,6 +465,18 @@ export class Match {
     return this.timings.expectedCaptains !== undefined;
   }
 
+  /**
+   * THE BOARDING COUNT (Story 13.5, epic-13 amendment 39 (f), Q5
+   * SYNCHRONIZING): `boarded` is the boarding gate's OWN count — real
+   * connected captains, never a bot (humanCount) — and `expected` the human
+   * captains this match was formed for (0 in a non-boarding room: the
+   * dev/sandbox door has no formed cohort). Counts only; the room mirrors
+   * them onto the public schema while the match is boarding.
+   */
+  boardingCount(): { boarded: number; expected: number } {
+    return { boarded: this.humanCount(), expected: this.timings.expectedCaptains ?? 0 };
+  }
+
   /** Call after any join (and after onPlayerLeave): opens/cancels the
    *  gathering window and starts/cancels the countdown. Joins during
    *  gathering deliberately change nothing — the window timer never resets. */

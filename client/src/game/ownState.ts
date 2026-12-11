@@ -22,7 +22,7 @@ import { type ZoneView, zoneViewFrom } from '../sim/zoneView.js';
 import type { RenderPose } from '../sim/prediction.js';
 import type { SupplyPlane } from '../sim/supplyChart.js';
 import { showBanner } from '../util/banner.js';
-import { epochLatchReset, heldAtStartLine, matchUx, type MatchUx } from '../ui/phase.js';
+import { boardingCount, epochLatchReset, heldAtStartLine, matchUx, type MatchUx } from '../ui/phase.js';
 import { freshScore } from '../score.js';
 import type { Game } from './gameTypes.js';
 import { resetOwnOrders } from './matchResults.js';
@@ -181,6 +181,10 @@ interface PublicState extends SupplyPlane {
   matchPhase?: string;
   countdownEndT?: number;
   winnerId?: string;
+  /** THE BOARDING COUNT (Story 13.5, amendment 39 (f) Q5) — count-only
+   *  mirrors, live while matchPhase is 'waiting' (see ui/phase.ts boardingCount). */
+  boardedCaptains?: number;
+  expectedCaptains?: number;
   /** THE BOUNTY (Story 4.6) — the holder's roster id, '' when the throne is
    *  vacant. IDENTITY ONLY: the server publishes this one scalar and the client
    *  never re-derives the throne rule from it (the two-derivations desync class
@@ -210,7 +214,9 @@ export function zoneView(g: Game, now: number): ZoneView {
 /** Read the public match plane and map it to HUD strings. */
 export function matchUxFromRoom(g: Game, now: number): MatchUx {
   const s = publicState(g);
-  return matchUx(s.matchPhase ?? 'waiting', s.players?.size ?? 1, s.countdownEndT ?? 0, now);
+  const phase = s.matchPhase ?? 'waiting';
+  const boarding = boardingCount(phase, s.boardedCaptains ?? 0, s.expectedCaptains ?? 0);
+  return matchUx(phase, s.players?.size ?? 1, s.countdownEndT ?? 0, now, boarding);
 }
 
 /**

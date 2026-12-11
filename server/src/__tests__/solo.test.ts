@@ -552,6 +552,31 @@ describe('private arenas — the lobby-formed room', () => {
     expect(metas.at(-1)).toEqual({ mode: 'private', humans: 0 });
   });
 
+  it('mirrors the BOARDING COUNT (humans aboard / humans formed for) while waiting — bots never count, and it freezes once boarding ends', () => {
+    // Story 13.5, epic-13 amendment 39 (f) Q5: the game's SYNCHRONIZING line.
+    const r = privateRoom({ botFill: true, expectedCaptains: 3 });
+    const sync = (): void => (r as unknown as { syncMatch(): void }).syncMatch();
+    sync();
+    expect([r.state.boardedCaptains, r.state.expectedCaptains]).toEqual([0, 3]);
+    join(r, 'a');
+    join(r, 'b');
+    sync();
+    expect(r.state.players.size).toBeGreaterThan(2); // the roster holds the bot fill too
+    expect([r.state.boardedCaptains, r.state.expectedCaptains]).toEqual([2, 3]);
+    join(r, 'c'); // the last loader: the gate arms at once
+    expect(r.match?.phase).toBe('countdown');
+    sync();
+    expect(r.state.boardedCaptains).toBe(2); // not mirrored outside 'waiting'
+  });
+
+  it('a non-boarding (sandbox) room publishes no formed cohort', () => {
+    process.env.HC_DEV_OPTIONS = '1';
+    const r = room({});
+    (r as unknown as { syncMatch(): void }).syncMatch();
+    expect(r.state.expectedCaptains).toBe(0);
+    delete process.env.HC_DEV_OPTIONS;
+  });
+
   it('honours the host seed under the ticket in PRODUCTION (no HC_DEV_OPTIONS)', () => {
     const r = privateRoom({ expectedCaptains: 2, mapSeed: 123456 });
     expect(r.state.mapSeed).toBe(123456);

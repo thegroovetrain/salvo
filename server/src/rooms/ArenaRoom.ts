@@ -1459,6 +1459,20 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.state.countdownEndT = this.match.countdownEndT;
     }
     if (this.state.winnerId !== this.match.winnerId) this.state.winnerId = this.match.winnerId;
+    this.syncBoarding();
+  }
+
+  /** THE BOARDING COUNT (Story 13.5, amendment 39 (f) Q5): the game's
+   *  "Synchronizing game state..." line reads boarded/expected human captains.
+   *  The roster cannot carry it — bots hold roster rows and the client never
+   *  learns which rows are bots — so two count-only scalars ride the public
+   *  plane. Mirrored ONLY while the match is boarding ('waiting'): the
+   *  connected-human count is never published once the water goes live. */
+  private syncBoarding(): void {
+    if (!this.match || this.match.phase !== 'waiting') return;
+    const { boarded, expected } = this.match.boardingCount();
+    if (this.state.boardedCaptains !== boarded) this.state.boardedCaptains = boarded;
+    if (this.state.expectedCaptains !== expected) this.state.expectedCaptains = expected;
   }
 
   /** Mirror the bounty throne onto the public schema (Story 4.6): one
