@@ -2,7 +2,7 @@
 title: 'Story 13.5 — The Play Flow'
 type: 'feature'
 created: '2026-12-10'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: 'bcfc3551172270756b2295b1a7346527f24bdb29'
 review_loop_iteration: 0
 context:
@@ -128,7 +128,35 @@ Story: `_bmad-output/planning-artifacts/epics.md` § "Story 13.5: The Play Flow"
 
 ## Spec Change Log
 
+### 2026-12-10 — R2 revised at the review gate (patch, not a loopback)
+- Trigger: Fable (CONFIRMED) — choosing the game build by commit equality keeps serving the OLD client after a client-only deploy (game servers redeploy only on server/shared changes and keep announcing their older commit).
+- Amended: R2 now reads — the seat event is `{seat, build, pv}`; `builds.json` entries carry `pv` and `preload` (the mount closure); the loader takes `current` when its pv matches the seat's, else `previous` when its pv matches, else the seat-named build if listed, else `current`; manifest 3 s cap; the mount module is imported BEFORE the site is torn down (10 s cap); a failed load lands on the remembered page with today's words reopening the Play dialog.
+- Known-bad state avoided: the newest compatible client never reaching players; a blank page during a cold download; a seat expiring while the site is already gone.
+- KEEP: the mount contract (R1), the site/game fence, `/play/<roomId>`, the seat event's `build` field.
+
 ## Review Triage Log
+
+### 2026-12-10 — Orchestrator review gate (Fable + Codex, cross-model)
+- intent_gap: 0
+- bad_spec: 0
+- patch: 14 (high 4, medium 7, low 3)
+- defer: 0
+- reject: 1 (low 1)
+- addressed_findings:
+  - `[high]` `[patch]` Seat window (both models): manifest had no timeout; modulepreload fetched a 227-byte stub; teardown before import — 3 s manifest cap, preload of the mount closure, import before teardown with a 10 s cap (F1).
+  - `[high]` `[patch]` Build chosen by commit kept the old client after client-only deploys (Fable) — chosen by protocol version (R2 revised, F1).
+  - `[high]` `[patch]` Empty-200 stream reconnect loop, polling every 250 ms (Codex) — loss accounting resets only on a received chunk; backoff grows (F3).
+  - `[high]` `[patch]` Back guard re-pushed whatever URL the bar held (Fable) — pins `/play/<id>`, armed at mount start (F2).
+  - `[medium]` `[patch]` Stream give-up (6 s) shorter than the server's presence grace (10 s) → ghost/duplicate tickets (Codex) — 12 s, lost vs gone distinguished, leave before forgetting (F3).
+  - `[medium]` `[patch]` Mount failure landed silently on `/` (Fable) — remembered page + today's words in the dialog (F1/F3).
+  - `[medium]` `[patch]` Resume cap did not abort a late success (Fable) — AbortSignal through mountGame (F2).
+  - `[medium]` `[patch]` Double join during a slow requeue join (Fable) — joining latch, PLAY dims in its own box (F3).
+  - `[medium]` `[patch]` Way out pushed history, Back bounced off `/play/<id>` (Fable) — `location.replace` (F2).
+  - `[medium]` `[patch]` Queue `failed` / lobby start failure had no answer after the dialog closed (Fable, amendment 38 a) — dialog reopens with the words; lobby start hint line (F3).
+  - `[medium]` `[patch]` GA started twice in one document (Fable) — the game adopts the site's tag (F2).
+  - `[low]` `[patch]` `lobbyFrom` not cleared on seat (Fable) — cleared (F3).
+  - `[low]` `[patch]` Title stayed the site page's during a match (Fable) — game title (F2).
+  - `[low]` `[patch]` Resumed match requeued as Casual (Codex; Fable: unreachable) — picks persisted with the resume token anyway (F2).
 
 ## Verification
 
