@@ -323,14 +323,14 @@ export const CONFIG = {
         armor: 100,
         power: 100,
         reload: 130, // 100 → 130, Eric 2026-12-11 (fastest reloads; epic-13 amendment 43)
-        engines: 80,
+        engines: 95, // 80 → 95, Eric 2026-12-11 (no longer the slowest; epic-13 amendment 44)
         intel: 90,
       },
       kinematics: {
         reverseSpeed: 9, // u/s — full-astern (magnitude)
         accel: 5, // u/s^2 — throttling up
         decel: 9, // u/s^2 — throttling down / braking
-        steerageSpeed: 5.5, // u/s — full rudder authority; same ratio reading as yamato
+        steerageSpeed: 6.5, // u/s — full rudder authority; same ratio reading as yamato (5.5 → 6.5 with ENGINES 95, amendment 44)
       },
       battery: {
         trainDeg: 150, // ° either side of the rest bearing — the hard stop (amendment 7(d))

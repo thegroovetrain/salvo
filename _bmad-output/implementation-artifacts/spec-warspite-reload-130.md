@@ -75,3 +75,4 @@ warnings: []
 - **Block If check:** no test pins Warspite's RELOAD (grep + both reviewers) — not triggered.
 - **Verification:** `npm run check:changed` (shared touched = every workspace) passed: lint 0 errors, all type-checks, all tests green.
 - **Residual risk:** no balance check by Eric's call; Warspite is still the lowest index total (500 vs 515/515/530) and lowest ENGINES; PV bump forces open clients to reload once.
+- **Follow-up (same run, Eric 2026-12-11, amendment 44):** ENGINES 80 → 95 (top speed 24 → 28.5 u/s, tied with Bismarck); `steerageSpeed` 5.5 → 6.5 to keep the ratio reading. Index total now 515. Same version / PV.

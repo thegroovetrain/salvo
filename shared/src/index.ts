@@ -5,7 +5,8 @@
 /** Bumped on any breaking change to the client/server wire protocol.
  *  122 — 2026-12-11 WARSPITE RELOAD 130 (epic-13 amendment 43). The CONFIG
  *  hull index the client folds for prediction changes: Warspite RELOAD
- *  100 → 130. No wire-type change. Perception exception count stays SIX.
+ *  100 → 130, ENGINES 80 → 95 (steerage 5.5 → 6.5, amendment 44). No
+ *  wire-type change. Perception exception count stays SIX.
  *  121 — 2026-12-10 THE SEAT NAMES ITS BUILD (Story 13.5, R2). The queue and
  *  lobby streams' `seat` event becomes `{ seat, build, pv }` (QueueSeatEvent):
  *  `build` is the chosen game server's announced commit ('' when unknown) and
