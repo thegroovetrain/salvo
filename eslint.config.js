@@ -184,6 +184,10 @@ export default tseslint.config(
       'client/src/audio/synth/candidates/types.ts',
       'client/src/settings/store.ts',
       'client/src/sim/hullKinematics.ts',
+      // The picker draws the game's own ship art (Eric 2026-12-11): the pure
+      // hull-art builders, out of render/ (the Pixi painter stays there).
+      'client/src/hullArt/**/*.ts',
+      'client/src/util/color.ts',
       // The match-found bell's lazy chunk (Story 13.5, amendment 39 g′): the
       // Bell horn's recipe on the same synth and settings as the horn preview.
       'client/src/audio/matchFoundCue.ts',

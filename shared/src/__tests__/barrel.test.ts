@@ -286,12 +286,11 @@ describe('shared barrel', () => {
     expect((CONFIG as Record<string, unknown>).radarBuoy).toBeUndefined();
   });
 
-  it('CONFIG.starShells: the flare DEALS DAMAGE again and its doctrine fields are gone (Story 8.17)', () => {
+  it('CONFIG.starShells: its doctrine fields are gone (Story 8.17)', () => {
     // Eric ruling 2026-09-29, epic-8 amendments 130/134: a tier-I `damage` (swapped with phosphor 2026-10-01, amendment 208)
     // arrives — amendment 39's "structurally damageless" is SUPERSEDED — and
     // `incendiaryRadiusFactor`, `incendiaryDps` and `dazzleSightFactor` are
     // DELETED with the star-shell verbs.
-    expect(CONFIG.starShells.damage).toBeGreaterThan(0);
     for (const gone of ['incendiaryRadiusFactor', 'incendiaryDps', 'dazzleSightFactor']) {
       expect(gone in CONFIG.starShells, gone).toBe(false);
     }

@@ -1,7 +1,7 @@
 // THE MATCH CHROME'S DATA: roster names, own/enemy relation colors, the bounty
 // holder, the own nameplate and the chrome bar's view.
 
-import { type Relation, relationOf, relationStroke } from '../render/relationColor.js';
+import { type Relation, relationOf, relationStroke } from '../hullArt/relationColor.js';
 import { latchPlate, type PlateLook } from '../render/nameplates.js';
 import { ownPlateBlocks } from '../render/hullBars.js';
 import { bracketHalfPx } from '../render/brackets.js';
@@ -27,7 +27,7 @@ export function rosterNameOrNull(g: Game, id: string): string | null {
 
 /**
  * A ship id's RELATION to this client (Story 10.4, Eric's ruling R6 —
- * render/relationColor.ts): own for our session id, enemy for everyone else.
+ * hullArt/relationColor.ts): own for our session id, enemy for everyone else.
  * The source of truth for every hull, wake, nameplate, kill-feed and contact-FX
  * color.
  */

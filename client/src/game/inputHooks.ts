@@ -17,7 +17,7 @@ import { CLIENT_CONFIG } from '../config.js';
 import type { Stage } from '../render/stage.js';
 import { Camera } from '../render/camera.js';
 import { ShipView } from '../render/ships.js';
-import { relationStyle } from '../render/relationColor.js';
+import { relationStyle } from '../hullArt/relationColor.js';
 import { Effects } from '../render/effects.js';
 import type { OwnStatus } from '../render/hud.js';
 import { abilitySource, DeniedPulse } from '../render/deniedFire.js';

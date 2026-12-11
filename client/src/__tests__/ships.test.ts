@@ -23,7 +23,7 @@ import {
   setHullFlashGate,
   ShipView,
 } from '../render/ships.js';
-import { hullLineColor, relationStyle } from '../render/relationColor.js';
+import { hullLineColor, relationStyle } from '../hullArt/relationColor.js';
 import { WorldFlashGate } from '../render/effects.js';
 import { createFlashBudget } from '../render/flashBudget.js';
 import { settings } from '../settings/store.js';

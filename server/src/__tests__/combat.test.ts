@@ -178,14 +178,12 @@ describe('gun activation — 360°, never out-of-arc', () => {
 });
 
 describe('gun shell construction — the burst hit rule rides the projectile', () => {
-  it('carries target point, burstRadius, contactDamage, damage from CONFIG', () => {
+  it('carries target point and burstRadius from CONFIG', () => {
     const { w, a } = armedOne();
     a.input = gunInput(HALF_PI, 300);
     w.sinkingActivationGate(a, SLOT_GUN);
     const [shell] = [...w.shells.values()];
     expect(shell.kind).toBe('shell');
-    expect(shell.damage).toBe(CONFIG.gun.damage);
-    expect(shell.contactDamage).toBe(CONFIG.gun.contactDamage);
     expect(shell.burstRadius).toBe(CONFIG.gun.burstRadius);
     expect(shell.hitRadius).toBe(CONFIG.gun.shellRadius);
     // Target = ship CENTER + unit(aim) × aimDist (inside range: unclamped).

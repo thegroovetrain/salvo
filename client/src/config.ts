@@ -150,7 +150,7 @@ const COLORS = {
   // RELATION COLORS (Story 10.4, Eric's ruling R6 — the 20-hue wheel, its
   // fills and the colorblind-assist families are gone everywhere). Every
   // ship's linework reads ONE relation: own = cyan, enemy = red (the 10.4
-  // design-sitting page's candidates). render/relationColor.ts is the single
+  // design-sitting page's candidates). hullArt/relationColor.ts is the single
   // rule; the dark interior fill is derived there (`CLIENT_CONFIG.ship.relationFillValue`).
   relationOwn: 0x00e8ff,
   relationEnemy: 0xff2a2a,
@@ -158,7 +158,7 @@ const COLORS = {
   // about dark gray? Say, #212121?"). Every line of every ship's hull art —
   // own and enemy alike, in a match, the ambient scene and the menu SVGs —
   // draws in this; the relation colors above stay on the brackets and names
-  // (render/relationColor.ts `hullLineColor` is the one seam).
+  // (hullArt/relationColor.ts `hullLineColor` is the one seam).
   hullLine: 0x212121,
   // THE HULL HEALTH BAR (Story 12.3, A2 — the approved bench v13): filled
   // blocks pale while healthy (4 or 3 blocks), `amber` at 2, this bright red at 1.
@@ -1255,10 +1255,10 @@ export const CLIENT_CONFIG = {
      */
     sunkScale: 0.85,
     /** The relation hull's dark interior: the stroke at HSV value ×0.45, per
-     *  sRGB channel — the rule the retired wheel's fills used (render/relationColor.ts). */
+     *  sRGB channel — the rule the retired wheel's fills used (hullArt/relationColor.ts). */
     relationFillValue: 0.45,
     /**
-     * THE BATTLESHIP ART (Story 10.4 wave 2c — render/hullArt/*, the sitting
+     * THE BATTLESHIP ART (Story 10.4 wave 2c — hullArt/* + render/hullArt/pixiArt.ts, the sitting
      * page's `drawHull` + `drawFeatures` ported). Epic-10 amendment 7(m)/(o):
      * EVERY line is the relation color; the HULL OUTLINE is the one bold line;
      * every inner line (barbettes, gunhouse edges, tiers, tower rings, funnel
@@ -1338,7 +1338,7 @@ export const CLIENT_CONFIG = {
   /**
    * THE SKINS (Story 10.4, epic-10 amendments 7(k)–(n)): a skin is the hull's
    * INTERIOR — every fill — never its linework, which is always the relation
-   * color (render/relationColor.ts). Only the DEFAULT skin ships in 10.4 (R6:
+   * color (hullArt/relationColor.ts). Only the DEFAULT skin ships in 10.4 (R6:
    * the picker and Gold / Pride / Funny are a later story). Values are the
    * sitting page's `SKINS.default` (+ its shared `GREY` works) verbatim:
    * Yamato linoleum-tan deck / grey works, Bismarck wood deck / grey,

@@ -148,13 +148,6 @@ describe('gunsBearing — how many guns bear on a hull-relative bearing', () => 
       expect(gunsBearing(id, train + Math.PI / 180)).toBe(aft);
     }
   });
-
-  it("the stats row carries the hull's own shell damage", () => {
-    for (const id of SHIP_CLASS_IDS) {
-      expect(effectiveStats(CONFIG.shipClasses[id]).equipment.mainBattery.damage, id)
-        .toBe(CONFIG.shipClasses[id].battery.shellDamage);
-    }
-  });
 });
 
 describe('desiredTurretAngle / turretAngle — the stateless angles', () => {

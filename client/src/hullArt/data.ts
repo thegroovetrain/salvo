@@ -8,7 +8,7 @@
 // ONE UNIT CONVENTION, the page's own, so a diff against the page is a straight
 // read: POSITIONS are fractions — `x` of the length overall from the BOW, `y`
 // of the beam off the centreline (+ = starboard) — and SIZES are METRES. The
-// one place they become game units is `render/hullArt/shapes.ts` (positions ×
+// one place they become game units is `hullArt/shapes.ts` (positions ×
 // the hull's CONFIG length / beam, sizes × `U_PER_M`), which is exactly the
 // page's own `X(fx) = (0.5 − fx)·L`, `Y(fy) = fy·B`, `m = U_PER_M`.
 //

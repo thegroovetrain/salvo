@@ -81,7 +81,7 @@ export function plateText(name: string): string {
 }
 
 /** Plate text color: a captain's RELATION stroke's text-safe (≥4.5:1) variant
- *  (Story 10.4 — render/relationColor.ts). */
+ *  (Story 10.4 — hullArt/relationColor.ts). */
 export function plateColor(stroke: number): number {
   return textSafe(stroke);
 }

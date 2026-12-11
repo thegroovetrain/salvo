@@ -22,7 +22,7 @@ import {
   type ShiftId,
   type ShipClassId,
 } from '@salvo/shared';
-import { hullSvg, shapeSvg } from './art.js';
+import { gamePxPerU, hullBox, hullSvg, shapeSvg } from './art.js';
 import { maxTurretGroups, shipName, shipSheet, type ShipSheet } from './sheet.js';
 import { SIZES, WINDOW_HEIGHT } from './styles.js';
 
@@ -69,6 +69,8 @@ export interface PickerEls {
   close: HTMLButtonElement;
   cancel: HTMLButtonElement;
   confirm: HTMLButtonElement;
+  /** The game's default camera scale when the window opened (`gamePxPerU`). */
+  pxPerU: number;
 }
 
 interface IconDef {
@@ -158,11 +160,15 @@ function dropdown<T extends string>(id: string, ids: readonly T[], names: Readon
   return { box, select };
 }
 
-function shipRow(id: ShipClassId): HTMLButtonElement {
-  const row = sized(button('pk-row', `front-ship-picker-ship-${id}`, ''), null, SIZES.rowH);
+function shipRow(id: ShipClassId, pxPerU: number): HTMLButtonElement {
+  const box = hullBox(pxPerU);
+  const row = sized(button('pk-row', `front-ship-picker-ship-${id}`, ''), null, Math.max(SIZES.rowH, box.h));
   row.setAttribute('role', 'option');
   row.dataset.class = id;
-  row.innerHTML = `<span class="pk-plan">${hullSvg(id, false)}</span><span>${shipName(id)}</span>`;
+  row.style.gridTemplateColumns = `${box.w}px minmax(0,1fr)`;
+  row.innerHTML =
+    `<span class="pk-plan" style="width:${box.w}px;height:${box.h}px">${hullSvg(id, pxPerU)}</span>` +
+    `<span>${shipName(id)}</span>`;
   return row;
 }
 
@@ -176,6 +182,7 @@ function foot(): { foot: HTMLElement; cancel: HTMLButtonElement; confirm: HTMLBu
 
 /** Build the window (the dim layer holding it), not yet in the document. */
 export function buildPicker(): PickerEls {
+  const pxPerU = gamePxPerU(window.innerWidth, window.innerHeight);
   const root = el('div', 'pk-dim');
   root.id = 'front-ship-picker-dim';
   const win = sized(el('div', 'pk-win'), SIZES.windowW, WINDOW_HEIGHT);
@@ -197,7 +204,7 @@ export function buildPicker(): PickerEls {
   list.id = 'front-ship-picker-ship';
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', WORDS.ship);
-  const rows = new Map(SHIP_CLASS_IDS.map((id) => [id, shipRow(id)] as const));
+  const rows = new Map(SHIP_CLASS_IDS.map((id) => [id, shipRow(id, pxPerU)] as const));
   list.append(...rows.values());
   const data = el('div', 'pk-data');
   data.id = 'front-ship-picker-detail';
@@ -206,7 +213,7 @@ export function buildPicker(): PickerEls {
   const f = foot();
   win.append(h.head, fields, main, f.foot);
   root.appendChild(win);
-  return { root, win, name: nm.input, count: nm.count, list, rows, special: sp.select, horn: hn.select, data, close: h.close, cancel: f.cancel, confirm: f.confirm };
+  return { root, win, name: nm.input, count: nm.count, list, rows, special: sp.select, horn: hn.select, data, close: h.close, cancel: f.cancel, confirm: f.confirm, pxPerU };
 }
 
 function cellRow(label: string, value: string, attr: string): string {
@@ -237,7 +244,7 @@ export function paintShip(els: PickerEls, id: ShipClassId): void {
   els.data.dataset.class = id;
   els.data.innerHTML =
     `<h3 class="pk-ship-name">${s.name}</h3>` +
-    `<div class="pk-big" style="height:${SIZES.hullH}px">${hullSvg(id, true)}</div>` +
+    `<div class="pk-big" style="height:${Math.max(SIZES.hullH, hullBox(els.pxPerU).h)}px">${hullSvg(id, els.pxPerU)}</div>` +
     `<div class="pk-stats">${shapeSvg(s.name, s.stats)}${tableHtml(s)}</div>`;
 }
 

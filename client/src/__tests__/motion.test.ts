@@ -15,12 +15,14 @@ import { CONFIG } from '@salvo/shared';
 
 /** A deterministic rng so the shake offset is a pure function of magnitude. */
 const RNG = (): number => 0;
+/** An arbitrary hit size — the shake law, not any weapon's damage. */
+const HIT = 200;
 
 describe('ShakeDriver — THE single shake gate', () => {
   it('full motion shakes; reduced HALVES the offset; off returns dead zero', () => {
     const at = (level: 'full' | 'reduced' | 'off'): number => {
       const d = new ShakeDriver(RNG, () => motionIntensity(level));
-      d.trigger(CONFIG.torpedo.damage);
+      d.trigger(HIT);
       return Math.abs(d.update(0).x);
     };
     const full = at('full');
@@ -31,9 +33,9 @@ describe('ShakeDriver — THE single shake gate', () => {
 
   it('motion=off leaves the raw decay state intact (a mid-shake change resolves cleanly)', () => {
     const d = new ShakeDriver(RNG, () => 0);
-    d.trigger(CONFIG.torpedo.damage);
+    d.trigger(HIT);
     expect(d.update(0)).toEqual({ x: 0, y: 0 });
-    expect(d.magnitude).toBeCloseTo(shakeMagnitude(CONFIG.torpedo.damage), 6);
+    expect(d.magnitude).toBeCloseTo(shakeMagnitude(HIT), 6);
   });
 });
 

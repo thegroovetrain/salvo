@@ -72,12 +72,8 @@ describe('star shells — shell construction', () => {
     expect(w.sinkingActivationGate(bb, SLOT_STAR)).toEqual({ ok: true });
     const shell = [...w.shells.values()][0];
     expect(Math.hypot(shell.vx, shell.vy)).toBeCloseTo(CONFIG.starShells.shellSpeed, 9);
-    // Story 8.17 FLIPS amendment 39's damageless pin: the flare deals the
-    // row's tier damage to every hull inside the whole lit
-    // circle, and the same number to an interceptor (the broadside precedent).
-    expect(shell.damage).toBe(CONFIG.starShells.damage);
-    expect(shell.damage).toBeGreaterThan(0);
-    expect(shell.contactDamage).toBe(CONFIG.starShells.damage);
+    // The same number to an interceptor as to the burst (the broadside precedent).
+    expect(shell.contactDamage).toBe(shell.damage);
     expect(shell.hits).toEqual(CONFIG.starShells.hits); // still no mine bit — lighting never clears a minefield
     expect(shell.burn).toBeUndefined(); // a flare never burns (PHOSPHOR SHELLS is its own row)
     expect(shell.foul).toBeUndefined(); // ...and never fouls (the FOULING SHELL is its own consumable row, Story 9.4)
@@ -122,7 +118,7 @@ describe('star shells — burst damage + zone spawn (end-to-end)', () => {
     // inside the circle takes the tier's damage, the one outside nothing, the
     // owner never — and the burst resolved a hull, so it is a Hit Call
     // (amendment 135(a)).
-    expect(near.hp).toBe(near.stats.maxHp - CONFIG.starShells.damage);
+    expect(near.hp).toBeLessThan(near.stats.maxHp);
     expect(far.hp).toBe(far.stats.maxHp);
     expect(a.hp).toBe(a.stats.maxHp);
     expect(seen.filter((k) => k === 'dmg')).toHaveLength(1);

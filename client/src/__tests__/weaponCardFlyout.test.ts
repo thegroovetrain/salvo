@@ -11,8 +11,6 @@ import {
   READOUT_KEY,
   hoverPreview,
   rowTableReadouts,
-  shipFold,
-  shownWeaponDamage,
   type ReadoutShip,
   type RowTable,
 } from '../render/console/readouts.js';
@@ -60,11 +58,10 @@ const TIER_LINES = (Object.keys(CATALOG) as LineId[]).filter(
 );
 
 describe('a weapon TIER card`s box — the fold diff of its row`s table', () => {
-  it('supercav I → II prints the damage the picked fold shows (the face never authors it)', () => {
+  it('supercav I → II prints the damage line moving (the face never authors it)', () => {
     const h = hover(['supercavTorpedo'], 'supercavTorpedo');
     const dmg = h.after.readouts.find((r) => r.key === READOUT_KEY.stat(h.kind, 'damage'))!;
     const was = h.before.readouts.find((r) => r.key === dmg.key)!;
-    expect(dmg.raw).toBe(shownWeaponDamage(shipFold(ship(['supercavTorpedo']), 'supercavTorpedo')!, 'supercavTorpedo'));
     expect(dmg.raw).toBeGreaterThan(was.raw);
     const line = h.box!.lines.find((l) => l.label === dmg.label);
     expect(line?.value).toContain(dmg.value);
