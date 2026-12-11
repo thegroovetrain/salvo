@@ -550,6 +550,30 @@ export const CLIENT_CONFIG = {
      * throws, and the real faces swap in whenever they arrive.
      */
     fontWaitMs: 1500,
+    /**
+     * THE RESUME CAP (Story 13.5, R3 / epic-13 amendment 38 d): how long a
+     * reload of `/play/<id>` may spend getting back into its match — the build
+     * download, the stage and the rejoin together — before the page gives up
+     * and goes to the front page (ms). The SDK's own reconnect retries can run
+     * for over a minute against a dead server; this is the bound on them.
+     */
+    resumeCapMs: 10_000,
+  },
+
+  /**
+   * THE BREAK BETWEEN MATCHES (Story 13.5, R8; Eric 2026-12-04 "marble bag").
+   * A business knob, not gameplay, so it lives here and not in `CONFIG`.
+   */
+  ads: {
+    /** The shuffle bag one browser draws from at every way out of a match:
+     *  `size` marbles, `black` of them an ad break. Drawn without replacement,
+     *  refilled only when empty (app/marbleBag.ts). */
+    marbleBag: { size: 5, black: 2 },
+    /** A black marble waits this long for the ad to START (`beforeAd`); an ad
+     *  that has not started by then is blocked, not ready or unfilled, and the
+     *  captain goes straight on (ms). A started ad is bounded by the portal
+     *  seam's own cap (portal/safeAdapter.ts). */
+    breakStartWaitMs: 1000,
   },
 
   /**

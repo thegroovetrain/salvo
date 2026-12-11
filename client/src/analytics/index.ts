@@ -40,10 +40,16 @@ import { sendGaBeaconEvent, sendGaConsentUpdate, sendGaEvent, startGa } from './
 export type { ConsentChoice, ConsentState } from './consent.js';
 export { CONSENT_KEY } from './consent.js';
 
-/** The mode a player picked on home. The ONLY parameter value that ever leaves
- *  this client, and it is a closed set of two literals by design — an open
- *  string here is how a callsign eventually ends up in an analytics property. */
+/** The mode a player picked on home. With `BreakMarble` below, the ONLY
+ *  parameter values that ever leave this client, and each is a closed set of
+ *  two literals by design — an open string here is how a callsign eventually
+ *  ends up in an analytics property. */
 export type FunnelMode = 'standard' | 'soloVsAi';
+
+/** `match_end`'s one parameter, `break` (Story 13.5, R9): the marble this
+ *  match drew (app/marbleBag.ts) — black is an ad break, white is none. Spelled
+ *  out here, not imported: this seam is reached by the site, `app/` is not. */
+export type BreakMarble = 'black' | 'white';
 
 /**
  * The five funnel event names, in journey order. Exported so the test suite can
@@ -119,8 +125,9 @@ export interface Analytics {
   modePick(mode: FunnelMode): void;
   /** Funnel 3 — room joined and welcome received (R4), once per match. */
   matchStart(): void;
-  /** Funnel 4 — this player's own exit from play (R5), latched once per match. */
-  matchEnd(): void;
+  /** Funnel 4 — this player's own exit from play (R5), latched once per match.
+   *  Carries the match's marble as `break`. */
+  matchEnd(brk: BreakMarble): void;
   /** Funnel 5 — RETURN TO PORT. Sent by beacon: a `location.reload()` follows
    *  immediately and would kill a normal request. */
   requeue(): void;
@@ -243,7 +250,7 @@ function createAnalytics(): Analytics {
     home: () => guard(() => dispatch({ name: FUNNEL_EVENTS.home })),
     modePick: (mode) => guard(() => dispatch({ name: FUNNEL_EVENTS.modePick, params: { mode } })),
     matchStart: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchStart })),
-    matchEnd: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchEnd })),
+    matchEnd: (brk) => guard(() => dispatch({ name: FUNNEL_EVENTS.matchEnd, params: { break: brk } })),
     requeue: () => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, beacon: true })),
     pageView: () => guard(() => dispatch({ name: SITE_PAGE_VIEW, params: pageViewParams() })),
   };

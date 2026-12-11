@@ -1,6 +1,7 @@
-// STORY 6.7 — the refresh resume, as WIRED in main.ts.
+// STORY 6.7 — the refresh resume's exits, as WIRED in the game (game/wayOut.ts).
+// The resume-or-front decision itself is resumeOrFront.test.ts (Story 13.5).
 //
-// main.ts is the app entry point (Pixi stage, DOM chrome, a live socket), so its
+// The game's modules build a Pixi stage and hold a live socket, so their
 // wiring is pinned by reading the source, exactly as the session-lock, foghorn
 // and projectiles suites already do. The pure logic these lines drive is unit
 // tested elsewhere: `net/connection.ts` + `net/resumeToken.ts` in
@@ -9,10 +10,9 @@
 // in sessionLock.test.ts.
 
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { gameSource } from './gameSource.js';
 
-const mainSrc = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+const mainSrc = (): string => gameSource();
 
 /** A top-level function body, by main.ts's own formatting (closing brace in
  *  column 0). Good enough to say WHICH function a call lives in. */
@@ -22,32 +22,6 @@ function bodyOf(src: string, signature: string): string {
   const end = src.indexOf('\n}\n', start);
   return src.slice(start, end);
 }
-
-describe('ROOT MEANS RESUME (Story 6.7)', () => {
-  it('boot tries the resume BEFORE opening the home, and returns straight into the ocean', () => {
-    const body = bodyOf(mainSrc(), 'async function main(');
-    expect(body).toContain('await tryResumeMatch(shell)');
-    expect(body).toContain("if (resumed === 'resumed') return;");
-    // Ordering is the whole point: a resume that ran AFTER enterPort would paint
-    // the home screen and the ambient scene and then tear both down again.
-    expect(body.indexOf('tryResumeMatch')).toBeLessThan(body.indexOf('enterPort(shell, false)'));
-  });
-
-  it('a failed resume lands on home with one plain sentence — never a dead screen', () => {
-    const body = bodyOf(mainSrc(), 'async function main(');
-    expect(body).toContain('enterPort(shell, false)');
-    expect(body).toContain('resumeFailedStatus()');
-    expect(body).toContain('homeRef?.setStatus');
-  });
-
-  it('a failed resume hands the single-session lock straight back', () => {
-    // Otherwise the tab would hold the port for the life of the page and refuse
-    // its own next deploy — the lock's fail-open doctrine inverted.
-    const body = bodyOf(mainSrc(), 'async function tryResumeMatch(');
-    expect(body).toContain('acquireSessionLock()');
-    expect(body).toContain('releaseSessionLock()');
-  });
-});
 
 describe('a deliberate leave is never undone by a later refresh', () => {
   const src = () => mainSrc();
@@ -63,21 +37,13 @@ describe('a deliberate leave is never undone by a later refresh', () => {
   });
 
   it('handleRoomLeave clears it — THE RESUME-RETRY LOOP GUARD', () => {
-    // Both of that function's branches end in `location.reload()`, and a reload
-    // now attempts a resume. A token left behind here would send the page
-    // straight back at a room that has just finished refusing us, forever.
+    // A token left behind here would send a later load of `/play/<id>` straight
+    // back at a room that has just finished refusing us.
     const body = bodyOf(src(), 'function handleRoomLeave(');
     expect(body).toContain('clearResumeToken()');
-    expect(body).toContain('location.reload()');
-  });
-});
-
-describe('THERE IS NO MATCH URL (ruling R0 — investigated, considered, withdrawn)', () => {
-  it('the client publishes nothing to the address bar and parses nothing out of it', () => {
-    const src = mainSrc();
-    expect(src).not.toContain('replaceState');
-    expect(src).not.toContain('pushState');
-    expect(src).not.toContain('location.pathname');
-    expect(src).not.toContain('matchId');
+    // Story 13.5: it LEAVES for the remembered page. A reload here would load
+    // `/play/<id>` with the token just cleared.
+    expect(body).not.toContain('location.reload()');
+    expect(body).toContain('leaveToPage');
   });
 });

@@ -14,8 +14,9 @@
 // CMP's `update` could reset a returning EEA visitor's granted consent.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import {
   adsLoaderTag,
@@ -1134,7 +1135,7 @@ describe('the results-screen display unit', () => {
     // The structural half of "no ad surface during live play": `presentResults`
     // is the ONE funnel both results openers pass through, so an opener there
     // and nowhere else means the unit cannot exist while the player is alive.
-    const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const main = gameSource();
     expect(main.match(/showResultsAd\(\)/g)).toHaveLength(1);
     const body = /\nfunction presentResults\([^)]*\): void \{([\s\S]*?)\n\}/.exec(main)?.[1] ?? '';
     expect(body).toContain('showResultsAd()');
@@ -1178,7 +1179,7 @@ describe('the vendor stays behind its seam', () => {
     for (const f of FILES) expect(f.body, f.path).not.toContain('8667818947296707');
   });
 
-  it('NO game module imports the ad layer \u2014 main.ts and nothing else', () => {
+  it('NO module outside game/ imports the ad layer', () => {
     // This briefly permitted `analytics/ga.ts` too, for one string: the marker.
     // That inverted the layering (the analytics vendor module depending on the
     // ad layer, and through it on the vendor origin), and one import the other
@@ -1187,7 +1188,10 @@ describe('the vendor stays behind its seam', () => {
     const importers = FILES.filter(
       (f) => !f.path.includes(join('src', 'ads')) && /from '\.{1,2}(\/\.\.)*\/ads\//.test(f.body),
     ).map((f) => f.path.slice(SRC.length + 1));
-    expect(importers).toEqual(['main.ts']);
+    // Since Story 13.5 the game's boot and its ways out live under `game/`
+    // (main.ts is the thin page entry and reaches no ad code itself).
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((p) => !p.startsWith(`game${sep}`))).toEqual([]);
   });
 
   it('the consent marker module is a LEAF \u2014 it imports nothing at all', () => {

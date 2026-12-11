@@ -59,9 +59,10 @@ import {
 } from '../ui/results.js';
 import { CLIENT_CONFIG } from '../config.js';
 import type { MatchLogEntry, PersonalScore } from '../score.js';
-import { sanitizeName, NAME_MAX } from '../ui/home.js';
+import { sanitizeName } from '../util/savedSetup.js';
+import { NAME_MAX } from '../util/text.js';
 import { textSafe } from '../util/color.js';
-import { CLASS_DISPLAY_NAMES } from '../ui/classSelect.js';
+import { CLASS_DISPLAY_NAMES } from '../ui/classNames.js';
 import { boonName } from '../ui/boonCopy.js';
 
 /** The ship ladders in their ruled order (Stories 9.7 / 9.9; Story 10.3, Eric

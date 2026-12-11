@@ -273,7 +273,7 @@ describe('the settings ANALYTICS row', () => {
     seam.home();
     seam.modePick('soloVsAi');
     seam.matchStart();
-    seam.matchEnd();
+    seam.matchEnd('white');
     seam.requeue();
     expect(localStorage.getItem(CONSENT_KEY)).toBe('denied');
     const updates = commands().filter((c) => c[0] === 'consent' && c[1] === 'update');
@@ -376,7 +376,7 @@ describe('no measurement ID configured (a fork, or a local build with no .env)',
     seam.grantConsent();
     seam.modePick('standard');
     seam.matchStart();
-    seam.matchEnd();
+    seam.matchEnd('white');
     seam.requeue();
     expect(localStorage.getItem(CONSENT_KEY)).toBe('granted');
     expect(injectedScripts()).toHaveLength(0);
@@ -439,7 +439,7 @@ describe('there is no pre-consent queue left to fill', () => {
 });
 
 // Five funnel events on the game, plus page_view on site pages (Eric 2026-12-10).
-describe('the game funnel is exactly five events, and `mode` is its only parameter', () => {
+describe('the game funnel is exactly five events, and `mode` and `break` are its only parameters', () => {
   it('names the five and nothing else', () => {
     expect(Object.values(FUNNEL_EVENTS)).toEqual([
       'home',
@@ -456,32 +456,42 @@ describe('the game funnel is exactly five events, and `mode` is its only paramet
     seam.home();
     seam.modePick('standard');
     seam.matchStart();
-    seam.matchEnd();
+    seam.matchEnd('black');
     seam.requeue();
     expect(eventNames()).toEqual(['home', 'mode_pick', 'match_start', 'match_end', 'requeue']);
     const [home, modePick, matchStart, matchEnd] = events();
     expect(home.params).toEqual({});
     expect(modePick.params).toEqual({ mode: 'standard' });
     expect(matchStart.params).toEqual({});
-    expect(matchEnd.params).toEqual({});
+    // Story 13.5, R9: the match's marble rides `match_end` as `break`.
+    expect(matchEnd.params).toEqual({ break: 'black' });
   });
 
-  it('carries NO key other than `mode`, anywhere — literally, with no exception', () => {
+  it('`match_end` carries the marble it was given, black or white', () => {
+    localStorage.setItem(CONSENT_KEY, 'granted');
+    const seam = bootedSeam();
+    seam.matchEnd('black');
+    seam.matchEnd('white');
+    expect(events().map((e) => e.params)).toEqual([{ break: 'black' }, { break: 'white' }]);
+  });
+
+  it('carries NO key other than `mode` and `break`, anywhere — literally, with no exception', () => {
     // This used to allow `transport_type` as a second key and call it a
     // directive rather than payload. The review gate was right that a documented
     // exception to NFR19 is worse than not needing one: gtag.js takes the
-    // transport on `config`, so every parameter bag is now empty except
-    // `mode_pick`'s. See the config assertion in the beacon suite below.
+    // transport on `config`, so every parameter bag is empty except
+    // `mode_pick`'s and (Story 13.5, R9) `match_end`'s. See the config
+    // assertion in the beacon suite below.
     localStorage.setItem(CONSENT_KEY, 'granted');
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     const seam = bootedSeam();
     seam.home();
     seam.modePick('soloVsAi');
     seam.matchStart();
-    seam.matchEnd();
+    seam.matchEnd('white');
     seam.requeue();
     const keys = new Set(events().flatMap((e) => Object.keys(e.params)));
-    expect([...keys]).toEqual(['mode']);
+    expect([...keys].sort()).toEqual(['break', 'mode']);
     Reflect.deleteProperty(navigator, 'sendBeacon');
   });
 });
@@ -606,7 +616,7 @@ describe('nothing in the analytics graph may reach the game', () => {
     expect(seam.home()).toBeUndefined();
     expect(seam.modePick('standard')).toBeUndefined();
     expect(seam.matchStart()).toBeUndefined();
-    expect(seam.matchEnd()).toBeUndefined();
+    expect(seam.matchEnd('white')).toBeUndefined();
     expect(seam.requeue()).toBeUndefined();
     expect(seam.grantConsent()).toBeUndefined();
     expect(seam.denyConsent()).toBeUndefined();

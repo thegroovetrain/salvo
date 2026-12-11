@@ -131,18 +131,17 @@ vi.mock('@colyseus/sdk', () => ({
 }));
 
 import {
-  connect,
+  arenaFromSeat,
   connectErrorStatus,
   joinOptions,
   resumeConnection,
   resumeFailedStatus,
-  isQueueCancelled,
   loadHornPref,
   saveHornPref,
   HORN_PREF_KEY,
   QueueError,
   RECONNECT_MAX_RETRIES,
-  type ConnectHooks,
+  type Connection,
 } from '../net/connection';
 import {
   RESUME_ADDRESS_KEY,
@@ -160,7 +159,34 @@ import {
   encodeSseEvent,
   protocolVersionError,
 } from '@salvo/shared';
-import { QUEUE_STREAM } from '../net/queue';
+import { QUEUE_STREAM, SEAT_DOOR, waitForSeat, type ConnectHooks } from '../net/queue';
+
+/**
+ * `connect()` LEFT THE GAME WITH ITS HOME (Story 13.5): the site joins the
+ * queue and hands the game a seat. These suites still drive both halves end to
+ * end, so this is the retired function rebuilt from the two that remain: the
+ * queue's `waitForSeat` (net/queue.ts) and the game's `arenaFromSeat`.
+ */
+async function connect(
+  name?: string,
+  cls?: string,
+  hooks: ConnectHooks = {},
+  solo = false,
+  shift?: ShiftId,
+): Promise<Connection> {
+  const opts = joinOptions(name, cls, shift);
+  if (!solo) return await arenaFromSeat(await waitForSeat(SEAT_DOOR.queue, opts, hooks));
+  try {
+    return await arenaFromSeat(await waitForSeat(SEAT_DOOR.solo, opts, {}));
+  } catch (err) {
+    throw err instanceof QueueError ? new Error(`solo: ${err.message}`) : err;
+  }
+}
+
+/** Did the join reject because the captain cancelled? (Not a failure.) */
+function isQueueCancelled(err: unknown): boolean {
+  return err instanceof QueueError && err.cancelled;
+}
 
 // Reset the fake rooms and captured options before EVERY test.
 beforeEach(() => {

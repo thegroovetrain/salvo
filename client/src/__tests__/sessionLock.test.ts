@@ -20,6 +20,7 @@
 // (a throwing request, a rejecting request, throwing storage) each pin it.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -536,7 +537,7 @@ describe('the lock is taken at deploy and not at page load', () => {
   });
 
   // The foghorn/projectiles suites' precedent for reading main.ts as text.
-  const mainSrc = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+  const mainSrc = (): string => gameSource();
 
   /** A top-level function body, by this file's own formatting (closing brace in
    *  column 0). Good enough to say WHICH function a call lives in. */
@@ -547,23 +548,23 @@ describe('the lock is taken at deploy and not at page load', () => {
     return src.slice(start, end);
   }
 
-  it('startGame is the only door that claims it', () => {
+  it('the mount is the only door that claims it (Story 13.5: claimed at mount)', () => {
     const src = mainSrc();
-    expect(bodyOf(src, 'async function startGame(')).toContain('claimPortForDeploy(home)');
-    expect(bodyOf(src, 'async function claimPortForDeploy(')).toContain('claimSessionForDeploy(home)');
-    // The two routes into port must NOT claim: a tab sitting on the home screen
-    // is harmless, and claiming there would refuse a second tab that never
-    // pressed anything.
-    expect(bodyOf(src, 'function enterPort(')).not.toContain('claimSessionForDeploy');
-    expect(bodyOf(src, 'async function main(')).not.toContain('claimSessionForDeploy');
+    expect(bodyOf(src, 'async function mountSeat(')).toContain('acquireSessionLock()');
+    expect(bodyOf(src, 'async function mountResume(')).toContain('acquireSessionLock()');
+    // The page entry decides resume-or-front without claiming anything: a tab
+    // that only bounces to the front page must not refuse a tab that plays.
+    expect(bodyOf(src, 'async function main(')).not.toContain('SessionLock');
   });
 
   it('every session exit releases it', () => {
     const src = mainSrc();
-    // A failed or cancelled connect (the session never started)...
-    expect(bodyOf(src, 'async function startGame(')).toContain('releaseSessionLock()');
+    // A mount that failed (the session never started)...
+    expect(bodyOf(src, 'async function assemble(')).toContain('releaseSessionLock()');
     // ...return to port...
     expect(bodyOf(src, 'function makeGameReturnToPort(')).toContain('releaseSessionLock()');
+    // ...the collapse hand-back...
+    expect(bodyOf(src, 'function makeGameRequeue(')).toContain('releaseSessionLock()');
     // ...and a disconnect.
     expect(bodyOf(src, 'function handleRoomLeave(')).toContain('releaseSessionLock()');
   });

@@ -14,6 +14,7 @@
 // deleted).
 
 import { describe, expect, it } from 'vitest';
+import { gameSource } from './gameSource.js';
 import {
   BOUNTY_TOAST,
   KILL_LEADER_MARK,
@@ -127,7 +128,7 @@ describe("the claim register's roster-miss label is a CAPTAIN's, not the feed's 
   // main.ts is the app entry point (Pixi stage, DOM chrome, a live socket), so
   // its wiring is pinned by reading the source — the same technique
   // resumeWiring/sessionLock/projectiles already use.
-  const mainSrc = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+  const mainSrc = (): string => gameSource();
   const updateBountyBody = (): string => {
     const src = mainSrc();
     const start = src.indexOf('function updateBounty(');

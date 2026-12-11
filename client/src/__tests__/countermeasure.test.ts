@@ -7,6 +7,7 @@
 // Contracts only: no literal alpha, no pixel pins.
 
 import { describe, it, expect, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CanvasSource, Container, Texture, TextureSource, updateRenderGroupTransforms } from 'pixi.js';
@@ -125,7 +126,7 @@ describe('one bitmap per held cloud, on the `cloud` layer', () => {
 
   it('main.ts constructs it on stage.layers.cloud and puts the own hull on ownShip', () => {
     // main.ts boots the app at module load, so the construction site is a source scan.
-    const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const main = gameSource();
     expect(main).toContain('new Countermeasure(stage.layers.cloud)');
     expect(main, 'the radar reads the clouds as a return source').toContain('radar.setCloudSource(countermeasure)');
     expect(main).toContain('stage.layers.ownShip.addChild(ownView.gfx)');

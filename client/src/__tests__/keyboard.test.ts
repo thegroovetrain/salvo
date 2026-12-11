@@ -47,6 +47,7 @@
 // it. The belt / grace pins above are deleted with the feature.
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1471,10 +1472,7 @@ describe('KeyboardInput — the release-deferred prime revert (UX-DR42)', () => 
 // noDrawPileCounter).
 
 describe('main.ts routes the empty-slot denial to the SHIPPED denied grammar', () => {
-  const MAIN_TS = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '../main.ts'),
-    'utf8',
-  );
+  const MAIN_TS = gameSource();
 
   it('wires the hook at all — the pulse and the tone have a consumer', () => {
     expect(MAIN_TS).toContain('onEmptySlotDenied:');
@@ -1524,10 +1522,7 @@ describe('main.ts routes the empty-slot denial to the SHIPPED denied grammar', (
 // window's `upgradeMenu.visible` used to sit in `modalOpen`).
 
 describe('main.ts suspends nothing for an offer (R3)', () => {
-  const MAIN_TS = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '../main.ts'),
-    'utf8',
-  );
+  const MAIN_TS = gameSource();
   const body = (name: string): string => {
     const at = MAIN_TS.indexOf(`function ${name}(`);
     expect(at, name).toBeGreaterThanOrEqual(0);

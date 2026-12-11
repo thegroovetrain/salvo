@@ -20,6 +20,7 @@
 //     no per-source cap can exist. There is deliberately no key here to test.
 
 import { describe, it, expect, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Container, Graphics } from 'pixi.js';
@@ -55,7 +56,7 @@ const TAU = Math.PI * 2;
 // fix below is pinned by reading the SOURCE, the same technique tokens.test.ts
 // uses for its guard scan. vitest's root is the client workspace dir, so
 // process.cwd() === client/.
-const MAIN_TS = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+const MAIN_TS = gameSource();
 
 // --- the cooldown is single-sourced from shared CONFIG (amendment 41) --------
 
