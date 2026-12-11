@@ -16,6 +16,12 @@
 //      page after arriving by invite link (row 27). Leaving the page any other
 //      way inside the site (a link, Back) leaves the lobby too; a reload or a
 //      closed tab does not (the grace keeps the berth for a reload).
+//   7. a fresh join first asks whether another tab holds the game (ruling 4,
+//      `play/seaLock.ts`): if one does, the join is not sent and the captain
+//      goes to the front page with that answer (the 38 b hand-off).
+//
+// A LAZY CHUNK: `site/main.ts`'s lobby starter imports this file, so pages
+// other than the lobby page never carry the lobby view.
 
 import { LOBBY_REFUSAL } from '@salvo/shared';
 import { MetaError } from '../../net/meta.js';
@@ -23,6 +29,7 @@ import { isWellFormedCode, makeDeadlineAnchor, normalizeCode } from '../../net/l
 import { savedJoinOptions } from '../../net/joinOptions.js';
 import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
 import type { StopPage } from '../starters.js';
+import { atSeaElsewhere } from '../play/seaLock.js';
 import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure } from '../play/storage.js';
 import { REAL_LOBBY_NET, currentSession, openSession, type LobbyNet, type LobbyOutcome, type LobbySession } from './session.js';
 import { LobbyView, lobbyEls, lobbyModel } from './view.js';
@@ -74,6 +81,7 @@ interface PageRun {
   code: string;
   flow: LobbyPageFlow;
   net: LobbyNet;
+  atSea: () => Promise<boolean>;
   view: LobbyView;
   session: LobbySession | null;
   unlisten: () => void;
@@ -83,6 +91,10 @@ interface PageRun {
 
 /** Join afresh by code; a refusal is a dead invite. */
 async function joinFresh(run: PageRun): Promise<void> {
+  if (await run.atSea()) {
+    if (!run.stopped) deadInvite(run.code, PLAY_DIALOG.atSea, run.flow);
+    return;
+  }
   let entry;
   try {
     entry = await run.net.join(run.code, savedJoinOptions());
@@ -153,7 +165,12 @@ function takeBerth(run: PageRun): void {
 }
 
 /** The lobby page's starter. `flow` comes from the bar's play flow. */
-export function startLobbyPage(main: HTMLElement, flow: LobbyPageFlow, net: LobbyNet = REAL_LOBBY_NET): StopPage {
+export function startLobbyPage(
+  main: HTMLElement,
+  flow: LobbyPageFlow,
+  net: LobbyNet = REAL_LOBBY_NET,
+  atSea: () => Promise<boolean> = atSeaElsewhere,
+): StopPage {
   const code = codeFromPath(location.pathname);
   const els = lobbyEls(main);
   if (code === '' || els === null) {
@@ -163,7 +180,7 @@ export function startLobbyPage(main: HTMLElement, flow: LobbyPageFlow, net: Lobb
   document.title = `${LOBBY_PAGE.title} ${code}${LOBBY_PAGE.titleSuffix}`;
   flow.leaveQueue();
   flow.setInLobby(true);
-  const run: PageRun = { code, flow, net, view: null as unknown as LobbyView, session: null, unlisten: () => undefined, rejoined: false, stopped: false };
+  const run: PageRun = { code, flow, net, atSea, view: null as unknown as LobbyView, session: null, unlisten: () => undefined, rejoined: false, stopped: false };
   run.view = new LobbyView(els, {
     ready: (on) => run.session?.send('/lobby/ready', { ready: on }),
     seed: (text) => run.session?.send('/lobby/seed', { text }),

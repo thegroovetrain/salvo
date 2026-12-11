@@ -45,6 +45,8 @@ const COLOR: Readonly<Record<string, string>> = {
   'track-off': '#2a3139',
   'knob-off': '#8a939e',
   'tint-track-on': 'rgba(0, 255, 136, 0.35)',
+  // The picker's five-point stat shape (tokens.md § Phosphor).
+  'tint-shape': 'rgba(0, 255, 136, 0.28)',
   'color-amber': '#FFB800',
   dim: 'rgba(0, 0, 0, 0.72)',
   'shadow-panel': '0 20px 60px rgba(0, 0, 0, 0.60)',

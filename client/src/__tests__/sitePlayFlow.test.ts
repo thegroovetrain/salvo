@@ -32,6 +32,8 @@ import {
 } from '../site/play/storage.js';
 import { SEAT_DOOR, type SeatWithBuild } from '../net/queue.js';
 import { MetaError } from '../net/meta.js';
+import { analytics } from '../analytics/index.js';
+import { PLAY_DIALOG } from '../site/copy.js';
 
 const CASUAL: QueuePick = { kind: 'casual', size: 'solo' };
 const VSAI: QueuePick = { kind: 'vsai', size: 'solo' };
@@ -284,11 +286,11 @@ describe('the play flow', () => {
     const net = fakeNet();
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
     if (flow === null) throw new Error('no flow');
+    expect(document.getElementById('queue-modal')).toBeNull(); // the dialog's chunk loads on PLAY
     (document.getElementById('play-button') as HTMLElement).click();
-    expect(openDialog()).not.toBeNull();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
     (document.getElementById('queue-modal-go') as HTMLElement).click();
-    await flush();
-    expect(openDialog()).toBeNull();
+    await vi.waitFor(() => expect(openDialog()).toBeNull());
     expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
     expect(net.doors).toEqual([SEAT_DOOR.queue]);
     (document.getElementById('play-leave') as HTMLElement).click();
@@ -302,10 +304,10 @@ describe('the play flow', () => {
     net.refuseNext(new MetaError('refused words'));
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
     (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
     (document.getElementById('queue-modal-go') as HTMLElement).click();
-    await flush();
+    await vi.waitFor(() => expect(document.getElementById('queue-modal-error')?.textContent).toBe('refused words'));
     expect(openDialog()).not.toBeNull();
-    expect(document.getElementById('queue-modal-error')?.textContent).toBe('refused words');
     expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
     flow?.stop();
   });
@@ -322,21 +324,54 @@ describe('the play flow', () => {
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
     const net = fakeNet();
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
-    await flush();
-    expect(net.doors).toEqual([SEAT_DOOR.solo]);
+    await vi.waitFor(() => expect(net.doors).toEqual([SEAT_DOOR.solo]));
     expect(sessionStorage.getItem(PLAY_STORAGE.requeue)).toBeNull();
     expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
     flow?.stop();
   });
 
-  it('opens the dialog on Private lobby with the code and the answer after a dead invite (38 b)', () => {
+  it('opens the dialog on Private lobby with the code and the answer after a dead invite (38 b)', async () => {
     saveInviteFailure({ code: 'KRAKEN', error: 'gone words' });
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
-    const d = openDialog();
-    expect(d).not.toBeNull();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
     expect(document.getElementById('play-tab-lobby')?.getAttribute('aria-selected')).toBe('true');
     expect((document.getElementById('play-lobby-code') as HTMLInputElement).value).toBe('KRAKEN');
     expect(document.getElementById('play-lobby-error')?.textContent).toBe('gone words');
+    flow?.stop();
+  });
+
+  it("Let's go reports the kind picked to the funnel once it joins", async () => {
+    const pick = vi.spyOn(analytics, 'modePick');
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
+    (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    (document.querySelector('#queue-modal-kind [data-kind="vsai"]') as HTMLElement).click();
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await vi.waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
+    expect(pick).toHaveBeenCalledWith('soloVsAi');
+    pick.mockRestore();
+    flow?.stop();
+  });
+
+  it("another tab at sea: Let's go, Create and Join show the answer on their own line and call nothing", async () => {
+    const net = fakeNet();
+    const lobbyNet = { create: vi.fn(), join: vi.fn(), follow: vi.fn(), control: vi.fn(), leave: vi.fn() };
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net, lobbyNet, atSea: async () => true });
+    (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    const line = (id: string): string | null | undefined => document.getElementById(id)?.textContent;
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await vi.waitFor(() => expect(line('queue-modal-error')).toBe(PLAY_DIALOG.atSea));
+    (document.getElementById('play-lobby-create') as HTMLElement).click();
+    await vi.waitFor(() => expect(line('play-lobby-create-error')).toBe(PLAY_DIALOG.atSea));
+    const code = document.getElementById('play-lobby-code') as HTMLInputElement;
+    code.value = 'KRAKEN';
+    code.dispatchEvent(new Event('input'));
+    (document.getElementById('play-lobby-join') as HTMLElement).click();
+    await vi.waitFor(() => expect(line('play-lobby-error')).toBe(PLAY_DIALOG.atSea));
+    expect(net.doors).toEqual([]);
+    expect(lobbyNet.create).not.toHaveBeenCalled();
+    expect(lobbyNet.join).not.toHaveBeenCalled();
     flow?.stop();
   });
 

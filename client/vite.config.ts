@@ -286,6 +286,7 @@ const SITE_FORBIDDEN = [
   `${resolve(__dirname, 'src/render')}/`,
   `${resolve(__dirname, 'src/stage')}/`,
   `${resolve(__dirname, 'src/app')}/`,
+  `${resolve(__dirname, 'src/game')}/`,
   `${resolve(__dirname, 'src/net/connection')}`,
   `${resolve(__dirname, 'src/main.ts')}`,
 ].map((p) => p.replace(/\\/g, '/'));
@@ -312,7 +313,7 @@ function siteBundleFindings(bundle: OutputBundle): string[] {
  * THE SITE BUNDLE CHECK (Story 13.4, AC 9, spec R2). No site page may download
  * the game: after Rollup has built the site's graph, every emitted chunk's
  * `moduleIds` is read and the build THROWS if any module is Pixi, Colyseus or
- * the game (`render/`, `stage/`, `app/`, `net/connection*`, `main.ts`), naming
+ * the game (`render/`, `stage/`, `app/`, `game/`, `net/connection*`, `main.ts`), naming
  * each module and its chunk. It reads the bundle graph, not the text, so
  * renamed or minified code cannot slip past it.
  */

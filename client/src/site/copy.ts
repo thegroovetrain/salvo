@@ -98,7 +98,7 @@ export const PLAY_SLOT = {
 } as const;
 
 /** The Play dialog (2.2-play-dialog.md, split C mock). DRAFTS, except
- *  `unreachable`: today's words for a Meta API that cannot be reached (the
+ *  `unreachable` and `atSea`: today's words for a Meta API that cannot be reached (the
  *  game's `connectErrorStatus`), reused verbatim (spec: today's failure
  *  strings). A refusal shows the response's own `error` words. */
 export const PLAY_DIALOG = {
@@ -115,10 +115,12 @@ export const PLAY_DIALOG = {
   create: 'Create',
   joinLabel: 'Join by code',
   join: 'Join',
-  codePlaceholder: 'ABCDEF',
   /** A button waiting on the server, in its own box (states.md § Busy). */
   busy: '…',
   unreachable: 'CONNECTION FAILED — IS THE SERVER RUNNING ON :2567?',
+  /** Another tab holds the game's session lock (play/seaLock.ts): today's
+   *  words, verbatim (app/sessionLock.ts). */
+  atSea: 'ALREADY AT SEA IN ANOTHER TAB — CLOSE IT TO DEPLOY',
 } as const;
 
 /** The lobby page (3.4-lobby.md, the two-column mock). DRAFTS. */

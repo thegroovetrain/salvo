@@ -69,7 +69,6 @@ const FIELDS = [
   `.pk-box:focus-within{${FOCUS}}`,
   '.pk-name{flex:1;min-width:0;padding:0;background:none;border:0;outline:none;color:inherit;' +
     'font:500 var(--text-md) var(--font-mono);letter-spacing:0.1em;text-transform:uppercase}',
-  '.pk-name::placeholder{color:var(--color-ink-4)}',
   '.pk-count{flex:none;font:500 var(--text-xs) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-ink-3)}',
   '.pk-drop{display:grid;align-items:center;padding:0}',
   '.pk-drop>*{grid-area:1/1}',
@@ -108,8 +107,7 @@ const ART = [
   '.pk-barrel{stroke:var(--color-page)}',
   '.pk-ring{fill:none;stroke:var(--color-line-2);stroke-width:1}',
   '.pk-ring-avg{fill:none;stroke:var(--color-line-3);stroke-width:1.5;stroke-dasharray:4 4}',
-  // `tint-shape` (tokens.md): phosphor at 28%.
-  '.pk-shape{fill:var(--color-phosphor);fill-opacity:0.28;stroke:var(--color-phosphor);stroke-width:2.5}',
+  '.pk-shape{fill:var(--tint-shape);stroke:var(--color-phosphor);stroke-width:2.5}',
   '.pk-shape-label{fill:var(--color-ink-2);font-family:var(--font-sans);font-weight:600;font-size:15px}',
 ];
 

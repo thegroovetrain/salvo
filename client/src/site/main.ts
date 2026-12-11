@@ -12,11 +12,13 @@
 //      GA4 tag, inert without a measurement id), and the page shown is counted
 //      (one `page_view`; each swap counts its own — Eric 2026-12-10);
 //   3. the frame: the menu, Front's bar turning solid on scroll, the server
-//      tooltip, the setup button;
+//      tooltip, the setup button (its ship picker is a lazy chunk);
 //   4. the page swap, and the running page's own behavior (`starters.ts`);
 //   5. the play flow (Story 13.5, `play/flow.ts`): PLAY's dialog, the queue
 //      across pages, the lobby page's berth, and the game loaded on a seat —
-//      which first lets go of everything this module started.
+//      which first lets go of everything this module started. The Play
+//      dialog, the lobby page and the ship picker are lazy chunks: a page
+//      load carries only the bar (orchestrator ruling 3, Story 13.5).
 //
 // BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
 // Colyseus or the game (ESLint block + the `hc-site-bundle-check` build plugin),
@@ -29,19 +31,36 @@ import { adoptDevKey } from '../net/devKey.js';
 import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
-import { paintSetupButton } from './setup.js';
-import { startLobbyPage } from './lobby/page.js';
+import { paintSetupButton, startSetupButton } from './setup.js';
 import { startPlayFlow, type PlayFlow } from './play/flow.js';
-import { runPage, stopPage, type Starters } from './starters.js';
+import { runPage, stopPage, type StopPage, type Starters } from './starters.js';
 import { startSwap, type Swapper } from './swap.js';
 
 /** The play flow, once the bar is wired (the lobby page's starter needs it). */
 let play: PlayFlow | null = null;
 
+/** The lobby page's starter: its chunk is imported here, then started (a
+ *  page left before the chunk arrives is never started). */
+function startLobby(main: HTMLElement): StopPage {
+  const flow = play;
+  if (flow === null) return () => undefined;
+  let stop: StopPage | null = null;
+  let left = false;
+  import('./lobby/page.js')
+    .then((m) => {
+      if (!left) stop = m.startLobbyPage(main, flow);
+    })
+    .catch((err: unknown) => console.error('[site] the lobby page could not be loaded', err));
+  return () => {
+    left = true;
+    stop?.();
+  };
+}
+
 /** Each page's own behavior, by `data-page`. Pages with none are absent. */
 export const STARTERS: Starters = {
   front: (main) => startFront(main),
-  lobby: (main) => (play === null ? () => undefined : startLobbyPage(main, play)),
+  lobby: startLobby,
 };
 
 /** The swap region: the one element whose content changes per page. */
@@ -72,6 +91,7 @@ function boot(): void {
   const tip = serverTipEls();
   if (tip !== null) startServerTip(tip);
   paintSetupButton();
+  stops.push(startSetupButton());
   const swap = startSwap({ starters: STARTERS });
   stops.push(() => swap.destroy(), stopPage);
   play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => stops.forEach((stop) => stop()) });

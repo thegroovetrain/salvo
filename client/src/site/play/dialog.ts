@@ -185,7 +185,6 @@ function makeCodeField(): HTMLInputElement {
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.maxLength = LOBBY_RULES.codeLength + 32; // a pasted prefix is trimmed off, not refused
-  input.placeholder = PLAY_DIALOG.codePlaceholder;
   input.setAttribute('aria-describedby', DIALOG_IDS.joinError);
   return input;
 }

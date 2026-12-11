@@ -11,19 +11,27 @@
 //   lobby page is left (the captain left that page); a dead invite's answer
 //   opens the dialog on Private lobby (38 b) — on boot and after each swap.
 //   A seat (queue or lobby) → the game loader (R1/R2/R10).
+//
+// FRONT STAYS LIGHT (orchestrator ruling 3): only the slot, the queue client
+// and the loader load with the page. The Play dialog is its own chunk, loaded
+// on PLAY (or when a dead invite's answer opens it); the join options (which
+// read `@salvo/shared`'s sanitizers) and the lobby session load only when a
+// door is pressed. Before every door, another tab at sea is asked about
+// (`seaLock.ts`, ruling 4): if one holds the game, the door is not knocked on.
 
 import type { LinkSeat } from '@salvo/shared';
 import type { QueuePick } from '../../play/mountContract.js';
-import { savedJoinOptions } from '../../net/joinOptions.js';
+import { analytics } from '../../analytics/index.js';
 import { MetaError } from '../../net/meta.js';
 import { PLAY_DIALOG } from '../copy.js';
 import { SITE_SWAPPED } from '../swap.js';
-import { REAL_LOBBY_NET, openSession, type LobbyNet } from '../lobby/session.js';
+import type { LobbyNet } from '../lobby/session.js';
 import type { LobbyPageFlow } from '../lobby/page.js';
 import { leaveLobbyTicket } from '../../net/lobbyApi.js';
-import { openDialog, openPlayDialog, type DialogActions, type OpenOptions } from './dialog.js';
+import type { DialogActions, OpenOptions } from './dialog.js';
 import { loadGame, prefetchGame, type LoaderDeps } from './loader.js';
 import { QueueClient, REAL_QUEUE_NET, type QueueNet } from './queueClient.js';
+import { atSeaElsewhere } from './seaLock.js';
 import { isDisabled, paintSlot, slotEls, startTimer, type SlotEls } from './slot.js';
 import {
   clearLobby,
@@ -35,6 +43,32 @@ import {
   takeRequeue,
   type PlayPick,
 } from './storage.js';
+
+type DialogModule = typeof import('./dialog.js');
+
+let dialogModule: DialogModule | null = null;
+
+/** The Play dialog's chunk (loaded once, on first use). */
+export async function loadDialog(): Promise<DialogModule> {
+  dialogModule ??= await import('./dialog.js');
+  return dialogModule;
+}
+
+/** Close the Play dialog, if its chunk is loaded and one is open. */
+function closeDialog(): void {
+  dialogModule?.openDialog()?.close();
+}
+
+/** The saved deploy, read only when a door is pressed (its sanitizers pull
+ *  `@salvo/shared` values Front does not need). */
+async function joinOptions(): Promise<Record<string, unknown>> {
+  return (await import('../../net/joinOptions.js')).savedJoinOptions();
+}
+
+/** The lobby session module (the dialog's Create / Join and the lobby page). */
+function lobbySession(): Promise<typeof import('../lobby/session.js')> {
+  return import('../lobby/session.js');
+}
 
 /** The words for a failed request: the Meta API's own `error`, or today's
  *  unreachable line. */
@@ -50,11 +84,13 @@ export interface PlayFlowDeps {
   queueNet?: QueueNet;
   lobbyNet?: LobbyNet;
   loader?: Omit<LoaderDeps, 'teardown'>;
+  /** Whether another tab holds the game (injected in tests). */
+  atSea?: () => Promise<boolean>;
 }
 
 export interface PlayFlow extends LobbyPageFlow {
   /** Open the Play dialog. */
-  open(opts?: OpenOptions): void;
+  open(opts?: OpenOptions): Promise<void>;
   /** Whether a queue is running. */
   readonly queued: boolean;
   /** Undo everything (tests). */
@@ -72,14 +108,12 @@ class Flow implements PlayFlow {
   private stopTimer: () => void = () => undefined;
   private inLobby = false;
   private readonly queue: QueueClient;
-  private readonly lobbyNet: LobbyNet;
   private readonly onSwapped = (): void => this.takeInviteFailure();
 
   constructor(
     private readonly els: SlotEls,
     private readonly deps: PlayFlowDeps,
   ) {
-    this.lobbyNet = deps.lobbyNet ?? REAL_LOBBY_NET;
     this.queue = new QueueClient(
       {
         onQueued: () => this.showQueued(),
@@ -90,7 +124,6 @@ class Flow implements PlayFlow {
     );
     els.play.addEventListener('click', this.onPlay);
     els.leave.addEventListener('click', this.onLeave);
-    els.setup?.addEventListener('click', this.onSetup, true);
     document.addEventListener(SITE_SWAPPED, this.onSwapped);
     this.paint();
     this.boot();
@@ -120,10 +153,10 @@ class Flow implements PlayFlow {
    *  failure opens the dialog with the words under Let's go. */
   private async requeue(picks: QueuePick[]): Promise<void> {
     try {
-      await this.queue.start(picks, savedJoinOptions());
+      await this.queue.start(picks, await joinOptions());
       prefetchGame();
     } catch (err) {
-      this.open({ goError: failureWords(err) });
+      void this.open({ goError: failureWords(err) });
     }
   }
 
@@ -131,7 +164,7 @@ class Flow implements PlayFlow {
   private takeInviteFailure(): void {
     if (location.pathname !== '/') return;
     const f = takeInviteFailure();
-    if (f !== null) this.open({ tab: 'lobby', code: f.code, joinError: f.error });
+    if (f !== null) void this.open({ tab: 'lobby', code: f.code, joinError: f.error });
   }
 
   // --- the slot -----------------------------------------------------------------------
@@ -147,30 +180,34 @@ class Flow implements PlayFlow {
   }
 
   private showQueued(): void {
-    openDialog()?.close();
+    closeDialog();
     this.paint();
   }
 
   private readonly onPlay = (): void => {
     if (isDisabled(this.els.play) || this.queue.queued) return;
-    this.open();
+    void this.open();
   };
 
   private readonly onLeave = (): void => this.leaveQueue();
 
-  /** The setup button is dead while queued or in a lobby (its own click is
-   *  wired by the picker; this only stops it). */
-  private readonly onSetup = (e: Event): void => {
-    if (this.els.setup !== null && isDisabled(this.els.setup)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
-  };
-
   // --- the dialog ---------------------------------------------------------------------
 
-  open(opts: OpenOptions = {}): void {
-    openPlayDialog(this.actions, opts);
+  async open(opts: OpenOptions = {}): Promise<void> {
+    try {
+      (await loadDialog()).openPlayDialog(this.actions, opts);
+    } catch (err) {
+      console.error('[site] the Play dialog could not be loaded', err);
+    }
+  }
+
+  /** Ruling 4: today's words when another tab holds the game, else null. */
+  private async seaWords(): Promise<string | null> {
+    return (await (this.deps.atSea ?? atSeaElsewhere)()) ? PLAY_DIALOG.atSea : null;
+  }
+
+  private async lobbyNet(): Promise<LobbyNet> {
+    return this.deps.lobbyNet ?? (await lobbySession()).REAL_LOBBY_NET;
   }
 
   private readonly actions: DialogActions = {
@@ -181,23 +218,29 @@ class Flow implements PlayFlow {
 
   private async go(pick: PlayPick): Promise<string | null> {
     saveLastPick(pick);
+    const atSea = await this.seaWords();
+    if (atSea !== null) return atSea;
     try {
-      await this.queue.start(picksFor(pick), savedJoinOptions());
+      await this.queue.start(picksFor(pick), await joinOptions());
     } catch (err) {
       return failureWords(err);
     }
+    analytics.modePick(pick.kind === 'vsai' ? 'soloVsAi' : 'standard');
     prefetchGame();
     return null;
   }
 
   private async create(): Promise<string | null> {
-    let entry;
+    const atSea = await this.seaWords();
+    if (atSea !== null) return atSea;
+    let net, entry, lobby;
     try {
-      entry = await this.lobbyNet.create(savedJoinOptions());
+      [net, lobby] = await Promise.all([this.lobbyNet(), lobbySession()]);
+      entry = await net.create(await joinOptions());
     } catch (err) {
       return failureWords(err);
     }
-    const session = openSession(entry, '', this.lobbyNet);
+    const session = lobby.openSession(entry, '', net);
     const first = await session.first();
     if (first === null || session.code === '') return PLAY_DIALOG.unreachable;
     this.enterLobby(session.code);
@@ -205,13 +248,16 @@ class Flow implements PlayFlow {
   }
 
   private async join(code: string): Promise<string | null> {
-    let entry;
+    const atSea = await this.seaWords();
+    if (atSea !== null) return atSea;
+    let net, entry, lobby;
     try {
-      entry = await this.lobbyNet.join(code, savedJoinOptions());
+      [net, lobby] = await Promise.all([this.lobbyNet(), lobbySession()]);
+      entry = await net.join(code, await joinOptions());
     } catch (err) {
       return failureWords(err);
     }
-    openSession(entry, code, this.lobbyNet);
+    lobby.openSession(entry, code, net);
     this.enterLobby(code);
     return null;
   }
@@ -220,7 +266,7 @@ class Flow implements PlayFlow {
   private enterLobby(code: string): void {
     prefetchGame();
     markLobbyFrom(code);
-    openDialog()?.close();
+    closeDialog();
     this.deps.navigate(`/lobby/${code}`, false);
   }
 
@@ -251,7 +297,7 @@ class Flow implements PlayFlow {
   // --- the seat -----------------------------------------------------------------------
 
   private loadSeat(seat: LinkSeat, build: string, isPrivate: boolean, queues: readonly QueuePick[]): void {
-    openDialog()?.close();
+    closeDialog();
     void loadGame({ seat, build, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown() });
   }
 
@@ -264,7 +310,6 @@ class Flow implements PlayFlow {
     this.stopTimer();
     this.els.play.removeEventListener('click', this.onPlay);
     this.els.leave.removeEventListener('click', this.onLeave);
-    this.els.setup?.removeEventListener('click', this.onSetup, true);
     document.removeEventListener(SITE_SWAPPED, this.onSwapped);
   }
 }

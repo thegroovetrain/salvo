@@ -32,7 +32,6 @@ const WORDS = {
   name: 'Name',
   special: 'Special',
   horn: 'Horn',
-  placeholder: 'CALLSIGN',
   close: 'Close',
   cancel: 'Cancel',
   confirm: 'Confirm',
@@ -132,7 +131,6 @@ function nameBox(): { box: HTMLElement; input: HTMLInputElement; count: HTMLElem
   input.type = 'text';
   input.id = 'front-ship-picker-name';
   input.maxLength = NAME_MAX;
-  input.placeholder = WORDS.placeholder;
   input.autocomplete = 'off';
   input.spellcheck = false;
   const count = el('span', 'pk-count');

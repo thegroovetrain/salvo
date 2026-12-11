@@ -17,6 +17,7 @@ import { SITE_PAGES } from '../seo/site.js';
 import { codeFromPath, startLobbyPage, type LobbyPageFlow } from '../site/lobby/page.js';
 import { forgetSession, openSession, type LobbyNet } from '../site/lobby/session.js';
 import { SEED_DEBOUNCE_MS, inviteLink } from '../site/lobby/view.js';
+import { PLAY_DIALOG } from '../site/copy.js';
 import { loadLobby, markLobbyFrom, saveLobby, takeInviteFailure } from '../site/play/storage.js';
 
 const flush = async (): Promise<void> => {
@@ -281,6 +282,17 @@ describe('the lobby page', () => {
     expect(flow.calls).toContain('navigate:/:true');
     expect(takeInviteFailure()).toEqual({ code: 'KRAKEN', error: 'LOBBY FULL' });
     expect(loadLobby()).toBeNull();
+  });
+
+  it('an invite while another tab is at sea sends no join and hands the answer to the front page', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const flow = fakeFlow();
+    stops.push(startLobbyPage(main, flow, net, async () => true));
+    await flush();
+    expect(net.joins).toEqual([]);
+    expect(flow.calls).toContain('navigate:/:true');
+    expect(takeInviteFailure()).toEqual({ code: 'KRAKEN', error: PLAY_DIALOG.atSea });
   });
 
   it('a malformed lobby address is a dead invite at once', () => {
