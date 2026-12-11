@@ -66,8 +66,13 @@ export const BINDING_ACTIONS: Readonly<Record<string, string>> = {
 const DANGER_WORDS = { abandon: 'Abandon match', reset: 'Reset settings' } as const;
 const CONFIRM_SUFFIX = ' — confirm?';
 
-/** Pure: a danger button's label for the armed state. */
-export function dangerLabel(action: 'abandon' | 'reset', armed: 'abandon' | 'reset' | null): string {
+/** Abandon match's confirm / deny dialog (Eric 2026-12-11, epic-13 amendment
+ *  50: the in-place relabel did not fit). Draft words. */
+export const ABANDON_DIALOG = { question: 'Abandon match?', confirm: 'Abandon', cancel: 'Cancel' } as const;
+
+/** Pure: a danger button's label for the armed state (only Reset arms in
+ *  place; Abandon asks in its dialog). */
+export function dangerLabel(action: 'abandon' | 'reset', armed: 'reset' | null): string {
   const base = DANGER_WORDS[action];
-  return armed === action ? `${base}${CONFIRM_SUFFIX}` : base;
+  return action === 'reset' && armed === 'reset' ? `${base}${CONFIRM_SUFFIX}` : base;
 }

@@ -55,21 +55,21 @@ const LAYER = [
 
 const SHELL = [
   `.sw-win{box-sizing:border-box;flex:none;width:var(--window-w-settings);height:min(${FULL_H}, var(--sw-cap));` +
-    'display:grid;grid-template-rows:var(--size-icon-close) minmax(0,1fr) var(--size-btn-dense);gap:var(--space-md);' +
+    'display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--size-icon-close) minmax(0,1fr) var(--size-btn-dense);gap:var(--space-md);' +
     'padding:var(--window-pad);background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
     'border-radius:var(--radius-md);color:var(--color-ink);font-family:var(--font-sans)}',
   // A very short window (~480 tall, capped under the bar): the gaps tighten so
   // the four side tabs still fit whole and never scroll.
   '@media (max-height: 540px){.sw-win{gap:var(--space-2xs)}}',
-  '.sw-head{display:flex;align-items:center;justify-content:space-between}',
+  '.sw-head{grid-row:1;display:flex;align-items:center;justify-content:space-between}',
   '.sw-title{margin:0;font-size:var(--text-2xl);font-weight:800;letter-spacing:-0.02em;line-height:1.1}',
   '.sw-close{box-sizing:border-box;flex:none;width:var(--size-icon-close);height:var(--size-icon-close);' +
     'display:grid;place-items:center;padding:0;background:none;border:1px solid var(--edge-outline);' +
     'border-radius:var(--radius-sm);color:var(--color-ink);cursor:pointer}',
   '.sw-close svg{width:14px;height:14px}',
   '.sw-close:hover{background:var(--tint-hover)}',
-  `.sw-body{display:grid;grid-template-columns:${TABS_W}px minmax(0,1fr);min-height:0}`,
-  '.sw-foot{display:flex;justify-content:space-between;align-items:center}',
+  `.sw-body{grid-row:2;display:grid;grid-template-columns:${TABS_W}px minmax(0,1fr);min-height:0}`,
+  '.sw-foot{grid-row:3;display:flex;justify-content:space-between;align-items:center}',
 ];
 
 const TABS = [
@@ -160,8 +160,33 @@ const DANGER = [
   `.sw-danger:focus-visible,.sw-close:focus-visible,.sw-switch:focus-visible{${FOCUS}}`,
 ];
 
+// Abandon match's confirm / deny dialog (epic-13 amendment 50). The dim is a
+// grid item over the whole window (its margin reaches over the window's
+// padding), so it darkens the settings window only — never the running game
+// (amendment 48 (b)); the box sits centered on it. Fixed sizes.
+const CONFIRM = [
+  // Every child in the one column, so the dim overlaps them instead of
+  // opening a second column beside them.
+  '.sw-win>*{grid-column:1}',
+  '.sw-confirm-dim{grid-row:1/-1;z-index:1;margin:calc(-1 * var(--window-pad));' +
+    'border-radius:var(--radius-md);background:var(--dim);display:flex;align-items:center;justify-content:center}',
+  '.sw-confirm-dim[hidden]{display:none}',
+  `.sw-confirm{box-sizing:border-box;width:calc(2 * ${DANGER_W}px + var(--space-md) + 2 * var(--window-pad));` +
+    'padding:var(--window-pad);background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
+    'border-radius:var(--radius-md);box-shadow:var(--shadow-panel);display:grid;gap:var(--space-lg)}',
+  '.sw-confirm-q{margin:0;font:700 var(--text-xl) var(--font-sans);color:var(--color-ink)}',
+  '.sw-confirm-row{display:flex;justify-content:space-between;gap:var(--space-md)}',
+  `.sw-outline{box-sizing:border-box;flex:none;width:${DANGER_W}px;height:var(--size-btn-dense);padding:0 var(--space-xs);` +
+    'background:none;border:1px solid var(--edge-outline);border-radius:var(--radius-sm);color:var(--color-ink);' +
+    'font:700 var(--text-lg) var(--font-sans);white-space:nowrap;cursor:pointer}',
+  '.sw-outline:hover{background:var(--tint-hover)}',
+  // In the dialog the ring always shows (opened by a mouse click, focus is on
+  // Cancel and Enter would press it).
+  `.sw-outline:focus-visible,.sw-confirm button:focus{${FOCUS}}`,
+];
+
 /** The window's stylesheet. */
-export const SETTINGS_WINDOW_CSS = [...LAYER, ...SHELL, ...TABS, ...ROWS, ...DROP, ...SWITCH, ...SLIDER, ...COLOR, ...KEYS, ...DANGER].join(
+export const SETTINGS_WINDOW_CSS = [...LAYER, ...SHELL, ...TABS, ...ROWS, ...DROP, ...SWITCH, ...SLIDER, ...COLOR, ...KEYS, ...DANGER, ...CONFIRM].join(
   '\n',
 );
 

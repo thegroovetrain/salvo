@@ -441,21 +441,16 @@ describe('bindingRows — the view-only reference model', () => {
 
 // --- danger row --------------------------------------------------------------
 
-describe('danger row — confirm-gated, no stacked modal', () => {
-  it('a first press ARMS, a second on the same action FIRES', () => {
-    const first = nextArmed(null, 'abandon');
-    expect(first).toEqual({ armed: 'abandon', fire: false });
-    expect(nextArmed(first.armed, 'abandon')).toEqual({ armed: null, fire: true });
+describe('danger row — Reset arms in place; Abandon asks in a dialog (amendment 50)', () => {
+  it('a first Reset press ARMS, a second FIRES', () => {
+    const first = nextArmed(null, 'reset');
+    expect(first).toEqual({ armed: 'reset', fire: false });
+    expect(nextArmed(first.armed, 'reset')).toEqual({ armed: null, fire: true });
   });
 
-  it('pressing the OTHER danger action re-arms it instead of firing', () => {
-    expect(nextArmed('abandon', 'reset')).toEqual({ armed: 'reset', fire: false });
-  });
-
-  it('a button’s label changes while IT is armed, and only then', () => {
-    expect(dangerLabel('abandon', 'abandon')).not.toBe(dangerLabel('abandon', null));
-    expect(dangerLabel('reset', 'abandon')).toBe(dangerLabel('reset', null));
+  it('only an armed Reset relabels; Abandon never does', () => {
     expect(dangerLabel('reset', 'reset')).not.toBe(dangerLabel('reset', null));
+    expect(dangerLabel('abandon', 'reset')).toBe(dangerLabel('abandon', null));
   });
 });
 
