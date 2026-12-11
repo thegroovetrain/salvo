@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 13.5 the play flow + server-driven queue states (cycle 264, 0.20.22, PV 121, epic-13 amendments 38–40) → spec-13-5-the-play-flow.md'
+last_updated: '2026-12-11 dev open to anyone: HC_DEV_KEY empty, no key door (epic-13 amendment 42) → PR #427'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
