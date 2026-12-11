@@ -77,6 +77,10 @@ export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
   serverId: string;
   address: string;
   region: string;
+  /** The name the site's server list shows (HC_SERVER_NAME, else
+   *  RENDER_SERVICE_NAME); absent = none is announced and the list names the
+   *  server by region. */
+  name?: string;
   build: string;
   version: string;
   capacity: number;
@@ -252,6 +256,7 @@ class GameLink<H extends ArenaHandle> implements Link {
       id: d.serverId,
       address: d.address,
       region: d.region,
+      ...(d.name !== undefined ? { name: d.name } : {}),
       build: d.build,
       version: d.version,
       pv: PROTOCOL_VERSION,
@@ -536,6 +541,7 @@ export function startLink<H extends ArenaHandle>(deps: LinkDeps<H>): Link {
     serverId: deps.serverId,
     address: deps.address,
     region: deps.region,
+    name: deps.name,
     build: deps.build,
     capacity: deps.capacity,
   });

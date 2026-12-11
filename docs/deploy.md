@@ -31,7 +31,7 @@ The whole contract between the Meta API and the game servers is `shared/src/link
 
 | Message | Direction | What happens |
 |---|---|---|
-| **Announce** | game server → all | every 2 s, with a 6 s expiry: address, region, build, protocol version, `HC_CAPACITY`, matches and players now, tick timings, and whether its admission gate is open. Counts and timings only. A stopped server drops out by itself. |
+| **Announce** | game server → all | every 2 s, with a 6 s expiry: address, region, name (optional), build, protocol version, `HC_CAPACITY`, matches and players now, tick timings, and whether its admission gate is open. Counts and timings only. A stopped server drops out by itself. |
 | **Host this match** | Meta API → one game server | the captains (name, hull, horn, shift) and the match options. The server creates the arena, reserves the seats with Colyseus's own calls and replies with the seats, or a refusal. The Meta API waits up to 5 s. |
 | **Result** | game server → Meta API | each finished match's record, on a Redis stream read by a consumer group, so exactly one Meta API copy takes it and logs one `match.result` line (counts only). |
 
@@ -96,6 +96,7 @@ There is no `/metrics` on either program (amendment 14 (a)). The ops numbers are
 | `HC_CAPACITY` | with `REDIS_URL` | — | the hard cap, a positive integer. The boot fails without it. |
 | `PORT` | no | `2567` | HTTP / WebSocket port. |
 | `HC_REGION` | no | `us` | the region it announces. |
+| `HC_SERVER_NAME` | no | Render's `RENDER_SERVICE_NAME`, else named by region (`US`) | the server's name in the site's server list. Render sets `RENDER_SERVICE_NAME` (the service's name) on every service by itself. Should two different servers share a name, the list numbers them. |
 | `HC_PORTAL_ORIGIN` | no | unset = no browser origin allowed | exact origins allowed by CORS. |
 | `HC_BUILD` | no | `RENDER_GIT_COMMIT`, else `dev` | the build id `/health` reports. |
 | `HC_DEV_OPTIONS` | no | off | `1` opens the direct dev door into a match, the dev-only room options the smokes use, and `POST /dev/tick`. |

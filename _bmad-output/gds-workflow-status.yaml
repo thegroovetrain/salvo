@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-10 dev domain CORS fix (cycle 261, 0.20.19, PV 119, epic-13 amendment 35; render.new.yaml)'
+last_updated: '2026-12-10 server list: API row, server names, one row per server, trouble tint (cycle 262, 0.20.20, PV 119, epic-13 amendment 36)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

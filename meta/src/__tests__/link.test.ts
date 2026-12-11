@@ -85,6 +85,14 @@ describe('the registry', () => {
     expect(link.index.has('gs2')).toBe(false);
   });
 
+  it("carries a server's name; a malformed name is dropped, never the server", () => {
+    const named = announcement({ name: 'Somewhere' });
+    expect(parseAnnouncement(JSON.stringify(named))?.name).toBe(named.name);
+    const bad = parseAnnouncement(JSON.stringify({ ...announcement(), name: 7 }));
+    expect(bad).toBeDefined();
+    expect(bad && 'name' in bad).toBe(false);
+  });
+
   it('believes no announcement that is not exactly one', () => {
     const good = announcement();
     expect(parseAnnouncement(JSON.stringify(good))).toEqual(good);

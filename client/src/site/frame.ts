@@ -128,7 +128,7 @@ function setupButton(): string {
 }
 
 /** The server icon and its tooltip (server-status.md): a title over an empty
- *  row list the page script fills (one row per game server). */
+ *  row list the page script fills (the API row, then one row per game server). */
 function serverSlot(): string {
   return (
     `<div class="icon-anchor" id="server-slot">` +

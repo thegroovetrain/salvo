@@ -51,9 +51,9 @@ export const LIVENESS_CACHE_MS = 2000;
 export type QueueBlock = NonNullable<LivenessPayload['queue']>;
 
 /** The fields of an announcement the fold reads: the counts it sums, and the
- *  two labels a public server row is made of. Nothing else of an announcement
+ *  labels a public server row is made of. Nothing else of an announcement
  *  reaches the fold, so nothing else can leak into the payload. */
-export type ServerCounts = Pick<GameServerAnnouncement, 'matches' | 'players' | 'modes' | 'region' | 'address'>;
+export type ServerCounts = Pick<GameServerAnnouncement, 'matches' | 'players' | 'modes' | 'region' | 'name' | 'address'>;
 
 /** Everything `/liveness` is folded from, read off Redis. Every server here is
  *  a FRESH announcement — the registry drops an expired one before the fold. */
@@ -79,11 +79,60 @@ function isLabel(v: unknown): v is string {
   return typeof v === 'string' && v !== '';
 }
 
+/** A row's label and whether it is the server's own name: its name when it
+ *  announces one, else its region upper-cased (the fallback); undefined when it
+ *  has neither (or no address) — such a server is not shown rather than shown
+ *  as "UNDEFINED" (its counts still add up). */
+interface RowPick {
+  label: string;
+  named: boolean;
+  /** The address as the server registered it — what the row shows. */
+  address: string;
+}
+
+function rowPick(s: ServerCounts): RowPick | undefined {
+  if (!isLabel(s.address)) return undefined;
+  if (isLabel(s.name)) return { label: s.name, named: true, address: s.address };
+  return isLabel(s.region) ? { label: s.region.toUpperCase(), named: false, address: s.address } : undefined;
+}
+
+/** The address one logical server is known by: addresses are a bare
+ *  host[:port] and a host name is case-blind, so lower-cased. */
+function canonicalAddress(address: string): string {
+  return address.toLowerCase();
+}
+
+/** Whether `a` should stand for the server over `b`: a registered name beats
+ *  the region fallback (an old instance without one during a rollout); else
+ *  the first label, then the first address, in sort order — deterministic, so
+ *  the row does not flicker between polls. */
+function beats(a: RowPick, b: RowPick): boolean {
+  if (a.named !== b.named) return a.named;
+  if (a.label !== b.label) return a.label < b.label;
+  return a.address < b.address;
+}
+
+/** One pick per logical server: several live announcements from one address
+ *  (by `canonicalAddress`) are one server (an old and a new instance during a
+ *  deploy). */
+function picksByAddress(servers: readonly ServerCounts[]): Map<string, RowPick> {
+  const byAddress = new Map<string, RowPick>();
+  for (const s of servers) {
+    const pick = rowPick(s);
+    if (pick === undefined) continue;
+    const key = canonicalAddress(pick.address);
+    const prev = byAddress.get(key);
+    if (prev === undefined || beats(pick, prev)) byAddress.set(key, pick);
+  }
+  return byAddress;
+}
+
 /**
- * The public server rows: one per fresh announcement, all `online`. Named by
- * region, upper-cased; when two servers share a region each is numbered by
- * its address's sorted place, so a name does not hop between servers from one
- * poll to the next. Sorted by name, so the tooltip's order is stable too.
+ * The public server rows (epic-13 amendment 36): ONE PER LOGICAL SERVER, keyed
+ * by its public address (case-blind), all `online`. Named by the server's own name (else
+ * its region); should two different servers share a name (a safety net) each
+ * is numbered by its address's sorted place, so a name does not hop between servers from one poll to the next.
+ * Sorted by name, so the tooltip's order is stable too.
  *
  * No `down` row: a stale server's announcement EXPIRES in Redis and the
  * registry keeps nothing else about it (registry.ts `liveServers` — the index
@@ -91,19 +140,15 @@ function isLabel(v: unknown): v is string {
  * address are no longer known to anyone.
  */
 function serverRows(servers: readonly ServerCounts[]): LivenessServer[] {
-  const byRegion = new Map<string, string[]>();
-  for (const s of servers) {
-    // The registry already checked both; a row without them is not shown
-    // rather than shown as "UNDEFINED" (its counts still add up above).
-    if (!isLabel(s.region) || !isLabel(s.address)) continue;
-    const region = s.region.toUpperCase();
-    byRegion.set(region, [...(byRegion.get(region) ?? []), s.address]);
+  const byName = new Map<string, string[]>();
+  for (const { label, address } of picksByAddress(servers).values()) {
+    byName.set(label, [...(byName.get(label) ?? []), address]);
   }
   const rows: LivenessServer[] = [];
-  for (const [region, addresses] of byRegion) {
+  for (const [label, addresses] of byName) {
     const sorted = [...addresses].sort();
     sorted.forEach((address, i) => {
-      rows.push({ name: sorted.length > 1 ? `${region} ${i + 1}` : region, status: 'online', address });
+      rows.push({ name: sorted.length > 1 ? `${label} ${i + 1}` : label, status: 'online', address });
     });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
