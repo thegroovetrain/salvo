@@ -147,3 +147,9 @@ export function sharedFitPxPerU(ids: readonly ShipClassId[], w: number, h: numbe
   }
   return k;
 }
+
+/** Pure: `sharedFitPxPerU` for a `w` × `h` px box that must hold the WHOLE
+ *  `hullArtSvg` output, its half-line pad on each side included. */
+export function sharedBoxPxPerU(ids: readonly ShipClassId[], w: number, h: number, hullPx: number = A.svgHullPx): number {
+  return sharedFitPxPerU(ids, w - 2 * hullPx, h - 2 * hullPx);
+}

@@ -10,7 +10,7 @@
 
 import { CONFIG, SHIP_CLASS_IDS, type ShipClassId } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../../config.js';
-import { artBox, hullArtSvg } from '../../hullArt/svgArt.js';
+import { artBox, hullArtSvg, sharedBoxPxPerU } from '../../hullArt/svgArt.js';
 import type { StatRow } from './sheet.js';
 
 /** The game's default camera scale, in CSS px per world unit: the camera's
@@ -36,8 +36,14 @@ export function hullBox(pxPerU: number): { w: number; h: number } {
   return { w: Math.ceil(w), h: Math.ceil(h) };
 }
 
+/** The detail panel's scale: ONE fit shared by the four ships into its
+ *  `w` × `h` px box, so each ship is large and they keep their relative sizes. */
+export function panelPxPerU(w: number, h: number): number {
+  return sharedBoxPxPerU(SHIP_CLASS_IDS, w, h);
+}
+
 /** A hull from above, bow to the right: the game's own ship art (hullArt/svgArt.ts,
- *  the hull's Default skin, own-ship relation) at `pxPerU` (`gamePxPerU`). */
+ *  the hull's Default skin, own-ship relation) at `pxPerU` (`gamePxPerU` in the list, `panelPxPerU` in the panel). */
 export function hullSvg(id: ShipClassId, pxPerU: number): string {
   return hullArtSvg(id, 'own', { pxPerU });
 }

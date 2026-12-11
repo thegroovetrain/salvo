@@ -30,6 +30,7 @@ export const SIZES = {
   /** `size-icon-close`. */
   closeSize: 40,
   /** The big hull's height and the shape's width (the locked mock's). */
+  hullW: 640,
   hullH: 96,
   shapeW: 350,
   /** The stat table's width and its one row height (the mock's 260). */

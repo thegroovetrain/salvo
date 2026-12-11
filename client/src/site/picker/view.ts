@@ -22,7 +22,7 @@ import {
   type ShiftId,
   type ShipClassId,
 } from '@salvo/shared';
-import { gamePxPerU, hullBox, hullSvg, shapeSvg } from './art.js';
+import { gamePxPerU, hullBox, hullSvg, panelPxPerU, shapeSvg } from './art.js';
 import { maxTurretGroups, shipName, shipSheet, type ShipSheet } from './sheet.js';
 import { SIZES, WINDOW_HEIGHT } from './styles.js';
 
@@ -69,7 +69,8 @@ export interface PickerEls {
   close: HTMLButtonElement;
   cancel: HTMLButtonElement;
   confirm: HTMLButtonElement;
-  /** The game's default camera scale when the window opened (`gamePxPerU`). */
+  /** The list rows' scale: the game's default camera scale when the window
+   *  opened (`gamePxPerU`). */
   pxPerU: number;
 }
 
@@ -244,7 +245,8 @@ export function paintShip(els: PickerEls, id: ShipClassId): void {
   els.data.dataset.class = id;
   els.data.innerHTML =
     `<h3 class="pk-ship-name">${s.name}</h3>` +
-    `<div class="pk-big" style="height:${Math.max(SIZES.hullH, hullBox(els.pxPerU).h)}px">${hullSvg(id, els.pxPerU)}</div>` +
+    `<div class="pk-big" style="width:${SIZES.hullW}px;height:${SIZES.hullH}px">` +
+    `${hullSvg(id, panelPxPerU(SIZES.hullW, SIZES.hullH))}</div>` +
     `<div class="pk-stats">${shapeSvg(s.name, s.stats)}${tableHtml(s)}</div>`;
 }
 
