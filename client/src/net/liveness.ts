@@ -51,7 +51,7 @@
 // ephemeral presence id as `?c=`, and the Meta API keeps it counted while the
 // stream is open — see `presenceId` below.
 
-import { LIVENESS_EVENT, LIVENESS_STREAM_PATH, drainSse, type LivenessPayload, type LivenessServer } from '@salvo/shared';
+import { LIVENESS_EVENT, LIVENESS_HEARTBEAT_MS, LIVENESS_STREAM_PATH, LIVENESS_UNAVAILABLE_EVENT, drainSse, type LivenessPayload, type LivenessServer } from '@salvo/shared';
 import { isGameAddress, metaFetch } from './meta.js';
 
 // --- the presence id (Eric ruling 2026-08-18) ---------------------------------
@@ -239,15 +239,21 @@ export function localizeDeadline(p: LivenessPayload, receivedAtMs: number): Live
 
 /**
  * THE STREAM'S CLOCKS, in ms. Transport only. A dropped stream is re-opened
- * after `retryFirst`, each further failure waiting twice as long up to
- * `retryMax`; an open stream never re-asks — the Meta API pushes a change, and
- * a heartbeat every 5 s keeps the line from looking stalled.
+ * after a delay starting at `retryFirst` and doubling with each failure up to
+ * `retryMax`, every wait drawn at random from [0, delay] (full jitter, so a
+ * Meta API restart is not met by every tab at once). The delay goes back to
+ * `retryFirst` only once a connection delivered a payload: a stream that
+ * answers 200 and then ends or stalls without one is a failure like any other.
+ * An open stream never re-asks — the Meta API pushes a change (or
+ * `unavailable`, which keeps the stream), and its heartbeat keeps the line
+ * from looking stalled.
  */
 export const LIVENESS_STREAM = {
   /** The stream must answer (its headers) this soon. */
   connectTimeout: 5000,
-  /** An open stream that goes this long without a byte is treated as dropped. */
-  stallTimeout: 20_000,
+  /** An open stream that goes this long without a byte is treated as dropped:
+   *  three of the Meta API's heartbeats. */
+  stallTimeout: LIVENESS_HEARTBEAT_MS * 3,
   retryFirst: 1000,
   retryMax: 30_000,
 } as const;
@@ -291,6 +297,17 @@ function eventPayload(data: string): LivenessPayload | null {
   }
 }
 
+/** Publish one event off the stream: a payload (null when malformed), or
+ *  null for `unavailable` — the stream stays open either way. Returns whether
+ *  it was a good payload. */
+function onEvent(event: { event: string; data: string }, publish: (p: LivenessPayload | null) => void): boolean {
+  if (event.event === LIVENESS_UNAVAILABLE_EVENT) publish(null);
+  if (event.event !== LIVENESS_EVENT) return false;
+  const payload = eventPayload(event.data);
+  publish(payload);
+  return payload !== null;
+}
+
 /** Read events off an open stream, publishing each payload, until it ends. */
 async function readStream(body: ReadableStream<Uint8Array>, signal: AbortSignal, publish: (p: LivenessPayload | null) => void, alive: () => void): Promise<void> {
   const reader = body.getReader();
@@ -304,15 +321,19 @@ async function readStream(body: ReadableStream<Uint8Array>, signal: AbortSignal,
     alive();
     const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
     buffer = drained.rest;
-    for (const event of drained.events) {
-      if (event.event === LIVENESS_EVENT) publish(eventPayload(event.data));
-    }
+    for (const event of drained.events) onEvent(event, publish);
   }
 }
 
 /** Open the stream once and follow it until it drops (or `stop`). Returns
- *  whether it ever opened, so a stream that worked resets the backoff. */
-async function streamOnce(path: string, cancel: AbortSignal, publish: (p: LivenessPayload | null) => void): Promise<boolean> {
+ *  whether it delivered a payload, so only a stream that worked resets the
+ *  backoff. */
+async function streamOnce(path: string, cancel: AbortSignal, publishRaw: (p: LivenessPayload | null) => void): Promise<boolean> {
+  let delivered = false;
+  const publish = (p: LivenessPayload | null): void => {
+    if (p !== null) delivered = true;
+    publishRaw(p);
+  };
   const ctrl = new AbortController();
   const abort = (): void => ctrl.abort();
   cancel.addEventListener('abort', abort);
@@ -321,11 +342,9 @@ async function streamOnce(path: string, cancel: AbortSignal, publish: (p: Livene
     clearTimeout(watchdog);
     watchdog = setTimeout(abort, LIVENESS_STREAM.stallTimeout);
   };
-  let opened = false;
   try {
     const res = await metaFetch(path, { cache: 'no-store', signal: ctrl.signal });
     if (!res.ok || res.body === null) return false;
-    opened = true;
     alive();
     await readStream(res.body, ctrl.signal, publish, alive);
   } catch {
@@ -335,14 +354,20 @@ async function streamOnce(path: string, cancel: AbortSignal, publish: (p: Livene
     cancel.removeEventListener('abort', abort);
     ctrl.abort(); // whatever is left of the response is not wanted
   }
-  return opened;
+  return delivered;
+}
+
+/** One reconnect wait: jittered within [delay/2, delay], so tabs never reconnect in step and the wait never collapses toward zero. */
+function jittered(delay: number): number {
+  return delay / 2 + Math.random() * (delay / 2);
 }
 
 /**
  * Follow the Meta API's live stream (`GET /liveness/stream`) for as long as the
  * caller wants it. Each pushed payload is published (its deadline localized to
- * this client's clock); a dropped stream — or one that cannot be opened — is
- * published as `null` (unavailable) and re-opened with backoff. Those
+ * this client's clock); an `unavailable` event, a dropped stream or one that
+ * cannot be opened is published as `null` (unavailable) — a dropped one is
+ * re-opened with jittered backoff. Those
  * reconnects are the ONLY repeated requests: an open stream asks nothing.
  * Read with `fetch` (not `EventSource`) so the dev key rides a header.
  */
@@ -366,7 +391,7 @@ export function startLivenessStream(
     while (!cancel.signal.aborted) {
       if (await streamOnce(path, cancel.signal, publish)) delay = LIVENESS_STREAM.retryFirst;
       publish(null);
-      await sleep(delay, cancel.signal);
+      await sleep(jittered(delay), cancel.signal);
       delay = Math.min(delay * 2, LIVENESS_STREAM.retryMax);
     }
   })();

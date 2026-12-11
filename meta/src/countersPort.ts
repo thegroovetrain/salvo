@@ -37,4 +37,11 @@ export interface CountersPort {
    * recorded included.
    */
   viewers(key: string, seen: readonly string[], ttlMs: number): Promise<number>;
+
+  /**
+   * Forget `member` under `key` at once (a counted live stream that closed:
+   * its tab is no longer on the home screen, and may be about to count
+   * elsewhere — the queue). Forgetting one that is not there is fine.
+   */
+  forget(key: string, member: string): Promise<void>;
 }

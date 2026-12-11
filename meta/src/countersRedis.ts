@@ -54,5 +54,8 @@ export function createCountersPort(redis: Redis): CountersPort {
     async viewers(key, seen, ttlMs) {
       return Number(await redis.eval(VIEWERS, 1, key, ttlMs, ...seen));
     },
+    async forget(key, member) {
+      await redis.zrem(key, member);
+    },
   };
 }

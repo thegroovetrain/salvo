@@ -5,11 +5,12 @@
 // fakes exactly as two copies share one Redis.
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameServerAnnouncement, LivenessPayload } from '@salvo/shared';
 import { createApp } from '../app.js';
 import {
   LIVENESS_CACHE_MS,
+  LIVENESS_READ_TIMEOUT_MS,
   LiveCounts,
   PRESENCE_TTL_MS,
   foldLiveness,
@@ -418,18 +419,36 @@ describe('LiveCounts — the short cache', () => {
     expect(Math.max(...payloads.map((p) => p.playersOnline))).toBe(8);
   });
 
-  it('dates the cache from when the counts were TRUE, not from when they were asked for', async () => {
+  it('dates the cache from when the read STARTED: a reader one window later gets a real read however long the last one took', async () => {
     const w = liveWorld();
     let release!: () => void;
     w.gate = new Promise<void>((r) => (release = r));
     const slow = w.live.payload();
-    w.clock.advance(800); // the read took this long
+    const latency = Math.floor(LIVENESS_CACHE_MS / 4); // the read took this long
+    w.clock.advance(latency);
     release();
     await slow;
     w.gate = undefined;
-    w.clock.advance(LIVENESS_CACHE_MS - 1);
+    w.clock.advance(LIVENESS_CACHE_MS - latency);
     await w.live.payload();
-    expect(w.reads).toBe(1);
+    expect(w.reads).toBe(2);
+  });
+
+  it('a read that hangs past the read timeout FAILS (and is not left in the air for the next caller)', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = liveWorld();
+      w.gate = new Promise<void>(() => undefined); // never answers
+      const hung = w.live.payload();
+      const failed = expect(hung).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(LIVENESS_READ_TIMEOUT_MS);
+      await failed;
+      w.gate = undefined;
+      expect((await w.live.payload()).liveGames).toBe(0);
+      expect(w.reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

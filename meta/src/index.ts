@@ -121,9 +121,9 @@ const live = new LiveCounts({
   counters,
   apiName: settings.name,
 });
-// THE PUSHED LIVE DATA (amendment 37): this copy's open live streams.
+// THE PUSHED LIVE DATA (amendment 37): this copy's open live streams (their
+// clocks run only while one is open).
 const liveStreams = new LiveStreams({ live, log });
-liveStreams.start();
 
 const app = createApp({
   build,

@@ -10,7 +10,15 @@
 // null", deliberately.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { LIVENESS_EVENT, LIVENESS_STREAM_PATH, SSE_HEARTBEAT, encodeSseEvent, type LivenessPayload } from '@salvo/shared';
+import {
+  LIVENESS_EVENT,
+  LIVENESS_HEARTBEAT_MS,
+  LIVENESS_STREAM_PATH,
+  LIVENESS_UNAVAILABLE_EVENT,
+  SSE_HEARTBEAT,
+  encodeSseEvent,
+  type LivenessPayload,
+} from '@salvo/shared';
 import {
   LIVENESS_STREAM,
   livenessPath,
@@ -44,6 +52,7 @@ function payload(over: Partial<LivenessPayload> = {}): LivenessPayload {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('the liveness stream — asked of the Meta API', () => {
@@ -337,25 +346,80 @@ describe('startLivenessStream — pushed, never polled', () => {
     expect(seen.at(-1)?.playersOnline).toBe(7);
   });
 
-  it('backs off: failed reconnects wait longer and longer, never a fixed poll', async () => {
+  /** The times (ms from the first request, to 100 ms) of every request the
+   *  stream makes over `spanMs`, answered by `answer`. */
+  async function requestTimes(answer: () => Promise<Response>, spanMs: number): Promise<number[]> {
     vi.useFakeTimers();
-    const fetchMock = vi.fn(async () => new Response('', { status: 503 }));
+    const fetchMock = vi.fn(answer);
     vi.stubGlobal('fetch', fetchMock);
     follow([]);
     await vi.advanceTimersByTimeAsync(0);
-    const times: number[] = [];
+    const times: number[] = [0];
     let last = fetchMock.mock.calls.length;
-    for (let t = 0; t < 10 * 60_000; t += 100) {
+    for (let t = 100; t <= spanMs; t += 100) {
       await vi.advanceTimersByTimeAsync(100);
       if (fetchMock.mock.calls.length !== last) {
         last = fetchMock.mock.calls.length;
         times.push(t);
       }
     }
-    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    return times;
+  }
+
+  const gapsOf = (times: number[]): number[] => times.slice(1).map((t, i) => t - times[i]);
+
+  it('backs off: failed reconnects wait longer and longer, never a fixed poll', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const gaps = gapsOf(await requestTimes(async () => new Response('', { status: 503 }), 10 * 60_000));
     expect(gaps.length).toBeGreaterThan(2);
     expect(gaps[1]).toBeGreaterThan(gaps[0]);
     expect(Math.max(...gaps)).toBeLessThanOrEqual(LIVENESS_STREAM.retryMax + 100);
+  });
+
+  it('jitters every reconnect: each wait is drawn from [0, the backoff delay]', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const gaps = gapsOf(await requestTimes(async () => new Response('', { status: 503 }), 5 * 60_000));
+    expect(gaps[0]).toBeLessThan(LIVENESS_STREAM.retryFirst);
+    expect(gaps[1]).toBeLessThan(LIVENESS_STREAM.retryFirst * 2);
+    expect(Math.max(...gaps)).toBeLessThan(LIVENESS_STREAM.retryMax);
+  });
+
+  it('a 200 that ENDS without a payload is a failure: the delay keeps growing, no reconnect storm', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // the average draw
+    const span = 5 * 60_000;
+    const times = await requestTimes(async () => sseResponse([SSE_HEARTBEAT]), span);
+    const gaps = gapsOf(times);
+    expect(gaps[1]).toBeGreaterThan(gaps[0]);
+    // At most: the doublings up to the cap, then one per half-cap wait.
+    const doublings = Math.ceil(Math.log2(LIVENESS_STREAM.retryMax / LIVENESS_STREAM.retryFirst));
+    expect(times.length).toBeLessThanOrEqual(doublings + span / (LIVENESS_STREAM.retryMax / 2) + 2);
+  });
+
+  it('a 200 that STALLS without a payload is a failure too: the delay keeps growing', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const silent = (): Response => new Response(new ReadableStream<Uint8Array>(), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const gaps = gapsOf(await requestTimes(async () => silent(), 5 * 60_000));
+    expect(gaps.length).toBeGreaterThan(2);
+    expect(gaps[2]).toBeGreaterThan(gaps[1]);
+    expect(gaps[1]).toBeGreaterThan(gaps[0]);
+  });
+
+  it('waits out several of the Meta API’s heartbeats before calling a quiet stream stalled', () => {
+    expect(LIVENESS_STREAM.stallTimeout).toBeGreaterThanOrEqual(LIVENESS_HEARTBEAT_MS * 3);
+  });
+
+  it('an `unavailable` event publishes NULL and keeps the stream: the next push is picked up with no new request', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () =>
+      sseResponse([pushed(payload()), encodeSseEvent(LIVENESS_UNAVAILABLE_EVENT, null), pushed(payload({ playersOnline: 24 }))], true),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const seen: Array<LivenessPayload | null> = [];
+    follow(seen);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([23, null, 24]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('fails SAFE: a network error, a non-2xx and a malformed event are all just "unavailable"', async () => {

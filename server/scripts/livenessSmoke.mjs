@@ -58,7 +58,7 @@ const PAST_CACHE_MS = CACHE_MS + 600;
 const PRESENCE_TTL_MS = 30_000;
 /** A game server announces every two seconds; a count it changed is on every
  *  copy within a beat plus the cache. */
-const SETTLE_MS = 12000;
+const SETTLE_MS = 20000;
 
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 

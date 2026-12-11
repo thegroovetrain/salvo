@@ -3,35 +3,50 @@
 // the game home hold ONE stream (`GET /liveness/stream`); this copy re-reads the
 // live counts on its OWN timer — no browser request drives it — and pushes the
 // payload to a stream only when it changed since that stream was last told.
+// The first payload on connect is immediate; after that the tick runs every
+// LIVE_STREAM_TICK_MS (the old poll's freshness), one real read per tick, and
+// both timers run only while this copy holds at least one stream.
 //
 // PRESENCE. A stream opened with `?c=<tab id>` IS that tab's home-screen
 // presence: every tick records the id of every counted open stream in the
 // viewers set (the same set and expiry the old poll fed — liveness.ts
 // `PRESENCE_TTL_MS`), so `playersOnline` keeps its meaning. When the stream
-// closes its id is no longer refreshed and ages out on that expiry.
+// closes its id is taken out of the set at once (unless another open stream
+// here carries it): a player who pressed Play is counted by the queue, not
+// also as a home viewer for the rest of the expiry.
 //
-// A FAILED READ CLOSES THE STREAMS: the browser shows the read as failed (the
-// API row Down, the count "—") and reconnects with backoff — the same signal a
-// 503 gave the poll.
+// A FAILED (OR HUNG) READ KEEPS THE STREAMS OPEN: each stream not told already
+// is sent one `unavailable` event (the browser shows the API row Down, the
+// count "—"), and the next good read is pushed as a payload again. Closing
+// them instead would send every browser reconnecting into the same outage.
 
-import { LIVENESS_EVENT, type LivenessPayload } from '@salvo/shared';
-import { LIVENESS_CACHE_MS, type LiveCounts } from './liveness.js';
+import { LIVENESS_EVENT, LIVENESS_HEARTBEAT_MS, LIVENESS_UNAVAILABLE_EVENT, type LivenessPayload } from '@salvo/shared';
+import type { LiveCounts } from './liveness.js';
 import type { SseStream } from './sse.js';
-import { STREAM_HEARTBEAT_MS, type HubLog } from './streamHub.js';
+import type { HubLog } from './streamHub.js';
+
+/** How often a copy holding streams re-reads the counts, refreshes its tabs'
+ *  presence and pushes a change: the old poll's interval, a third of the
+ *  presence expiry (liveness.ts `PRESENCE_TTL_MS`). */
+export const LIVE_STREAM_TICK_MS = 10_000;
 
 export interface LiveStreamsDeps {
-  live: Pick<LiveCounts, 'payloadFor'>;
+  live: Pick<LiveCounts, 'payloadFor' | 'leave'>;
   log: HubLog;
-  /** Test seams; the defaults are the counts' own cache window and the
-   *  streams' heartbeat. */
+  /** Test seams; the defaults are LIVE_STREAM_TICK_MS and the shared
+   *  LIVENESS_HEARTBEAT_MS. */
   tickMs?: number;
   heartbeatMs?: number;
 }
 
+/** What a stream was last told when that was `unavailable`. */
+const TOLD_UNAVAILABLE = 'unavailable';
+
 interface Held {
   stream: SseStream;
   viewer: string | null;
-  /** The change key this stream was last told; null = told nothing yet. */
+  /** The change key this stream was last told (or TOLD_UNAVAILABLE); null =
+   *  told nothing yet. */
   told: string | null;
 }
 
@@ -51,18 +66,10 @@ export class LiveStreams {
 
   constructor(private readonly deps: LiveStreamsDeps) {}
 
-  start(): void {
-    this.ticker ??= setInterval(() => this.request(), this.deps.tickMs ?? LIVENESS_CACHE_MS);
-    this.heartbeat ??= setInterval(() => this.beat(), this.deps.heartbeatMs ?? STREAM_HEARTBEAT_MS);
-  }
-
   /** End every stream (their browsers reconnect to another copy) and stop. */
   async stop(): Promise<void> {
-    clearInterval(this.ticker);
-    clearInterval(this.heartbeat);
-    this.ticker = undefined;
-    this.heartbeat = undefined;
     this.closeAll();
+    this.stopTimers();
     await this.refreshing;
   }
 
@@ -76,7 +83,8 @@ export class LiveStreams {
   async attach(stream: SseStream, viewer: string | null): Promise<void> {
     const held: Held = { stream, viewer, told: null };
     this.open.add(held);
-    stream.onClose(() => this.open.delete(held));
+    this.startTimers();
+    stream.onClose(() => this.detach(held));
     this.request();
     await this.settled();
   }
@@ -97,6 +105,26 @@ export class LiveStreams {
     while (this.refreshing !== undefined) await this.refreshing;
   }
 
+  private startTimers(): void {
+    this.ticker ??= setInterval(() => this.request(), this.deps.tickMs ?? LIVE_STREAM_TICK_MS);
+    this.heartbeat ??= setInterval(() => this.beat(), this.deps.heartbeatMs ?? LIVENESS_HEARTBEAT_MS);
+  }
+
+  private stopTimers(): void {
+    clearInterval(this.ticker);
+    clearInterval(this.heartbeat);
+    this.ticker = undefined;
+    this.heartbeat = undefined;
+  }
+
+  /** A stream is over: let go of it, take its tab off the home screen unless
+   *  another stream here still carries it, and stop the clocks at zero. */
+  private detach(held: Held): void {
+    if (!this.open.delete(held)) return;
+    if (this.open.size === 0) this.stopTimers();
+    if (held.viewer !== null && !this.viewers().includes(held.viewer)) void this.deps.live.leave(held.viewer);
+  }
+
   private async drain(): Promise<void> {
     while (this.wanted) {
       this.wanted = false;
@@ -105,10 +133,10 @@ export class LiveStreams {
         this.push(await this.deps.live.payloadFor(this.viewers()));
         this.down = false;
       } catch (err) {
-        // One line per outage; the browsers reconnect with backoff.
+        // One line per outage; the streams stay open and are told.
         if (!this.down) this.deps.log.warn('liveness.streams', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
         this.down = true;
-        this.closeAll();
+        this.unavailable();
       }
     }
   }
@@ -123,6 +151,16 @@ export class LiveStreams {
       if (held.told === key) continue;
       held.told = key;
       held.stream.send(LIVENESS_EVENT, payload);
+    }
+  }
+
+  /** Tell every stream not told already that the counts cannot be read — once
+   *  per outage each; the stream stays open. */
+  private unavailable(): void {
+    for (const held of this.open) {
+      if (held.told === TOLD_UNAVAILABLE) continue;
+      held.told = TOLD_UNAVAILABLE;
+      held.stream.send(LIVENESS_UNAVAILABLE_EVENT, null);
     }
   }
 

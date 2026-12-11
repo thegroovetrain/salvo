@@ -47,6 +47,11 @@ export class FakeCounters implements CountersPort {
     return this.trimmed(key, this.clock.now - ttlMs).size;
   }
 
+  async forget(key: string, member: string): Promise<void> {
+    this.check();
+    this.sets.get(key)?.delete(member);
+  }
+
   /** How many members a key holds right now (a test's look inside). */
   size(key: string): number {
     return this.sets.get(key)?.size ?? 0;

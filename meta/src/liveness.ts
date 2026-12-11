@@ -48,6 +48,20 @@ import { openSse, type SseStream } from './sse.js';
  *  Many pollers, one read. */
 export const LIVENESS_CACHE_MS = 2000;
 
+/** How long one read may take before it counts as FAILED (a hung Redis must
+ *  not hold a read — or the live streams waiting on it — open forever). */
+export const LIVENESS_READ_TIMEOUT_MS = 4000;
+
+/** `work`, or a rejection once `ms` passed without it settling. Its timer is
+ *  cleared either way. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the read took longer than ${ms} ms`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** The queue block the payload carries — the queue's own live counts. */
 export type QueueBlock = NonNullable<LivenessPayload['queue']>;
 
@@ -257,6 +271,8 @@ export interface LiveCountsDeps {
   apiName?: string;
   /** EPOCH ms — `serverNow` is a wall clock a client subtracts from its own. */
   now?: () => number;
+  /** Test seam; default LIVENESS_READ_TIMEOUT_MS. */
+  readTimeoutMs?: number;
 }
 
 interface CacheEntry {
@@ -297,17 +313,25 @@ export class LiveCounts {
     return age >= 0 && age < LIVENESS_CACHE_MS ? this.cache.sources : null;
   }
 
-  /** One real read. The clock is read AFTER it settles, so the cache's age is
-   *  measured from when the counts were TRUE. A failed read is never cached. */
+  /** One real read, failed once it outlasts the read timeout. The clock is
+   *  read when the read STARTS: stamped after it finished, a read that took
+   *  any time at all would still be "fresh" one cache window after it began,
+   *  and a reader on that window (the live streams' tick) would get every
+   *  other tick from the cache. A failed read is never cached. */
   private async refresh(): Promise<CacheEntry> {
-    const [servers, queue, lobbyCaptains] = await Promise.all([
+    const at = this.now();
+    const [servers, queue, lobbyCaptains] = await this.timed(Promise.all([
       this.deps.servers(),
       this.deps.queue(),
       this.deps.lobbies(),
-    ]);
-    const entry: CacheEntry = { at: this.now(), sources: { servers, queue, lobbyCaptains } };
+    ]));
+    const entry: CacheEntry = { at, sources: { servers, queue, lobbyCaptains } };
     this.cache = entry;
     return entry;
+  }
+
+  private timed<T>(work: Promise<T>): Promise<T> {
+    return withTimeout(work, this.deps.readTimeoutMs ?? LIVENESS_READ_TIMEOUT_MS);
   }
 
   private async sources(): Promise<LivenessSources> {
@@ -329,9 +353,19 @@ export class LiveCounts {
    *  streams' tick: one write for all of this copy's open streams). */
   async payloadFor(seen: readonly string[]): Promise<LivenessPayload> {
     const sources = await this.sources();
-    const viewers = await homeViewers(this.deps.counters, seen);
+    const viewers = await this.timed(homeViewers(this.deps.counters, seen)).catch(() => 0);
     const payload = foldLiveness(sources, this.now(), viewers);
     return this.deps.apiName === undefined ? payload : { ...payload, apiName: this.deps.apiName };
+  }
+
+  /** Take `viewer` off the home screen at once (its counted live stream
+   *  closed). A failure is swallowed: the entry then ages out on its expiry. */
+  async leave(viewer: string): Promise<void> {
+    try {
+      await this.timed(this.deps.counters.forget(COUNTER_KEYS.homeViewers, viewer));
+    } catch {
+      // ages out on PRESENCE_TTL_MS instead
+    }
   }
 }
 
