@@ -159,6 +159,8 @@ export function startPlayFlow(deps: PlayFlowDeps): PlayFlow | null {
 class Flow implements PlayFlow {
   private stopTimer: () => void = () => undefined;
   private inLobby = false;
+  /** The lobby's match has started forming: the setup button closes (amendment 47). */
+  private lobbyForming = false;
   /** A seat came: the game is loading (until it mounts or the way out). */
   private loadingSeat = false;
   /** The loading seat is a private lobby's (no slot X: the lobby page's
@@ -279,7 +281,7 @@ class Flow implements PlayFlow {
     this.stopTimer = () => undefined;
     if (this.queue.queued) this.waitSeen = this.waitFrom();
     const [state, face] = this.slotFace();
-    paintSlot(this.els, state, face);
+    paintSlot(this.els, state, face, this.lobbyForming);
     if (face?.timerFrom != null) this.stopTimer = startTimer(this.els, face.timerFrom);
   }
 
@@ -424,7 +426,14 @@ class Flow implements PlayFlow {
 
   setInLobby(on: boolean): void {
     this.inLobby = on;
+    if (!on) this.lobbyForming = false;
     if (on) prefetchGame();
+    this.paint();
+  }
+
+  setLobbyForming(on: boolean): void {
+    if (this.lobbyForming === on) return;
+    this.lobbyForming = on;
     this.paint();
   }
 

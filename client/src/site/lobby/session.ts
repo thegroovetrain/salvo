@@ -108,6 +108,15 @@ export class LobbySession {
     this.sends = this.sends.then(() => this.net.control(path, this.ticket, body)).catch(() => undefined);
   }
 
+  /** The ship changed while aboard (amendment 47): `/lobby/join` again with
+   *  this berth's own ticket, so the Meta API replaces the seat's join options
+   *  in place. In order with the controls; a refusal is dropped as theirs is
+   *  (the stream says what happened to the lobby). */
+  refit(opts: Record<string, unknown>): void {
+    if (!this.live || this.code === '') return;
+    this.sends = this.sends.then(() => this.net.join(this.code, { ...opts, ticket: this.ticket })).catch(() => undefined);
+  }
+
   /** LEAVE: let go of the stream, tell the lobby, forget the berth. */
   leave(): void {
     if (!this.live) return;

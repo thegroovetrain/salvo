@@ -4,7 +4,9 @@
 //                         → { ticket, you }
 //   POST /lobby/join      body: { code } + the join options, `pv` included
 //                         → { ticket, you }, or a refusal whose `error` is the
-//                         words the join window shows (kind `lobby`)
+//                         words the join window shows (kind `lobby`). With the
+//                         caller's own `ticket` for that open lobby: a RE-JOIN,
+//                         the seat's join options replaced in place (amend. 47)
 //   POST /lobby/ready     body: { ticket, ready }      → { applied }
 //   POST /lobby/seed      body: { ticket, text }       → { applied }  (host)
 //   POST /lobby/botfill   body: { ticket, on }         → { applied }  (host)
@@ -46,7 +48,7 @@ import { openSse, type SseStream } from './sse.js';
 /** The slice of LobbyService the routes use. */
 export interface LobbyDoor {
   create(captain: HostCaptain): Promise<LobbyEnterResponse>;
-  join(code: unknown, captain: HostCaptain): Promise<LobbyJoinResult>;
+  join(code: unknown, captain: HostCaptain, held?: string): Promise<LobbyJoinResult>;
   ready(ticket: string, ready: boolean): Promise<LobbyActionResult>;
   seed(ticket: string, text: unknown): Promise<LobbyActionResult>;
   botFill(ticket: string, on: boolean): Promise<LobbyActionResult>;
@@ -87,7 +89,10 @@ function joinHandler(lobbies: LobbyDoor): Handler {
   return async (req, res) => {
     const body = enterBody(req.body, res, NOT_A_REQUEST);
     if (body === undefined) return;
-    const joined = await lobbies.join(body.code, captainFrom(body));
+    // A member's own ticket beside the code is a re-join: their seat's join
+    // options are updated in place (epic-13 amendment 47).
+    const held = isLobbyTicket(body.ticket) ? body.ticket : undefined;
+    const joined = await lobbies.join(body.code, captainFrom(body), held);
     if (!joined.ok) return refuse(res, joined.refusal === LOBBY_REFUSAL.none ? 404 : 409, 'lobby', joined.refusal);
     const aboard: LobbyEnterResponse = { ticket: joined.ticket, you: joined.you };
     res.json(aboard);

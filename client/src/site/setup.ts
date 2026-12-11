@@ -3,7 +3,8 @@
 // ship's silhouette shows. Since Story 13.5 it is a button: a click loads the
 // ship picker's lazy chunk (`picker/index.ts`) and opens it, and Confirm
 // repaints the button at once. The play flow (`play/slot.ts`) disables it
-// (`aria-disabled`) while queued or in a lobby; a click then does nothing.
+// (`aria-disabled`) while queued or once a lobby's match forms; a click then
+// does nothing. Confirm also tells the page (`SETUP_SAVED`).
 //
 // THE SAME READ AS TODAY'S HOME. The callsign goes through the home's own
 // `loadSavedName` (util/savedSetup.ts). The class is the home's
@@ -29,6 +30,10 @@ function savedShip(): SiteShip | undefined {
   }
 }
 
+/** Told on the document after the picker's Confirm saved a setup: a lobby
+ *  page re-joins its berth with it (epic-13 amendment 47). */
+export const SETUP_SAVED = 'site:setup-saved';
+
 /** Write the saved setup into the button, if the frame has one. */
 export function paintSetupButton(): void {
   const button = document.getElementById('setup-button');
@@ -43,6 +48,11 @@ export function paintSetupButton(): void {
   if (shipName !== null) shipName.textContent = ship.name;
 }
 
+function onSetupSaved(): void {
+  paintSetupButton();
+  document.dispatchEvent(new Event(SETUP_SAVED));
+}
+
 /** Wire the setup button: a click (unless disabled) opens the ship picker,
  *  imported on first use so no page load carries it. Returns its stop. */
 export function startSetupButton(): () => void {
@@ -51,7 +61,7 @@ export function startSetupButton(): () => void {
   const onClick = (): void => {
     if (button.getAttribute('aria-disabled') === 'true') return;
     import('./picker/index.js')
-      .then((m) => m.openPicker({ onSaved: paintSetupButton, returnFocus: button }))
+      .then((m) => m.openPicker({ onSaved: onSetupSaved, returnFocus: button }))
       .catch((err: unknown) => console.error('[site] the ship picker could not be loaded', err));
   };
   button.addEventListener('click', onClick);
