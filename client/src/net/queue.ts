@@ -158,6 +158,76 @@ function leaveQueue(ticket: string): void {
   }).catch(() => undefined);
 }
 
+// --- the website's queue (Story 13.5, R5/R6/R7) ---------------------------------
+// The site holds its queue across page swaps and reloads: it asks for a ticket,
+// keeps it in sessionStorage, follows the ticket's stream (re-attaching after a
+// reload with the same ticket) and never leaves on `pagehide` (the Meta API's
+// presence grace drops a closed tab). These are the pieces it needs, apart from
+// `waitForSeat` (the game's own one-shot wait), which they leave unchanged.
+
+/** A seat off a `seat` event, with the build that named the server (R2; '' when
+ *  the Meta API could not name it). */
+export interface SeatWithBuild {
+  seat: LinkSeat;
+  build: string;
+}
+
+/** The seat event's payload, read leniently: the seat must be a real seat; a
+ *  missing or non-string build is ''. */
+export function seatEventOf(data: string): SeatWithBuild | null {
+  const bag = parse(data);
+  const seat = bag?.seat;
+  if (!isSeat(seat)) return null;
+  return { seat, build: typeof bag?.build === 'string' ? bag.build : '' };
+}
+
+/** Knock on `door` with the join options; resolves the ticket. Throws a
+ *  `MetaError` on a refusal (its message is the response's `error`, verbatim)
+ *  and whatever `fetch` throws when the Meta API cannot be reached. */
+export async function joinQueueTicket(door: SeatDoor, opts: Record<string, unknown>): Promise<string> {
+  const ticket = ((await metaPost(door, opts)) as Partial<QueueJoinResponse> | undefined)?.ticket;
+  if (!isQueueTicket(ticket)) throw new MetaError('the queue returned no ticket');
+  return ticket;
+}
+
+/** How a followed queue ticket ended without a seat. `failed` carries the
+ *  event's `error` words; `over` is a gone / unknown / lost / aborted stream. */
+export class QueueEnded extends Error {
+  readonly error: string;
+  constructor(error: string) {
+    super(error === '' ? 'queue over' : error);
+    this.name = 'QueueEnded';
+    this.error = error;
+  }
+}
+
+function siteQueueEvent(e: SseEvent): SeatWithBuild | undefined {
+  if (e.event === QUEUE_EVENT.seat) {
+    const got = seatEventOf(e.data);
+    if (got === null) throw new QueueEnded('');
+    return got;
+  }
+  if (e.event === QUEUE_EVENT.failed) throw new QueueEnded(failureText(parse(e.data)));
+  if (e.event === QUEUE_EVENT.gone) throw new QueueEnded('');
+  return undefined;
+}
+
+/** Follow a queue ticket's stream until its seat. Rejects with `QueueEnded`
+ *  for every other end (the stream's own `StreamOver` folded in). */
+export async function followQueueTicket(ticket: string, signal: AbortSignal): Promise<SeatWithBuild> {
+  try {
+    return await followStream({ path: '/queue/stream', ticket, signal, onEvent: siteQueueEvent });
+  } catch (err) {
+    throw err instanceof QueueEnded ? err : new QueueEnded('');
+  }
+}
+
+/** Leave the queue under `ticket`. Best effort; a failure is ignored (the
+ *  ticket lapses in the presence grace). */
+export function leaveQueueTicket(ticket: string): void {
+  leaveQueue(ticket);
+}
+
 /**
  * Knock on `door` and wait for the seat. `opts` are the join options, `pv`
  * included.

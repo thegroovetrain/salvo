@@ -29,6 +29,7 @@
 // replaces `<main>`, and `:has()` follows it.
 
 import { SHIPS } from './links.js';
+import { CONTROL_RULES, LOBBY_RULES_CSS, MODAL_RULES, PLAY_SLOT_RULES } from './playStyles.js';
 import { siteTokenCss } from './tokens.js';
 
 const FRONT = 'body:has(> main[data-page="front"])';
@@ -286,6 +287,10 @@ export function siteCss(): string {
     ...FRONT_RULES,
     ...PLAIN,
     ...HOW_TO_PLAY,
+    ...PLAY_SLOT_RULES,
+    ...MODAL_RULES,
+    ...CONTROL_RULES,
+    ...LOBBY_RULES_CSS,
   ].join('\n');
 }
 

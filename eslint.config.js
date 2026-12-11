@@ -152,6 +152,14 @@ export default tseslint.config(
       'client/src/net/liveness.ts',
       'client/src/net/meta.ts',
       'client/src/net/devKey.ts',
+      // The play flow (Story 13.5, spec R7): the queue and lobby clients the
+      // site holds, the join options, and the mount contract (types and
+      // constants only) the game loader hands the seat through.
+      'client/src/net/queue.ts',
+      'client/src/net/metaStream.ts',
+      'client/src/net/lobbyApi.ts',
+      'client/src/net/joinOptions.ts',
+      'client/src/play/mountContract.ts',
       'client/src/util/savedSetup.ts',
       'client/src/util/text.ts',
       // Front's random tagline: the game's approved pool (zero imports).

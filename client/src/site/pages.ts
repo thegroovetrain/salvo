@@ -2,13 +2,17 @@
 // the plain frame every reading page sits in. Node-safe build-time markup; it
 // goes inside `<main id="page">` (`site/frame.ts`).
 
+import { faLink } from '@fortawesome/free-solid-svg-icons';
 import { escapeHtml } from '../seo/escape.js';
+import { faIconSvg } from '../seo/socialIcons.js';
+import { LOBBY_RULES } from '../net/lobbyApi.js';
 import {
   AD_LABEL,
   DRAFT_MARK,
   FRONT_GAME,
   FRONT_UPDATES_ALL,
   FRONT_UPDATES_LABEL,
+  LOBBY_PAGE,
   NOT_FOUND,
   TITLE_WORDMARK,
 } from './copy.js';
@@ -101,4 +105,55 @@ export function notFoundContent(): string {
     `${DRAFT_MARK}<h1 class="h-page">${escapeHtml(NOT_FOUND.title)}</h1>` +
       `<p>${escapeHtml(NOT_FOUND.line)}</p><p>${links}</p>`,
   );
+}
+
+/** The Copy invite link glyph (links.md `link-copy`). */
+const LINK_GLYPH_PX = 16;
+
+/** One berth: the dot, the callsign (or the empty mark), the "Host" slot. */
+function berth(slot: number): string {
+  return (
+    `<li class="lobby-berth" data-slot="${slot}" data-state="empty"><span class="berth-dot" aria-hidden="true"></span>` +
+    `<span class="berth-name">${escapeHtml(LOBBY_PAGE.emptyBerth)}</span><span class="berth-host"></span></li>`
+  );
+}
+
+/** The left column (3.4 § Left column): code, Copy invite link, the host
+ *  line, map seed, bot-fill, Start now / Ready / Leave, the start hint. The
+ *  host-only boxes are served empty; the page script fills each with the
+ *  host's control or the read-only value, so every box is there for everyone. */
+function lobbyLeft(): string {
+  return (
+    `<section class="lobby-left" id="lobby-left">${DRAFT_MARK}` +
+    `<p class="lab">${escapeHtml(LOBBY_PAGE.codeLabel)}</p>` +
+    `<h1 class="lobby-h"><button type="button" class="lobby-code" id="lobby-code" aria-label="${escapeHtml(LOBBY_PAGE.copyCode)}"></button></h1>` +
+    `<button type="button" class="link-copy" id="lobby-copy-link">${faIconSvg(faLink, LINK_GLYPH_PX)}` +
+    `<span>${escapeHtml(LOBBY_PAGE.copyLink)}</span></button>` +
+    `<p class="reserved reserved-fail" id="lobby-host-line" aria-live="polite"></p>` +
+    `<p class="lab" id="lobby-seed-label">${escapeHtml(LOBBY_PAGE.seedLabel)}</p>` +
+    `<div class="field-box" id="lobby-seed-box"></div>` +
+    `<div class="switch-box" id="lobby-bot-fill-box"><span id="lobby-bot-fill-label">${escapeHtml(LOBBY_PAGE.botFill)}</span>` +
+    `<span class="switch-slot" id="lobby-bot-fill-slot"></span></div>` +
+    `<div class="lobby-btns"><div class="btn-cell" id="lobby-start-cell"></div>` +
+    `<button type="button" class="btn btn-white btn-full" id="lobby-ready">${escapeHtml(LOBBY_PAGE.ready)}</button>` +
+    `<button type="button" class="btn btn-outline btn-full" id="lobby-leave">${escapeHtml(LOBBY_PAGE.leave)}</button></div>` +
+    `<p class="reserved reserved-hint" id="lobby-start-hint"></p></section>`
+  );
+}
+
+/** The right column (3.4 § Right column): the count, the countdown, sixteen
+ *  berths in two columns of eight. */
+function lobbyRight(): string {
+  const berths = Array.from({ length: LOBBY_RULES.berths }, (_, i) => berth(i)).join('');
+  return (
+    `<section class="lobby-right" id="lobby-right"><div class="lobby-head">` +
+    `<span class="lobby-count" id="lobby-count"></span><span class="lobby-countdown" id="lobby-countdown" role="status"></span></div>` +
+    `<ul class="lobby-berths" id="lobby-berths" role="list" aria-label="${escapeHtml(LOBBY_PAGE.berths)}">${berths}</ul></section>`
+  );
+}
+
+/** The lobby page (3.4-lobby.md, the picked two-column mock): one document
+ *  for every `/lobby/CODE`; the page script reads the code off the address. */
+export function lobbyContent(): string {
+  return `<div class="lobby">${lobbyLeft()}${lobbyRight()}</div>`;
 }

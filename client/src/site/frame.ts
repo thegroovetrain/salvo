@@ -18,19 +18,20 @@
 // menu-button, main-menu-panel, guide-row, guide-topics, ships-row,
 // guide-ships-list, setup-button (`data-class`), setup-callsign, setup-ship,
 // server-slot, server-tip, server-rows, account-button, settings-button,
-// play-slot; nothing else in this markup is addressed by script.
+// and the play slot (Story 13.5): play-slot (`data-state`), play-button,
+// play-queued, play-timer, play-queues, play-leave; nothing else in this
+// markup is addressed by script.
 
-import { faBars, faChevronRight, faGear, faServer, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBars, faChevronRight, faGear, faServer, faUser, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
-import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, WORDMARK } from './copy.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
 import { hullSvg } from './hullArt.js';
 import {
   FOOTER,
   GUIDE_TOPIC_NAMES,
   MENU,
-  PLAY_HREF,
   SHIPS,
   SHIPS_TOPIC,
   shipHref,
@@ -114,16 +115,37 @@ function mainMenu(lit: Lit): string {
   );
 }
 
-/** The setup button (setup-button.md; ruling 3: a link to the game client
- *  until 13.5). Every ship's silhouette is served; `data-class` shows one. The
- *  served words are today's defaults; the page script writes the saved ones. */
+/** The setup button (setup-button.md): a button that opens the ship picker
+ *  (Story 13.5; the picker's lazy chunk wires its click). Every ship's
+ *  silhouette is served; `data-class` shows one. The served words are today's
+ *  defaults; the page script writes the saved ones. */
 function setupButton(): string {
   const ship = SHIPS.find((s) => s.id === DEFAULT_CLASS_ID) ?? SHIPS[0];
   return (
-    `<a class="setup" id="setup-button" href="${PLAY_HREF}" data-class="${ship.id}">` +
+    `<button type="button" class="setup" id="setup-button" data-class="${ship.id}">` +
     `<span class="setup-hull">${SHIPS.map((s) => hullSvg(s.id)).join('')}</span>` +
     `<span class="setup-text"><span class="setup-callsign" id="setup-callsign"></span>` +
-    `<span class="setup-ship" id="setup-ship">${escapeHtml(ship.name)}</span></span></a>`
+    `<span class="setup-ship" id="setup-ship">${escapeHtml(ship.name)}</span></span></button>`
+  );
+}
+
+/** The X's glyph size inside the play slot (play-slot.md: glyph 18). */
+const LEAVE_GLYPH_PX = 18;
+
+/** The play slot (play-slot.md; Story 13.5): one 300 × 52 box holding PLAY
+ *  (idle; disabled in a lobby) and the queued display ("Searching" + the
+ *  elapsed m:ss over the queues, and the X), one shown at a time by
+ *  `data-state`. PLAY opens the Play dialog, which needs the page script; with
+ *  scripting off it is an inert button (the game cannot run without it). */
+function playSlot(): string {
+  return (
+    `<div class="play-slot" id="play-slot" data-state="idle">` +
+    `<button type="button" class="play" id="play-button">${escapeHtml(BAR.play)}</button>` +
+    `<div class="play-queued" id="play-queued" role="status">` +
+    `<span class="pq-text"><span class="pq-top"><span class="pq-word">${escapeHtml(PLAY_SLOT.searching)}</span>` +
+    `<span class="pq-timer" id="play-timer"></span></span><span class="pq-queues" id="play-queues"></span></span>` +
+    `<button type="button" class="pq-leave" id="play-leave" aria-label="${escapeHtml(PLAY_SLOT.leave)}">` +
+    `${faIconSvg(faXmark, LEAVE_GLYPH_PX)}</button></div>${DRAFT_MARK}</div>`
   );
 }
 
@@ -144,8 +166,7 @@ function serverSlot(): string {
  *  the wordmark and the icons (Eric 2026-12-10, amendment 30). */
 function playBlock(): string {
   return (
-    `<div class="bar-mid">${setupButton()}` +
-    `<a class="play" id="play-slot" href="${PLAY_HREF}">${escapeHtml(BAR.play)}</a>${liveCount()}</div>`
+    `<div class="bar-mid">${setupButton()}${playSlot()}${liveCount()}</div>`
   );
 }
 

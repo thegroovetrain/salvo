@@ -1,0 +1,349 @@
+// THE SITE'S PLAY FLOW (Story 13.5; R5, R6, R11; rows 5, 15): what the play
+// flow keeps across pages and reloads, the queue client's ticket list, the
+// play slot's faces, and the flow's boot (re-attach, the collapse hand-back).
+// Structure and storage round-trips only: no copy, size or ruled number.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { LinkSeat } from '@salvo/shared';
+import { PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
+import { crawlableDocument } from '../seo/crawlable.js';
+import { SITE_PAGES } from '../seo/site.js';
+import { QueueClient, doorOf, type QueueNet } from '../site/play/queueClient.js';
+import { paintSlot, slotEls, queuesLine } from '../site/play/slot.js';
+import { startPlayFlow } from '../site/play/flow.js';
+import { openDialog } from '../site/play/dialog.js';
+import {
+  FIRST_PICK,
+  LAST_PICK_KEY,
+  cameFromSite,
+  clearLobbyFrom,
+  loadLastPick,
+  loadLobby,
+  loadQueue,
+  markLobbyFrom,
+  saveInviteFailure,
+  saveLastPick,
+  saveLobby,
+  saveQueue,
+  takeInviteFailure,
+  takeRequeue,
+} from '../site/play/storage.js';
+import { SEAT_DOOR, type SeatWithBuild } from '../net/queue.js';
+import { MetaError } from '../net/meta.js';
+
+const CASUAL: QueuePick = { kind: 'casual', size: 'solo' };
+const VSAI: QueuePick = { kind: 'vsai', size: 'solo' };
+
+const seat = (roomId: string): LinkSeat => ({ name: 'arena', sessionId: 's', roomId, processId: 'p', publicAddress: 'game.example:2567' });
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+/** A stand-in queue network: each ticket's stream waits until the test ends it. */
+interface FakeNet extends QueueNet {
+  joined: string[];
+  left: string[];
+  doors: string[];
+  seatOn(ticket: string, roomId: string): void;
+  endOn(ticket: string): void;
+  refuseNext(err: unknown): void;
+}
+
+function fakeNet(): FakeNet {
+  let n = 0;
+  let refusal: unknown = null;
+  const streams = new Map<string, { resolve: (s: SeatWithBuild) => void; reject: (e: unknown) => void }>();
+  const net: FakeNet = {
+    joined: [],
+    left: [],
+    doors: [],
+    async join(door) {
+      net.doors.push(door);
+      if (refusal !== null) {
+        const err = refusal;
+        refusal = null;
+        throw err;
+      }
+      const t = `ticket-${++n}-aaaaaaaaaaaaaaaa`;
+      net.joined.push(t);
+      return t;
+    },
+    follow(ticket, signal) {
+      return new Promise((resolve, reject) => {
+        streams.set(ticket, { resolve, reject });
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    },
+    leave(ticket) {
+      net.left.push(ticket);
+    },
+    seatOn(ticket, roomId) {
+      streams.get(ticket)?.resolve({ seat: seat(roomId), build: 'abc' });
+    },
+    endOn(ticket) {
+      streams.get(ticket)?.reject(new Error('gone'));
+    },
+    refuseNext(err) {
+      refusal = err;
+    },
+  };
+  return net;
+}
+
+function frontDocument(): void {
+  const page = SITE_PAGES.find((p) => p.key === 'front');
+  if (page === undefined) throw new Error('front');
+  const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
+  const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  document.body.replaceWith(document.importNode(doc.body, true));
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+afterEach(() => {
+  openDialog()?.close();
+  vi.useRealTimers();
+});
+
+describe('what the play flow keeps', () => {
+  it('a queue round-trips through sessionStorage, and a malformed one is nothing', () => {
+    const q = { tickets: ['t-1', 't-2'], picks: [CASUAL], startedAt: 1234 };
+    saveQueue(q);
+    expect(loadQueue()).toEqual(q);
+    sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: [], picks: [CASUAL], startedAt: 1 }));
+    expect(loadQueue()).toBeNull();
+    sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: ['t'], picks: [{ kind: 'ranked', size: 'solo' }], startedAt: 1 }));
+    expect(loadQueue()).toBeNull();
+    sessionStorage.setItem(PLAY_STORAGE.queue, '{not json');
+    expect(loadQueue()).toBeNull();
+  });
+
+  it('a lobby berth round-trips, and so does where it was reached from', () => {
+    saveLobby({ code: 'KRAKEN', ticket: 'tk' });
+    expect(loadLobby()).toEqual({ code: 'KRAKEN', ticket: 'tk' });
+    expect(cameFromSite('KRAKEN')).toBe(false);
+    markLobbyFrom('KRAKEN');
+    expect(cameFromSite('KRAKEN')).toBe(true);
+    expect(cameFromSite('OTHERS')).toBe(false);
+    clearLobbyFrom();
+    expect(cameFromSite('KRAKEN')).toBe(false);
+  });
+
+  it("the game's collapse requeue is taken once (R11)", () => {
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
+    expect(takeRequeue()).toEqual([VSAI]);
+    expect(sessionStorage.getItem(PLAY_STORAGE.requeue)).toBeNull();
+    expect(takeRequeue()).toBeNull();
+  });
+
+  it("a dead invite's answer is handed over once (38 b)", () => {
+    saveInviteFailure({ code: 'KRAKEN', error: 'x' });
+    expect(takeInviteFailure()).toEqual({ code: 'KRAKEN', error: 'x' });
+    expect(takeInviteFailure()).toBeNull();
+  });
+
+  it('the last pick round-trips; the first time (or a pick that no longer exists) is Casual · Solo', () => {
+    expect(loadLastPick()).toEqual(FIRST_PICK);
+    saveLastPick({ kind: 'vsai', sizes: ['solo'] });
+    expect(loadLastPick()).toEqual({ kind: 'vsai', sizes: ['solo'] });
+    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'ranked', sizes: ['solo'] }));
+    expect(loadLastPick()).toEqual(FIRST_PICK);
+    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'casual', sizes: ['trio'] }));
+    expect(loadLastPick().sizes.length).toBe(1);
+  });
+});
+
+describe('the queue client', () => {
+  const hooks = () => ({ onQueued: vi.fn(), onIdle: vi.fn(), onSeat: vi.fn() });
+
+  it('knocks on the queue door for Casual and the solo door for Vs AI', () => {
+    expect(doorOf(CASUAL)).toBe(SEAT_DOOR.queue);
+    expect(doorOf(VSAI)).toBe(SEAT_DOOR.solo);
+  });
+
+  it('joins one queue per pick and keeps the tickets, picks and start (R5/R6)', async () => {
+    const net = fakeNet();
+    const h = hooks();
+    const q = new QueueClient(h, net, () => 5000);
+    await q.start([CASUAL, CASUAL], {});
+    expect(net.joined).toHaveLength(2);
+    expect(loadQueue()).toEqual({ tickets: net.joined, picks: [CASUAL, CASUAL], startedAt: 5000 });
+    expect(h.onQueued).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refusal leaves any ticket already taken, queues nothing, and throws', async () => {
+    const net = fakeNet();
+    const q = new QueueClient(hooks(), net);
+    const err = new MetaError('refused');
+    const realJoin = net.join.bind(net);
+    let calls = 0;
+    net.join = async (door, opts) => {
+      if (++calls === 2) throw err;
+      return realJoin(door, opts);
+    };
+    await expect(q.start([CASUAL, CASUAL], {})).rejects.toBe(err);
+    expect(net.left).toEqual(net.joined);
+    expect(q.queued).toBe(false);
+    expect(loadQueue()).toBeNull();
+  });
+
+  it('X leaves every ticket at once and forgets the queue', async () => {
+    const net = fakeNet();
+    const h = hooks();
+    const q = new QueueClient(h, net);
+    await q.start([CASUAL, CASUAL], {});
+    q.leaveAll();
+    expect(net.left.sort()).toEqual([...net.joined].sort());
+    expect(loadQueue()).toBeNull();
+    expect(h.onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it('the first seat wins: every other ticket is left', async () => {
+    const net = fakeNet();
+    const h = hooks();
+    const q = new QueueClient(h, net);
+    await q.start([CASUAL, CASUAL], {});
+    net.seatOn(net.joined[1], 'room-1');
+    await flush();
+    expect(h.onSeat).toHaveBeenCalledTimes(1);
+    expect(h.onSeat.mock.calls[0][0].seat.roomId).toBe('room-1');
+    expect(net.left).toEqual([net.joined[0]]);
+    expect(loadQueue()).toBeNull();
+  });
+
+  it('a stored queue re-attaches its own tickets (a reload or a real navigation)', () => {
+    const net = fakeNet();
+    saveQueue({ tickets: ['t-9'], picks: [VSAI], startedAt: 42 });
+    const followed = vi.spyOn(net, 'follow');
+    const q = new QueueClient(hooks(), net);
+    expect(q.reattach()).toBe(true);
+    expect(followed.mock.calls[0][0]).toBe('t-9');
+    expect(q.current?.startedAt).toBe(42);
+    expect(new QueueClient(hooks(), fakeNet()).reattach()).toBe(true);
+    sessionStorage.clear();
+    expect(new QueueClient(hooks(), fakeNet()).reattach()).toBe(false);
+  });
+
+  it('a stream that ends without a seat ends the queue when it was the last ticket', async () => {
+    const net = fakeNet();
+    const h = hooks();
+    const q = new QueueClient(h, net);
+    await q.start([CASUAL], {});
+    net.endOn(net.joined[0]);
+    await flush();
+    expect(q.queued).toBe(false);
+    expect(h.onIdle).toHaveBeenCalledTimes(1);
+    expect(loadQueue()).toBeNull();
+  });
+});
+
+describe('the play slot', () => {
+  beforeEach(frontDocument);
+
+  it('shows one face per state in the same slot, and disables the setup button while queued or in a lobby', () => {
+    const els = slotEls();
+    if (els === null) throw new Error('no slot');
+    const setup = document.getElementById('setup-button') as HTMLElement;
+    paintSlot(els, 'queued', [CASUAL]);
+    expect(els.slot.dataset.state).toBe('queued');
+    expect(setup.getAttribute('aria-disabled')).toBe('true');
+    expect(els.queues.textContent).toBe(queuesLine([CASUAL]));
+    paintSlot(els, 'lobby');
+    expect(els.play.getAttribute('aria-disabled')).toBe('true');
+    expect(setup.getAttribute('aria-disabled')).toBe('true');
+    paintSlot(els, 'idle');
+    expect(els.play.hasAttribute('aria-disabled')).toBe(false);
+    expect(setup.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('PLAY, the queued display and the X all live inside the one slot box', () => {
+    const slot = document.getElementById('play-slot') as HTMLElement;
+    for (const id of ['play-button', 'play-queued', 'play-timer', 'play-queues', 'play-leave']) {
+      expect(slot.contains(document.getElementById(id)), id).toBe(true);
+    }
+    expect(document.getElementById('play-queued')?.getAttribute('role')).toBe('status');
+    expect(document.getElementById('play-leave')?.getAttribute('aria-label')).toBeTruthy();
+  });
+});
+
+describe('the play flow', () => {
+  beforeEach(() => {
+    frontDocument();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('PLAY opens the dialog; Let\'s go queues, closes it, and shows the queued slot; X goes back to PLAY', async () => {
+    const net = fakeNet();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    if (flow === null) throw new Error('no flow');
+    (document.getElementById('play-button') as HTMLElement).click();
+    expect(openDialog()).not.toBeNull();
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await flush();
+    expect(openDialog()).toBeNull();
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
+    expect(net.doors).toEqual([SEAT_DOOR.queue]);
+    (document.getElementById('play-leave') as HTMLElement).click();
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    expect(net.left).toEqual(net.joined);
+    flow.stop();
+  });
+
+  it("a refused Let's go keeps the dialog open with the words on its reserved line (38 a)", async () => {
+    const net = fakeNet();
+    net.refuseNext(new MetaError('refused words'));
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    (document.getElementById('play-button') as HTMLElement).click();
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await flush();
+    expect(openDialog()).not.toBeNull();
+    expect(document.getElementById('queue-modal-error')?.textContent).toBe('refused words');
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    flow?.stop();
+  });
+
+  it('re-attaches a stored queue at boot, its timer counting from the stored start', () => {
+    saveQueue({ tickets: ['t-1'], picks: [CASUAL], startedAt: Date.now() - 65_000 });
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
+    expect(document.getElementById('play-timer')?.textContent).toBe('1:05');
+    flow?.stop();
+  });
+
+  it('joins the queues the game handed back at once, and clears the hand-back (R11)', async () => {
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
+    const net = fakeNet();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    await flush();
+    expect(net.doors).toEqual([SEAT_DOOR.solo]);
+    expect(sessionStorage.getItem(PLAY_STORAGE.requeue)).toBeNull();
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
+    flow?.stop();
+  });
+
+  it('opens the dialog on Private lobby with the code and the answer after a dead invite (38 b)', () => {
+    saveInviteFailure({ code: 'KRAKEN', error: 'gone words' });
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
+    const d = openDialog();
+    expect(d).not.toBeNull();
+    expect(document.getElementById('play-tab-lobby')?.getAttribute('aria-selected')).toBe('true');
+    expect((document.getElementById('play-lobby-code') as HTMLInputElement).value).toBe('KRAKEN');
+    expect(document.getElementById('play-lobby-error')?.textContent).toBe('gone words');
+    flow?.stop();
+  });
+
+  it('leaves a stored lobby berth when booting off the lobby page', () => {
+    saveLobby({ code: 'KRAKEN', ticket: 'tk' });
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
+    expect(loadLobby()).toBeNull();
+    flow?.stop();
+  });
+});

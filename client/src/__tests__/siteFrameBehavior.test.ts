@@ -259,7 +259,7 @@ describe('the menu', () => {
   it('closes when focus leaves it', () => {
     const els = start();
     keyOpen(els);
-    (document.querySelector<HTMLElement>('#play-slot') as HTMLElement).focus();
+    (document.querySelector<HTMLElement>('#play-button') as HTMLElement).focus();
     expect(isOpen(els.wrap)).toBe(false);
   });
 
@@ -320,7 +320,7 @@ describe('the menu', () => {
     const els = start();
     // Opened with the pointer, focus outside it (a press on the button takes
     // none), so the swap moving focus to the new heading is no focus leave.
-    (document.querySelector<HTMLElement>('#play-slot') as HTMLElement).focus();
+    (document.querySelector<HTMLElement>('#play-button') as HTMLElement).focus();
     els.button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     els.guide.dispatchEvent(new Event('pointerenter'));
     els.ships.dispatchEvent(new Event('pointerenter'));
@@ -723,7 +723,7 @@ describe('the setup button', () => {
     expect(text('setup-callsign')).toBe('Rory');
     expect(text('setup-ship')).toBe(ship.name);
     expect(button().dataset.class).toBe(ship.id);
-    expect(button().getAttribute('href')).toBe(document.getElementById('play-slot')?.getAttribute('href'));
+    expect(button().tagName).toBe('BUTTON');
   });
 
   it("lists exactly the game's ship classes (so an unknown saved class keeps the served default, as the home's sanitizer does)", () => {

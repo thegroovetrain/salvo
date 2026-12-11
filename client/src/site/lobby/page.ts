@@ -1,0 +1,190 @@
+// THE LOBBY PAGE'S BEHAVIOR (Story 13.5; 3.4-lobby.md; R5; rows 25–28; 38 b).
+// `/lobby/CODE` is the lobby page and the invite link: opening it joins at once.
+//
+//   1. the CODE is read off the address;
+//   2. the play slot and the setup button go disabled (row 5); a running
+//      queue is left first (row 28: one place at a time);
+//   3. the berth: the dialog's live session for this code, else the stored
+//      ticket for this code re-attached (a reload keeps the berth), else a
+//      fresh `/lobby/join`;
+//   4. states paint the page; the seat loads the game (private: true);
+//   5. a re-attached ticket the Meta API no longer knows joins afresh, once;
+//      a refusal (dead, full, started) — or a lobby that could not form —
+//      goes to the front page with the Play dialog open on Private lobby, the
+//      code in its field and the answer on its line (38 b);
+//   6. Leave (or Esc) leaves and goes back to the page before, or to the front
+//      page after arriving by invite link (row 27). Leaving the page any other
+//      way inside the site (a link, Back) leaves the lobby too; a reload or a
+//      closed tab does not (the grace keeps the berth for a reload).
+
+import { LOBBY_REFUSAL } from '@salvo/shared';
+import { MetaError } from '../../net/meta.js';
+import { isWellFormedCode, makeDeadlineAnchor, normalizeCode } from '../../net/lobbyApi.js';
+import { savedJoinOptions } from '../../net/joinOptions.js';
+import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
+import type { StopPage } from '../starters.js';
+import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure } from '../play/storage.js';
+import { REAL_LOBBY_NET, currentSession, openSession, type LobbyNet, type LobbyOutcome, type LobbySession } from './session.js';
+import { LobbyView, lobbyEls, lobbyModel } from './view.js';
+
+/** The lobby code an address names (`/lobby/KRAKEN`, any case), or ''. */
+export function codeFromPath(pathname: string): string {
+  const m = /^\/lobby\/([^/]+)\/?$/.exec(pathname);
+  if (m === null) return '';
+  let raw = m[1];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // keep it raw
+  }
+  const code = normalizeCode(raw);
+  return isWellFormedCode(code) && code === raw.toUpperCase() ? code : '';
+}
+
+/** What the lobby page asks of the play flow (site/play/flow.ts). */
+export interface LobbyPageFlow {
+  /** The slot and the setup button: in a lobby, or not. */
+  setInLobby(on: boolean): void;
+  /** Leave a running queue (row 28). */
+  leaveQueue(): void;
+  /** The seat: load the game. */
+  seat(outcome: { seat: Extract<LobbyOutcome, { kind: 'seat' }>['seat']; build: string }): void;
+  /** Go to a site page (`replace`: in place of this entry). */
+  navigate(path: string, replace: boolean): void;
+  /** Go back one page (the page the lobby was reached from). */
+  back(): void;
+}
+
+/** The words for a failed join: the refusal as the Meta API said it, or
+ *  today's unreachable line. */
+export function joinFailureWords(err: unknown): string {
+  return err instanceof MetaError ? err.message : PLAY_DIALOG.unreachable;
+}
+
+/** 38 b: to the front page with the Play dialog on Private lobby, the code and
+ *  the answer handed over through sessionStorage. */
+export function deadInvite(code: string, error: string, flow: LobbyPageFlow): void {
+  clearLobby();
+  clearLobbyFrom();
+  saveInviteFailure({ code, error });
+  flow.navigate('/', true);
+}
+
+interface PageRun {
+  code: string;
+  flow: LobbyPageFlow;
+  net: LobbyNet;
+  view: LobbyView;
+  session: LobbySession | null;
+  unlisten: () => void;
+  rejoined: boolean;
+  stopped: boolean;
+}
+
+/** Join afresh by code; a refusal is a dead invite. */
+async function joinFresh(run: PageRun): Promise<void> {
+  let entry;
+  try {
+    entry = await run.net.join(run.code, savedJoinOptions());
+  } catch (err) {
+    if (!run.stopped) deadInvite(run.code, joinFailureWords(err), run.flow);
+    return;
+  }
+  if (run.stopped) {
+    run.net.leave(entry.ticket);
+    return;
+  }
+  attach(run, openSession(entry, run.code, run.net));
+}
+
+function onOutcome(run: PageRun, o: LobbyOutcome): void {
+  if (run.stopped) return;
+  if (o.kind === 'seat') {
+    run.flow.seat({ seat: o.seat, build: o.build });
+    return;
+  }
+  if (o.kind === 'left') return;
+  if (o.ended.kind === 'over' && !run.rejoined) {
+    run.rejoined = true; // the ticket is unknown (or lost): join afresh, once
+    void joinFresh(run);
+    return;
+  }
+  deadInvite(run.code, o.ended.error !== '' ? o.ended.error : LOBBY_REFUSAL.none, run.flow);
+}
+
+function attach(run: PageRun, s: LobbySession): void {
+  run.unlisten();
+  run.session = s;
+  const anchor = makeDeadlineAnchor();
+  run.unlisten = s.listen({
+    onState: (state) => {
+      if (!run.stopped) run.view.paint(lobbyModel(state), anchor(state.countdownEndT ?? 0));
+    },
+    onOutcome: (o) => onOutcome(run, o),
+  });
+}
+
+/** Leave: tell the lobby, then the page before (or the front page). */
+function leaveLobby(run: PageRun): void {
+  run.stopped = true;
+  run.session?.leave();
+  clearLobby();
+  const back = cameFromSite(run.code);
+  clearLobbyFrom();
+  if (back) run.flow.back();
+  else run.flow.navigate('/', true);
+}
+
+/** The berth for this page: the live session, the stored ticket, or a join. */
+function takeBerth(run: PageRun): void {
+  const live = currentSession();
+  if (live !== null && live.code === run.code) {
+    run.rejoined = true; // a fresh session: its end is final
+    attach(run, live);
+    return;
+  }
+  const stored = loadLobby();
+  if (stored !== null && stored.code === run.code) {
+    attach(run, openSession({ ticket: stored.ticket, you: '' }, run.code, run.net));
+    return;
+  }
+  run.rejoined = true;
+  void joinFresh(run);
+}
+
+/** The lobby page's starter. `flow` comes from the bar's play flow. */
+export function startLobbyPage(main: HTMLElement, flow: LobbyPageFlow, net: LobbyNet = REAL_LOBBY_NET): StopPage {
+  const code = codeFromPath(location.pathname);
+  const els = lobbyEls(main);
+  if (code === '' || els === null) {
+    deadInvite(code, LOBBY_REFUSAL.none, flow);
+    return () => undefined;
+  }
+  document.title = `${LOBBY_PAGE.title} ${code}${LOBBY_PAGE.titleSuffix}`;
+  flow.leaveQueue();
+  flow.setInLobby(true);
+  const run: PageRun = { code, flow, net, view: null as unknown as LobbyView, session: null, unlisten: () => undefined, rejoined: false, stopped: false };
+  run.view = new LobbyView(els, {
+    ready: (on) => run.session?.send('/lobby/ready', { ready: on }),
+    seed: (text) => run.session?.send('/lobby/seed', { text }),
+    botFill: (on) => run.session?.send('/lobby/botfill', { on }),
+    start: () => run.session?.send('/lobby/start', {}),
+    leave: () => leaveLobby(run),
+  });
+  run.view.showCode(code);
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && !e.defaultPrevented) leaveLobby(run);
+  };
+  document.addEventListener('keydown', onKey);
+  takeBerth(run);
+  return () => {
+    document.removeEventListener('keydown', onKey);
+    run.unlisten();
+    run.view.stop();
+    flow.setInLobby(false);
+    if (!run.stopped) {
+      run.stopped = true;
+      run.session?.leave(); // left the page inside the site: left the lobby
+    }
+  };
+}

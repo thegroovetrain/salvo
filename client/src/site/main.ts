@@ -13,7 +13,10 @@
 //      (one `page_view`; each swap counts its own — Eric 2026-12-10);
 //   3. the frame: the menu, Front's bar turning solid on scroll, the server
 //      tooltip, the setup button;
-//   4. the page swap, and the running page's own behavior (`starters.ts`).
+//   4. the page swap, and the running page's own behavior (`starters.ts`);
+//   5. the play flow (Story 13.5, `play/flow.ts`): PLAY's dialog, the queue
+//      across pages, the lobby page's berth, and the game loaded on a seat —
+//      which first lets go of everything this module started.
 //
 // BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
 // Colyseus or the game (ESLint block + the `hc-site-bundle-check` build plugin),
@@ -27,12 +30,18 @@ import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
 import { paintSetupButton } from './setup.js';
-import { runPage, type Starters } from './starters.js';
-import { startSwap } from './swap.js';
+import { startLobbyPage } from './lobby/page.js';
+import { startPlayFlow, type PlayFlow } from './play/flow.js';
+import { runPage, stopPage, type Starters } from './starters.js';
+import { startSwap, type Swapper } from './swap.js';
+
+/** The play flow, once the bar is wired (the lobby page's starter needs it). */
+let play: PlayFlow | null = null;
 
 /** Each page's own behavior, by `data-page`. Pages with none are absent. */
 export const STARTERS: Starters = {
   front: (main) => startFront(main),
+  lobby: (main) => (play === null ? () => undefined : startLobbyPage(main, play)),
 };
 
 /** The swap region: the one element whose content changes per page. */
@@ -45,20 +54,27 @@ export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }
 
+/** Go to a site page through the swap (a real navigation when it can't). */
+function navigateWith(swap: Swapper): (path: string, replace: boolean) => void {
+  return (path, replace) => void swap.go(new URL(path, location.href), !replace);
+}
+
 function boot(): void {
   adoptDevKey();
   analytics.boot();
   const menu = menuEls();
   if (menu !== null) startMenu(menu);
   const bar = document.querySelector<HTMLElement>('.site-bar');
+  const stops: (() => void)[] = [];
   if (bar !== null) {
-    startBarScroll(bar);
-    startLiveCount(bar);
+    stops.push(startBarScroll(bar), startLiveCount(bar));
   }
   const tip = serverTipEls();
   if (tip !== null) startServerTip(tip);
   paintSetupButton();
-  startSwap({ starters: STARTERS });
+  const swap = startSwap({ starters: STARTERS });
+  stops.push(() => swap.destroy(), stopPage);
+  play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => stops.forEach((stop) => stop()) });
   runPage(pageRegion(), STARTERS);
   analytics.pageView();
 }

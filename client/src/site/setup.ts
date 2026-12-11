@@ -1,7 +1,8 @@
 // THE SETUP BUTTON'S WORDS (Story 13.4, T2; Eric ruling 3; setup-button.md):
 // the saved callsign over the saved ship's name, and `data-class` so the saved
-// ship's silhouette shows. It stays a plain link to the game client (PLAY's
-// place until 13.5); nothing here handles a click.
+// ship's silhouette shows. Since Story 13.5 it is a button: the ship picker's
+// lazy chunk handles its click, and the play flow (`play/slot.ts`) disables it
+// while queued or in a lobby. Nothing here handles a click.
 //
 // THE SAME READ AS TODAY'S HOME. The callsign goes through the home's own
 // `loadSavedName` (util/savedSetup.ts). The class is the home's

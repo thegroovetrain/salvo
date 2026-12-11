@@ -88,3 +88,61 @@ export const SERVER_UNREADABLE = 'Server status unavailable';
 
 /** A ping that cannot be measured (server-status.md: "—"). */
 export const PING_UNKNOWN = '—';
+
+/** The play slot's queued display (1.1-front.md § `front-top-bar-play`,
+ *  play-slot.md). DRAFTS. */
+export const PLAY_SLOT = {
+  searching: 'Searching',
+  /** The X's accessible name. */
+  leave: 'Leave the queue',
+} as const;
+
+/** The Play dialog (2.2-play-dialog.md, split C mock). DRAFTS, except
+ *  `unreachable`: today's words for a Meta API that cannot be reached (the
+ *  game's `connectErrorStatus`), reused verbatim (spec: today's failure
+ *  strings). A refusal shows the response's own `error` words. */
+export const PLAY_DIALOG = {
+  title: 'Play',
+  close: 'Close',
+  matchmaking: 'Matchmaking',
+  privateLobby: 'Private lobby',
+  kind: 'Kind',
+  size: 'Size',
+  kinds: { casual: 'Casual', vsai: 'Vs AI' },
+  sizes: { solo: 'Solo' },
+  go: "Let's go",
+  createLabel: 'Create a lobby',
+  create: 'Create',
+  joinLabel: 'Join by code',
+  join: 'Join',
+  codePlaceholder: 'ABCDEF',
+  /** A button waiting on the server, in its own box (states.md § Busy). */
+  busy: '…',
+  unreachable: 'CONNECTION FAILED — IS THE SERVER RUNNING ON :2567?',
+} as const;
+
+/** The lobby page (3.4-lobby.md, the two-column mock). DRAFTS. */
+export const LOBBY_PAGE = {
+  title: 'Lobby',
+  titleSuffix: ' — Hullcracker.io',
+  codeLabel: 'Lobby code',
+  copyCode: 'Copy lobby code',
+  copyLink: 'Copy invite link',
+  youAreHost: 'You are host',
+  seedLabel: 'Map seed',
+  seedPlaceholder: 'Optional',
+  botFill: 'Bot-fill',
+  start: 'Start now',
+  ready: 'Ready',
+  unready: 'Unready',
+  leave: 'Leave',
+  startHint: '2 captains or bot-fill required',
+  aboard: 'aboard',
+  startsIn: 'Starts in',
+  host: 'Host',
+  emptyBerth: '—',
+  berths: 'Berths',
+  /** A berth's state in text (3.4 § Accessibility). */
+  isReady: 'ready',
+  notReady: 'not ready',
+} as const;

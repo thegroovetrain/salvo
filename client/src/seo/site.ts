@@ -8,15 +8,16 @@
 // production canonical. That is correct: the dev Portal is noindexed.
 //
 // `indexed` is what the sitemap lists and what gets a canonical: the website's
-// built pages. The 404 page (served for any unknown path, `noindex`) and the
-// game document (`/play/`, `noindex`) are served but never listed. The unbuilt
+// built pages. The 404 page (served for any unknown path, `noindex`), the
+// lobby page (`/lobby/*`, `noindex`) and the game document (`/play/`,
+// `noindex`) are served but never listed. The unbuilt
 // pages the frame links to (Eric ruling 1, amendment 20) are not documents at
 // all until 13.7 builds them, so they are in no table.
 
 /** The production origin — the only origin the SEO layer ever names. */
 export const SITE_ORIGIN = 'https://hullcracker.io';
 
-export type SitePageKey = 'front' | 'howToPlay' | 'privacy' | 'notFound' | 'game';
+export type SitePageKey = 'front' | 'howToPlay' | 'privacy' | 'notFound' | 'lobby' | 'game';
 
 /** One served document: its key, its served path (the trailing-slash form
  *  the Portal answers with 200), its Rollup entry's path under `client/`, and
@@ -33,6 +34,9 @@ export const SITE_PAGES: readonly SitePage[] = [
   { key: 'howToPlay', path: '/how-to-play/', sourceSuffix: '/client/how-to-play/index.html', indexed: true },
   { key: 'privacy', path: '/privacy/', sourceSuffix: '/client/privacy/index.html', indexed: true },
   { key: 'notFound', path: '/404.html', sourceSuffix: '/client/404.html', indexed: false },
+  // The lobby page (Story 13.5): one document served for every `/lobby/CODE`
+  // by rewrite; `noindex` (a lobby lives only until its match ends, row 25).
+  { key: 'lobby', path: '/lobby/', sourceSuffix: '/client/lobby/index.html', indexed: false },
   { key: 'game', path: '/play/', sourceSuffix: '/client/play/index.html', indexed: false },
 ];
 

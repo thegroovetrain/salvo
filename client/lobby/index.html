@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- draft: Eric settles at build -->
+  <title>Lobby — Hullcracker.io</title>
+  <!-- A private lobby is not a search result (Story 13.5, row 25): `/lobby/*`
+       also carries `X-Robots-Tag: noindex`. -->
+  <meta name="robots" content="noindex">
+  <!-- The same non-render-blocking font load as every page (Story 7.1, NFR2). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" onload="this.rel='stylesheet'">
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  </noscript>
+</head>
+<body>
+  <!-- A website page (Story 13.5): one document for every /lobby/CODE (served by
+       rewrite). The build writes the site stylesheet into the head and the top bar,
+       the lobby's boxes and the footer around the main element (seo/crawlable.ts
+       -> site/document.ts); the one module reads the code off the address and fills them. -->
+  <main id="page" data-page="lobby"></main>
+  <script type="module" src="/src/site/main.ts"></script>
+</body>
+</html>
