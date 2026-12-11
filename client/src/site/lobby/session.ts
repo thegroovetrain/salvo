@@ -41,7 +41,7 @@ export const REAL_LOBBY_NET: LobbyNet = {
 
 /** How a session ended. */
 export type LobbyOutcome =
-  | { kind: 'seat'; seat: LinkSeat; build: string }
+  | { kind: 'seat'; seat: LinkSeat; build: string; pv: number }
   | { kind: 'left' }
   | { kind: 'ended'; ended: LobbyEnded };
 
@@ -114,10 +114,14 @@ export class LobbySession {
     try {
       got = await this.net.follow(this.ticket, this.ctrl.signal, (s) => this.onState(s));
     } catch (err) {
-      this.finish({ kind: 'ended', ended: err instanceof LobbyEnded ? err : new LobbyEnded('over') });
+      const ended = err instanceof LobbyEnded ? err : new LobbyEnded('over');
+      // A lost transport: the Meta API may still hold the berth. Leave it
+      // before it is forgotten (finish clears the stored berth).
+      if (ended.kind === 'lost') this.net.leave(this.ticket);
+      this.finish({ kind: 'ended', ended });
       return;
     }
-    this.finish({ kind: 'seat', seat: got.seat, build: got.build });
+    this.finish({ kind: 'seat', seat: got.seat, build: got.build, pv: got.pv });
   }
 
   private onState(s: LobbyStateLike): void {

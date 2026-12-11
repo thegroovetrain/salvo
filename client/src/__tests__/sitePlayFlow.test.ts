@@ -30,7 +30,7 @@ import {
   takeInviteFailure,
   takeRequeue,
 } from '../site/play/storage.js';
-import { SEAT_DOOR, type SeatWithBuild } from '../net/queue.js';
+import { QueueEnded, SEAT_DOOR, type SeatWithBuild } from '../net/queue.js';
 import { MetaError } from '../net/meta.js';
 import { analytics } from '../analytics/index.js';
 import { PLAY_DIALOG } from '../site/copy.js';
@@ -50,13 +50,17 @@ interface FakeNet extends QueueNet {
   left: string[];
   doors: string[];
   seatOn(ticket: string, roomId: string): void;
-  endOn(ticket: string): void;
+  endOn(ticket: string, err?: unknown): void;
   refuseNext(err: unknown): void;
+  /** Hold every join until `release()` (a slow join). */
+  holdJoins(): void;
+  release(): void;
 }
 
 function fakeNet(): FakeNet {
   let n = 0;
   let refusal: unknown = null;
+  let held: (() => void)[] | null = null;
   const streams = new Map<string, { resolve: (s: SeatWithBuild) => void; reject: (e: unknown) => void }>();
   const net: FakeNet = {
     joined: [],
@@ -64,6 +68,7 @@ function fakeNet(): FakeNet {
     doors: [],
     async join(door) {
       net.doors.push(door);
+      if (held !== null) await new Promise<void>((r) => held?.push(r));
       if (refusal !== null) {
         const err = refusal;
         refusal = null;
@@ -83,13 +88,21 @@ function fakeNet(): FakeNet {
       net.left.push(ticket);
     },
     seatOn(ticket, roomId) {
-      streams.get(ticket)?.resolve({ seat: seat(roomId), build: 'abc' });
+      streams.get(ticket)?.resolve({ seat: seat(roomId), build: 'abc', pv: 7 });
     },
-    endOn(ticket) {
-      streams.get(ticket)?.reject(new Error('gone'));
+    endOn(ticket, err = new Error('gone')) {
+      streams.get(ticket)?.reject(err);
     },
     refuseNext(err) {
       refusal = err;
+    },
+    holdJoins() {
+      held = [];
+    },
+    release() {
+      const waiting = held ?? [];
+      held = null;
+      for (const r of waiting) r();
     },
   };
   return net;
@@ -246,6 +259,51 @@ describe('the queue client', () => {
   });
 });
 
+describe('the queue client, when a join or a stream goes wrong', () => {
+  const hooks = () => ({ onQueued: vi.fn(), onIdle: vi.fn(), onSeat: vi.fn() });
+
+  it('a second start while a join is in flight is refused: one join, one ticket', async () => {
+    const net = fakeNet();
+    net.holdJoins();
+    const q = new QueueClient(hooks(), net);
+    const first = q.start([CASUAL], {});
+    const second = q.start([CASUAL], {});
+    expect(q.starting).toBe(true);
+    net.release();
+    await Promise.all([first, second]);
+    expect(net.doors).toHaveLength(1);
+    expect(loadQueue()?.tickets).toEqual(net.joined);
+    expect(net.left).toEqual([]);
+  });
+
+  it('a ticket whose transport was lost is left before the queue is forgotten', async () => {
+    const net = fakeNet();
+    const q = new QueueClient(hooks(), net);
+    await q.start([CASUAL], {});
+    const storedWhenLeft: unknown[] = [];
+    const leave = net.leave.bind(net);
+    net.leave = (t) => {
+      storedWhenLeft.push(loadQueue());
+      leave(t);
+    };
+    net.endOn(net.joined[0], new QueueEnded('', true));
+    await flush();
+    expect(net.left).toEqual(net.joined);
+    expect(storedWhenLeft[0]).not.toBeNull();
+    expect(loadQueue()).toBeNull();
+  });
+
+  it("a match that could not be formed ends the queue with the event's words", async () => {
+    const net = fakeNet();
+    const h = hooks();
+    const q = new QueueClient(h, net);
+    await q.start([CASUAL], {});
+    net.endOn(net.joined[0], new QueueEnded('formed words'));
+    await flush();
+    expect(h.onIdle).toHaveBeenCalledWith('formed words');
+  });
+});
+
 describe('the play slot', () => {
   beforeEach(frontDocument);
 
@@ -372,6 +430,69 @@ describe('the play flow', () => {
     expect(net.doors).toEqual([]);
     expect(lobbyNet.create).not.toHaveBeenCalled();
     expect(lobbyNet.join).not.toHaveBeenCalled();
+    flow?.stop();
+  });
+
+  it('PLAY is disabled in its own box while a requeue join is in flight, so no second join starts', async () => {
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([CASUAL]));
+    const net = fakeNet();
+    net.holdJoins();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    await vi.waitFor(() => expect(net.doors).toHaveLength(1));
+    const play = document.getElementById('play-button') as HTMLElement;
+    expect(play.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById('play-slot')?.dataset.state).not.toBe('queued');
+    play.click();
+    await flush();
+    expect(openDialog()).toBeNull();
+    net.release();
+    await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
+    expect(net.doors).toHaveLength(1);
+    flow?.stop();
+  });
+
+  it('a queue whose match could not be formed opens the dialog on Matchmaking with the words under Let\'s go (38 a)', async () => {
+    const net = fakeNet();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).toBeNull());
+    net.endOn(net.joined[0], new QueueEnded('formed words'));
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    expect(document.getElementById('play-tab-matchmaking')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('queue-modal-error')?.textContent).toBe('formed words');
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    flow?.stop();
+  });
+
+  it("the game's could-not-play words open the dialog on Matchmaking at boot, once", async () => {
+    sessionStorage.setItem(PLAY_STORAGE.playFailed, 'load words');
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    expect(document.getElementById('play-tab-matchmaking')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('queue-modal-error')?.textContent).toBe('load words');
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBeNull();
+    flow?.stop();
+  });
+
+  it('a seat hands its build and pv to the loader, and the slot keeps its queued display while the game loads', async () => {
+    const net = fakeNet();
+    let imported = '';
+    const never = new Promise<never>(() => undefined);
+    const flow = startPlayFlow({
+      navigate: vi.fn(),
+      teardown: vi.fn(),
+      queueNet: net,
+      loader: { importMount: (url) => ((imported = url), never), fail: vi.fn(), fetchImpl: (async () => new Response('{}', { status: 404 })) as typeof fetch },
+    });
+    (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
+    net.seatOn(net.joined[0], 'room-1');
+    await vi.waitFor(() => expect(imported).not.toBe(''));
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
     flow?.stop();
   });
 

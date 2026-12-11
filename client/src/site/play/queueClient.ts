@@ -3,10 +3,14 @@
 //
 //   join     one ticket per picked queue (R6: a list, Solo today). Any refusal
 //            leaves the tickets already taken and throws, so the dialog shows
-//            the words and nothing is queued.
+//            the words and nothing is queued. One join at a time: a start
+//            while one is in flight (or a queue runs) is refused.
 //   follow   each ticket's pushed stream; the FIRST seat wins and every other
 //            ticket is left. A ticket whose stream ends without a seat (gone,
-//            unknown, failed, lost) drops out; when none is left the queue is over.
+//            unknown, failed, lost) drops out; when none is left the queue is
+//            over (with a `failed` event's words, if one came). A LOST ticket
+//            (the transport could not be got back) is left first: the Meta API
+//            may still hold it.
 //   store    { tickets, picks, startedAt } in sessionStorage; a reload or a
 //            real navigation re-attaches the same tickets (an unknown one is
 //            simply over). Nothing is sent on `pagehide`: the Meta API's
@@ -15,7 +19,15 @@
 
 import type { LinkSeat } from '@salvo/shared';
 import type { QueuePick } from '../../play/mountContract.js';
-import { SEAT_DOOR, followQueueTicket, joinQueueTicket, leaveQueueTicket, type SeatDoor, type SeatWithBuild } from '../../net/queue.js';
+import {
+  QueueEnded,
+  SEAT_DOOR,
+  followQueueTicket,
+  joinQueueTicket,
+  leaveQueueTicket,
+  type SeatDoor,
+  type SeatWithBuild,
+} from '../../net/queue.js';
 import { clearQueue, loadQueue, saveQueue, type StoredQueue } from './storage.js';
 
 /** The door a queue knocks on: Vs AI is Solo vs AI's ready-match door. */
@@ -26,6 +38,7 @@ export function doorOf(pick: QueuePick): SeatDoor {
 export interface QueueSeat {
   seat: LinkSeat;
   build: string;
+  pv: number;
   picks: QueuePick[];
 }
 
@@ -45,8 +58,11 @@ export const REAL_QUEUE_NET: QueueNet = {
 export interface QueueHooks {
   /** The queue started or re-attached (`startedAt` is the stored start). */
   onQueued(q: StoredQueue): void;
-  /** The queue is over without a seat (left, gone, failed). */
-  onIdle(): void;
+  /** A join is in flight (true) or over (false). */
+  onStarting?(on: boolean): void;
+  /** The queue is over without a seat (left, gone, failed). `failure` is a
+   *  `failed` event's words (the match could not be formed), when one came. */
+  onIdle(failure?: string): void;
   /** A seat: the queue is over and the game should load. */
   onSeat(seat: QueueSeat): void;
 }
@@ -55,10 +71,13 @@ interface Running {
   q: StoredQueue;
   ctrl: AbortController;
   live: Set<string>;
+  /** A `failed` event's words, from any of its tickets. */
+  failure: string;
 }
 
 export class QueueClient {
   private running: Running | null = null;
+  private joining = false;
 
   constructor(
     private readonly hooks: QueueHooks,
@@ -71,6 +90,11 @@ export class QueueClient {
     return this.running !== null;
   }
 
+  /** Whether a join is in flight. */
+  get starting(): boolean {
+    return this.joining;
+  }
+
   /** The running queue, if any. */
   get current(): StoredQueue | null {
     return this.running?.q ?? null;
@@ -79,20 +103,31 @@ export class QueueClient {
   /**
    * Join a queue for every pick (with `opts`, the join options). Throws the
    * refusal (or the unreachable Meta API) after leaving any ticket it took;
-   * nothing is queued then.
+   * nothing is queued then. Resolves whether THIS call started the queue
+   * (false: one was running or being joined already — refused).
    */
-  async start(picks: readonly QueuePick[], opts: Record<string, unknown>): Promise<void> {
-    if (this.running !== null || picks.length === 0) return;
+  async start(picks: readonly QueuePick[], opts: Record<string, unknown>): Promise<boolean> {
+    if (this.running !== null || this.joining || picks.length === 0) return false;
+    this.setJoining(true);
     const tickets: string[] = [];
     try {
       for (const pick of picks) tickets.push(await this.net.join(doorOf(pick), opts));
     } catch (err) {
       for (const t of tickets) this.net.leave(t);
+      this.setJoining(false);
       throw err;
     }
+    this.joining = false;
     const q: StoredQueue = { tickets, picks: picks.map((p) => ({ ...p })), startedAt: this.now() };
     saveQueue(q);
     this.run(q);
+    this.hooks.onStarting?.(false);
+    return true;
+  }
+
+  private setJoining(on: boolean): void {
+    this.joining = on;
+    this.hooks.onStarting?.(on);
   }
 
   /** Re-attach a stored queue (boot, or after a real navigation). */
@@ -116,7 +151,7 @@ export class QueueClient {
   }
 
   private run(q: StoredQueue): void {
-    const r: Running = { q, ctrl: new AbortController(), live: new Set(q.tickets) };
+    const r: Running = { q, ctrl: new AbortController(), live: new Set(q.tickets), failure: '' };
     this.running = r;
     this.hooks.onQueued(q);
     for (const t of q.tickets) void this.follow(r, t);
@@ -126,20 +161,26 @@ export class QueueClient {
     let got: SeatWithBuild;
     try {
       got = await this.net.follow(ticket, r.ctrl.signal);
-    } catch {
-      this.drop(r, ticket);
+    } catch (err) {
+      this.drop(r, ticket, err);
       return;
     }
     this.seat(r, ticket, got);
   }
 
-  /** A ticket is over without a seat; the last one ends the queue. */
-  private drop(r: Running, ticket: string): void {
+  /** A ticket is over without a seat; the last one ends the queue. A lost
+   *  ticket is left first (before the stored queue is cleared). */
+  private drop(r: Running, ticket: string, err: unknown): void {
     r.live.delete(ticket);
-    if (this.running !== r || r.live.size > 0) return;
+    if (this.running !== r) return;
+    if (err instanceof QueueEnded) {
+      if (err.lost) this.net.leave(ticket);
+      if (err.error !== '') r.failure = err.error;
+    }
+    if (r.live.size > 0) return;
     this.running = null;
     clearQueue();
-    this.hooks.onIdle();
+    this.hooks.onIdle(r.failure === '' ? undefined : r.failure);
   }
 
   /** The first seat wins; every other ticket is left. */
@@ -149,6 +190,6 @@ export class QueueClient {
     r.ctrl.abort();
     for (const t of r.q.tickets) if (t !== ticket) this.net.leave(t);
     clearQueue();
-    this.hooks.onSeat({ seat: got.seat, build: got.build, picks: r.q.picks });
+    this.hooks.onSeat({ seat: got.seat, build: got.build, pv: got.pv, picks: r.q.picks });
   }
 }

@@ -34,8 +34,10 @@ describe('the join options', () => {
 
 describe('the seat event', () => {
   it('reads the seat and the build that named its server; a missing build is empty', () => {
-    expect(seatEventOf(JSON.stringify({ seat: SEAT, build: 'abc' }))).toEqual({ seat: SEAT, build: 'abc' });
-    expect(seatEventOf(JSON.stringify({ seat: SEAT }))).toEqual({ seat: SEAT, build: '' });
+    expect(seatEventOf(JSON.stringify({ seat: SEAT, build: 'abc' }))).toEqual({ seat: SEAT, build: 'abc', pv: 0 });
+    expect(seatEventOf(JSON.stringify({ seat: SEAT }))).toEqual({ seat: SEAT, build: '', pv: 0 });
+    expect(seatEventOf(JSON.stringify({ seat: SEAT, build: 'abc', pv: 7 }))?.pv).toBe(7);
+    expect(seatEventOf(JSON.stringify({ seat: SEAT, build: 'abc', pv: 1.5 }))?.pv).toBe(0);
   });
 
   it('refuses a seat that is not one', () => {

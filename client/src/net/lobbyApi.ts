@@ -16,7 +16,7 @@
 
 import { LOBBY_EVENT, isLobbyTicket, type LobbyEnterResponse, type LobbyStateEvent, type SseEvent } from '@salvo/shared/metaApi';
 import { MetaError, metaFetch, metaPost } from './meta.js';
-import { followStream } from './metaStream.js';
+import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 import { seatEventOf, type SeatWithBuild } from './queue.js';
 
 /** Today's lobby numbers (cycle 167; Story 9.8's player cap). */
@@ -63,11 +63,13 @@ export function joinLobbyTicket(code: string, opts: Record<string, unknown>): Pr
 }
 
 /** How a followed lobby ended without a seat: `failed` (the match could not be
- *  formed; `error` its words) or `over` (gone, unknown ticket, lost, aborted). */
+ *  formed; `error` its words), `over` (gone, unknown ticket, aborted — a
+ *  definitive end) or `lost` (a dropped transport that could not be got back:
+ *  the Meta API may still hold the berth, so whoever gives it up leaves it). */
 export class LobbyEnded extends Error {
-  readonly kind: 'failed' | 'over';
+  readonly kind: 'failed' | 'over' | 'lost';
   readonly error: string;
-  constructor(kind: 'failed' | 'over', error = '') {
+  constructor(kind: 'failed' | 'over' | 'lost', error = '') {
     super(error === '' ? `lobby ${kind}` : error);
     this.name = 'LobbyEnded';
     this.kind = kind;
@@ -107,9 +109,10 @@ function lobbyEvent(e: SseEvent, onState: (state: LobbyStateLike) => void): Seat
  *  seat. Rejects with `LobbyEnded` for every other end. */
 export async function followLobby(ticket: string, signal: AbortSignal, onState: (state: LobbyStateLike) => void): Promise<SeatWithBuild> {
   try {
-    return await followStream({ path: '/lobby/stream', ticket, signal, onEvent: (e) => lobbyEvent(e, onState) });
+    return await followStream({ path: '/lobby/stream', ticket, signal, onEvent: (e) => lobbyEvent(e, onState), giveUpAfter: META_STREAM.outlastGrace });
   } catch (err) {
-    throw err instanceof LobbyEnded ? err : new LobbyEnded('over');
+    if (err instanceof LobbyEnded) throw err;
+    throw new LobbyEnded(err instanceof StreamOver && err.kind === 'lost' ? 'lost' : 'over');
   }
 }
 

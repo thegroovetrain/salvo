@@ -8,10 +8,13 @@
 //      ticket for this code re-attached (a reload keeps the berth), else a
 //      fresh `/lobby/join`;
 //   4. states paint the page; the seat loads the game (private: true);
-//   5. a re-attached ticket the Meta API no longer knows joins afresh, once;
-//      a refusal (dead, full, started) — or a lobby that could not form —
-//      goes to the front page with the Play dialog open on Private lobby, the
-//      code in its field and the answer on its line (38 b);
+//   5. a re-attached ticket the Meta API no longer knows (or one whose stream
+//      was lost — the session leaves it first) joins afresh, once; a refusal
+//      (dead, full, started) goes to the front page with the Play dialog open
+//      on Private lobby, the code in its field and the answer on its line
+//      (38 b). A lobby whose start could not form the match stays on the
+//      page with today's words on the start hint's reserved line, every
+//      control but Leave dead (38 a);
 //   6. Leave (or Esc) leaves and goes back to the page before, or to the front
 //      page after arriving by invite link (row 27). Leaving the page any other
 //      way inside the site (a link, Back) leaves the lobby too; a reload or a
@@ -55,7 +58,7 @@ export interface LobbyPageFlow {
   /** Leave a running queue (row 28). */
   leaveQueue(): void;
   /** The seat: load the game. */
-  seat(outcome: { seat: Extract<LobbyOutcome, { kind: 'seat' }>['seat']; build: string }): void;
+  seat(outcome: { seat: Extract<LobbyOutcome, { kind: 'seat' }>['seat']; build: string; pv: number }): void;
   /** Go to a site page (`replace`: in place of this entry). */
   navigate(path: string, replace: boolean): void;
   /** Go back one page (the page the lobby was reached from). */
@@ -112,16 +115,22 @@ async function joinFresh(run: PageRun): Promise<void> {
 function onOutcome(run: PageRun, o: LobbyOutcome): void {
   if (run.stopped) return;
   if (o.kind === 'seat') {
-    run.flow.seat({ seat: o.seat, build: o.build });
+    clearLobbyFrom();
+    run.flow.seat({ seat: o.seat, build: o.build, pv: o.pv });
     return;
   }
   if (o.kind === 'left') return;
-  if (o.ended.kind === 'over' && !run.rejoined) {
+  const { kind, error } = o.ended;
+  if (kind === 'failed') {
+    run.view.fail(error !== '' ? error : PLAY_DIALOG.unreachable);
+    return;
+  }
+  if (!run.rejoined) {
     run.rejoined = true; // the ticket is unknown (or lost): join afresh, once
     void joinFresh(run);
     return;
   }
-  deadInvite(run.code, o.ended.error !== '' ? o.ended.error : LOBBY_REFUSAL.none, run.flow);
+  deadInvite(run.code, kind === 'lost' ? PLAY_DIALOG.unreachable : LOBBY_REFUSAL.none, run.flow);
 }
 
 function attach(run: PageRun, s: LobbySession): void {
@@ -199,6 +208,7 @@ export function startLobbyPage(
     run.unlisten();
     run.view.stop();
     flow.setInLobby(false);
+    clearLobbyFrom();
     if (!run.stopped) {
       run.stopped = true;
       run.session?.leave(); // left the page inside the site: left the lobby

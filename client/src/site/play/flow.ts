@@ -6,10 +6,15 @@
 //   and the slot shows the queued display. Create / Join → a lobby berth, then
 //   the lobby page (`/lobby/CODE`). Any failure stays in the dialog (38 a).
 //   X → every queue left at once.
+//   While a queue join is in flight PLAY is disabled in its box (no second
+//   join). A queue that ends because its match could not be formed opens the
+//   dialog on Matchmaking with the words under Let's go (38 a).
 //   Boot: a stored queue re-attaches (R5); a collapse requeue handed back by
 //   the game joins those queues at once (R11); a stored lobby berth off the
 //   lobby page is left (the captain left that page); a dead invite's answer
-//   opens the dialog on Private lobby (38 b) — on boot and after each swap.
+//   opens the dialog on Private lobby (38 b) — on boot and after each swap;
+//   the loader's "could not play" words (the game could not load, or the seat
+//   could not be used) open it on Matchmaking, under Let's go (38 a).
 //   A seat (queue or lobby) → the game loader (R1/R2/R10).
 //
 // FRONT STAYS LIGHT (orchestrator ruling 3): only the slot, the queue client
@@ -40,6 +45,7 @@ import {
   picksFor,
   saveLastPick,
   takeInviteFailure,
+  takePlayFailure,
   takeRequeue,
   type PlayPick,
 } from './storage.js';
@@ -108,7 +114,10 @@ class Flow implements PlayFlow {
   private stopTimer: () => void = () => undefined;
   private inLobby = false;
   private readonly queue: QueueClient;
-  private readonly onSwapped = (): void => this.takeInviteFailure();
+  private readonly onSwapped = (): void => {
+    this.takeInviteFailure();
+    this.takePlayFailure();
+  };
 
   constructor(
     private readonly els: SlotEls,
@@ -117,8 +126,9 @@ class Flow implements PlayFlow {
     this.queue = new QueueClient(
       {
         onQueued: () => this.showQueued(),
-        onIdle: () => this.paint(),
-        onSeat: (s) => this.loadSeat(s.seat, s.build, false, s.picks),
+        onStarting: () => this.paint(),
+        onIdle: (failure) => this.idle(failure),
+        onSeat: (s) => this.loadSeat(s, false, s.picks),
       },
       deps.queueNet ?? REAL_QUEUE_NET,
     );
@@ -139,6 +149,21 @@ class Flow implements PlayFlow {
     if (requeue !== null) void this.requeue(requeue);
     else if (this.queue.reattach()) prefetchGame();
     this.takeInviteFailure();
+    this.takePlayFailure();
+  }
+
+  /** 38 a: the loader's hand-off when the game could not be played. */
+  private takePlayFailure(): void {
+    if (location.pathname.startsWith('/lobby/')) return;
+    const words = takePlayFailure();
+    if (words !== null) void this.open({ tab: 'matchmaking', goError: words });
+  }
+
+  /** The queue is over without a seat; a match that could not be formed is
+   *  answered under Let's go (38 a). */
+  private idle(failure: string | undefined): void {
+    this.paint();
+    if (failure !== undefined) void this.open({ tab: 'matchmaking', goError: failure });
   }
 
   /** A stored berth while not on the lobby page: the captain left that page. */
@@ -176,7 +201,8 @@ class Flow implements PlayFlow {
     if (q !== null) {
       paintSlot(this.els, 'queued', q.picks);
       this.stopTimer = startTimer(this.els, q.startedAt);
-    } else paintSlot(this.els, this.inLobby ? 'lobby' : 'idle');
+    } else if (this.inLobby) paintSlot(this.els, 'lobby');
+    else paintSlot(this.els, this.queue.starting ? 'starting' : 'idle');
   }
 
   private showQueued(): void {
@@ -185,7 +211,7 @@ class Flow implements PlayFlow {
   }
 
   private readonly onPlay = (): void => {
-    if (isDisabled(this.els.play) || this.queue.queued) return;
+    if (isDisabled(this.els.play) || this.queue.queued || this.queue.starting) return;
     void this.open();
   };
 
@@ -220,11 +246,13 @@ class Flow implements PlayFlow {
     saveLastPick(pick);
     const atSea = await this.seaWords();
     if (atSea !== null) return atSea;
+    let started;
     try {
-      await this.queue.start(picksFor(pick), await joinOptions());
+      started = await this.queue.start(picksFor(pick), await joinOptions());
     } catch (err) {
       return failureWords(err);
     }
+    if (!started) return null; // a join already in flight takes the slot
     analytics.modePick(pick.kind === 'vsai' ? 'soloVsAi' : 'standard');
     prefetchGame();
     return null;
@@ -282,8 +310,8 @@ class Flow implements PlayFlow {
     this.queue.leaveAll();
   }
 
-  seat(o: { seat: LinkSeat; build: string }): void {
-    this.loadSeat(o.seat, o.build, true, []);
+  seat(o: { seat: LinkSeat; build: string; pv: number }): void {
+    this.loadSeat(o, true, []);
   }
 
   navigate(path: string, replace: boolean): void {
@@ -296,9 +324,9 @@ class Flow implements PlayFlow {
 
   // --- the seat -----------------------------------------------------------------------
 
-  private loadSeat(seat: LinkSeat, build: string, isPrivate: boolean, queues: readonly QueuePick[]): void {
+  private loadSeat({ seat, build, pv }: { seat: LinkSeat; build: string; pv: number }, isPrivate: boolean, queues: readonly QueuePick[]): void {
     closeDialog();
-    void loadGame({ seat, build, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown() });
+    void loadGame({ seat, build, pv, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown() });
   }
 
   private teardown(): void {

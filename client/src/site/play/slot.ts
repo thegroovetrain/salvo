@@ -8,13 +8,16 @@
 //           counting across pages), the queues (`#play-queues`), and the X
 //           (`#play-leave`) that leaves every queue at once
 //   lobby   PLAY at 40%, `aria-disabled` (row 5)
+//   starting  a queue join is in flight (Let's go, or a requeue): PLAY at 40%,
+//           `aria-disabled`, the same face as in a lobby — so a second join
+//           cannot start; the queued display follows once the ticket is in
 // The setup button (`#setup-button`) is disabled at the same size while queued
 // or in a lobby (Eric 2026-12-06; row 5).
 
 import type { QueuePick } from '../../play/mountContract.js';
 import { PLAY_DIALOG } from '../copy.js';
 
-export type SlotState = 'idle' | 'queued' | 'lobby';
+export type SlotState = 'idle' | 'queued' | 'lobby' | 'starting';
 
 export interface SlotEls {
   slot: HTMLElement;
@@ -59,7 +62,7 @@ function setDisabled(el: HTMLElement | null, off: boolean): void {
 /** Paint a state onto the slot and the setup button. */
 export function paintSlot(els: SlotEls, state: SlotState, picks: readonly QueuePick[] = []): void {
   els.slot.dataset.state = state;
-  setDisabled(els.play, state === 'lobby');
+  setDisabled(els.play, state === 'lobby' || state === 'starting');
   setDisabled(els.setup, state !== 'idle');
   els.queues.textContent = state === 'queued' ? queuesLine(picks) : '';
   if (state !== 'queued') els.timer.textContent = '';

@@ -19,11 +19,17 @@ import { metaFetch } from './meta.js';
 /**
  * THE STREAM'S CLOCKS, in ms. Transport only — nothing a player waits on.
  *
- * `giveUpAfter` is how long a dropped stream is retried before the wait fails.
- * It sits INSIDE the Meta API's presence grace (10 s — meta/src/queueService.ts
- * `presenceGraceMs`, which the lobbies share), so a reconnect that succeeds
- * always finds the captain still in their place; past it the place is gone
- * anyway.
+ * `giveUpAfter` is how long a dropped stream is retried before the wait fails,
+ * by default. A stream that HOLDS A PLACE (a queue ticket, a lobby berth)
+ * retries for `outlastGrace` instead: LONGER than the Meta API's presence
+ * grace (10 s — meta/src/queueService.ts `presenceGraceMs`, which the lobbies
+ * share), so the client never drops a ticket the server still holds (a ghost
+ * seat, two berths). Past the grace the server has dropped the place itself,
+ * and whoever gives up after a lost transport sends a best-effort leave too.
+ *
+ * "Dropped" counts until the stream carries a byte (an event or a heartbeat):
+ * a 200 that closes before any byte is a drop like any other, so it backs off
+ * and counts toward giving up (amendment 37: never a request loop).
  */
 export const META_STREAM = {
   /** The stream must answer (its headers) this soon. */
@@ -36,6 +42,9 @@ export const META_STREAM = {
   /** ...up to this. */
   retryMax: 2000,
   giveUpAfter: 6000,
+  /** The give-up for a stream that holds a place: past the Meta API's 10 s
+   *  presence grace (see above). */
+  outlastGrace: 12_000,
 } as const;
 
 /**
@@ -60,6 +69,9 @@ export interface FollowOptions<T> {
   ticket: string;
   /** Aborting it ends the wait with `StreamOver('aborted')`. */
   signal: AbortSignal;
+  /** How long a dropped stream is retried (ms); `META_STREAM.giveUpAfter`
+   *  when unset. */
+  giveUpAfter?: number;
   /**
    * One event off the stream. Return a value to end the wait with it; return
    * `undefined` to keep waiting; THROW to end the wait with that error.
@@ -74,7 +86,8 @@ class Final {
 }
 
 /** Read events until `onEvent` returns a value (returned) or the stream ends
- *  (null). `alive` is called on every chunk, heartbeats included. */
+ *  (null). `alive` is called on every chunk that carries a byte, heartbeats
+ *  included. */
 async function readEvents<T>(body: ReadableStream<Uint8Array>, o: FollowOptions<T>, alive: () => void): Promise<T | null> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -82,6 +95,7 @@ async function readEvents<T>(body: ReadableStream<Uint8Array>, o: FollowOptions<
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return null;
+    if (value.byteLength === 0) continue;
     alive();
     const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
     buffer = drained.rest;
@@ -107,16 +121,19 @@ async function followOnce<T>(o: FollowOptions<T>, alive: () => void): Promise<T 
   const abort = (): void => ctrl.abort();
   o.signal.addEventListener('abort', abort);
   let watchdog = setTimeout(abort, META_STREAM.connectTimeout);
-  const beat = (): void => {
+  const arm = (): void => {
     clearTimeout(watchdog);
     watchdog = setTimeout(abort, META_STREAM.stallTimeout);
+  };
+  const beat = (): void => {
+    arm();
     alive();
   };
   try {
     const res = await metaFetch(o.path, { signal: ctrl.signal, headers: { [TICKET_HEADER]: o.ticket } });
     if (res.status === 404 || res.status === 400) throw new Final(new StreamOver('refused'));
     if (!res.ok || res.body === null) return null;
-    beat(); // the stream answered: it is open
+    arm(); // the stream answered; it counts as back only once a byte arrives
     return await readEvents(res.body, o, beat);
   } catch (err) {
     if (err instanceof Final) throw err;
@@ -153,7 +170,7 @@ async function followLoop<T>(o: FollowOptions<T>): Promise<T> {
     if (o.signal.aborted) throw new StreamOver('aborted');
     const now = Date.now();
     lostAt ??= now;
-    if (now - lostAt + delay > META_STREAM.giveUpAfter) throw new StreamOver('lost');
+    if (now - lostAt + delay > (o.giveUpAfter ?? META_STREAM.giveUpAfter)) throw new StreamOver('lost');
     await sleep(delay, o.signal);
     delay = Math.min(delay * 2, META_STREAM.retryMax);
   }

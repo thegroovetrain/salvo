@@ -9,7 +9,9 @@
 //
 // Every box is in the served markup (site/pages.ts `lobbyContent`); this only
 // fills them, so no state changes the size of anything. Once the lobby has
-// formed (phase 'started') every control but Leave is dead.
+// formed (phase 'started') every control but Leave is dead; so is every
+// control but Leave when the start could not form the match (`fail`: today's
+// words on the start hint's reserved line, 38 a).
 
 import { LOBBY_RULES, clampSeedText, type LobbyStateLike } from '../../net/lobbyApi.js';
 import { LOBBY_PAGE } from '../copy.js';
@@ -227,6 +229,21 @@ export class LobbyView {
     setOff(this.els.ready, !m.open);
     if (m.open) this.paintCountdown();
     this.retick();
+  }
+
+  /** The start could not form the match (the lobby is over): the words on
+   *  the start hint's reserved line, every control but Leave dead. */
+  fail(words: string): void {
+    if (this.model !== null) this.model = { ...this.model, open: false };
+    this.stop();
+    this.els.countdown.replaceChildren();
+    const start = this.els.startCell.firstElementChild as HTMLElement | null;
+    if (start !== null) setOff(start, true);
+    setOff(this.els.ready, true);
+    const sw = this.els.botFillSlot.firstElementChild as HTMLElement | null;
+    if (sw !== null && this.role === 'host') setOff(sw, true);
+    if (this.seedInput !== null) this.seedInput.disabled = true;
+    this.els.hint.textContent = words;
   }
 
   /** Stop the local clocks (the page is going). */

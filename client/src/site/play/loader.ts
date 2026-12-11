@@ -199,7 +199,7 @@ export interface SeatHandoff {
   /** The seating server's announced commit ('' unknown). */
   build: string;
   /** The seating server's announced protocol version (absent or 0: unknown). */
-  pv?: number;
+  pv: number;
   private: boolean;
   queues: readonly QueuePick[];
 }

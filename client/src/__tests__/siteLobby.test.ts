@@ -18,7 +18,7 @@ import { codeFromPath, startLobbyPage, type LobbyPageFlow } from '../site/lobby/
 import { forgetSession, openSession, type LobbyNet } from '../site/lobby/session.js';
 import { SEED_DEBOUNCE_MS, inviteLink } from '../site/lobby/view.js';
 import { PLAY_DIALOG } from '../site/copy.js';
-import { loadLobby, markLobbyFrom, saveLobby, takeInviteFailure } from '../site/play/storage.js';
+import { cameFromSite, loadLobby, markLobbyFrom, saveLobby, takeInviteFailure } from '../site/play/storage.js';
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -89,7 +89,7 @@ function fakeNet(): FakeLobbyNet {
       streams.get(ticket)?.reject(e);
     },
     seatOn(ticket) {
-      streams.get(ticket)?.resolve({ seat, build: 'b1' });
+      streams.get(ticket)?.resolve({ seat, build: 'b1', pv: 7 });
     },
   };
   return net;
@@ -101,7 +101,7 @@ function fakeFlow(): LobbyPageFlow & { calls: string[] } {
     calls,
     setInLobby: (on) => calls.push(`inLobby:${on}`),
     leaveQueue: () => calls.push('leaveQueue'),
-    seat: (o) => calls.push(`seat:${o.seat.roomId}:${o.build}`),
+    seat: (o) => calls.push(`seat:${o.seat.roomId}:${o.build}:${o.pv}`),
     navigate: (path, replace) => calls.push(`navigate:${path}:${replace}`),
     back: () => calls.push('back'),
   };
@@ -216,6 +216,64 @@ describe('the lobby page', () => {
     expect(net.joins).toEqual(['KRAKEN']);
   });
 
+  it('a berth whose transport was lost is left before it is forgotten, then joined afresh', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    saveLobby({ code: 'KRAKEN', ticket: 'stored-ticket-aaaaaaaa' });
+    const storedWhenLeft: unknown[] = [];
+    const leave = net.leave.bind(net);
+    net.leave = (t) => {
+      storedWhenLeft.push(loadLobby());
+      leave(t);
+    };
+    stops.push(startLobbyPage(main, fakeFlow(), net));
+    await flush();
+    net.end('stored-ticket-aaaaaaaa', new LobbyEnded('lost'));
+    await flush();
+    expect(net.left).toEqual(['stored-ticket-aaaaaaaa']);
+    expect(storedWhenLeft[0]).not.toBeNull();
+    expect(net.joins).toEqual(['KRAKEN']);
+  });
+
+  it('a seat forgets where the lobby was reached from', async () => {
+    markLobbyFrom('KRAKEN');
+    const main = lobbyDocument();
+    const net = fakeNet();
+    stops.push(startLobbyPage(main, fakeFlow(), net));
+    await flush();
+    net.seatOn(net.followed[0]);
+    await flush();
+    expect(cameFromSite('KRAKEN')).toBe(false);
+  });
+
+  it('leaving the page inside the site forgets where the lobby was reached from', async () => {
+    markLobbyFrom('KRAKEN');
+    const main = lobbyDocument();
+    const stop = startLobbyPage(main, fakeFlow(), fakeNet());
+    await flush();
+    stop();
+    expect(cameFromSite('KRAKEN')).toBe(false);
+  });
+
+  it("a start that could not form the match keeps the page, with the words on the start hint's reserved line (38 a)", async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const flow = fakeFlow();
+    stops.push(startLobbyPage(main, flow, net));
+    await flush();
+    net.push(net.followed[0], state({ botFill: true }));
+    const hintParent = byId('lobby-start-hint').parentElement;
+    net.end(net.followed[0], new LobbyEnded('failed', 'formed words'));
+    await flush();
+    expect(byId('lobby-start-hint').textContent).toBe('formed words');
+    expect(byId('lobby-start-hint').parentElement).toBe(hintParent);
+    expect(byId('lobby-start').getAttribute('aria-disabled')).toBe('true');
+    expect(byId('lobby-ready').getAttribute('aria-disabled')).toBe('true');
+    expect(flow.calls.filter((c) => c.startsWith('navigate'))).toEqual([]);
+    byId('lobby-leave').click();
+    expect(flow.calls).toContain('navigate:/:true');
+  });
+
   it("attaches to the dialog's live session for this code (no second join)", async () => {
     const main = lobbyDocument();
     const net = fakeNet();
@@ -269,7 +327,7 @@ describe('the lobby page', () => {
     expect(net.sent).toEqual([{ path: '/lobby/ready', body: { ready: true } }]);
     net.seatOn(net.followed[0]);
     await flush();
-    expect(flow.calls).toContain('seat:R1:b1');
+    expect(flow.calls).toContain('seat:R1:b1:7');
   });
 
   it('a dead, full or started invite goes to the front page with the answer handed over (38 b)', async () => {

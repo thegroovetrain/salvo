@@ -23,7 +23,7 @@
 import type { LinkSeat } from '@salvo/shared';
 import { QUEUE_EVENT, isQueueTicket, type QueueJoinResponse, type SseEvent } from '@salvo/shared/metaApi';
 import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
-import { followStream } from './metaStream.js';
+import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 
 /** The route that hands out the ticket a captain waits on. */
 export const SEAT_DOOR = {
@@ -68,19 +68,26 @@ function leaveQueue(ticket: string): void {
 // presence grace drops a closed tab). These are the pieces it needs.
 
 /** A seat off a `seat` event, with the build that named the server (R2; '' when
- *  the Meta API could not name it). */
+ *  the Meta API could not name it) and the protocol version it speaks (0 when
+ *  unknown). */
 export interface SeatWithBuild {
   seat: LinkSeat;
   build: string;
+  pv: number;
 }
 
 /** The seat event's payload, read leniently: the seat must be a real seat; a
- *  missing or non-string build is ''. */
+ *  missing or non-string build is ''; a missing or non-integer pv is 0. */
 export function seatEventOf(data: string): SeatWithBuild | null {
   const bag = parse(data);
   const seat = bag?.seat;
   if (!isSeat(seat)) return null;
-  return { seat, build: typeof bag?.build === 'string' ? bag.build : '' };
+  const pv = bag?.pv;
+  return {
+    seat,
+    build: typeof bag?.build === 'string' ? bag.build : '',
+    pv: typeof pv === 'number' && Number.isInteger(pv) ? pv : 0,
+  };
 }
 
 /** Knock on `door` with the join options; resolves the ticket. Throws a
@@ -92,14 +99,19 @@ export async function joinQueueTicket(door: SeatDoor, opts: Record<string, unkno
   return ticket;
 }
 
-/** How a followed queue ticket ended without a seat. `failed` carries the
- *  event's `error` words; `over` is a gone / unknown / lost / aborted stream. */
+/** How a followed queue ticket ended without a seat. `error` carries a
+ *  `failed` event's words ('' otherwise). `lost` is a dropped transport that
+ *  could not be got back (the Meta API may still hold the ticket, so whoever
+ *  gives it up should leave it); every other end — gone, unknown, failed,
+ *  aborted — is definitive. */
 export class QueueEnded extends Error {
   readonly error: string;
-  constructor(error: string) {
-    super(error === '' ? 'queue over' : error);
+  readonly lost: boolean;
+  constructor(error: string, lost = false) {
+    super(error === '' ? (lost ? 'queue lost' : 'queue over') : error);
     this.name = 'QueueEnded';
     this.error = error;
+    this.lost = lost;
   }
 }
 
@@ -118,9 +130,10 @@ function siteQueueEvent(e: SseEvent): SeatWithBuild | undefined {
  *  for every other end (the stream's own `StreamOver` folded in). */
 export async function followQueueTicket(ticket: string, signal: AbortSignal): Promise<SeatWithBuild> {
   try {
-    return await followStream({ path: '/queue/stream', ticket, signal, onEvent: siteQueueEvent });
+    return await followStream({ path: '/queue/stream', ticket, signal, onEvent: siteQueueEvent, giveUpAfter: META_STREAM.outlastGrace });
   } catch (err) {
-    throw err instanceof QueueEnded ? err : new QueueEnded('');
+    if (err instanceof QueueEnded) throw err;
+    throw new QueueEnded('', err instanceof StreamOver && err.kind === 'lost');
   }
 }
 

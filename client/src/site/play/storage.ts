@@ -12,6 +12,8 @@
 //                                   goes back; else the front page — row 27)
 //   inviteFailed { code, error }    a dead invite's answer, for the front page's
 //                                   Play dialog (38 b)
+// and the loader's: `playFailed` (today's words: the game could not load or the
+// seat could not be used), for the Play dialog's Let's go line (38 a).
 // localStorage — the Play dialog's last pick (row 15).
 
 import { PLAY_STORAGE, type QueuePick } from '../../play/mountContract.js';
@@ -187,6 +189,19 @@ export function saveReturnTo(path: string): void {
   } catch {
     // blocked storage: the game falls back to the front page
   }
+}
+
+/** 38 a: take the loader's "could not play" words (`PLAY_STORAGE.playFailed`,
+ *  plain words), clearing them. */
+export function takePlayFailure(): string | null {
+  let words: string | null = null;
+  try {
+    words = session()?.getItem(PLAY_STORAGE.playFailed) ?? null;
+  } catch {
+    // blocked storage
+  }
+  remove(session(), PLAY_STORAGE.playFailed);
+  return words === null || words === '' ? null : words;
 }
 
 /** 38 b: hand a dead invite's answer to the front page's Play dialog. */
