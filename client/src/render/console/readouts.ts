@@ -55,7 +55,7 @@ import {
   type WeaponAmmo,
 } from '@salvo/shared';
 import { shownDamage, shownWeaponDamage } from '../../util/shownDamage.js';
-import { hmText, hmWithUnit, isDistanceField } from '../../util/hmText.js';
+import { isDistanceField, kmText, kmWithUnit } from '../../util/kmText.js';
 import { CLIENT_CONFIG } from '../../config.js';
 import { abilityName, boonName, equipmentStatRows, indexWord, printedStatFields } from '../../ui/boonCopy.js';
 import { romanTier } from '../../ui/tierRamp.js';
@@ -103,9 +103,9 @@ function secsText(ms: number): string {
   return `${(ms / 1000).toFixed(1)}S`;
 }
 
-/** A distance (u) as console text in hectometers — `380 hm` (Story 11.2);
+/** A distance (u) as console text in kilometers — `38.0 km` (Story 13.7);
  *  empty (never a bare unit) when the distance is not finite. */
-const hmReadout = hmWithUnit;
+const kmReadout = kmWithUnit;
 
 /** A plain number: whole when whole, else one decimal (`47.5`, `950`). */
 function numText(v: number): string {
@@ -123,13 +123,13 @@ const FIELD_TEXT: Readonly<Record<string, (v: number) => string>> = {
 
 function fieldText(field: string, v: number): string {
   if (field === 'damage') return String(v);
-  // Every distance in hectometers (Story 11.2), through the one client printer
-  // (util/hmText.ts): a REACH carries its unit (`380 hm`); an effect RADIUS
-  // prints its bare hm number (`2.1`) in the console's unit-free register,
-  // because `TRIGGER RADIUS 2.1 hm` overruns the fixed cell (weaponsConsole
+  // Every distance in kilometers (Story 13.7), through the one client printer
+  // (util/kmText.ts): a REACH carries its unit (`38.0 km`); an effect RADIUS
+  // prints its bare km number (`0.21`) in the console's unit-free register,
+  // because `TRIGGER RADIUS 0.21 km` overruns the fixed cell (weaponsConsole
   // fit walk). [reading: Story 11.2 — console radii unit-free]
-  if (field === 'rangeU' || field === 'runU') return hmReadout(v);
-  if (isDistanceField(field)) return hmText(v);
+  if (field === 'rangeU' || field === 'runU') return kmReadout(v);
+  if (isDistanceField(field)) return kmText(v);
   const own = FIELD_TEXT[field];
   if (own !== undefined) return own(v);
   return /Ms$/.test(field) ? secsText(v) : numText(v);
@@ -321,7 +321,7 @@ function secondariesReadouts(src: ReadoutSource): Readout[] {
   const reach = src.stats.secondaryRangeU;
   return [
     { key: READOUT_KEY.stat('secondaries', 'damage'), label: labels.get('damage') ?? '', value: String(dmg), raw: dmg, role: 'stat' },
-    { key: READOUT_KEY.stat('secondaries', 'rangeU'), label: labels.get('rangeU') ?? '', value: hmReadout(reach), raw: Math.round(reach), role: 'stat' },
+    { key: READOUT_KEY.stat('secondaries', 'rangeU'), label: labels.get('rangeU') ?? '', value: kmReadout(reach), raw: Math.round(reach), role: 'stat' },
   ];
 }
 
