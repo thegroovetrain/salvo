@@ -1,9 +1,11 @@
-// THE WEBSITE'S WORDS (Story 13.4). Node-safe, no imports.
+// THE WEBSITE'S WORDS (Story 13.4). Node-safe: no imports but a type.
 //
 // Approved words are marked so; every other string here is a DRAFT from the
 // design specs (or the agent's, where the spec has none) that Eric settles on
 // the rendered page at build (design log 2026-12-07; spec R9). The served
 // markup marks each draft with `DRAFT_MARK` beside it, and nothing else.
+
+import type { QueueState } from '@salvo/shared/metaApi';
 
 /** The HTML comment that marks a draft word in the served markup. */
 export const DRAFT_MARK = '<!-- draft: Eric settles at build -->';
@@ -90,12 +92,28 @@ export const SERVER_UNREADABLE = 'Server status unavailable';
 export const PING_UNKNOWN = '—';
 
 /** The play slot's queued display (1.1-front.md § `front-top-bar-play`,
- *  play-slot.md). DRAFTS. */
+ *  play-slot.md). DRAFT. */
 export const PLAY_SLOT = {
-  searching: 'Searching',
   /** The X's accessible name. */
   leave: 'Leave the queue',
 } as const;
+
+/** The queue's words, one per state (epic-13 amendment 39 b): Eric's words,
+ *  verbatim and APPROVED (not drafts). The play slot's top line shows the
+ *  current state's; `QUEUE_ERROR`'s go on the Play dialog's Let's go line
+ *  (39 Q4); `SYNCHRONIZING`'s belong to the game's boarding screen. */
+export const QUEUE_WORDS: Record<QueueState, string> = {
+  QUEUE_JOINING: 'Joining queue...',
+  SEARCHING: 'Searching for match...',
+  EXPANDING_SEARCH: 'Expanding search parameters...',
+  FINALIZING_LOBBY: 'Finalizing lobby...',
+  MATCH_FOUND: 'Match found!',
+  WAITING_FOR_SERVER: 'Waiting for available game server...',
+  ALLOCATING_SERVER: 'Allocating server...',
+  CONNECTING: 'Connecting to match...',
+  SYNCHRONIZING: 'Synchronizing game state...',
+  QUEUE_ERROR: 'Matchmaking failed. Please try again.',
+};
 
 /** The Play dialog (2.2-play-dialog.md, split C mock). DRAFTS, except
  *  `unreachable` and `atSea`: today's words for a Meta API that cannot be reached (the

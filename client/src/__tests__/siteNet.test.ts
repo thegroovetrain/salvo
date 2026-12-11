@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { DEFAULT_CLASS_ID, DEFAULT_HORN_ID, DEFAULT_SHIFT, PROTOCOL_VERSION } from '@salvo/shared';
 import { HORN_KEY, SHIFT_KEY, joinOptions, savedJoinOptions } from '../net/joinOptions.js';
-import { seatEventOf } from '../net/queue.js';
+import { queueStateEventOf, seatEventOf } from '../net/queue.js';
 import { makeDeadlineAnchor, clampSeedText, LOBBY_RULES } from '../net/lobbyApi.js';
 import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
 
@@ -43,6 +43,28 @@ describe('the seat event', () => {
   it('refuses a seat that is not one', () => {
     expect(seatEventOf(JSON.stringify({ seat: { ...SEAT, publicAddress: 'https://evil.example/' }, build: 'x' }))).toBeNull();
     expect(seatEventOf('{nope')).toBeNull();
+  });
+});
+
+describe('the queue state event (amendment 39)', () => {
+  it('reads every state the Meta API sends, with its numbers', () => {
+    const searching = { state: 'SEARCHING', elapsedSeconds: 4, humanCount: 3, maxPlayers: 16 };
+    expect(queueStateEventOf(JSON.stringify(searching))).toEqual(searching);
+    expect(queueStateEventOf(JSON.stringify({ ...searching, state: 'EXPANDING_SEARCH' }))?.state).toBe('EXPANDING_SEARCH');
+    expect(queueStateEventOf(JSON.stringify({ state: 'FINALIZING_LOBBY' }))).toEqual({ state: 'FINALIZING_LOBBY' });
+    expect(queueStateEventOf(JSON.stringify({ state: 'MATCH_FOUND', matchId: 'm' }))).toEqual({ state: 'MATCH_FOUND', matchId: 'm' });
+    expect(queueStateEventOf(JSON.stringify({ state: 'WAITING_FOR_SERVER', queuePosition: 2 }))).toEqual({ state: 'WAITING_FOR_SERVER', queuePosition: 2 });
+    expect(queueStateEventOf(JSON.stringify({ state: 'WAITING_FOR_SERVER' }))).toEqual({ state: 'WAITING_FOR_SERVER' });
+    expect(queueStateEventOf(JSON.stringify({ state: 'ALLOCATING_SERVER' }))).toEqual({ state: 'ALLOCATING_SERVER' });
+  });
+
+  it('ignores a searching state without its numbers, an unknown or client-only state, and junk', () => {
+    expect(queueStateEventOf(JSON.stringify({ state: 'SEARCHING', elapsedSeconds: 4 }))).toBeNull();
+    expect(queueStateEventOf(JSON.stringify({ state: 'SEARCHING', elapsedSeconds: -1, humanCount: 1, maxPlayers: 16 }))).toBeNull();
+    for (const state of ['QUEUE_JOINING', 'CONNECTING', 'SYNCHRONIZING', 'QUEUE_ERROR', 'NOPE']) {
+      expect(queueStateEventOf(JSON.stringify({ state }))).toBeNull();
+    }
+    expect(queueStateEventOf('{nope')).toBeNull();
   });
 });
 

@@ -1,15 +1,18 @@
 // THE WAIT FOR A SEAT, FROM THE BROWSER (Story 13.3, AC 18; epic-13 amendments
 // 13, 15 c and 16). The standard queue lives in the Meta API: the browser joins
 // it with a POST, then holds ONE pushed stream on which the Meta API sends the
-// pool's status as it changes and, when a match forms, the captain's seat.
+// ticket's matchmaking state as it changes (epic-13 amendment 39: `state`
+// events, `QueueStateEvent`) and, when a match forms, the captain's seat.
 // SOLO VS AI waits the same way behind the screen (amendment 15 c): it is a
 // ready match of one, and a ready match waits for a game server with room. The
 // two differ only in the door they knock on — `SEAT_DOOR`.
 //
 //   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
-//   GET  /queue/stream            → server-sent events: status / seat / failed / gone
+//   GET  /queue/stream            → server-sent events: state / seat / failed / gone
 //                                   (the ticket rides a header, never the URL)
-//   POST /queue/leave             → CANCEL, or the page closing
+//   POST /queue/leave             → CANCEL, or the page closing (from MATCH_FOUND
+//                                   on the Meta API answers 409 `locked`: the
+//                                   match goes ahead; the answer is ignored)
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and the stream loop (net/metaStream.ts)
@@ -21,8 +24,15 @@
 // the helpers below, and hands the game the seat.
 
 import type { LinkSeat } from '@salvo/shared';
-import { QUEUE_EVENT, isQueueTicket, type QueueJoinResponse, type SseEvent } from '@salvo/shared/metaApi';
-import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
+import {
+  QUEUE_EVENT,
+  QUEUE_STATE,
+  isQueueTicket,
+  type QueueJoinResponse,
+  type QueueStateEvent,
+  type SseEvent,
+} from '@salvo/shared/metaApi';
+import { isSeat, metaFetch, metaPost } from './meta.js';
 import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 
 /** The route that hands out the ticket a captain waits on. */
@@ -91,46 +101,94 @@ export function seatEventOf(data: string): SeatWithBuild | null {
 }
 
 /** Knock on `door` with the join options; resolves the ticket. Throws a
- *  `MetaError` on a refusal (its message is the response's `error`, verbatim)
- *  and whatever `fetch` throws when the Meta API cannot be reached. */
+ *  `MetaError` (net/meta.ts) on a refusal (its message is the response's `error`, verbatim),
+ *  whatever `fetch` throws when the Meta API cannot be reached, and a plain
+ *  `Error` when the answer carries no ticket (the matchmaking failed). */
 export async function joinQueueTicket(door: SeatDoor, opts: Record<string, unknown>): Promise<string> {
   const ticket = ((await metaPost(door, opts)) as Partial<QueueJoinResponse> | undefined)?.ticket;
-  if (!isQueueTicket(ticket)) throw new MetaError('the queue returned no ticket');
+  if (!isQueueTicket(ticket)) throw new Error('the queue returned no ticket');
   return ticket;
 }
 
-/** How a followed queue ticket ended without a seat. `error` carries a
- *  `failed` event's words ('' otherwise). `lost` is a dropped transport that
- *  could not be got back (the Meta API may still hold the ticket, so whoever
- *  gives it up should leave it); every other end — gone, unknown, failed,
- *  aborted — is definitive. */
+const isCount = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/** The states the Meta API sends (`QUEUE_JOINING`, `CONNECTING`,
+ *  `SYNCHRONIZING` and `QUEUE_ERROR` are never on the wire). */
+const SENT_STATES: readonly string[] = [
+  QUEUE_STATE.searching,
+  QUEUE_STATE.expanding,
+  QUEUE_STATE.finalizing,
+  QUEUE_STATE.matchFound,
+  QUEUE_STATE.waitingForServer,
+  QUEUE_STATE.allocating,
+];
+const SEARCH_STATES: readonly string[] = [QUEUE_STATE.searching, QUEUE_STATE.expanding];
+
+/** A `state` event's payload (amendment 39), read leniently: an unknown
+ *  state, or a searching state without its whole-number counts, is null
+ *  (ignored). Only `state` and the searching numbers are ever read. */
+export function queueStateEventOf(data: string): QueueStateEvent | null {
+  const bag = parse(data);
+  const state = String(bag?.state);
+  if (bag === undefined || !SENT_STATES.includes(state)) return null;
+  if (SEARCH_STATES.includes(state) && ![bag.elapsedSeconds, bag.humanCount, bag.maxPlayers].every(isCount)) return null;
+  return bag as QueueStateEvent;
+}
+
+/** How a followed queue ticket ended without a seat. `failed` is a `failed`
+ *  event (the match could not be made: QUEUE_ERROR, amendment 39 Q4), `error`
+ *  its words ('' otherwise). `lost` is a dropped transport that could not be
+ *  got back (the Meta API may still hold the ticket, so whoever gives it up
+ *  should leave it); every other end — gone, unknown, failed, aborted — is
+ *  definitive. */
 export class QueueEnded extends Error {
   readonly error: string;
   readonly lost: boolean;
-  constructor(error: string, lost = false) {
+  readonly failed: boolean;
+  constructor(error: string, lost = false, failed = false) {
     super(error === '' ? (lost ? 'queue lost' : 'queue over') : error);
     this.name = 'QueueEnded';
     this.error = error;
     this.lost = lost;
+    this.failed = failed;
   }
 }
 
-function siteQueueEvent(e: SseEvent): SeatWithBuild | undefined {
-  if (e.event === QUEUE_EVENT.seat) {
-    const got = seatEventOf(e.data);
-    if (got === null) throw new QueueEnded('');
-    return got;
-  }
-  if (e.event === QUEUE_EVENT.failed) throw new QueueEnded(failureText(parse(e.data)));
-  if (e.event === QUEUE_EVENT.gone) throw new QueueEnded('');
-  return undefined;
+/** The stream's reader: a seat ends it; a `state` goes to `onState`. */
+function siteQueueEvent(onState: (s: QueueStateEvent) => void): (e: SseEvent) => SeatWithBuild | undefined {
+  return (e) => {
+    if (e.event === QUEUE_EVENT.seat) {
+      const got = seatEventOf(e.data);
+      if (got === null) throw new QueueEnded('');
+      return got;
+    }
+    if (e.event === QUEUE_EVENT.state) {
+      const st = queueStateEventOf(e.data);
+      if (st !== null) onState(st);
+      return undefined;
+    }
+    if (e.event === QUEUE_EVENT.failed) throw new QueueEnded(failureText(parse(e.data)), false, true);
+    if (e.event === QUEUE_EVENT.gone) throw new QueueEnded('');
+    return undefined;
+  };
 }
 
-/** Follow a queue ticket's stream until its seat. Rejects with `QueueEnded`
- *  for every other end (the stream's own `StreamOver` folded in). */
-export async function followQueueTicket(ticket: string, signal: AbortSignal): Promise<SeatWithBuild> {
+/** Follow a queue ticket's stream until its seat, handing each `state` event
+ *  to `onState`. Rejects with `QueueEnded` for every other end (the stream's
+ *  own `StreamOver` folded in). */
+export async function followQueueTicket(
+  ticket: string,
+  signal: AbortSignal,
+  onState: (s: QueueStateEvent) => void = () => undefined,
+): Promise<SeatWithBuild> {
   try {
-    return await followStream({ path: '/queue/stream', ticket, signal, onEvent: siteQueueEvent, giveUpAfter: META_STREAM.outlastGrace });
+    return await followStream({
+      path: '/queue/stream',
+      ticket,
+      signal,
+      onEvent: siteQueueEvent(onState),
+      giveUpAfter: META_STREAM.outlastGrace,
+    });
   } catch (err) {
     if (err instanceof QueueEnded) throw err;
     throw new QueueEnded('', err instanceof StreamOver && err.kind === 'lost');

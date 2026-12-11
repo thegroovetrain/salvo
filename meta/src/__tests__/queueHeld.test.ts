@@ -1,12 +1,12 @@
-// A queue cohort WAITING FOR ROOM (epic-13 amendment 15 c — "everything
-// waits"). While its match is HELD nothing is being asked of any game server,
-// so a captain can still leave — by CANCEL, or by not being seen for the grace
-// — and what that does to the match is queuePort.ts's "A TICKET'S LIFE". Once a
-// server is BEING ASKED nothing drops a captain. Over the in-memory stand-ins
-// (harness.ts): no Redis, no real wait.
+// THE LOCK (epic-13 amendment 39 a). A captain can cancel while they are
+// SEARCHING and while their cohort is being padded (FINALIZING_LOBBY). From the
+// step that takes the cohort — MATCH_FOUND — the match is LOCKED: a leave is
+// refused and the ticket stays in it, whether the match waits for room (epic-13
+// amendment 15 c — "everything waits") or is being asked for; and a stream that
+// stays closed drops nobody, because the captain may come back for the seat.
+// Over the in-memory stand-ins (harness.ts): no Redis, no real wait.
 
-import { describe, expect, it } from 'vitest';
-import { CONFIG } from '@salvo/shared';
+import { describe, expect, it, vi } from 'vitest';
 import { lineMember } from '../linePort.js';
 import type { QueueFillSettings } from '../queueFill.js';
 import { QUEUE_TIMING } from '../queueService.js';
@@ -45,18 +45,22 @@ async function join(copy: MetaCopy, name: string): Promise<string> {
   return ticket;
 }
 
-/** Everyone waiting — pooled or in a held match — has a stream open. */
+/** Every pooled captain has a stream open. */
 async function seeEveryone(w: World): Promise<void> {
-  await w.queueStore.attend([...w.queueStore.pool, ...w.queueStore.heldSeen.keys()]);
+  await w.queueStore.attend(w.queueStore.pool);
 }
 
-/** The pool's hold runs out with every waiting captain seen throughout, and
- *  `copy` steps: the cohort becomes a ready match. */
-async function holdEnds(w: World, copy: MetaCopy, fill: QueueFillSettings): Promise<void> {
+/** The pool's hold runs out with every pooled captain seen throughout. */
+async function holdRunsOut(w: World, fill: QueueFillSettings): Promise<void> {
   for (let waited = 0; waited < fill.queueTimerMs; waited += GRACE / 2) {
     w.clock.advance(GRACE / 2);
     await seeEveryone(w);
   }
+}
+
+/** The hold runs out and `copy` steps: the cohort becomes a ready match. */
+async function holdEnds(w: World, copy: MetaCopy, fill: QueueFillSettings): Promise<void> {
+  await holdRunsOut(w, fill);
   await stepQueue(copy);
 }
 
@@ -70,7 +74,91 @@ async function heldMatch(w: World, copy: MetaCopy, fill: QueueFillSettings, name
   return { tickets, batchId };
 }
 
-describe('a held match', () => {
+/** `names` joined, the hold run out, and ONE step taken by `copy`: the pool is
+ *  FINALIZING and the step that takes the cohort has not run. */
+async function finalizing(w: World, copy: MetaCopy, names: string[]): Promise<string[]> {
+  const tickets: string[] = [];
+  for (const name of names) tickets.push(await join(copy, name));
+  await holdRunsOut(w, FILL_ON);
+  vi.spyOn(copy.queue, 'kick').mockImplementationOnce(() => undefined);
+  await copy.queue.step();
+  expect((await w.queueStore.attend([])).snapshot.finalizing).toBe(true);
+  expect(w.queueStore.pool).toEqual(tickets);
+  return tickets;
+}
+
+function seatedTickets(w: World, tickets: string[]): Promise<string[]> {
+  return Promise.all(tickets.map((t) => queueState(w, t)));
+}
+
+describe('before the match is found, a captain can leave', () => {
+  it('while searching', async () => {
+    const w = world();
+    const a = metaCopy(w);
+    const ticket = await join(a, 'A');
+    expect(await metaCopy(w).queue.leave(ticket)).toBe('left');
+    expect(await queueState(w, ticket)).toBe('gone');
+  });
+
+  it('while the cohort is being padded: they are out, the rest are taken without them, and the ask is for who is left', async () => {
+    const w = world();
+    const a = metaCopy(w);
+    const b = metaCopy(w);
+    const tickets = await finalizing(w, a, ['A', 'B', 'C']);
+    expect(await b.queue.leave(tickets[1])).toBe('left');
+    await b.settle();
+    await a.settle();
+    expect(w.former.requests).toHaveLength(1);
+    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(['A', 'C']); // the bots fill one more seat
+    expect(w.former.requests[0].botFill).toBe(true);
+    expect(await seatedTickets(w, tickets)).toEqual(['seat', 'gone', 'seat']);
+    expect(w.queueStore.taken.flat()).not.toContain(tickets[1]);
+  });
+
+  it('while the cohort is being padded, the only captain: nothing forms, and the next captain serves a full hold', async () => {
+    const w = world();
+    const a = metaCopy(w);
+    const [only] = await finalizing(w, a, ['A']);
+    expect(await a.queue.leave(only)).toBe('left');
+    await a.settle();
+    expect(w.former.requests).toHaveLength(0);
+    expect((await w.queueStore.attend([])).snapshot.finalizing).toBe(false);
+
+    const next = await join(a, 'NEXT');
+    expect((await w.queueStore.attend([])).snapshot.finalizing).toBe(false);
+    await stepQueue(a);
+    expect(await queueState(w, next)).toBe('pooled');
+    await holdEnds(w, a, FILL_ON);
+    expect(await queueState(w, next)).toBe('seat');
+  });
+
+  it('a leave racing the step that takes the cohort is one or the other: out and never seated, or locked and seated', async () => {
+    for (const leaveFirst of [true, false]) {
+      const w = world();
+      const a = metaCopy(w);
+      const b = metaCopy(w);
+      const tickets = await finalizing(w, a, ['A', 'B']);
+      const racing = leaveFirst
+        ? [b.queue.leave(tickets[0]), a.queue.step()] as const
+        : [a.queue.step(), b.queue.leave(tickets[0])] as const;
+      const results = await Promise.all(racing);
+      const left = results.find((r) => typeof r === 'string');
+      await a.settle();
+      await b.settle();
+      const seated = w.former.requests.flatMap((r) => r.captains.map((c) => c.name));
+      if (left === 'left') {
+        expect(seated).toEqual(['B']);
+        expect(await queueState(w, tickets[0])).toBe('gone');
+      } else {
+        expect(left).toBe('locked');
+        expect(seated).toEqual(['A', 'B']);
+        expect(await queueState(w, tickets[0])).toBe('seat');
+      }
+    }
+  });
+});
+
+describe('a found match waiting for room', () => {
   it('asks nothing of any server and tells nobody it failed', async () => {
     const w = fullWorld();
     const a = metaCopy(w);
@@ -85,167 +173,58 @@ describe('a held match', () => {
     for (const ticket of tickets) expect(await queueState(w, ticket)).toBe('forming');
   });
 
-  it('a captain who leaves it gets no seat when the rest are seated later', async () => {
+  it('is LOCKED: a leave is refused on any copy, and the captain is seated with the rest', async () => {
     const w = fullWorld();
     const a = metaCopy(w);
     const b = metaCopy(w);
-    const { tickets } = await heldMatch(w, a, FILL_ON, ['A', 'B', 'C']);
-    expect(await b.queue.leave(tickets[1])).toBe(true);
+    const { tickets, batchId } = await heldMatch(w, a, FILL_ON, ['A', 'B', 'C']);
+    expect(await b.queue.leave(tickets[1])).toBe('locked');
+    expect(await a.queue.leave(tickets[1])).toBe('locked');
     await b.settle();
-    expect(await queueState(w, tickets[1])).toBe('gone');
-    expect(await b.queue.leave(tickets[1])).toBe(false);
+    expect(w.queueStore.membersOf(batchId)).toEqual(tickets);
 
     room(w);
     await stepLine(a);
     expect(w.former.requests).toHaveLength(1);
-    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(['A', 'C']);
-    expect(await Promise.all(tickets.map((t) => queueState(w, t)))).toEqual(['seat', 'gone', 'seat']);
-    // The seats line up with the captains who were still there.
-    const states = (await w.queueStore.attend([tickets[0], tickets[2]])).states;
-    expect(states.map((s) => (s.kind === 'outcome' && s.outcome.k === 'seat' ? s.outcome.seat.sessionId : null))).toEqual(['s0', 's1']);
+    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(['A', 'B', 'C']);
+    expect(await seatedTickets(w, tickets)).toEqual(['seat', 'seat', 'seat']);
   });
 
-  it('a held captain nobody has seen for the grace is dropped — and one who is seen stays', async () => {
+  it('a captain whose stream stays closed past the grace is NOT dropped: their seat is there when they come back', async () => {
     const w = fullWorld();
     const a = metaCopy(w);
-    const { tickets } = await heldMatch(w, a, FILL_ON, ['SEEN', 'ABSENT']);
-    w.clock.advance(GRACE - 1);
-    await w.queueStore.attend([tickets[0]]);
-    await stepQueue(a);
-    expect(await queueState(w, tickets[0])).toBe('forming');
-    expect(w.queueStore.batchOf(tickets[1])).toBeDefined(); // inside the grace
-
-    w.clock.advance(1);
-    await w.queueStore.attend([tickets[0]]);
-    await stepQueue(a);
-    expect(w.queueStore.batchOf(tickets[1])).toBeUndefined();
-    expect(await queueState(w, tickets[1])).toBe('gone');
-
-    room(w);
-    await stepLine(a);
-    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(['SEEN']);
-    expect(await queueState(w, tickets[0])).toBe('seat');
-  });
-
-  it('is seen through the same read a pooled captain is: an attended match outlives the grace', async () => {
-    const w = fullWorld();
-    const a = metaCopy(w);
-    const { tickets, batchId } = await heldMatch(w, a, FILL_ON, ['A', 'B']);
-    for (let i = 0; i < 6; i++) {
-      w.clock.advance(GRACE / 2);
-      await w.queueStore.attend(tickets);
+    const { tickets, batchId } = await heldMatch(w, a, FILL_ON, ['SEEN', 'ABSENT']);
+    for (let i = 0; i < 4; i++) {
+      w.clock.advance(GRACE);
+      await w.queueStore.attend([tickets[0]]);
       await stepQueue(a);
     }
     expect(w.queueStore.membersOf(batchId)).toEqual(tickets);
-  });
-});
-
-describe('a held match with bot fill ON (one captain is a match)', () => {
-  it('just shrinks as captains leave, and the last one out ends it', async () => {
-    const w = fullWorld();
-    const a = metaCopy(w);
-    const { tickets, batchId } = await heldMatch(w, a, FILL_ON, ['A', 'B']);
-    expect(await a.queue.leave(tickets[0])).toBe(true);
-    await a.settle();
-    expect(w.queueStore.membersOf(batchId)).toEqual([tickets[1]]);
-    expect(w.queueStore.pool).toEqual([]); // nobody went back to the pool
-    expect(w.line.order()).toEqual([lineMember('q', batchId)]); // and it kept its place
-
-    expect(await a.queue.leave(tickets[1])).toBe(true);
-    await a.settle();
-    expect(w.queueStore.membersOf(batchId)).toEqual([]);
-    expect(w.line.order()).toEqual([]);
 
     room(w);
     await stepLine(a);
-    expect(w.former.requests).toHaveLength(0); // never hosted
+    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(['SEEN', 'ABSENT']);
+    expect(await seatedTickets(w, tickets)).toEqual(['seat', 'seat']);
   });
-});
 
-describe('a held match with bot fill OFF (the arm minimum is CONFIG’s)', () => {
-  it('falling under the minimum, it is no longer a match: the rest read `pooled` again, at the FRONT', async () => {
+  it('bot fill OFF: the same lock — nobody goes back to the pool', async () => {
     const w = fullWorld();
     const a = metaCopy(w, { fill: FILL_OFF });
-    expect(FILL_OFF.armMinimum).toBe(CONFIG.match.minHumans);
     const names = Array.from({ length: FILL_OFF.armMinimum }, (_v, i) => `C${i}`);
     const { tickets, batchId } = await heldMatch(w, a, FILL_OFF, names);
-    const late = await join(a, 'LATE'); // joined while the match was held
-    await seeEveryone(w);
-
-    const [leaver, ...rest] = tickets;
-    expect(await a.queue.leave(leaver)).toBe(true);
+    expect(await a.queue.leave(tickets[0])).toBe('locked');
     await a.settle();
-    expect(await queueState(w, leaver)).toBe('gone');
-    for (const ticket of rest) expect(await queueState(w, ticket)).toBe('pooled');
-    expect(w.queueStore.pool).toEqual([...rest, late]);
-    expect(w.queueStore.membersOf(batchId)).toEqual([]);
-    expect(w.line.order()).toEqual([]);
-
-    // ...and nothing is ever hosted for the match that was.
+    expect(w.queueStore.pool).toEqual([]);
+    expect(w.queueStore.membersOf(batchId)).toEqual(tickets);
     room(w);
     await stepLine(a);
-    expect(w.former.requests).toHaveLength(0);
-  });
-
-  it('the returned captains form again with later joiners, by the pool’s normal policy', async () => {
-    const w = fullWorld();
-    const a = metaCopy(w, { fill: FILL_OFF });
-    const names = Array.from({ length: FILL_OFF.armMinimum }, (_v, i) => `C${i}`);
-    const { tickets } = await heldMatch(w, a, FILL_OFF, names);
-    expect(await a.queue.leave(tickets[0])).toBe(true);
-    await a.settle();
-    room(w);
-
-    // Under the minimum again: nothing forms, however long they wait.
-    await holdEnds(w, a, FILL_OFF);
-    expect(w.former.requests).toHaveLength(0);
-
-    // A later joiner brings the pool back to the minimum: a full hold, then a match.
-    await join(a, 'LATE');
-    await seeEveryone(w);
-    w.clock.advance(FILL_OFF.queueTimerMs - GRACE);
-    await seeEveryone(w);
-    await stepQueue(a);
-    expect(w.former.requests).toHaveLength(0);
-    await holdEnds(w, a, FILL_OFF);
-    expect(w.former.requests).toHaveLength(1);
-    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual([...names.slice(1), 'LATE']);
+    expect(w.former.requests[0].captains.map((c) => c.name)).toEqual(names);
     expect(w.former.requests[0].botFill).toBe(false);
-  });
-
-  it('several returned captains keep their old order, ahead of everyone who joined since', async () => {
-    // A bigger arm minimum than CONFIG's, so more than one captain goes back.
-    const fill: QueueFillSettings = { ...FILL_OFF, armMinimum: FILL_OFF.armMinimum + 2 };
-    const w = fullWorld();
-    const a = metaCopy(w, { fill });
-    const names = Array.from({ length: fill.armMinimum }, (_v, i) => `C${i}`);
-    const { tickets } = await heldMatch(w, a, fill, names);
-    const late = [await join(a, 'LATE-1'), await join(a, 'LATE-2')];
-    await seeEveryone(w);
-
-    const leaver = tickets[1];
-    expect(await a.queue.leave(leaver)).toBe(true);
-    await a.settle();
-    expect(w.queueStore.pool).toEqual([...tickets.filter((t) => t !== leaver), ...late]);
-  });
-
-  it('a captain DROPPED for absence takes the match under the minimum the same way', async () => {
-    const w = fullWorld();
-    const a = metaCopy(w, { fill: FILL_OFF });
-    const names = Array.from({ length: FILL_OFF.armMinimum }, (_v, i) => `C${i}`);
-    const { tickets } = await heldMatch(w, a, FILL_OFF, names);
-    const [absent, ...present] = tickets;
-    w.clock.advance(GRACE);
-    await w.queueStore.attend(present);
-    await stepQueue(a);
-    expect(await queueState(w, absent)).toBe('gone');
-    expect(w.queueStore.pool).toEqual(present);
-    expect(w.line.order()).toEqual([]);
   });
 });
 
 describe('a match that is BEING ASKED FOR', () => {
-  it('lets nobody out: `leave` answers false and the captain is seated with the rest', async () => {
+  it('lets nobody out: `leave` is refused and the captain is seated with the rest', async () => {
     const w = world();
     const a = metaCopy(w);
     const b = metaCopy(w);
@@ -256,14 +235,14 @@ describe('a match that is BEING ASKED FOR', () => {
     await a.queue.step();
     await until(() => w.former.requests.length === 1, 'the ask');
 
-    expect(await b.queue.leave(tickets[1])).toBe(false);
+    expect(await b.queue.leave(tickets[1])).toBe('locked');
     expect(await queueState(w, tickets[1])).toBe('forming');
     w.former.release();
     await a.settle();
-    expect(await Promise.all(tickets.map((t) => queueState(w, t)))).toEqual(['seat', 'seat']);
+    expect(await seatedTickets(w, tickets)).toEqual(['seat', 'seat']);
   });
 
-  it('can be left again once the ask found no room and it is held once more', async () => {
+  it('is still locked once the ask found no room and it is held once more', async () => {
     const w = world();
     const a = metaCopy(w);
     w.former.answer = () => notFormed('no-room', ['full']);
@@ -272,7 +251,16 @@ describe('a match that is BEING ASKED FOR', () => {
     await w.queueStore.attend(tickets);
     await stepQueue(a); // asked, no room, released
     expect(w.former.requests).toHaveLength(1);
-    expect(await a.queue.leave(tickets[0])).toBe(true);
-    expect(await queueState(w, tickets[1])).toBe('forming');
+    expect(await a.queue.leave(tickets[0])).toBe('locked');
+    expect(await seatedTickets(w, tickets)).toEqual(['forming', 'forming']);
+  });
+
+  it('once seated, a leave is the old no-op: the seat stands', async () => {
+    const w = world();
+    const a = metaCopy(w);
+    const ticket = await join(a, 'A');
+    await holdEnds(w, a, FILL_ON);
+    expect(await a.queue.leave(ticket)).toBe('gone');
+    expect(await queueState(w, ticket)).toBe('seat');
   });
 });

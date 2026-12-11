@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { LinkSeat } from '@salvo/shared';
 import { MOUNT_ERROR, PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
-import { PLAY_DIALOG } from '../site/copy.js';
+import { PLAY_DIALOG, QUEUE_WORDS } from '../site/copy.js';
 import {
   DEV_MOUNT_URL,
   IMPORT_TIMEOUT_MS,
@@ -162,7 +162,7 @@ describe('the manifest at seat time', () => {
     expect(importMount).not.toHaveBeenCalled();
     expect(teardown).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
-    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(QUEUE_WORDS.QUEUE_ERROR);
   });
 });
 
@@ -230,7 +230,7 @@ describe('loading the game on a seat', () => {
       expect(teardown).not.toHaveBeenCalled();
       expect(location.pathname).toBe('/guide/ships');
       expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
-      expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+      expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(QUEUE_WORDS.QUEUE_ERROR);
     }
   });
 
@@ -262,7 +262,7 @@ describe('loading the game on a seat', () => {
       importMount: async () => ({ mountGame: async () => Promise.reject(new Error('no stage')) }),
     });
     expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
-    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(QUEUE_WORDS.QUEUE_ERROR);
   });
 
   it("a mount refused because another tab holds the session hands over today's at-sea words", async () => {

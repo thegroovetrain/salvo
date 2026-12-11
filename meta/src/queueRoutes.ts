@@ -2,9 +2,10 @@
 //
 //   POST /queue/join     body: today's queue join options, `pv` included
 //                        → { ticket }
-//   POST /queue/leave    body: { ticket } → { left }
+//   POST /queue/leave    body: { ticket } → { left }; 409 `locked` once the
+//                        captain's match is found (epic-13 amendment 39 a)
 //   GET  /queue/stream   header TICKET_HEADER: the ticket (never the URL)
-//                        → server-sent events: `status`, `seat`, `failed`,
+//                        → server-sent events: `state`, `seat`, `failed`,
 //                        `gone` (shared/src/metaApi.ts)
 //
 // Any copy answers any of them: a captain's stream and their POSTs land on
@@ -37,13 +38,13 @@ import {
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
 import { captainFrom, enterBody } from './play.js';
-import type { TicketState } from './queuePort.js';
+import type { LeaveResult, TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
 
 /** The slice of QueueService the routes use. */
 export interface QueueDoor {
   join(captain: HostCaptain): Promise<string>;
-  leave(ticket: string): Promise<boolean>;
+  leave(ticket: string): Promise<LeaveResult>;
 }
 
 /** The slice of QueueStreams the routes use. */
@@ -66,6 +67,9 @@ export interface QueueRouteDeps {
  *  client reads the `kind`. */
 const NO_TICKET = 'no such queue ticket';
 const NOT_A_REQUEST = 'not a queue request';
+/** What a cancel is told once the captain's match is found: the cohort is
+ *  locked and they stay in it. Never shown: the client reads the `kind`. */
+const MATCH_FOUND = 'match found';
 
 export type Bag = Record<string, unknown>;
 
@@ -117,7 +121,9 @@ function leaveHandler(queue: QueueDoor): Handler {
   return async (req, res) => {
     const ticket: unknown = isBag(req.body) ? req.body.ticket : undefined;
     if (!isQueueTicket(ticket)) return refuse(res, 400, 'bad-request', NOT_A_REQUEST);
-    const answer: QueueLeaveResponse = { left: await queue.leave(ticket) };
+    const result = await queue.leave(ticket);
+    if (result === 'locked') return refuse(res, 409, 'locked', MATCH_FOUND);
+    const answer: QueueLeaveResponse = { left: result === 'left' };
     res.json(answer);
   };
 }

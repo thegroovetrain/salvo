@@ -145,7 +145,7 @@ describe('arming and forming — the policy drives, the adapter only writes', ()
     const a = metaCopy(w);
     const first = await join(a, 'ALPHA');
     w.clock.advance(HOLD_MS - 1000);
-    expect(await a.queue.leave(first)).toBe(true);
+    expect(await a.queue.leave(first)).toBe('left');
     await a.settle();
     expect(w.queueStore.armedAtMs).toBeNull();
     const second = await join(a, 'BRAVO');
@@ -161,8 +161,8 @@ describe('arming and forming — the policy drives, the adapter only writes', ()
     const b = metaCopy(w);
     const stay = await join(a, 'STAY');
     const go = await join(a, 'GO');
-    expect(await b.queue.leave(go)).toBe(true);
-    expect(await b.queue.leave(go)).toBe(false);
+    expect(await b.queue.leave(go)).toBe('left');
+    expect(await b.queue.leave(go)).toBe('gone');
     w.clock.advance(HOLD_MS);
     await w.queueStore.attend([stay]);
     await stepQueue(a);
@@ -285,7 +285,7 @@ describe('presence and its grace', () => {
     w.clock.advance(GRACE - 1);
     await stepQueue(a);
     expect(w.queueStore.pool).toEqual([ticket]);
-    expect(again.named(QUEUE_EVENT.status)).toHaveLength(1);
+    expect(again.named(QUEUE_EVENT.state)).toHaveLength(1);
   });
 
   it('a captain whose match is BEING ASKED FOR is never dropped by a missing stream', async () => {

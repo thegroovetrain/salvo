@@ -2,13 +2,18 @@
 // the lobby glue and the game loader, wired together once per page life by
 // `site/main.ts` (the bar is never swapped, so neither is this):
 //
-//   PLAY → the dialog. Let's go → one queue per ticked size; the dialog closes
-//   and the slot shows the queued display. Create / Join → a lobby berth, then
-//   the lobby page (`/lobby/CODE`). Any failure stays in the dialog (38 a).
-//   X → every queue left at once.
-//   While a queue join is in flight PLAY is disabled in its box (no second
-//   join). A queue that ends because its match could not be formed opens the
-//   dialog on Matchmaking with the words under Let's go (38 a).
+//   PLAY → the dialog. Let's go → one queue per ticked size; the slot shows
+//   "Joining queue..." while the join is in flight, then the dialog closes and
+//   the slot renders the queue's states (amendment 39, `slot.ts`). Create /
+//   Join → a lobby berth, then the lobby page (`/lobby/CODE`). Any failure
+//   stays in the dialog (38 a).
+//   X → every queue left at once (only while the state is cancellable).
+//   While a queue join is in flight PLAY is hidden and disabled (no second
+//   join). QUEUE_ERROR (39 Q4): a queue that ends on a `failed` event, an
+//   unreachable Meta API at Let's go (or a requeue) and a game that could not
+//   be loaded or seated all answer "Matchmaking failed. Please try again." under
+//   Let's go, the slot back to idle; a refusal keeps the Meta API's own words
+//   (version mismatch, the throttle), another tab at sea today's.
 //   Boot: a stored queue re-attaches (R5); a collapse requeue handed back by
 //   the game joins those queues at once (R11); a stored lobby berth off the
 //   lobby page is left (the captain left that page); a dead invite's answer
@@ -16,9 +21,9 @@
 //   the loader's "could not play" words (the game could not load, or the seat
 //   could not be used) open it on Matchmaking, under Let's go (38 a).
 //   A seat (queue or lobby) → the game loader (R1/R2/R10). From the seat until
-//   the game mounts (or the way out) the slot shows its `starting` face (PLAY
-//   dimmed, no X) and PLAY and the dialog's doors refuse: the seat is the one
-//   place this captain is.
+//   the game mounts (or the way out) the slot shows "Connecting to match..."
+//   (no X) and PLAY and the dialog's doors refuse: the seat is the one place
+//   this captain is.
 //   One place at a time: X (or the lobby page's leave of a queue) while a queue
 //   join is in flight cancels it — its tickets are left when they come back.
 //
@@ -26,14 +31,16 @@
 // and the loader load with the page. The Play dialog is its own chunk, loaded
 // on PLAY (or when a dead invite's answer opens it); the join options (which
 // read `@salvo/shared`'s sanitizers) and the lobby session load only when a
-// door is pressed. Before every door, another tab at sea is asked about
+// door is pressed. The match-found bell (amendment 39 g′) is its own chunk,
+// loaded the first time a queue enters MATCH_FOUND. Before every door, another tab at sea is asked about
 // (`seaLock.ts`, ruling 4): if one holds the game, the door is not knocked on.
 
 import type { LinkSeat } from '@salvo/shared';
 import type { QueuePick } from '../../play/mountContract.js';
 import { analytics } from '../../analytics/index.js';
 import { MetaError } from '../../net/meta.js';
-import { PLAY_DIALOG } from '../copy.js';
+import { QUEUE_STATE } from '@salvo/shared/metaApi';
+import { PLAY_DIALOG, QUEUE_WORDS } from '../copy.js';
 import { SITE_SWAPPED } from '../swap.js';
 import type { LobbyNet } from '../lobby/session.js';
 import type { LobbyPageFlow } from '../lobby/page.js';
@@ -42,7 +49,7 @@ import type { DialogActions, OpenOptions } from './dialog.js';
 import { loadGame, prefetchGame, type LoaderDeps } from './loader.js';
 import { QueueClient, REAL_QUEUE_NET, type QueueNet } from './queueClient.js';
 import { atSeaElsewhere } from './seaLock.js';
-import { isDisabled, paintSlot, slotEls, startTimer, type SlotEls } from './slot.js';
+import { isDisabled, paintSlot, queueFace, slotEls, startTimer, type QueueFace, type SlotEls, type SlotState } from './slot.js';
 import {
   clearLobby,
   clearLobbyFrom,
@@ -89,6 +96,12 @@ export function failureWords(err: unknown): string {
   return err instanceof MetaError ? err.message : PLAY_DIALOG.unreachable;
 }
 
+/** The words for a failed queue join (39 Q4): a refusal's own words (the
+ *  version gate, the throttle), else QUEUE_ERROR's. */
+export function queueFailureWords(err: unknown): string {
+  return err instanceof MetaError ? err.message : QUEUE_WORDS.QUEUE_ERROR;
+}
+
 export interface PlayFlowDeps {
   /** Go to a site page through the swap (`replace`: in place of this entry). */
   navigate(path: string, replace: boolean): void;
@@ -99,7 +112,16 @@ export interface PlayFlowDeps {
   loader?: Omit<LoaderDeps, 'teardown'>;
   /** Whether another tab holds the game (injected in tests). */
   atSea?: () => Promise<boolean>;
+  /** The match-found cue's chunk (amendment 39 g′; injected in tests). */
+  matchFoundCue?: () => Promise<MatchFoundCue>;
 }
+
+interface MatchFoundCue {
+  playMatchFound(): void;
+}
+
+/** The cue is its own chunk, loaded only when a match is found. */
+const loadMatchFoundCue = (): Promise<MatchFoundCue> => import('../../audio/matchFoundCue.js');
 
 export interface PlayFlow extends LobbyPageFlow {
   /** Open the Play dialog. */
@@ -140,7 +162,9 @@ class Flow implements PlayFlow {
       {
         onQueued: () => this.showQueued(),
         onStarting: () => this.paint(),
-        onIdle: (failure) => this.idle(failure),
+        onState: () => this.paint(),
+        onMatchFound: () => this.matchFound(),
+        onIdle: (failed) => this.idle(failed === true),
         onSeat: (s) => this.loadSeat(s, false, s.picks),
       },
       deps.queueNet ?? REAL_QUEUE_NET,
@@ -173,10 +197,10 @@ class Flow implements PlayFlow {
   }
 
   /** The queue is over without a seat; a match that could not be formed is
-   *  answered under Let's go (38 a). */
-  private idle(failure: string | undefined): void {
+   *  answered under Let's go with QUEUE_ERROR's words (38 a, 39 Q4). */
+  private idle(failed: boolean): void {
     this.paint();
-    if (failure !== undefined) void this.open({ tab: 'matchmaking', goError: failure });
+    if (failed) void this.open({ tab: 'matchmaking', goError: QUEUE_WORDS.QUEUE_ERROR });
   }
 
   /** A stored berth while not on the lobby page: the captain left that page. */
@@ -194,7 +218,7 @@ class Flow implements PlayFlow {
       await this.queue.start(picks, await joinOptions());
       prefetchGame();
     } catch (err) {
-      void this.open({ goError: failureWords(err) });
+      void this.open({ goError: queueFailureWords(err) });
     }
   }
 
@@ -210,13 +234,27 @@ class Flow implements PlayFlow {
   private paint(): void {
     this.stopTimer();
     this.stopTimer = () => undefined;
-    const q = this.queue.current;
-    if (this.loadingSeat) paintSlot(this.els, 'starting');
-    else if (q !== null) {
-      paintSlot(this.els, 'queued', q.picks);
-      this.stopTimer = startTimer(this.els, q.startedAt);
-    } else if (this.inLobby) paintSlot(this.els, 'lobby');
-    else paintSlot(this.els, this.queue.starting ? 'starting' : 'idle');
+    const [state, face] = this.slotFace();
+    paintSlot(this.els, state, face);
+    if (face?.timerFrom != null) this.stopTimer = startTimer(this.els, face.timerFrom);
+  }
+
+  /** What the slot shows now: the seat loading, a queue (its state), a lobby,
+   *  a join in flight, or PLAY. */
+  private slotFace(): [SlotState, QueueFace | null] {
+    if (this.loadingSeat) return ['starting', queueFace(QUEUE_STATE.connecting)];
+    const st = this.queue.state;
+    const q = this.queue;
+    if (q.queued && st !== null) return ['queued', queueFace(st, q.stateEvent, q.waitFrom, q.cancellable)];
+    if (this.inLobby) return ['lobby', null];
+    return st === null ? ['idle', null] : ['starting', queueFace(st, null, null, q.cancellable)];
+  }
+
+  /** Amendment 39 g′: the bell, once, as the slot enters MATCH_FOUND. */
+  private matchFound(): void {
+    (this.deps.matchFoundCue ?? loadMatchFoundCue)()
+      .then((cue) => cue.playMatchFound())
+      .catch(() => undefined); // no sound is not an error
   }
 
   private showQueued(): void {
@@ -229,7 +267,11 @@ class Flow implements PlayFlow {
     void this.open();
   };
 
-  private readonly onLeave = (): void => this.leaveQueue();
+  private readonly onLeave = (): void => {
+    if (this.loadingSeat || !this.queue.cancellable) return;
+    this.leaveQueue();
+    this.paint(); // a join being cancelled loses its X at once
+  };
 
   // --- the dialog ---------------------------------------------------------------------
 
@@ -265,7 +307,7 @@ class Flow implements PlayFlow {
     try {
       started = await this.queue.start(picksFor(pick), await joinOptions());
     } catch (err) {
-      return failureWords(err);
+      return queueFailureWords(err);
     }
     if (!started) return null; // a join already in flight takes the slot
     analytics.modePick(pick.kind === 'vsai' ? 'soloVsAi' : 'standard');

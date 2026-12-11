@@ -18,8 +18,9 @@
 // menu-button, main-menu-panel, guide-row, guide-topics, ships-row,
 // guide-ships-list, setup-button (`data-class`), setup-callsign, setup-ship,
 // server-slot, server-tip, server-rows, account-button, settings-button,
-// and the play slot (Story 13.5): play-slot (`data-state`), play-button,
-// play-queued, play-timer, play-queues, play-leave; nothing else in this
+// and the play slot (Story 13.5): play-slot (`data-state`,
+// `data-queue-state`), play-button, play-queued, play-word, play-timer,
+// play-queues (the counter line), play-leave; nothing else in this
 // markup is addressed by script.
 
 import { faBars, faChevronRight, faGear, faServer, faUser, faXmark } from '@fortawesome/free-solid-svg-icons';
@@ -133,16 +134,16 @@ function setupButton(): string {
 const LEAVE_GLYPH_PX = 18;
 
 /** The play slot (play-slot.md; Story 13.5): one 300 × 52 box holding PLAY
- *  (idle; disabled in a lobby) and the queued display ("Searching" + the
- *  elapsed m:ss over the queues, and the X), one shown at a time by
- *  `data-state`. PLAY opens the Play dialog, which needs the page script; with
+ *  (idle; disabled in a lobby) and the queued display (the queue state's words
+ *  + the MM:SS wait over the counter line, and the X; amendment 39), one
+ *  shown at a time by `data-state`. PLAY opens the Play dialog, which needs the page script; with
  *  scripting off it is an inert button (the game cannot run without it). */
 function playSlot(): string {
   return (
     `<div class="play-slot" id="play-slot" data-state="idle">` +
     `<button type="button" class="play" id="play-button">${escapeHtml(BAR.play)}</button>` +
     `<div class="play-queued" id="play-queued" role="status">` +
-    `<span class="pq-text"><span class="pq-top"><span class="pq-word">${escapeHtml(PLAY_SLOT.searching)}</span>` +
+    `<span class="pq-text"><span class="pq-top"><span class="pq-word" id="play-word"></span>` +
     `<span class="pq-timer" id="play-timer"></span></span><span class="pq-queues" id="play-queues"></span></span>` +
     `<button type="button" class="pq-leave" id="play-leave" aria-label="${escapeHtml(PLAY_SLOT.leave)}">` +
     `${faIconSvg(faXmark, LEAVE_GLYPH_PX)}</button></div>${DRAFT_MARK}</div>`

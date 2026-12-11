@@ -67,9 +67,11 @@ export type LobbyPhase = 'open' | 'started';
  *   unauthorized the door wants the dev key and the request did not carry it
  *   throttled    too many requests from this address: matches started (the
  *                per-IP create throttle) or queue joins (the join limit)
+ *   locked       a queue leave after the captain's match was found: the cohort
+ *                is locked and they stay in it (epic-13 amendment 39 a)
  */
 export type PlayErrorKind =
-  | 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby' | 'unauthorized' | 'throttled';
+  | 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby' | 'unauthorized' | 'throttled' | 'locked';
 
 /** What a throttled create is told (Story 7-8) — THE ONE COPY of the sentence
  *  the old solo door sent for the same refusal. */

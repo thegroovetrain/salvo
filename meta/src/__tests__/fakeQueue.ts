@@ -21,6 +21,7 @@ import {
   type ApplyResult,
   type Attendance,
   type FreezeResult,
+  type LeaveResult,
   type QueueChange,
   type QueuePort,
   type SoloEntry,
@@ -136,8 +137,14 @@ export class FakeQueueStore implements QueuePort {
   readonly held = new Set<string>();
   /** Batch id → its deadline: the batches being ASKED for. */
   readonly forming = new Map<string, number>();
-  /** Ticket → last seen, for the tickets in held batches. */
+  /** Ticket → last seen, for the tickets of held Solo vs AI batches. */
   readonly heldSeen = new Map<string, number>();
+  /** Ticket → when it joined the pool. */
+  readonly joined = new Map<string, number>();
+  /** The armed stamp the pool is finalizing under. */
+  fin: number | null = null;
+  /** The held batch ids the line found no room for. */
+  readonly waiting = new Set<string>();
   /** Every batch ever made ready, in order — what a test checks for a captain
    *  appearing twice. */
   readonly taken: string[][] = [];
@@ -178,6 +185,7 @@ export class FakeQueueStore implements QueuePort {
     this.pool.sort((a, b) => (this.order.get(a) ?? 0) - (this.order.get(b) ?? 0));
     this.seen.set(ticket, this.clock.now);
     this.captains.set(ticket, captainJson);
+    this.joined.set(ticket, this.clock.now);
   }
 
   private remove(ticket: string): boolean {
@@ -186,16 +194,17 @@ export class FakeQueueStore implements QueuePort {
     this.pool.splice(at, 1);
     this.seen.delete(ticket);
     this.captains.delete(ticket);
+    this.joined.delete(ticket);
     return true;
   }
 
-  /** The script's `hold`: a new batch, HELD, its tickets marked and seen, in line. */
+  /** The script's `hold`: a new batch, HELD, its tickets marked, in line. */
   private hold(id: string, batch: StoredBatch): void {
     this.batches.set(id, { ...batch, until: Infinity });
     this.held.add(id);
     for (const m of batch.m) {
       this.marks.set(m.t, { value: formingMark(id), until: Infinity });
-      this.heldSeen.set(m.t, this.clock.now);
+      if (batch.mode === 'soloVsAi') this.heldSeen.set(m.t, this.clock.now);
     }
     this.line.enqueue(lineMember('q', id));
     this.taken.push(batch.m.map((m) => m.t));
@@ -205,6 +214,7 @@ export class FakeQueueStore implements QueuePort {
     this.batches.delete(id);
     this.held.delete(id);
     this.forming.delete(id);
+    this.waiting.delete(id);
     this.line.drop(lineMember('q', id));
   }
 
@@ -213,25 +223,24 @@ export class FakeQueueStore implements QueuePort {
     this.heldSeen.delete(ticket);
   }
 
-  /** The script's `leave_held`: one captain out of a HELD batch. */
-  private leaveHeld(ticket: string): boolean {
+  /** The script's `drop_held`: a HELD Solo vs AI nobody is waiting on ends. */
+  private dropHeld(ticket: string): boolean {
     const id = this.batchOf(ticket);
-    if (id === undefined || !this.held.has(id)) return false;
-    const batch = this.batch(id);
-    if (batch === undefined) return false;
-    const rest = batch.m.filter((m) => m.t !== ticket);
+    if (!this.heldSeen.has(ticket) || id === undefined || !this.held.has(id)) return false;
     this.unmark(ticket);
-    if (rest.length >= batch.min) {
-      batch.m = rest;
-      return true;
-    }
-    // Not a match any more: the rest go back to the pool, where they stood.
-    for (const m of rest) {
-      this.unmark(m.t);
-      this.pooled(m.t, m.s, m.c);
-    }
     this.endBatch(id);
     return true;
+  }
+
+  /** The script's `standing`: a forming ticket's mark with where its batch
+   *  stands, as `attend` returns it. */
+  private standing(id: string): string {
+    const batch = this.batch(id);
+    const waiting = this.waiting.has(id);
+    const ph = !this.held.has(id) ? 'A' : waiting ? 'W' : 'F';
+    const at = this.line.order().indexOf(lineMember('q', id));
+    const pos = ph === 'W' && at >= 0 ? { pos: at + 1 } : {};
+    return JSON.stringify({ k: 'forming', b: id, ph, solo: batch?.mode === 'soloVsAi', pad: batch?.pad === true, ...pos });
   }
 
   async join(ticket: string, captainJson: string): Promise<void> {
@@ -244,21 +253,31 @@ export class FakeQueueStore implements QueuePort {
     this.hold(batchId, { mode: 'soloVsAi', min: 1, m: [{ t: ticket, c: captainJson, s: 0 }] });
   }
 
-  async leave(ticket: string): Promise<boolean> {
+  async leave(ticket: string): Promise<LeaveResult> {
     this.check();
-    return this.remove(ticket) || this.leaveHeld(ticket);
+    if (this.remove(ticket) || this.dropHeld(ticket)) return 'left';
+    return this.batchOf(ticket) === undefined ? 'gone' : 'locked';
+  }
+
+  async wait(batchIds: readonly string[]): Promise<number> {
+    this.check();
+    const fresh = batchIds.filter((id) => this.held.has(id) && !this.waiting.has(id));
+    for (const id of fresh) this.waiting.add(id);
+    return fresh.length;
   }
 
   async attend(tickets: readonly string[]): Promise<Attendance> {
     this.check();
-    const snapshot = { nowMs: this.clock.now, pooled: this.pool.length, armedAtMs: this.armedAtMs };
+    const finalizing = this.armedAtMs !== null && this.fin === this.armedAtMs;
+    const snapshot = { nowMs: this.clock.now, pooled: this.pool.length, armedAtMs: this.armedAtMs, finalizing };
     const states = tickets.map((ticket): TicketState => {
       if (this.pool.includes(ticket)) {
         this.seen.set(ticket, this.clock.now);
-        return { kind: 'pooled' };
+        return { kind: 'pooled', joinedAtMs: this.joined.get(ticket) ?? this.clock.now };
       }
       if (this.heldSeen.has(ticket)) this.heldSeen.set(ticket, this.clock.now);
-      return parseTicketMark(this.mark(ticket));
+      const id = this.batchOf(ticket);
+      return parseTicketMark(id === undefined ? this.mark(ticket) : this.standing(id));
     });
     return { snapshot, states };
   }
@@ -269,7 +288,7 @@ export class FakeQueueStore implements QueuePort {
     const dropped = this.pool.filter((t) => (this.seen.get(t) ?? 0) <= cutoff);
     for (const ticket of dropped) this.remove(ticket);
     for (const ticket of [...this.heldSeen].filter(([, at]) => at <= cutoff).map(([t]) => t)) {
-      if (this.leaveHeld(ticket)) dropped.push(ticket);
+      if (this.dropHeld(ticket)) dropped.push(ticket);
       else this.heldSeen.delete(ticket);
     }
     return dropped;
@@ -279,10 +298,12 @@ export class FakeQueueStore implements QueuePort {
     this.check();
     if (this.pool.length !== change.expect.pooled || this.armedAtMs !== change.expect.armedAtMs) return { applied: false };
     this.armedAtMs = change.armedAtMs;
+    if (change.finalize && change.armedAtMs !== null) this.fin = change.armedAtMs;
+    else if (change.formCount > 0 || this.fin !== change.armedAtMs) this.fin = null;
     const taken = this.pool.slice(0, Math.max(0, change.formCount));
     const m = taken.map((t) => ({ t, c: this.captains.get(t) ?? '', s: this.order.get(t) ?? 0 }));
     for (const ticket of taken) this.remove(ticket);
-    if (m.length > 0) this.hold(change.batchId, { mode: 'standard', min: change.min, m });
+    if (m.length > 0) this.hold(change.batchId, { mode: 'standard', min: change.min, pad: change.padded, m });
     return { applied: true, taken };
   }
 
@@ -316,11 +337,12 @@ export class FakeQueueStore implements QueuePort {
     if (!this.forming.has(batchId) || batch === undefined) return false;
     this.forming.delete(batchId);
     this.held.add(batchId);
+    this.waiting.add(batchId);
     batch.until = Infinity;
     for (const { t } of batch.m) {
       if (this.mark(t) !== formingMark(batchId)) continue;
       this.marks.set(t, { value: formingMark(batchId), until: Infinity });
-      this.heldSeen.set(t, this.clock.now);
+      if (batch.mode === 'soloVsAi') this.heldSeen.set(t, this.clock.now);
     }
     return true;
   }

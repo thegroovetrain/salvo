@@ -409,7 +409,7 @@ describe('the step itself', () => {
     const ticket = await a.queue.solo(captain('SOLO'));
     await a.settle();
     expect(await a.line.held()).toBe(1);
-    expect(await a.queue.leave(ticket)).toBe(true);
+    expect(await a.queue.leave(ticket)).toBe('left');
     await a.settle();
     expect(await a.line.held()).toBe(0);
   });

@@ -11,7 +11,7 @@
 //      deploy; the cached copy only when the re-read fails), and a known `pv`
 //      that no listed build speaks fails fast (the way out below);
 //   2. the build's `mount.js` is imported FIRST, while the site page is still
-//      up (the slot shows its `starting` face), with a 10 s cap;
+//      up (the slot shows "Connecting to match..."), with a 10 s cap;
 //   3. then the remembered page (R10) — the site URL now (path + search +
 //      hash), the front page after a private lobby — goes to sessionStorage
 //      `returnTo` and into the mount options, the address bar becomes
@@ -20,8 +20,10 @@
 //      `<div id="app">`, no site bar; and `mountGame` is called with the seat.
 // A mount that cannot load (or not in time), or rejects, leaves for the
 // remembered page with `location.replace` after writing sessionStorage
-// `playFailed` = today's words (at sea in another tab when the game says its
-// session is busy, else connection failed), which the Play dialog shows.
+// `playFailed` = the words the Play dialog shows under Let's go: today's at sea
+// in another tab when the game says its session is busy; else, for a queue's
+// seat, QUEUE_ERROR's "Matchmaking failed. Please try again." (amendment 39
+// Q4), and for a private lobby's seat today's connection-failed words.
 //
 // PREFETCH (R2): when a queue or a lobby starts, `builds.json` is fetched (3 s
 // cap) and every file of the current build's `preload` list (mount.js and the
@@ -39,7 +41,7 @@ import {
   type MountOptions,
   type QueuePick,
 } from '../../play/mountContract.js';
-import { PLAY_DIALOG } from '../copy.js';
+import { PLAY_DIALOG, QUEUE_WORDS } from '../copy.js';
 import { saveReturnTo } from './storage.js';
 
 /** Where the game build lists its builds (client/scripts/gameBuilds.mjs). */
@@ -289,13 +291,18 @@ function isSessionBusy(err: unknown): boolean {
   return err instanceof Error && err.message === MOUNT_ERROR.sessionBusy;
 }
 
-/** The way out: today's words for the Play dialog (at sea in another tab when
- *  the game says its session is busy, else connection failed), then the
+/** The words for a game that could not be played (see the header). */
+export function playFailedWords(err: unknown, isPrivate: boolean): string {
+  if (isSessionBusy(err)) return PLAY_DIALOG.atSea;
+  return isPrivate ? PLAY_DIALOG.unreachable : QUEUE_WORDS.QUEUE_ERROR;
+}
+
+/** The way out: the Play dialog's words (`playFailedWords`), then the
  *  remembered page, replacing `/play/<id>` (or the site page) in history. */
-function leave(returnTo: string, deps: LoaderDeps, err: unknown): void {
+function leave(returnTo: string, deps: LoaderDeps, words: string): void {
   const to = safeReturnTo(returnTo);
   try {
-    sessionStorage.setItem(PLAY_STORAGE.playFailed, isSessionBusy(err) ? PLAY_DIALOG.atSea : PLAY_DIALOG.unreachable);
+    sessionStorage.setItem(PLAY_STORAGE.playFailed, words);
     sessionStorage.setItem(PLAY_STORAGE.lastReturnTo, to); // a later Back into a dead /play/<id> lands here
   } catch {
     /* storage refused: the way out still goes */
@@ -329,7 +336,7 @@ export async function loadGame(h: SeatHandoff, deps: LoaderDeps): Promise<void> 
     await mountGame(opts);
   } catch (err) {
     console.error('[site] the game could not be mounted', err);
-    leave(returnTo, deps, err);
+    leave(returnTo, deps, playFailedWords(err, h.private));
   }
 }
 

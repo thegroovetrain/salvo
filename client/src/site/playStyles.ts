@@ -6,7 +6,8 @@
 // page-specific layout number the specs give; flow layout only (the dim is
 // `position: fixed`, which spec R10 allows; nothing is absolutely placed).
 //
-// FIXED BOXES (Eric 2026-12-06): the slot is 300 × 52 in every state, both
+// FIXED BOXES (Eric 2026-12-06): the slot is 300 × 52 in every state (and
+// every queue state, amendment 39: the X's box stays when it goes), both
 // dialog panes share one height, every failure line keeps its space (two
 // lines: the Meta API's longest refusal must not be cut), and the lobby's
 // host-only boxes are there for everyone.
@@ -27,16 +28,21 @@ export const PLAY_SLOT_RULES = [
   '.play[aria-disabled="true"]:hover{background:var(--color-phosphor)}',
   '.play-queued{display:none;flex:1;min-width:0;background:var(--tint-live);border:1px solid var(--color-phosphor);' +
     'border-radius:var(--radius-sm);overflow:hidden}',
-  '.play-slot[data-state="queued"]>.play{display:none}',
-  '.play-slot[data-state="queued"]>.play-queued{display:flex}',
+  // The queued display shows while queued and while a join or a seat is in
+  // flight (`starting`: "Joining queue..." / "Connecting to match...").
+  '.play-slot[data-state="queued"]>.play,.play-slot[data-state="starting"]>.play{display:none}',
+  '.play-slot[data-state="queued"]>.play-queued,.play-slot[data-state="starting"]>.play-queued{display:flex}',
   '.pq-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:0 var(--space-sm);line-height:1.2}',
-  '.pq-top{display:flex;align-items:baseline;gap:var(--space-xs);white-space:nowrap}',
-  '.pq-word{font-size:var(--text-lg);font-weight:700;color:var(--color-ink)}',
-  '.pq-timer{font:500 var(--text-lg) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
+  // One line, never wrapped: words longer than the box are cut with "…".
+  '.pq-top{display:flex;align-items:baseline;gap:var(--space-xs);min-width:0;white-space:nowrap;overflow:hidden}',
+  '.pq-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-lg);font-weight:700;color:var(--color-ink)}',
+  '.pq-timer{flex:none;font:500 var(--text-lg) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
   '.pq-queues{font-size:var(--text-xs);color:var(--color-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
   '.pq-leave{flex:none;display:grid;place-items:center;width:var(--size-play-h);padding:0;background:var(--tint-hover);' +
     'border:0;border-left:1px solid var(--edge-outline);color:var(--color-ink);cursor:pointer}',
   '.pq-leave:hover{background:var(--tint-ghost)}',
+  // No cancel from MATCH_FOUND on (amendment 39 a): the X goes, its box stays.
+  '.pq-leave:disabled{visibility:hidden}',
   '.setup{cursor:pointer;text-align:left;font:inherit}',
   '.setup[aria-disabled="true"]{opacity:.4;cursor:default}',
   '.setup[aria-disabled="true"]:hover{border-color:var(--edge-outline)}',

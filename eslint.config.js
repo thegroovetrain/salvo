@@ -184,6 +184,9 @@ export default tseslint.config(
       'client/src/audio/synth/candidates/types.ts',
       'client/src/settings/store.ts',
       'client/src/sim/hullKinematics.ts',
+      // The match-found bell's lazy chunk (Story 13.5, amendment 39 g′): the
+      // Bell horn's recipe on the same synth and settings as the horn preview.
+      'client/src/audio/matchFoundCue.ts',
     ],
     rules: {
       'no-restricted-imports': 'off',

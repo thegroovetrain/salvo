@@ -1,27 +1,37 @@
 // THE PLAY SLOT AND THE SETUP BUTTON'S STATE (Story 13.5; play-slot.md,
-// 1.1-front.md § `front-top-bar-play` / `front-top-bar-ship`). One 300 × 52
-// slot in every state (`data-state` on `#play-slot`; the stylesheet shows one
-// face at a time, so nothing moves):
-//   idle    PLAY (`#play-button`) opens the Play dialog
-//   queued  a display (`#play-queued`, role status): "Searching" + the elapsed
-//           m:ss (`#play-timer`, counted from the stored start, so it keeps
-//           counting across pages), the queues (`#play-queues`), and the X
-//           (`#play-leave`) that leaves every queue at once
-//   lobby   PLAY at 40%, `aria-disabled` (row 5)
-//   starting  a queue join is in flight (Let's go, or a requeue): PLAY at 40%,
-//           `aria-disabled`, the same face as in a lobby — so a second join
-//           cannot start; the queued display follows once the ticket is in
-// The setup button (`#setup-button`) is disabled at the same size while queued
-// or in a lobby (Eric 2026-12-06; row 5).
+// 1.1-front.md § `front-top-bar-play` / `front-top-bar-ship`; epic-13
+// amendment 39). One 300 × 52 slot in every state (`data-state` on
+// `#play-slot`; the stylesheet shows one face at a time, so nothing moves):
+//   idle      PLAY (`#play-button`) opens the Play dialog
+//   queued    a ticket is in hand: the queued display (`#play-queued`, role
+//             status) renders the queue's state (below)
+//   starting  a queue join is in flight (Let's go, a requeue, a re-attach's
+//             ask) — `QUEUE_JOINING` — or a seat came and the game is loading
+//             — `CONNECTING`: the same queued display; PLAY is `aria-disabled`
+//             so a second join cannot start
+//   lobby     PLAY at 40%, `aria-disabled` (row 5)
+// THE QUEUED DISPLAY (amendment 39 Q3) — `data-queue-state="<STATE>"` on the
+// slot, absent when no queue state shows:
+//   top line   the state's words (`QUEUE_WORDS`, `#play-word`; cut with … when
+//              longer than the box) + the MM:SS wait (`#play-timer`) from
+//              SEARCHING through FINALIZING_LOBBY, ticking locally from the
+//              last `elapsedSeconds` (one display timer; nothing is fetched)
+//   second     `humanCount/maxPlayers` (`#play-queues`) in SEARCHING and
+//              EXPANDING_SEARCH only, else empty
+//   X          (`#play-leave`) only while the state is in QUEUE_CANCELLABLE;
+//              disabled it is hidden in its box, so the slot never resizes
+// The setup button (`#setup-button`) is disabled at the same size whenever the
+// slot is not idle (Eric 2026-12-06; row 5).
 
-import type { QueuePick } from '../../play/mountContract.js';
-import { PLAY_DIALOG } from '../copy.js';
+import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
+import { QUEUE_WORDS } from '../copy.js';
 
 export type SlotState = 'idle' | 'queued' | 'lobby' | 'starting';
 
 export interface SlotEls {
   slot: HTMLElement;
   play: HTMLButtonElement;
+  word: HTMLElement;
   timer: HTMLElement;
   queues: HTMLElement;
   leave: HTMLButtonElement;
@@ -30,27 +40,61 @@ export interface SlotEls {
 
 /** The slot's elements in the bar, or null when the frame has none. */
 export function slotEls(root: ParentNode = document): SlotEls | null {
-  const slot = root.querySelector<HTMLElement>('#play-slot');
-  const play = root.querySelector<HTMLButtonElement>('#play-button');
-  const timer = root.querySelector<HTMLElement>('#play-timer');
-  const queues = root.querySelector<HTMLElement>('#play-queues');
-  const leave = root.querySelector<HTMLButtonElement>('#play-leave');
-  if (slot === null || play === null || timer === null || queues === null || leave === null) return null;
-  return { slot, play, timer, queues, leave, setup: root.querySelector<HTMLElement>('#setup-button') };
+  const q = <T extends HTMLElement>(id: string): T | null => root.querySelector<T>(`#${id}`);
+  const slot = q('play-slot');
+  const play = q<HTMLButtonElement>('play-button');
+  const word = q('play-word');
+  const timer = q('play-timer');
+  const queues = q('play-queues');
+  const leave = q<HTMLButtonElement>('play-leave');
+  if (slot === null || play === null || word === null || timer === null || queues === null || leave === null) return null;
+  return { slot, play, word, timer, queues, leave, setup: q('setup-button') };
 }
 
-/** m:ss of an elapsed wait (never negative). */
+/** m:ss of an elapsed time (never negative). */
 export function elapsedMmSs(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** The queues line: the kind, then its sizes ("Casual Solo", later "Casual
- *  Solo, Duo"; one kind per queue, ruled in the forge). */
-export function queuesLine(picks: readonly QueuePick[]): string {
-  if (picks.length === 0) return '';
-  const kind = PLAY_DIALOG.kinds[picks[0].kind];
-  return `${kind} ${picks.map((p) => PLAY_DIALOG.sizes[p.size]).join(', ')}`;
+/** MM:SS of the queue's wait (never negative). */
+export function waitMmSs(ms: number): string {
+  return elapsedMmSs(ms).padStart(5, '0');
+}
+
+/** The states that show the wait timer (amendment 39 c). */
+export const TIMED_STATES: readonly QueueState[] = [QUEUE_STATE.searching, QUEUE_STATE.expanding, QUEUE_STATE.finalizing];
+/** The states that show the human counter (amendment 39 c). */
+export const COUNTED_STATES: readonly QueueState[] = [QUEUE_STATE.searching, QUEUE_STATE.expanding];
+
+/** What the queued display shows. */
+export interface QueueFace {
+  state: QueueState;
+  /** The second line ('' when none). */
+  count: string;
+  /** When the wait began (the timer ticks from it); null: no timer. */
+  timerFrom: number | null;
+  /** Whether the X shows: the state is in QUEUE_CANCELLABLE (and the join is
+   *  not already being cancelled). */
+  cancellable: boolean;
+}
+
+/** The face of a queue state: `ev` is the latest `state` event (its counter
+ *  is read only when it is this state's), `waitFrom` when the wait began,
+ *  `cancellable` false for a join already being cancelled. */
+export function queueFace(
+  state: QueueState,
+  ev: QueueStateEvent | null = null,
+  waitFrom: number | null = null,
+  cancellable = QUEUE_CANCELLABLE.includes(state),
+): QueueFace {
+  const counted = ev !== null && ev.state === state && 'humanCount' in ev && COUNTED_STATES.includes(state);
+  return {
+    state,
+    count: counted ? `${ev.humanCount}/${ev.maxPlayers}` : '',
+    timerFrom: TIMED_STATES.includes(state) ? waitFrom : null,
+    cancellable: cancellable && QUEUE_CANCELLABLE.includes(state),
+  };
 }
 
 function setDisabled(el: HTMLElement | null, off: boolean): void {
@@ -59,13 +103,23 @@ function setDisabled(el: HTMLElement | null, off: boolean): void {
   else el.removeAttribute('aria-disabled');
 }
 
-/** Paint a state onto the slot and the setup button. */
-export function paintSlot(els: SlotEls, state: SlotState, picks: readonly QueuePick[] = []): void {
+/** Paint the queued display's face (null: none shows). */
+function paintFace(els: SlotEls, face: QueueFace | null): void {
+  if (face === null) delete els.slot.dataset.queueState;
+  else els.slot.dataset.queueState = face.state;
+  els.word.textContent = face === null ? '' : QUEUE_WORDS[face.state];
+  els.queues.textContent = face?.count ?? '';
+  if (face?.timerFrom == null) els.timer.textContent = '';
+  els.leave.disabled = face === null || !face.cancellable;
+}
+
+/** Paint a state (and, queued or starting, its queue face) onto the slot and
+ *  the setup button. The timer's ticking is `startTimer`'s. */
+export function paintSlot(els: SlotEls, state: SlotState, face: QueueFace | null = null): void {
   els.slot.dataset.state = state;
   setDisabled(els.play, state === 'lobby' || state === 'starting');
   setDisabled(els.setup, state !== 'idle');
-  els.queues.textContent = state === 'queued' ? queuesLine(picks) : '';
-  if (state !== 'queued') els.timer.textContent = '';
+  paintFace(els, state === 'queued' || state === 'starting' ? face : null);
 }
 
 /** Whether a control is disabled by the play flow (a click does nothing). */
@@ -73,11 +127,11 @@ export function isDisabled(el: Element): boolean {
   return el.getAttribute('aria-disabled') === 'true';
 }
 
-/** The running timer: repaints the elapsed wait once a second while queued.
+/** The running timer: repaints the wait (MM:SS since `from`) once a second.
  *  Returns its stop. A local clock only — nothing is fetched. */
-export function startTimer(els: SlotEls, startedAt: number, now: () => number = Date.now): () => void {
+export function startTimer(els: SlotEls, from: number, now: () => number = Date.now): () => void {
   const paint = (): void => {
-    els.timer.textContent = elapsedMmSs(now() - startedAt);
+    els.timer.textContent = waitMmSs(now() - from);
   };
   paint();
   const id = setInterval(paint, 1000);

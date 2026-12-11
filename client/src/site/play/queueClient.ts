@@ -6,16 +6,20 @@
 //            the words and nothing is queued. One join at a time: a start
 //            while one is in flight (or a queue runs) is refused.
 //   follow   each ticket's pushed stream; the FIRST seat wins and every other
-//            ticket is left. A ticket whose stream ends without a seat (gone,
-//            unknown, failed, lost) drops out; when none is left the queue is
-//            over (with a `failed` event's words, if one came). A LOST ticket
+//            ticket is left. Its `state` events (amendment 39) are the queue's
+//            state (the latest of any ticket; `QUEUE_JOINING` until the first).
+//            A ticket whose stream ends without a seat (gone, unknown, failed,
+//            lost) drops out; when none is left the queue is over (failed, if
+//            a `failed` event came). A LOST ticket
 //            (the transport could not be got back) is left first: the Meta API
 //            may still hold it.
 //   store    { tickets, picks, startedAt } in sessionStorage; a reload or a
 //            real navigation re-attaches the same tickets (an unknown one is
 //            simply over). Nothing is sent on `pagehide`: the Meta API's
 //            presence grace drops a closed tab.
-//   leave    X: every ticket left at once, no confirm. A leave (or a stop)
+//   leave    X: every ticket left at once, no confirm — only while the state
+//            is cancellable (from MATCH_FOUND on the match goes ahead and a
+//            leave is refused here, as the Meta API refuses it). A leave (or a stop)
 //            while a join is still in flight cancels it: every ticket it
 //            returns is left as soon as it is back (one place at a time).
 //   claims   a stored ticket is asked about before it re-attaches (a
@@ -24,6 +28,7 @@
 //            without being left; the running queue's tickets answer asks.
 
 import type { LinkSeat } from '@salvo/shared';
+import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
 import type { QueuePick } from '../../play/mountContract.js';
 import {
   QueueEnded,
@@ -53,7 +58,7 @@ export interface QueueSeat {
 /** The network the queue uses; injected in tests. */
 export interface QueueNet {
   join(door: SeatDoor, opts: Record<string, unknown>): Promise<string>;
-  follow(ticket: string, signal: AbortSignal): Promise<SeatWithBuild>;
+  follow(ticket: string, signal: AbortSignal, onState: (s: QueueStateEvent) => void): Promise<SeatWithBuild>;
   leave(ticket: string): void;
   /** Which tab holds a ticket (absent: never asked, re-attach at once). */
   claims?: Claims;
@@ -71,9 +76,15 @@ export interface QueueHooks {
   onQueued(q: StoredQueue): void;
   /** A join is in flight (true) or over (false). */
   onStarting?(on: boolean): void;
-  /** The queue is over without a seat (left, gone, failed). `failure` is a
-   *  `failed` event's words (the match could not be formed), when one came. */
-  onIdle(failure?: string): void;
+  /** A `state` event: the queue's state changed. */
+  onState?(s: QueueStateEvent): void;
+  /** The queue moved INTO MATCH_FOUND from another state it was seen in
+   *  (amendment 39 g′: the match-found cue). Once per queue: a repeat, or a
+   *  re-attached queue whose first event is already MATCH_FOUND, is not one. */
+  onMatchFound?(): void;
+  /** The queue is over without a seat (left, gone, failed). `failed`: a
+   *  `failed` event came (the match could not be formed: QUEUE_ERROR). */
+  onIdle(failed?: boolean): void;
   /** A seat: the queue is over and the game should load. */
   onSeat(seat: QueueSeat): void;
 }
@@ -82,8 +93,22 @@ interface Running {
   q: StoredQueue;
   ctrl: AbortController;
   live: Set<string>;
-  /** A `failed` event's words, from any of its tickets. */
-  failure: string;
+  /** A `failed` event came on any of its tickets. */
+  failed: boolean;
+  /** The latest `state` event of any of its tickets (null: none yet). */
+  state: QueueStateEvent | null;
+  /** Joined on this page (its state before the first event is
+   *  QUEUE_JOINING), not re-attached (its state before the reload unknown). */
+  fresh: boolean;
+  /** When the wait began, on this tab's clock: the stored start, then now −
+   *  the last searching event's `elapsedSeconds` (the slot's timer ticks
+   *  locally from it, amendment 39 Q3). */
+  since: number;
+}
+
+/** A move INTO MATCH_FOUND from a known, different state. */
+function enteredMatchFound(before: QueueState | null, now: QueueState): boolean {
+  return now === QUEUE_STATE.matchFound && before !== null && before !== QUEUE_STATE.matchFound;
 }
 
 export class QueueClient {
@@ -115,6 +140,31 @@ export class QueueClient {
     return this.running?.q ?? null;
   }
 
+  /** The running queue's latest `state` event (null: none yet, or no queue). */
+  get stateEvent(): QueueStateEvent | null {
+    return this.running?.state ?? null;
+  }
+
+  /** The queue's state: `QUEUE_JOINING` while a join is in flight or before
+   *  the first `state` event, then the Meta API's; null with no queue. */
+  get state(): QueueState | null {
+    if (this.running !== null) return this.running.state?.state ?? QUEUE_STATE.joining;
+    return this.joining ? QUEUE_STATE.joining : null;
+  }
+
+  /** When the wait began (see `Running.since`); null with no queue. */
+  get waitFrom(): number | null {
+    return this.running?.since ?? null;
+  }
+
+  /** Whether the captain may still leave (amendment 39 a): not once a join
+   *  in flight is already being cancelled. */
+  get cancellable(): boolean {
+    const st = this.state;
+    if (st === null || (this.joining && this.cancelled)) return false;
+    return QUEUE_CANCELLABLE.includes(st);
+  }
+
   /**
    * Join a queue for every pick (with `opts`, the join options). Throws the
    * refusal (or the unreachable Meta API) after leaving any ticket it took;
@@ -140,7 +190,7 @@ export class QueueClient {
     this.joining = false;
     const q: StoredQueue = { tickets, picks: picks.map((p) => ({ ...p })), startedAt: this.now() };
     saveQueue(q);
-    this.run(q);
+    this.run(q, true);
     this.hooks.onStarting?.(false);
     return true;
   }
@@ -199,11 +249,12 @@ export class QueueClient {
   }
 
   /** X: leave every queue at once. While a join is in flight it is
-   *  cancelled: its tickets are left as soon as they are back. */
+   *  cancelled: its tickets are left as soon as they are back. From
+   *  MATCH_FOUND on nothing is left: the match goes ahead (amendment 39 a). */
   leaveAll(): void {
     if (this.joining) this.cancelled = true;
     const r = this.running;
-    if (r === null) return;
+    if (r === null || !this.cancellable) return;
     this.end(r);
     r.ctrl.abort();
     for (const t of r.q.tickets) this.net.leave(t);
@@ -225,8 +276,8 @@ export class QueueClient {
     for (const t of r.q.tickets) this.net.claims?.release(t);
   }
 
-  private run(q: StoredQueue): void {
-    const r: Running = { q, ctrl: new AbortController(), live: new Set(q.tickets), failure: '' };
+  private run(q: StoredQueue, fresh = false): void {
+    const r: Running = { q, ctrl: new AbortController(), live: new Set(q.tickets), failed: false, state: null, fresh, since: q.startedAt };
     this.running = r;
     for (const t of q.tickets) this.net.claims?.hold(t);
     this.hooks.onQueued(q);
@@ -236,12 +287,22 @@ export class QueueClient {
   private async follow(r: Running, ticket: string): Promise<void> {
     let got: SeatWithBuild;
     try {
-      got = await this.net.follow(ticket, r.ctrl.signal);
+      got = await this.net.follow(ticket, r.ctrl.signal, (st) => this.onState(r, st));
     } catch (err) {
       this.drop(r, ticket, err);
       return;
     }
     this.seat(r, ticket, got);
+  }
+
+  /** A ticket's `state` event: the queue's state, while it runs. */
+  private onState(r: Running, st: QueueStateEvent): void {
+    if (this.running !== r) return;
+    const before = r.state?.state ?? (r.fresh ? QUEUE_STATE.joining : null);
+    r.state = st;
+    if ('elapsedSeconds' in st) r.since = this.now() - st.elapsedSeconds * 1000;
+    this.hooks.onState?.(st);
+    if (enteredMatchFound(before, st.state)) this.hooks.onMatchFound?.();
   }
 
   /** A ticket is over without a seat; the last one ends the queue. A lost
@@ -251,12 +312,12 @@ export class QueueClient {
     if (this.running !== r) return;
     if (err instanceof QueueEnded) {
       if (err.lost) this.net.leave(ticket);
-      if (err.error !== '') r.failure = err.error;
+      if (err.failed) r.failed = true;
     }
     if (r.live.size > 0) return;
     this.end(r);
     clearQueue();
-    this.hooks.onIdle(r.failure === '' ? undefined : r.failure);
+    this.hooks.onIdle(r.failed);
   }
 
   /** The first seat wins; every other ticket is left. */
