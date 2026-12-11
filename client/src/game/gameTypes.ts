@@ -70,7 +70,7 @@ import { ContactBodies } from '../sim/contactBodies.js';
 import type { SupplyChartRow } from '../sim/supplyChart.js';
 import { ContactFx } from '../render/contactFx.js';
 import type { ResultsView } from '../ui/results.js';
-import { SettingsOverlay } from '../ui/settings.js';
+import type { SettingsWindow } from '../settings/window/index.js';
 import type { ScoreState } from '../score.js';
 import { Audio } from '../audio/context.js';
 import { EngineMix } from '../audio/engineMix.js';
@@ -198,10 +198,10 @@ export interface Game {
   /** The consoles' memoised inputs: the layout (per viewport / countdown /
    *  row growth), the readouts (per own-stats fold) and the hover marks. */
   consoleCache: ConsoleCache;
-  /** The ESC-toggled settings overlay (ui/settings.ts, Story 2.3). A FOCUSED
+  /** The ESC-toggled settings window (settings/window/, Story 13.6). A FOCUSED
    *  overlay: while it is open every sim key and canvas click is suppressed —
    *  and the simulation still never pauses. */
-  settingsOverlay: SettingsOverlay;
+  settingsOverlay: SettingsWindow;
   /** The own personal-score accumulator (score.ts) — reset at every hard
    *  boundary (match start, return to port, reconnect). */
   score: ScoreState;

@@ -113,7 +113,7 @@ async function enterSolo(page) {
  *  page must come back to START_PAGE with the site's bar. */
 async function leaveToPort(page) {
   await page.keyboard.press('Escape');
-  const abandon = page.locator('#hc-settings-abandon');
+  const abandon = page.locator('#settings-abandon');
   await abandon.waitFor({ state: 'visible', timeout: 10000 });
   await abandon.click();
   await abandon.click();

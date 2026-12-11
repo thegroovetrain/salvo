@@ -97,6 +97,8 @@
 
 > **Ruled 2026-12-09 (Story 13.4 create-story, epic-13 amendment 20):** rows 4, 6, 7, 8, 31, 35, 38–47, 50, 56, 57, 58, 60, 61 confirmed as written. Row 37 (N1) overruled for Front only: Front keeps Front A's see-through bars (top bar 88% → 0% black fade, footer black 65%); every other page stays solid.
 
+> **Ruled 2026-12-11 (Story 13.6 create-story, epic-13 amendment 48):** rows 30, 52 and 59 confirmed as written. N8 (row 44) overruled for the settings window in a match only: no dim over the running game.
+
 ---
 
 ## Design Loop Status

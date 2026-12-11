@@ -1881,11 +1881,6 @@ export const CLIENT_CONFIG = {
      * their call sites, each carrying a pointer back here.
      */
     zIndex: 1050,
-    /** Panel geometry (px) — the DOM port-chrome register (panel bed, 1px
-     *  hairline border, 12px radius, no fullscreen backdrop dim). */
-    panelWidth: 720,
-    panelRadius: 12,
-    panelPad: 28,
     /** Volume slider range (both master and effects are 0..100 integers). */
     volumeMax: 100,
   },

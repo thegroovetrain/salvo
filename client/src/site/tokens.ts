@@ -41,6 +41,8 @@ const COLOR: Readonly<Record<string, string>> = {
   'edge-outline': 'rgba(255, 255, 255, 0.30)',
   'rule-separator': 'rgba(255, 255, 255, 0.20)',
   'color-red': '#FF4D4D',
+  // A danger button's outline (tokens.md § Status: red 60%; Story 13.6).
+  'edge-red': 'rgba(255, 77, 77, 0.60)',
   // A switch's off track and knob, its on track (tokens.md § Status, Phosphor).
   'track-off': '#2a3139',
   'knob-off': '#8a939e',
@@ -119,6 +121,13 @@ const SPACE: Readonly<Record<string, string>> = {
   'size-switch-h': '24px',
   'size-knob': '18px',
   'window-w-play': '520px',
+  // Story 13.6: the settings window (tokens.md § Fixed sizes).
+  'window-w-settings': '900px',
+  'size-control-w': '240px',
+  'size-control-h': '44px',
+  'size-row': '52px',
+  'size-btn-dense': '44px',
+  'size-tab-side': '48px',
 };
 
 /** Every token, in tokens.md order. */
