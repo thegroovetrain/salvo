@@ -141,6 +141,34 @@ describe('runPlayPage', () => {
     expect(p.calls).toEqual([`resume:${ROOM}`, 'clear', 'front']);
   });
 
+  it('the cap ABORTS the resume it gave up on, so a late rejoin cannot launch the match', async () => {
+    let seen: AbortSignal | undefined;
+    const p = page({
+      resume: (_roomId, signal) => {
+        seen = signal;
+        return new Promise<void>(() => undefined);
+      },
+    });
+    const run = runPlayPage({ kind: 'resume', roomId: ROOM }, p.deps);
+    expect(seen?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(CAP_MS);
+    await expect(run).resolves.toBe('front');
+    expect(seen?.aborted).toBe(true);
+  });
+
+  it('a resume that lands in time is never aborted', async () => {
+    let seen: AbortSignal | undefined;
+    const p = page({
+      resume: (_roomId, signal) => {
+        seen = signal;
+        return Promise.resolve();
+      },
+    });
+    await expect(runPlayPage({ kind: 'resume', roomId: ROOM }, p.deps)).resolves.toBe('resumed');
+    await vi.advanceTimersByTimeAsync(CAP_MS * 2);
+    expect(seen?.aborted).toBe(false);
+  });
+
   it('a resume that lands or fails AFTER the cap changes nothing', async () => {
     for (const late of ['land', 'fail'] as const) {
       const p = page();

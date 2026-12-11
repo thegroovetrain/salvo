@@ -71,14 +71,15 @@ export function saveResumeToken(token: string): void {
   }
 }
 
-/** Forget the stored token — and the private flag and the game server's
- *  address riding beside it. Called on ANY resume failure AND on every
+/** Forget the stored token — and the private flag, the game server's address
+ *  and the queue picks riding beside it. Called on ANY resume failure AND on every
  *  deliberate leave, so a departure can never be undone by a later reload. */
 export function clearResumeToken(): void {
   try {
     sessionStorage.removeItem(RESUME_TOKEN_KEY);
     sessionStorage.removeItem(RESUME_PRIVATE_KEY);
     sessionStorage.removeItem(RESUME_ADDRESS_KEY);
+    sessionStorage.removeItem(RESUME_QUEUES_KEY);
   } catch {
     // storage unavailable — there was nothing to clear anyway
   }
@@ -145,3 +146,13 @@ export function loadResumeAddress(): string | null {
     return null;
   }
 }
+
+// THE QUEUE PICKS (Story 13.5, R11). A collapse hands the captain back to the
+// queues the match came from (game/matchContext.ts), which the seat named; a
+// reload has no seat, so the picks are persisted beside the token, with its
+// scope and its lifetime: `clearResumeToken` takes them too. The JSON and its
+// validation are game/matchContext.ts's; this module owns only the key.
+
+/** sessionStorage key for "the queues the session behind the token came from"
+ *  (JSON QueuePick[]). */
+export const RESUME_QUEUES_KEY = 'hullcracker.resumeQueues';

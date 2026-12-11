@@ -253,6 +253,29 @@ describe('boot', () => {
   });
 });
 
+describe('one tag per document, however many copies of the layer boot in it', () => {
+  // The site boots analytics, then imports the game's build into the SAME
+  // document (Story 13.5, R1). The game bundle carries its own copy of this
+  // layer, with its own module latches, so the latch alone cannot see the tag
+  // the site already built.
+  it('a second copy (the game\'s bundle) adopts the site\'s tag: no second script, config or defaults', async () => {
+    bootedSeam();
+    const before = commands().length;
+    vi.resetModules();
+    const fresh = await import('../analytics/index.js');
+    const gameSeam = fresh.__createAnalyticsForTests();
+    gameSeam.boot();
+    expect(injectedScripts()).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'config')).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'js')).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'consent' && c[1] === 'default')).toHaveLength(2);
+    expect(commands().length).toBe(before);
+    // ...and the adopted tag still carries the game's funnel.
+    gameSeam.matchStart();
+    expect(eventNames()).toContain(FUNNEL_EVENTS.matchStart);
+  });
+});
+
 describe('the settings ANALYTICS row', () => {
   it('ON persists granted and sends a granting update naming only analytics_storage', () => {
     const seam = bootedSeam();

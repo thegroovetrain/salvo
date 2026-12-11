@@ -20,9 +20,10 @@ function toFront(): void {
   location.replace('/');
 }
 
-async function resume(roomId: string): Promise<void> {
+async function resume(roomId: string, signal: AbortSignal): Promise<void> {
   const { mountGame } = await import('./game/mount.js');
-  await mountGame({ kind: 'resume', roomId });
+  if (signal.aborted) return; // the cap ran out during the download
+  await mountGame({ kind: 'resume', roomId, signal });
 }
 
 /**

@@ -167,13 +167,33 @@ function defaultsAlreadyInPage(): boolean {
   }
 }
 
+/**
+ * ONE TAG PER DOCUMENT, not per module copy (Story 13.5, R1). The site boots
+ * this layer and then imports the game's build into the SAME document; the
+ * game bundle carries its own copy of this module, whose latches start clear.
+ * A tag already in the page (our marked script, and the `gtag` shim beside it)
+ * is adopted as live: no second script, no second `config`, no repeated
+ * consent defaults.
+ */
+function tagAlreadyInPage(win: GaWindow): boolean {
+  try {
+    return typeof win.gtag === 'function' && document.querySelector('script[data-hc-analytics]') !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function startGa(defaults: readonly ConsentDefaultPayload[]): boolean {
   const id = measurementId();
   if (id === '') return false;
   if (started) return ready;
   started = true;
+  const win = globalThis as unknown as GaWindow;
+  if (tagAlreadyInPage(win)) {
+    ready = true;
+    return ready;
+  }
   try {
-    const win = globalThis as unknown as GaWindow;
     const gtag = bootstrapDataLayer(win);
     if (!defaultsAlreadyInPage()) for (const d of defaults) gtag('consent', 'default', { ...d });
     gtag('js', new Date());

@@ -22,7 +22,7 @@ import { Audio } from '../audio/context.js';
 import { arenaFromSeat, mapFromWelcome, resumeConnection, type Connection } from '../net/connection.js';
 import { adoptDevKey } from '../net/devKey.js';
 import { clearResumeToken, savePrivateMatch } from '../net/resumeToken.js';
-import type { MountGame, MountOptions } from '../play/mountContract.js';
+import { PLAY_PATH_PREFIX, type MountGame, type MountOptions } from '../play/mountContract.js';
 import { createNullAdapter } from '../portal/nullAdapter.js';
 import type { PortalAdapter } from '../portal/portalAdapter.js';
 import { safeAdapter } from '../portal/safeAdapter.js';
@@ -33,7 +33,7 @@ import { SettingsOverlay, canAbandon } from '../ui/settings.js';
 import { injectTheme, setUiScaleVar } from '../ui/theme.js';
 import { hideBanner } from '../util/banner.js';
 import { armBackGuard } from './backGuard.js';
-import { injectGameCss } from './gameCss.js';
+import { GAME_DOCUMENT_TITLE, injectGameCss } from './gameCss.js';
 import { adoptResumeContext, adoptSeatContext, matchContext } from './matchContext.js';
 import { loadSavedClass } from './savedClass.js';
 import { bindResize, bindVisibility, makeCallbacks, reportFrameFailure } from './frameLoop.js';
@@ -44,6 +44,7 @@ import { breakSignal, returnToPort } from './wayOut.js';
 import { bindWheelZoom } from './zoom.js';
 
 type SeatMount = Extract<MountOptions, { kind: 'seat' }>;
+type ResumeMount = Extract<MountOptions, { kind: 'resume' }>;
 
 /**
  * THE SHELL: what a match is assembled on — the Pixi stage, the audio engine,
@@ -172,6 +173,9 @@ function prepareDocument(): HTMLElement {
   // Design tokens: the --hc-* CSS custom properties + type registers every
   // overlay resolves its colors/fonts from (Story 1.11).
   injectTheme();
+  // The tab reads as the game for the whole match, not as the site page the
+  // seat arrived on — the same title the game document itself carries.
+  document.title = GAME_DOCUMENT_TITLE;
   // Build the tag and resolve any stored local override before anything can
   // fire a funnel event (Consent Mode ADVANCED, Story 7.4).
   analytics.boot();
@@ -227,7 +231,6 @@ function launchSession(shell: Shell, conn: Connection): Game {
   game.disposers.push(bindWheelZoom(game));
   game.disposers.push(startLoop(stage.app, { ...makeCallbacks(game), onError: (e, p) => reportFrameFailure(game, e, p) }));
   hideBanner();
-  armBackGuard();
   return game;
 }
 
@@ -257,9 +260,17 @@ async function assemble(app: HTMLElement, connect: () => Promise<Connection>): P
   throw (booted.status === 'rejected' ? booted.reason : (joined as PromiseRejectedResult).reason) as Error;
 }
 
+/** The game's URL for a match (amendment 38 d) — the site's `playPathOf`. */
+function playPathOf(roomId: string): string {
+  return `${PLAY_PATH_PREFIX}${encodeURIComponent(roomId)}`;
+}
+
 /** A fresh seat from the site: consume it and start the match. */
 async function mountSeat(opts: SeatMount): Promise<void> {
   const app = prepareDocument();
+  // BACK STAYS IN THE MATCH from the first moment the game runs, not from the
+  // launch: a Back pressed while the game was downloading is undone here.
+  armBackGuard(playPathOf(opts.seat.roomId));
   // ONE MATCH PER BROWSER (Eric 2026-08-17), claimed here at mount. It fails
   // open on any machinery failure; a refusal means another tab really is at sea.
   if (!(await acquireSessionLock())) throw new Error(MOUNT_REFUSED.sessionBusy);
@@ -275,6 +286,27 @@ async function mountSeat(opts: SeatMount): Promise<void> {
   analytics.matchStart();
 }
 
+/** Why a resume stopped without launching (`Error.message`). */
+export const RESUME_CANCELLED = 'resume-cancelled';
+
+/**
+ * The page gave up on this resume (its cap ran out, main.ts) while it was
+ * still assembling: leave the room it may have joined and forget the resume
+ * keys (a late ack may have re-saved the token). Nothing else — no session, no
+ * history, no storage.
+ */
+function abandonCancelledResume(conn: Connection | null): never {
+  clearResumeToken();
+  releaseSessionLock();
+  if (conn !== null) {
+    void conn.room
+      .leave()
+      .catch(() => undefined)
+      .finally(clearResumeToken);
+  }
+  throw new Error(RESUME_CANCELLED);
+}
+
 /**
  * THE REFRESH RESUME (Story 6.7; Story 13.5, R3): a reload of `/play/<id>`
  * puts the captain back in the match the tab's stored token addresses.
@@ -282,17 +314,25 @@ async function mountSeat(opts: SeatMount): Promise<void> {
  * Every failure REJECTS, with the lock handed back and the token cleared; the
  * page (main.ts) then goes to the front page. A refused session lock is a
  * failure like any other: this tab cannot have the match while another tab of
- * the browser is at sea.
+ * the browser is at sea. `signal` is the page's cap: once it is aborted the
+ * resume is checked after every await and stops before the launch.
  */
-async function mountResume(): Promise<void> {
+async function mountResume(opts: ResumeMount): Promise<void> {
+  const cancelled = (): boolean => opts.signal?.aborted === true;
   const app = prepareDocument();
+  armBackGuard(playPathOf(opts.roomId)); // as mountSeat: from the first moment
   if (!(await acquireSessionLock())) throw new Error(MOUNT_REFUSED.sessionBusy);
+  if (cancelled()) abandonCancelledResume(null);
   adoptResumeContext(); // BEFORE the rejoin: a failed resume clears what it reads
   const { shell, conn } = await assemble(app, async () => {
     const resumed = await resumeConnection();
     if (resumed === null) throw new Error('no resume token');
     return resumed;
   });
+  if (cancelled()) {
+    dropShell(shell);
+    abandonCancelledResume(conn);
+  }
   const game = launchSession(shell, conn);
   game.resumeDeathCheck = true; // R7: did our hull sink while we were away?
   game.resumeCueSeed = true; // R13: this match predates us — do not fire its start cue
@@ -305,7 +345,7 @@ let mounted = false;
 export const mountGame: MountGame = (opts) => {
   if (mounted) return Promise.reject(new Error(MOUNT_REFUSED.alreadyMounted));
   mounted = true;
-  return opts.kind === 'seat' ? mountSeat(opts) : mountResume();
+  return opts.kind === 'seat' ? mountSeat(opts) : mountResume(opts);
 };
 
 /** Adopt a game built outside a match (the dev/perf staged scene) as the live

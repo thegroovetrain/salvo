@@ -9,16 +9,16 @@
 // A leaf: types and the mount contract only. Pure functions first, the
 // sessionStorage adapters last.
 
-import { loadPrivateMatch } from '../net/resumeToken.js';
+import { RESUME_QUEUES_KEY, loadPrivateMatch } from '../net/resumeToken.js';
 import { PLAY_PATH_PREFIX, PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 
 /** The front page: where a private match, and any way out with no remembered
  *  page, lands. */
 export const FRONT_PATH = '/';
 
-/** What a RESUMED match hands back on a collapse: the queues it came from are
- *  not stored across a reload, and Casual Solo is the queue a collapse can
- *  come from today. */
+/** What a RESUMED match hands back on a collapse when storage kept no picks
+ *  (blocked storage, a malformed value): Casual Solo is the queue a collapse
+ *  can come from today. */
 export const RESUME_QUEUES: readonly QueuePick[] = [{ kind: 'casual', size: 'solo' }];
 
 export interface MatchContext {
@@ -85,12 +85,52 @@ function loadReturnTo(): string {
   }
 }
 
-/** A fresh seat: take the site's facts and remember the page for a reload. */
+/** One stored pick, exactly as the mount contract types it, or null. */
+function parsePick(raw: unknown): QueuePick | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { kind, size } = raw as Record<string, unknown>;
+  if ((kind !== 'casual' && kind !== 'vsai') || size !== 'solo') return null;
+  return { kind, size };
+}
+
+/** The stored picks: a JSON list of valid picks, or null for anything else. */
+export function parseQueuePicks(raw: string | null): readonly QueuePick[] | null {
+  if (raw === null) return null;
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list)) return null;
+  const picks = list.map(parsePick);
+  return picks.every((p): p is QueuePick => p !== null) ? picks : null;
+}
+
+function saveQueuePicks(queues: readonly QueuePick[]): void {
+  try {
+    sessionStorage.setItem(RESUME_QUEUES_KEY, JSON.stringify(queues));
+  } catch {
+    // blocked storage: a reload's collapse hands back the resume default
+  }
+}
+
+function loadQueuePicks(): readonly QueuePick[] | null {
+  try {
+    return parseQueuePicks(sessionStorage.getItem(RESUME_QUEUES_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** A fresh seat: take the site's facts and remember the page and the picks
+ *  for a reload. */
 export function adoptSeatContext(opts: { private: boolean; returnTo: string; queues: readonly QueuePick[] }): void {
   matchContext.private = opts.private;
   matchContext.returnTo = safeReturnTo(opts.returnTo);
-  matchContext.queues = opts.queues;
+  matchContext.queues = parseQueuePicks(JSON.stringify(opts.queues)) ?? [];
   saveReturnTo(matchContext.returnTo);
+  saveQueuePicks(matchContext.queues);
 }
 
 /** A reload of `/play/<id>`: what storage still knows. Read BEFORE the rejoin,
@@ -98,7 +138,7 @@ export function adoptSeatContext(opts: { private: boolean; returnTo: string; que
 export function adoptResumeContext(): void {
   matchContext.private = loadPrivateMatch();
   matchContext.returnTo = loadReturnTo();
-  matchContext.queues = RESUME_QUEUES;
+  matchContext.queues = loadQueuePicks() ?? RESUME_QUEUES;
 }
 
 /** Write the collapse hand-back where the site's boot looks for it. A private

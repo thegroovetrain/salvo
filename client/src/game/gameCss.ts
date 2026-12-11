@@ -17,6 +17,10 @@ export const GAME_ROOT_CLASS = 'hc-game';
 export const GAME_STYLE_ID = 'hc-game-css';
 /** The element the stage mounts into. */
 export const APP_ID = 'app';
+/** The tab's title during a match: the game document's own `<title>`
+ *  (`client/play/index.html`; gameMountFlow.test.ts holds the two together),
+ *  set by the mount because the game also runs in a site page's document. */
+export const GAME_DOCUMENT_TITLE = 'HULLCRACKER.IO';
 
 /** The rules, as one stylesheet. Pure. */
 export function gameCss(): string {

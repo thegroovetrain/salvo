@@ -14,7 +14,7 @@ import {
   wayOutDestination,
   writeRequeue,
 } from '../game/matchContext.js';
-import { savePrivateMatch } from '../net/resumeToken.js';
+import { clearResumeToken, savePrivateMatch } from '../net/resumeToken.js';
 import { PLAY_PATH_PREFIX, PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 
 const PAGE = '/how-to-play/?tab=guns#shooting';
@@ -97,7 +97,6 @@ describe('the context across a seat and a reload', () => {
     adoptResumeContext();
     expect(matchContext.returnTo).toBe(PAGE);
     expect(matchContext.private).toBe(false);
-    expect(matchContext.queues).toEqual(RESUME_QUEUES);
 
     savePrivateMatch(true);
     adoptResumeContext();
@@ -111,6 +110,36 @@ describe('the context across a seat and a reload', () => {
     sessionStorage.setItem(PLAY_STORAGE.returnTo, `${PLAY_PATH_PREFIX}someRoom`);
     adoptResumeContext();
     expect(wayOutDestination(matchContext)).toBe(FRONT_PATH);
+  });
+});
+
+describe('the queue picks across a reload', () => {
+  it('a reload hands a collapse back to the queues the seat came from, not a hard-coded one', () => {
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
+    matchContext.queues = []; // a new page load starts from nothing
+    adoptResumeContext();
+    expect(matchContext.queues).toEqual(QUEUES);
+    expect(collapseHandBack(matchContext)).toEqual(QUEUES);
+  });
+
+  it('the picks go with the resume token', () => {
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
+    clearResumeToken();
+    adoptResumeContext();
+    expect(matchContext.queues).toEqual(RESUME_QUEUES);
+  });
+
+  it('nothing stored, or something malformed stored: the resume default', () => {
+    adoptResumeContext();
+    expect(matchContext.queues).toEqual(RESUME_QUEUES);
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
+    const key = Object.keys(sessionStorage).find((k) => sessionStorage.getItem(k) === JSON.stringify(QUEUES));
+    expect(key).toBeDefined();
+    for (const bad of ['not json', '{}', '[{"kind":"ranked","size":"solo"}]', '[{"kind":"vsai","size":"duo"}]', '[null]']) {
+      sessionStorage.setItem(key!, bad);
+      adoptResumeContext();
+      expect(matchContext.queues, bad).toEqual(RESUME_QUEUES);
+    }
   });
 });
 

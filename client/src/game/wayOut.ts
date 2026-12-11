@@ -28,9 +28,10 @@ const DISCONNECT_MENU_DELAY_MS = 3000;
 export const breakSignal = createBreakSignal();
 
 /** Leave the game page for the remembered page (the front page after a private
- *  match). A full navigation. */
+ *  match). A full navigation that REPLACES the `/play/<id>` entry, so Back from
+ *  the remembered page never lands on a dead game URL. */
 function leaveToPage(): void {
-  location.assign(wayOutDestination(matchContext));
+  location.replace(wayOutDestination(matchContext));
 }
 
 /**

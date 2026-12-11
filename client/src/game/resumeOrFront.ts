@@ -45,8 +45,10 @@ export function resumeOrFront(pathname: string, storedToken: string | null): Pla
 
 /** What the page does about a decision, injected so tests can observe it. */
 export interface PlayPageDeps {
-  /** Load the game build and resume the match; rejects when it cannot. */
-  resume: (roomId: string) => Promise<void>;
+  /** Load the game build and resume the match; rejects when it cannot.
+   *  `signal` aborts when the cap gives up on it: the resume must then stop
+   *  before it launches anything. */
+  resume: (roomId: string, signal: AbortSignal) => Promise<void>;
   /** Forget the resume token (and what is stored beside it). */
   clearResume: () => void;
   /** `location.replace('/')`. */
@@ -57,8 +59,8 @@ export interface PlayPageDeps {
 
 /**
  * Run the decision. A resume that fails, or is not done inside `capMs`, clears
- * the token and goes to the front page — at most once, and a resume that
- * lands after the cap changes nothing. Resolves to what happened.
+ * the token and goes to the front page — at most once — and ABORTS the resume,
+ * so one that lands after the cap launches nothing. Resolves to what happened.
  */
 export function runPlayPage(decision: PlayPageDecision, deps: PlayPageDeps): Promise<'resumed' | 'front'> {
   if (decision.kind === 'front') {
@@ -67,10 +69,12 @@ export function runPlayPage(decision: PlayPageDecision, deps: PlayPageDeps): Pro
   }
   return new Promise((resolve) => {
     let settled = false;
+    const abort = new AbortController();
     const giveUp = (): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      abort.abort();
       deps.clearResume();
       deps.toFront();
       resolve('front');
@@ -84,7 +88,7 @@ export function runPlayPage(decision: PlayPageDecision, deps: PlayPageDeps): Pro
     };
     let attempt: Promise<void>;
     try {
-      attempt = deps.resume(decision.roomId);
+      attempt = deps.resume(decision.roomId, abort.signal);
     } catch {
       giveUp();
       return;
