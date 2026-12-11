@@ -21,8 +21,8 @@ import { acquireSessionLock, releaseSessionLock } from '../app/sessionLock.js';
 import { Audio } from '../audio/context.js';
 import { arenaFromSeat, mapFromWelcome, resumeConnection, type Connection } from '../net/connection.js';
 import { adoptDevKey } from '../net/devKey.js';
-import { clearResumeToken, savePrivateMatch } from '../net/resumeToken.js';
-import { PLAY_PATH_PREFIX, type MountGame, type MountOptions } from '../play/mountContract.js';
+import { clearResumeToken, savePrivateMatch, saveResumeMount } from '../net/resumeToken.js';
+import { MOUNT_ERROR, PLAY_PATH_PREFIX, type MountGame, type MountOptions } from '../play/mountContract.js';
 import { createNullAdapter } from '../portal/nullAdapter.js';
 import type { PortalAdapter } from '../portal/portalAdapter.js';
 import { safeAdapter } from '../portal/safeAdapter.js';
@@ -35,6 +35,7 @@ import { hideBanner } from '../util/banner.js';
 import { armBackGuard } from './backGuard.js';
 import { GAME_DOCUMENT_TITLE, injectGameCss } from './gameCss.js';
 import { adoptResumeContext, adoptSeatContext, matchContext } from './matchContext.js';
+import { ownMountPath } from './resumeOrFront.js';
 import { loadSavedClass } from './savedClass.js';
 import { bindResize, bindVisibility, makeCallbacks, reportFrameFailure } from './frameLoop.js';
 import type { Game } from './gameTypes.js';
@@ -236,8 +237,9 @@ function launchSession(shell: Shell, conn: Connection): Game {
 
 /** Why a mount was refused before it started (`Error.message`). */
 export const MOUNT_REFUSED = Object.freeze({
-  /** Another tab of this browser is in a match (app/sessionLock.ts). */
-  sessionBusy: 'session-busy',
+  /** Another tab of this browser is in a match (app/sessionLock.ts) — the
+   *  contract's code, so the site's loader can tell it apart. */
+  sessionBusy: MOUNT_ERROR.sessionBusy,
   /** `mountGame` already ran on this page. */
   alreadyMounted: 'already-mounted',
 });
@@ -254,7 +256,15 @@ async function assemble(app: HTMLElement, connect: () => Promise<Connection>): P
     return { shell: booted.value, conn: joined.value };
   }
   if (booted.status === 'fulfilled') dropShell(booted.value);
-  if (joined.status === 'fulfilled') void joined.value.room.leave().catch(() => undefined);
+  // The leave's ack can re-save the token (net/connection.ts persists on every
+  // ack), so the resume keys are forgotten again once it settles — as the
+  // cancelled resume does.
+  if (joined.status === 'fulfilled') {
+    void joined.value.room
+      .leave()
+      .catch(() => undefined)
+      .finally(clearResumeToken);
+  }
   clearResumeToken();
   releaseSessionLock();
   throw (booted.status === 'rejected' ? booted.reason : (joined as PromiseRejectedResult).reason) as Error;
@@ -275,10 +285,14 @@ async function mountSeat(opts: SeatMount): Promise<void> {
   // open on any machinery failure; a refusal means another tab really is at sea.
   if (!(await acquireSessionLock())) throw new Error(MOUNT_REFUSED.sessionBusy);
   adoptSeatContext(opts);
-  const { shell, conn } = await assemble(app, () => arenaFromSeat(opts.seat));
-  // Beside the resume token the connection just stored, so a reload of
-  // `/play/<id>` still knows a private match's way out.
+  // BEFORE the connection is assembled — the token is saved during it, and a
+  // reload landing then must resume as what this match is: its private flag
+  // (a private match's way out) and the build it runs on (this one's
+  // `mount.js`, which main.ts imports on the reload). Both ride beside the
+  // token and are cleared with it.
   savePrivateMatch(opts.private);
+  saveResumeMount(ownMountPath());
+  const { shell, conn } = await assemble(app, () => arenaFromSeat(opts.seat));
   launchSession(shell, conn);
   // FUNNEL: match_start (Story 7.2, Eric ruling R4 — "room joined + welcome").
   // On the seat path only: a resume is not a match starting.

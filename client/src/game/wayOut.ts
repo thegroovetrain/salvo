@@ -15,7 +15,7 @@ import { CLIENT_CONFIG } from '../config.js';
 import { clearResumeToken } from '../net/resumeToken.js';
 import { hideResults } from '../ui/results.js';
 import { hideBanner, showBanner } from '../util/banner.js';
-import { collapseHandBack, matchContext, wayOutDestination, writeRequeue } from './matchContext.js';
+import { collapseHandBack, matchContext, saveLastReturnTo, wayOutDestination, writeRequeue } from './matchContext.js';
 import type { Game } from './gameTypes.js';
 import { haltShipAudio } from './matchAudio.js';
 import { cancelZoomFogRebake } from './zoom.js';
@@ -28,10 +28,13 @@ const DISCONNECT_MENU_DELAY_MS = 3000;
 export const breakSignal = createBreakSignal();
 
 /** Leave the game page for the remembered page (the front page after a private
- *  match). A full navigation that REPLACES the `/play/<id>` entry, so Back from
- *  the remembered page never lands on a dead game URL. */
+ *  match). A full navigation that REPLACES the `/play/<id>` entry; the
+ *  destination is also kept as the tab's last way out, so a dead `/play/<id>`
+ *  reached later (Back into the Back guard's entry) lands there too (main.ts). */
 function leaveToPage(): void {
-  location.replace(wayOutDestination(matchContext));
+  const dest = wayOutDestination(matchContext);
+  saveLastReturnTo(dest);
+  location.replace(dest);
 }
 
 /**

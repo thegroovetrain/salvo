@@ -3986,3 +3986,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - low - 2026-12-10
   summary: SITE LEFTOVERS: `ui/pageMarkup.ts` / `ui/page.ts` are used only by a test and a type now that How to Play and Privacy are site pages; the Front capture is only 1400 px wide (a 1920 capture would be sharper); the Guide's Ships side panel sits ~29 px low after the topic list is scrolled in a very short window; Front → PLAY counts one visitor twice for up to 30 s (two tab ids), as the old reload did.
   evidence: `client/src/ui/page.ts`, `client/public/site/`, `client/src/site/styles.ts` (`.pop-side`), `client/src/site/live.ts`.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-5-the-play-flow.md`
+  summary: A reload or tab close in the few seconds between a queue seat arriving and the game storing its resume token loses that seat silently (the queue ticket is already cleared; the captain lands un-queued while the server holds the unused seat until it expires).
+  evidence: Edge Case Hunter 2026-12-10 (`client/src/site/play/queueClient.ts` seat → `clearQueue`, `client/src/site/play/loader.ts` import window up to ~13 s); fix would persist the pending seat before the import and resume or leave it at boot.

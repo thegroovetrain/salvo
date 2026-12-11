@@ -23,6 +23,13 @@ export interface QueuePick {
   size: 'solo';
 }
 
+/** Why `mountGame` rejected, as its `Error.message` — the ones the site's
+ *  loader tells apart. `sessionBusy`: another tab of this browser is at sea
+ *  (app/sessionLock.ts); the loader shows the at-sea words, not "unreachable". */
+export const MOUNT_ERROR = Object.freeze({
+  sessionBusy: 'session-busy',
+} as const);
+
 /** The game build's entry file name inside `/game/<commit>/` (R1). */
 export const MOUNT_FILE = 'mount.js';
 
@@ -43,4 +50,7 @@ export const PLAY_STORAGE = {
    *  Play dialog shows on the remembered page (the loader writes, the site's
    *  boot reads and clears). */
   playFailed: 'hullcracker.playFailed',
+  /** The page this tab's last way out went to (a dead `/play/<id>` loaded
+   *  later goes there): the game's ways out and the site loader's write it. */
+  lastReturnTo: 'hullcracker.lastReturnTo',
 } as const;

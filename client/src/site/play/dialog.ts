@@ -6,6 +6,9 @@
 //   Private lobby Create · Join by code (a 6-letter field + Join)
 // Every button keeps its box: a failure fills the reserved line under it
 // (38 a: the dialog stays open, today's words), Join shows busy in its own box.
+// One door at a time: while Let's go, Create or Join is in flight, a press on
+// any door is ignored (one place at a time — a queue ticket and a lobby berth
+// never both come out of one dialog).
 // Opens on Matchmaking at the last pick (Casual · Solo the first time), with
 // focus on the open tab; Tab stays inside; Esc or X closes and focus goes back
 // to PLAY. The page under it is dimmed from the top bar down.
@@ -245,6 +248,8 @@ export class PlayDialog {
   private tab: DialogTab = 'matchmaking';
   private readonly opener: Element | null;
   private closed = false;
+  /** A door's request is in flight (the dialog-wide latch). */
+  private busy = false;
 
   constructor(
     private readonly actions: DialogActions,
@@ -376,7 +381,8 @@ export class PlayDialog {
 
   /** Press `btn`: busy (same box) while `ask` runs; its failure words on `line`. */
   private async press(btn: HTMLButtonElement, line: HTMLElement, ask: () => Promise<string | null>): Promise<void> {
-    if (isOff(btn) || this.closed) return;
+    if (this.busy || isOff(btn) || this.closed) return;
+    this.busy = true;
     line.textContent = '';
     btn.setAttribute('aria-busy', 'true');
     let failure: string | null;
@@ -384,6 +390,7 @@ export class PlayDialog {
       failure = await ask();
     } finally {
       btn.removeAttribute('aria-busy');
+      this.busy = false;
     }
     if (failure !== null && !this.closed) line.textContent = failure;
   }
@@ -405,7 +412,7 @@ export class PlayDialog {
 
   private async tryJoin(): Promise<void> {
     const code = this.parts.code.value;
-    if (!isWellFormedCode(code) || isOff(this.parts.join)) return;
+    if (this.busy || !isWellFormedCode(code) || isOff(this.parts.join)) return;
     const join = this.parts.join;
     join.textContent = PLAY_DIALOG.busy; // busy in its own box (row 21)
     try {

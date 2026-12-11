@@ -129,7 +129,7 @@ afterEach(() => {
 
 describe('what the play flow keeps', () => {
   it('a queue round-trips through sessionStorage, and a malformed one is nothing', () => {
-    const q = { tickets: ['t-1', 't-2'], picks: [CASUAL], startedAt: 1234 };
+    const q = { tickets: ['t-1', 't-2'], picks: [CASUAL, CASUAL], startedAt: 1234 };
     saveQueue(q);
     expect(loadQueue()).toEqual(q);
     sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: [], picks: [CASUAL], startedAt: 1 }));
@@ -137,6 +137,15 @@ describe('what the play flow keeps', () => {
     sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: ['t'], picks: [{ kind: 'ranked', size: 'solo' }], startedAt: 1 }));
     expect(loadQueue()).toBeNull();
     sessionStorage.setItem(PLAY_STORAGE.queue, '{not json');
+    expect(loadQueue()).toBeNull();
+  });
+
+  it('a stored queue whose tickets and picks differ in number, or whose tickets repeat, is nothing', () => {
+    sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: ['t-1', 't-2'], picks: [CASUAL], startedAt: 1 }));
+    expect(loadQueue()).toBeNull();
+    sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: ['t-1'], picks: [CASUAL, CASUAL], startedAt: 1 }));
+    expect(loadQueue()).toBeNull();
+    sessionStorage.setItem(PLAY_STORAGE.queue, JSON.stringify({ tickets: ['t-1', 't-1'], picks: [CASUAL, CASUAL], startedAt: 1 }));
     expect(loadQueue()).toBeNull();
   });
 
@@ -276,6 +285,73 @@ describe('the queue client, when a join or a stream goes wrong', () => {
     expect(net.left).toEqual([]);
   });
 
+  it('X while the join is in flight cancels it: every ticket is left as soon as it is back, nothing is queued', async () => {
+    const net = fakeNet();
+    net.holdJoins();
+    const h = { ...hooks(), onStarting: vi.fn() };
+    const q = new QueueClient(h, net);
+    const started = q.start([CASUAL, CASUAL], {});
+    await flush();
+    q.leaveAll();
+    net.release();
+    await flush();
+    net.release(); // the second pick's join, if one was sent
+    expect(await started).toBe(false);
+    expect(net.joined.length).toBeGreaterThan(0);
+    expect(net.left.sort()).toEqual([...net.joined].sort());
+    expect(q.queued).toBe(false);
+    expect(q.starting).toBe(false);
+    expect(loadQueue()).toBeNull();
+    expect(h.onQueued).not.toHaveBeenCalled();
+    expect(h.onStarting).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a stop (the page torn down) while the join is in flight leaves every ticket it returns', async () => {
+    const net = fakeNet();
+    net.holdJoins();
+    const q = new QueueClient(hooks(), net);
+    const started = q.start([CASUAL], {});
+    await flush();
+    q.stop();
+    net.release();
+    expect(await started).toBe(false);
+    expect(net.left).toEqual(net.joined);
+    expect(loadQueue()).toBeNull();
+  });
+
+  it('a stored ticket another tab holds (a duplicated tab) is dropped, never left and never followed', async () => {
+    saveQueue({ tickets: ['t-9'], picks: [CASUAL], startedAt: 1 });
+    const net = fakeNet();
+    const asked: string[][] = [];
+    net.claims = { hold: vi.fn(), release: vi.fn(), heldElsewhere: async (t) => (asked.push([...t]), true) };
+    const followed = vi.spyOn(net, 'follow');
+    const h = hooks();
+    const q = new QueueClient(h, net);
+    expect(q.reattach()).toBe(true);
+    expect(q.starting).toBe(true); // PLAY dims while the others are asked
+    await flush();
+    expect(asked).toEqual([['t-9']]);
+    expect(followed).not.toHaveBeenCalled();
+    expect(net.left).toEqual([]);
+    expect(loadQueue()).toBeNull();
+    expect(q.queued).toBe(false);
+    expect(q.starting).toBe(false);
+  });
+
+  it('a stored ticket no other tab claims re-attaches, and this tab then holds it', async () => {
+    saveQueue({ tickets: ['t-9'], picks: [CASUAL], startedAt: 1 });
+    const net = fakeNet();
+    const hold = vi.fn();
+    net.claims = { hold, release: vi.fn(), heldElsewhere: async () => false };
+    const followed = vi.spyOn(net, 'follow');
+    const q = new QueueClient(hooks(), net);
+    q.reattach();
+    await flush();
+    expect(followed.mock.calls[0][0]).toBe('t-9');
+    expect(hold).toHaveBeenCalledWith('t-9');
+    expect(q.queued).toBe(true);
+  });
+
   it('a ticket whose transport was lost is left before the queue is forgotten', async () => {
     const net = fakeNet();
     const q = new QueueClient(hooks(), net);
@@ -338,7 +414,10 @@ describe('the play flow', () => {
     frontDocument();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    history.replaceState(null, '', '/');
+  });
 
   it('PLAY opens the dialog; Let\'s go queues, closes it, and shows the queued slot; X goes back to PLAY', async () => {
     const net = fakeNet();
@@ -476,7 +555,7 @@ describe('the play flow', () => {
     flow?.stop();
   });
 
-  it('a seat hands its build and pv to the loader, and the slot keeps its queued display while the game loads', async () => {
+  it('a seat hands its build and pv to the loader; while the game loads the slot is starting (no X) and PLAY and the doors refuse', async () => {
     const net = fakeNet();
     let imported = '';
     const never = new Promise<never>(() => undefined);
@@ -492,7 +571,67 @@ describe('the play flow', () => {
     await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
     net.seatOn(net.joined[0], 'room-1');
     await vi.waitFor(() => expect(imported).not.toBe(''));
-    expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('starting');
+    expect(document.getElementById('play-button')?.getAttribute('aria-disabled')).toBe('true');
+    (document.getElementById('play-button') as HTMLElement).click();
+    await flush();
+    expect(openDialog()).toBeNull();
+    await flow?.open(); // even an open dialog's doors refuse
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await flush();
+    expect(net.doors).toHaveLength(1);
+    flow?.stop();
+  });
+
+  it("the lobby page's leave of a queue while its join is in flight leaves the ticket once it is back", async () => {
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([CASUAL]));
+    const net = fakeNet();
+    net.holdJoins();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    await vi.waitFor(() => expect(net.doors).toHaveLength(1));
+    flow?.leaveQueue();
+    net.release();
+    await vi.waitFor(() => expect(net.left).toHaveLength(1));
+    expect(net.left).toEqual(net.joined);
+    expect(loadQueue()).toBeNull();
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    flow?.stop();
+  });
+
+  it('Create whose first state names no code leaves the berth before answering', async () => {
+    const left: string[] = [];
+    const lobbyNet = {
+      create: vi.fn(async () => ({ ticket: 'created-1-aaaaaaaaaaaa', you: 'me' })),
+      join: vi.fn(),
+      follow: vi.fn((_t: string, _s: AbortSignal, onState: (s: object) => void) => {
+        queueMicrotask(() => onState({ phase: 'open' }));
+        return new Promise<never>(() => undefined);
+      }),
+      control: vi.fn(),
+      leave: (t: string) => void left.push(t),
+    };
+    const navigate = vi.fn();
+    const flow = startPlayFlow({ navigate, teardown: vi.fn(), queueNet: fakeNet(), lobbyNet, atSea: async () => false });
+    await flow?.open({ tab: 'lobby' });
+    (document.getElementById('play-lobby-create') as HTMLElement).click();
+    await vi.waitFor(() => expect(document.getElementById('play-lobby-create-error')?.textContent).toBe(PLAY_DIALOG.unreachable));
+    expect(left).toEqual(['created-1-aaaaaaaaaaaa']);
+    expect(navigate).not.toHaveBeenCalled();
+    flow?.stop();
+  });
+
+  it("a lobby page that cannot load hands off like a dead invite: the stored berth left, today's words for the front page's dialog", () => {
+    saveLobby({ code: 'KRAKEN', ticket: 'tk' });
+    history.replaceState(null, '', '/lobby/KRAKEN');
+    const navigate = vi.fn();
+    const flow = startPlayFlow({ navigate, teardown: vi.fn(), queueNet: fakeNet() });
+    const fetched = vi.mocked(fetch);
+    fetched.mockClear();
+    flow?.lobbyPageFailed('KRAKEN');
+    expect(loadLobby()).toBeNull();
+    expect(String(fetched.mock.calls[0]?.[0] ?? '')).toContain('/lobby/leave');
+    expect(navigate).toHaveBeenCalledWith('/', true);
+    expect(takeInviteFailure()).toEqual({ code: 'KRAKEN', error: PLAY_DIALOG.unreachable });
     flow?.stop();
   });
 

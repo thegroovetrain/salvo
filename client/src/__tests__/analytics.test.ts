@@ -249,7 +249,99 @@ describe('boot', () => {
     bootedSeam();
     const config = commands().find((c) => c[0] === 'config');
     expect(config?.[1]).toBe(TEST_ID);
-    expect(config?.[2]).toEqual({ send_page_view: false, allow_google_signals: false });
+    expect(config?.[2]).toEqual({
+      send_page_view: false,
+      allow_google_signals: false,
+      page_location: `${location.origin}${location.pathname}${location.search}`,
+      page_title: document.title,
+    });
+  });
+});
+
+// Story 13.5 review (F4): gtag.js stamps every hit with the document URL and
+// title, and two addresses carry a secret — a match's room id (`/play/<id>`,
+// pushed before the game mounts in the same document) and a private lobby's
+// join code (`/lobby/<code>`). Every hit must carry the bare directory instead.
+describe('no room id and no lobby code ever reaches the property', () => {
+  const ROOM = 'aB3_x-9Zq';
+  const CODE = 'KQ7XW';
+
+  afterEach(() => history.replaceState(null, '', '/'));
+
+  /** The page every hit would carry: the config's, overridden by the latest
+   *  `set`, overridden by the event's own parameters. */
+  function hitPages(): { location: unknown; title: unknown }[] {
+    let page: Record<string, unknown> = {};
+    const hits: { location: unknown; title: unknown }[] = [];
+    for (const c of commands()) {
+      const bag = (c[2] ?? c[1] ?? {}) as Record<string, unknown>;
+      if (c[0] === 'config') page = { ...page, ...(c[2] as Record<string, unknown>) };
+      else if (c[0] === 'set') page = { ...page, ...bag };
+      if (c[0] === 'config' || c[0] === 'event') {
+        const own = c[0] === 'event' ? bag : {};
+        hits.push({ location: own.page_location ?? page.page_location, title: own.page_title ?? page.page_title });
+      }
+    }
+    return hits;
+  }
+
+  function everyHitSays(location: string, forbidden: string): void {
+    const hits = hitPages();
+    expect(hits.length).toBeGreaterThan(1);
+    for (const h of hits) expect(h.location).toBe(location);
+    const all = JSON.stringify(commands());
+    expect(all.toLowerCase()).not.toContain(forbidden.toLowerCase());
+  }
+
+  it('a match: config, every funnel event (the beacon one too) and a page view say /play/', () => {
+    history.replaceState(null, '', `/play/${ROOM}?x=1#frag`);
+    document.title = 'HULLCRACKER.IO';
+    const seam = bootedSeam();
+    seam.home();
+    seam.modePick('standard');
+    seam.matchStart();
+    seam.matchEnd();
+    seam.requeue('black');
+    seam.pageView();
+    everyHitSays(`${location.origin}/play/`, ROOM);
+    const pv = events().find((e) => e.name === SITE_PAGE_VIEW);
+    expect(pv?.params.page_path).toBe('/play/');
+  });
+
+  it('the address changing under a live tag (the site pushes /play/<id>) is read at send time', () => {
+    history.replaceState(null, '', '/how-to-play/');
+    const seam = bootedSeam();
+    history.pushState(null, '', `/play/${ROOM}`);
+    seam.matchStart();
+    expect(hitPages().at(-1)?.location).toBe(`${location.origin}/play/`);
+    expect(JSON.stringify(commands())).not.toContain(ROOM);
+  });
+
+  it('a private lobby: the location is /lobby/, and the code is cut out of the title', () => {
+    history.replaceState(null, '', `/lobby/${CODE}?join=1#x`);
+    document.title = `Lobby ${CODE} — Hullcracker.io`;
+    const seam = bootedSeam();
+    seam.pageView();
+    seam.home();
+    everyHitSays(`${location.origin}/lobby/`, CODE);
+    const pv = events().find((e) => e.name === SITE_PAGE_VIEW);
+    expect(pv?.params).toEqual({
+      page_location: `${location.origin}/lobby/`,
+      page_path: '/lobby/',
+      page_title: 'Lobby — Hullcracker.io',
+    });
+  });
+
+  it('every other page goes as it is (no fragment)', () => {
+    history.replaceState(null, '', '/how-to-play/?utm_source=x#rules');
+    document.title = 'How to Play';
+    const seam = bootedSeam();
+    seam.pageView();
+    seam.home();
+    for (const h of hitPages()) {
+      expect(h.location).toBe(`${location.origin}/how-to-play/?utm_source=x`);
+      expect(h.title).toBe('How to Play');
+    }
   });
 });
 

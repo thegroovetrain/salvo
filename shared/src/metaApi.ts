@@ -145,6 +145,8 @@ export const LIVENESS_HEARTBEAT_MS = 15_000;
 
 export const QUEUE_EVENT = {
   status: 'status',
+  /** QueueStateEvent — the ticket's matchmaking state (epic-13 amendment 39). */
+  state: 'state',
   seat: 'seat',
   failed: 'failed',
   gone: 'gone',
@@ -331,3 +333,42 @@ export function drainSse(buffer: string): { events: SseEvent[]; rest: string } {
   }
   return { events, rest };
 }
+
+/**
+ * THE QUEUE STATE MACHINE (Story 13.5, epic-13 amendment 39). The Meta API
+ * pushes a ticket's state on its queue stream (`QUEUE_EVENT.state`); the
+ * client is a dumb renderer of it. `QUEUE_JOINING` is the client's own state
+ * while the join request is in flight (no stream exists yet); `CONNECTING` is
+ * the `seat` event; `SYNCHRONIZING` is shown by the game while boarding.
+ * `EXPANDING_SEARCH` is in the enum but never sent until a real widening
+ * exists (amendment 39 d). Cancel is refused from `MATCH_FOUND` on.
+ */
+export const QUEUE_STATE = {
+  joining: 'QUEUE_JOINING',
+  searching: 'SEARCHING',
+  expanding: 'EXPANDING_SEARCH',
+  finalizing: 'FINALIZING_LOBBY',
+  matchFound: 'MATCH_FOUND',
+  waitingForServer: 'WAITING_FOR_SERVER',
+  allocating: 'ALLOCATING_SERVER',
+  connecting: 'CONNECTING',
+  synchronizing: 'SYNCHRONIZING',
+  error: 'QUEUE_ERROR',
+} as const;
+export type QueueState = (typeof QUEUE_STATE)[keyof typeof QUEUE_STATE];
+
+/** The states a captain may still cancel in (amendment 39 a). */
+export const QUEUE_CANCELLABLE: readonly QueueState[] = [
+  QUEUE_STATE.joining,
+  QUEUE_STATE.searching,
+  QUEUE_STATE.expanding,
+  QUEUE_STATE.finalizing,
+];
+
+/** One `state` event on the queue stream. */
+export type QueueStateEvent =
+  | { state: 'SEARCHING' | 'EXPANDING_SEARCH'; elapsedSeconds: number; humanCount: number; maxPlayers: number }
+  | { state: 'FINALIZING_LOBBY' }
+  | { state: 'MATCH_FOUND'; matchId: string }
+  | { state: 'WAITING_FOR_SERVER'; queuePosition?: number }
+  | { state: 'ALLOCATING_SERVER' };

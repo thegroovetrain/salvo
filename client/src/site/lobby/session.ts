@@ -21,6 +21,8 @@ import {
 } from '../../net/lobbyApi.js';
 import type { SeatWithBuild } from '../../net/queue.js';
 import { clearLobby, saveLobby } from '../play/storage.js';
+import { LAZY_CLAIMS } from '../play/claims.js';
+import type { Claims } from '../play/tabClaim.js';
 
 /** The network a lobby uses; injected in tests. */
 export interface LobbyNet {
@@ -29,6 +31,9 @@ export interface LobbyNet {
   follow(ticket: string, signal: AbortSignal, onState: (s: LobbyStateLike) => void): Promise<SeatWithBuild>;
   control(path: string, ticket: string, body: Record<string, unknown>): Promise<boolean>;
   leave(ticket: string): void;
+  /** Which tab holds a ticket (absent: never asked, a stored berth
+   *  re-attaches at once). */
+  claims?: Claims;
 }
 
 export const REAL_LOBBY_NET: LobbyNet = {
@@ -37,6 +42,7 @@ export const REAL_LOBBY_NET: LobbyNet = {
   follow: followLobby,
   control: lobbyControl,
   leave: leaveLobbyTicket,
+  claims: LAZY_CLAIMS,
 };
 
 /** How a session ended. */
@@ -68,6 +74,7 @@ export class LobbySession {
     this.firstState = new Promise((resolve) => {
       this.resolveFirst = resolve;
     });
+    net.claims?.hold(ticket); // this tab holds the berth (a duplicated tab asks)
     void this.run();
   }
 
@@ -138,6 +145,7 @@ export class LobbySession {
   private finish(o: LobbyOutcome): void {
     if (this.outcome !== null) return;
     this.outcome = o;
+    this.net.claims?.release(this.ticket);
     clearLobby();
     this.resolveFirst(null);
     for (const l of [...this.listeners]) l.onOutcome(o);

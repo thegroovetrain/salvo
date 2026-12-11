@@ -15,9 +15,11 @@ vi.mock('../app/marbleBag.js', () => ({ drawMarble: () => 'white' }));
 vi.mock('../analytics/index.js', () => ({ analytics: { matchEnd: () => undefined, requeue: () => undefined } }));
 vi.mock('../game/zoom.js', () => ({ cancelZoomFogRebake: () => undefined }));
 vi.mock('../game/matchAudio.js', () => ({ haltShipAudio: () => undefined }));
+const saveLastReturnTo = vi.hoisted(() => vi.fn());
 vi.mock('../game/matchContext.js', async (orig) => ({
   ...(await orig<typeof import('../game/matchContext.js')>()),
   wayOutDestination: () => DEST,
+  saveLastReturnTo,
 }));
 
 const { handleRoomLeave, makeGameRequeue, makeGameReturnToPort } = await import('../game/wayOut.js');
@@ -49,6 +51,7 @@ function fakeGame(): Game {
 let lengthBefore = 0;
 
 beforeEach(() => {
+  saveLastReturnTo.mockClear();
   history.replaceState(null, '', '/play/someRoom');
   lengthBefore = history.length;
 });
@@ -60,6 +63,9 @@ afterEach(() => {
 function leftWithoutAPush(): void {
   expect(location.hash).toBe(DEST);
   expect(history.length).toBe(lengthBefore);
+  // ...and the destination is kept as the tab's last way out (Story 13.5
+  // review, F4): a dead `/play/<id>` reached later goes there (main.ts).
+  expect(saveLastReturnTo).toHaveBeenCalledWith(DEST);
 }
 
 describe('every way out replaces /play/<id> instead of pushing past it', () => {

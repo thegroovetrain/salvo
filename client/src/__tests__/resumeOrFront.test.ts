@@ -2,7 +2,24 @@
 // resume this tab's match or go to the front page, and the cap on the resume.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { playPathRoomId, resumeOrFront, runPlayPage, tokenRoomId, type PlayPageDeps } from '../game/resumeOrFront.js';
+import {
+  importMount,
+  ownMountPath,
+  playPathRoomId,
+  resumeOrFront,
+  runPlayPage,
+  tokenRoomId,
+  type MountModule,
+  type PlayPageDeps,
+} from '../game/resumeOrFront.js';
+import {
+  RESUME_MOUNT_KEY,
+  RESUME_TOKEN_KEY,
+  clearResumeToken,
+  isGameMountPath,
+  loadResumeMount,
+  saveResumeMount,
+} from '../net/resumeToken.js';
 import { CLIENT_CONFIG } from '../config.js';
 import { PLAY_PATH_PREFIX } from '../play/mountContract.js';
 
@@ -179,5 +196,69 @@ describe('runPlayPage', () => {
       await expect(run).resolves.toBe('front');
       expect(p.calls, late).toEqual([`resume:${ROOM}`, 'clear', 'front']);
     }
+  });
+});
+
+// Story 13.5 review (F4): a reload resumes on the build the match was mounted
+// from, which the seat may have chosen by protocol (the previous build).
+describe('the build a reload resumes on', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.unstubAllEnvs());
+
+  const bundled: MountModule = { mountGame: () => Promise.resolve() };
+  const foreignMod: MountModule = { mountGame: () => Promise.resolve() };
+
+  function loaders() {
+    return { bundled: vi.fn(() => Promise.resolve(bundled)), foreign: vi.fn((_p: string) => Promise.resolve(foreignMod)) };
+  }
+
+  it('a kept mount of another build is imported instead of the page\'s own', async () => {
+    const l = loaders();
+    await expect(importMount('/game/prev1/mount.js', '/game/cur2/mount.js', l)).resolves.toBe(foreignMod);
+    expect(l.foreign).toHaveBeenCalledWith('/game/prev1/mount.js');
+    expect(l.bundled).not.toHaveBeenCalled();
+  });
+
+  it('none kept, or the page\'s own build: the bundled mount', async () => {
+    for (const kept of [null, '/game/cur2/mount.js']) {
+      const l = loaders();
+      await expect(importMount(kept, '/game/cur2/mount.js', l)).resolves.toBe(bundled);
+      expect(l.foreign).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a game build names itself /game/<commit>/mount.js (its base)', () => {
+    vi.stubEnv('BASE_URL', '/game/cur2/');
+    expect(ownMountPath()).toBe('/game/cur2/mount.js');
+  });
+
+  it('only a same-origin /game/<commit>/mount.js path is ever kept or read back', () => {
+    for (const ok of ['/game/abc123/mount.js', '/game/dev/mount.js', '/game/a.b_c-d/mount.js']) {
+      expect(isGameMountPath(ok)).toBe(true);
+    }
+    for (const bad of [
+      '/mount.js',
+      '//evil.example/game/x/mount.js',
+      'https://evil.example/game/x/mount.js',
+      '/game/../mount.js',
+      '/game/./mount.js',
+      '/game/x/y/mount.js',
+      '/game/x/mount.js?x=1',
+      '/game/x/other.js',
+      'javascript:alert(1)',
+    ]) {
+      expect(isGameMountPath(bad)).toBe(false);
+    }
+    sessionStorage.setItem(RESUME_MOUNT_KEY, 'https://evil.example/game/x/mount.js');
+    expect(loadResumeMount()).toBeNull();
+    saveResumeMount('/game/abc/mount.js');
+    expect(loadResumeMount()).toBe('/game/abc/mount.js');
+  });
+
+  it('is forgotten with the token', () => {
+    sessionStorage.setItem(RESUME_TOKEN_KEY, TOKEN);
+    saveResumeMount('/game/abc/mount.js');
+    clearResumeToken();
+    expect(loadResumeMount()).toBeNull();
   });
 });

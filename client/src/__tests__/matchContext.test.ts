@@ -5,6 +5,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   FRONT_PATH,
+  LAST_RETURN_TO_KEY,
+  loadLastReturnTo,
+  saveLastReturnTo,
   RESUME_QUEUES,
   adoptResumeContext,
   adoptSeatContext,
@@ -152,5 +155,25 @@ describe('writeRequeue: the collapse hand-back in storage', () => {
   it('writes nothing for a private match', () => {
     writeRequeue(null);
     expect(sessionStorage.getItem(PLAY_STORAGE.requeue)).toBeNull();
+  });
+});
+
+// Story 13.5 review (F4): a dead `/play/<id>` this tab reaches later goes to
+// where its last way out went, not the front page.
+describe('the tab\'s last way out', () => {
+  it('is kept as written, and survives the way out\'s own clearing', () => {
+    saveLastReturnTo(PAGE);
+    clearResumeToken();
+    expect(loadLastReturnTo()).toBe(PAGE);
+  });
+
+  it('is made safe like the remembered page: never another origin, never the game', () => {
+    expect(loadLastReturnTo()).toBe(FRONT_PATH); // none kept
+    for (const bad of ['//evil.example/', 'https://evil.example/', `${PLAY_PATH_PREFIX}abc`]) {
+      saveLastReturnTo(bad);
+      expect(loadLastReturnTo()).toBe(FRONT_PATH);
+      sessionStorage.setItem(LAST_RETURN_TO_KEY, bad);
+      expect(loadLastReturnTo()).toBe(FRONT_PATH);
+    }
   });
 });

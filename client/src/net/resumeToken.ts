@@ -71,8 +71,8 @@ export function saveResumeToken(token: string): void {
   }
 }
 
-/** Forget the stored token — and the private flag, the game server's address
- *  and the queue picks riding beside it. Called on ANY resume failure AND on every
+/** Forget the stored token — and the private flag, the game server's address,
+ *  the queue picks and the game build's mount riding beside it. Called on ANY resume failure AND on every
  *  deliberate leave, so a departure can never be undone by a later reload. */
 export function clearResumeToken(): void {
   try {
@@ -80,6 +80,7 @@ export function clearResumeToken(): void {
     sessionStorage.removeItem(RESUME_PRIVATE_KEY);
     sessionStorage.removeItem(RESUME_ADDRESS_KEY);
     sessionStorage.removeItem(RESUME_QUEUES_KEY);
+    sessionStorage.removeItem(RESUME_MOUNT_KEY);
   } catch {
     // storage unavailable — there was nothing to clear anyway
   }
@@ -156,3 +157,44 @@ export function loadResumeAddress(): string | null {
 /** sessionStorage key for "the queues the session behind the token came from"
  *  (JSON QueuePick[]). */
 export const RESUME_QUEUES_KEY = 'hullcracker.resumeQueues';
+
+// THE GAME BUILD (Story 13.5 review, F4). The site chooses the game build by
+// protocol (the seat names it), so the match may run on the PREVIOUS build
+// while `/play/` serves the current one. A reload must come back on the build
+// the match was mounted from, so the mount stores its own `mount.js` path here
+// at seat time, with the token's scope and lifetime: `clearResumeToken` takes
+// it too. Only a same-origin `/game/<commit>/mount.js` path is ever kept or
+// read back.
+
+/** sessionStorage key for "the game build the session behind the token runs
+ *  on" (a `/game/<commit>/mount.js` path). */
+export const RESUME_MOUNT_KEY = 'hullcracker.resumeMount';
+
+/** Is this a game build's mount path: `/game/<commit>/mount.js`, the commit a
+ *  plain token (the build's own rule, vite.config.ts) and never `.` / `..`? */
+export function isGameMountPath(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const m = /^\/game\/([A-Za-z0-9._-]{1,64})\/mount\.js$/.exec(raw);
+  return m !== null && m[1] !== '.' && m[1] !== '..';
+}
+
+/** Persist the mount path — or forget any kept one when this build has none
+ *  (dev, a build served at `/`), so a stale path never outlives its session. */
+export function saveResumeMount(path: string): void {
+  try {
+    if (isGameMountPath(path)) sessionStorage.setItem(RESUME_MOUNT_KEY, path);
+    else sessionStorage.removeItem(RESUME_MOUNT_KEY);
+  } catch {
+    // storage unavailable — a reload comes back on the current build
+  }
+}
+
+/** The kept mount path, or null when none (or not a game build's path). */
+export function loadResumeMount(): string | null {
+  try {
+    const raw = sessionStorage.getItem(RESUME_MOUNT_KEY);
+    return isGameMountPath(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}

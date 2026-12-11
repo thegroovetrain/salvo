@@ -6,7 +6,7 @@
 // it is nothing. Pure functions and one injected runner; no Pixi, no Colyseus,
 // so the page that only redirects downloads none of the game.
 
-import { PLAY_PATH_PREFIX } from '../play/mountContract.js';
+import { MOUNT_FILE, PLAY_PATH_PREFIX, type MountGame } from '../play/mountContract.js';
 
 export type PlayPageDecision = { kind: 'resume'; roomId: string } | { kind: 'front' };
 
@@ -95,4 +95,35 @@ export function runPlayPage(decision: PlayPageDecision, deps: PlayPageDeps): Pro
     }
     attempt.then(landed, giveUp);
   });
+}
+
+/**
+ * This build's own `mount.js`, as a path. A game build is based at
+ * `/game/<commit>/` (vite.config.ts `baseFor`), so this is
+ * `/game/<commit>/mount.js` — the entry file sitting at that folder's root,
+ * whichever chunk the code calling it was emitted into. Dev and any build
+ * served at `/` give `/mount.js`, which is no game build's path and is never
+ * kept (net/resumeToken.ts `isGameMountPath`).
+ */
+export function ownMountPath(): string {
+  return `${import.meta.env.BASE_URL}${MOUNT_FILE}`;
+}
+
+/** A module that exports the mount contract's one function. */
+export type MountModule = { mountGame: MountGame };
+
+/**
+ * THE BUILD A RELOAD RESUMES ON (Story 13.5 review, F4): the match runs on the
+ * build the seat chose, which may be the previous one. `kept` is the mount
+ * path the seat stored (already validated as `/game/<commit>/mount.js`, or
+ * null); when it names another build, that build's `mount.js` is imported,
+ * else this page's own bundled mount.
+ */
+export function importMount(
+  kept: string | null,
+  own: string,
+  loaders: { bundled: () => Promise<MountModule>; foreign: (path: string) => Promise<MountModule> },
+): Promise<MountModule> {
+  if (kept === null || kept === own) return loaders.bundled();
+  return loaders.foreign(kept);
 }

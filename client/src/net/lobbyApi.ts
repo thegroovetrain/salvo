@@ -10,26 +10,18 @@
 //   POST /lobby/ready | /seed | /botfill | /start  → { applied }
 //   POST /lobby/leave                              → { left }
 //
-// LOBBY_RULES mirrors today's lobby numbers (`CONFIG.lobby`, `CONFIG.map`'s
-// player cap) WITHOUT importing CONFIG, which the site bundle must not carry;
-// `siteLobbyRules.test.ts` holds each equal to its CONFIG source.
+// LOBBY_RULES is today's lobby numbers from `@salvo/shared/lobbyRules`, the
+// import-free module `CONFIG.lobby` / `CONFIG.map.playerCap` read their values
+// from — so the site bundle carries them without CONFIG.
 
 import { LOBBY_EVENT, isLobbyTicket, type LobbyEnterResponse, type LobbyStateEvent, type SseEvent } from '@salvo/shared/metaApi';
+import { LOBBY_RULES } from '@salvo/shared/lobbyRules';
 import { MetaError, metaFetch, metaPost } from './meta.js';
 import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 import { seatEventOf, type SeatWithBuild } from './queue.js';
 
 /** Today's lobby numbers (cycle 167; Story 9.8's player cap). */
-export const LOBBY_RULES = {
-  /** A join code: this many letters A–Z (`CONFIG.lobby.codeLength`). */
-  codeLength: 6,
-  /** The host's seed text cap after trim (`CONFIG.lobby.seedTextMax`). */
-  seedTextMax: 32,
-  /** The all-ready countdown (`CONFIG.lobby.countdownMs`). */
-  countdownMs: 10_000,
-  /** Berths in a lobby (`CONFIG.map.playerCap`). */
-  berths: 16,
-} as const;
+export { LOBBY_RULES };
 
 /** A captain's way into a lobby: the ticket that names them, and their public id. */
 export interface LobbyEntry {
@@ -152,6 +144,20 @@ export function normalizeCode(raw: string, previous = ''): string {
 /** Exactly `codeLength` letters A–Z — the only shape worth a request. */
 export function isWellFormedCode(code: string): boolean {
   return code.length === LOBBY_RULES.codeLength && /^[A-Z]+$/.test(code);
+}
+
+/** The lobby code an address names (`/lobby/KRAKEN`, any case), or ''. */
+export function codeFromPath(pathname: string): string {
+  const m = /^\/lobby\/([^/]+)\/?$/.exec(pathname);
+  if (m === null) return '';
+  let raw = m[1];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // keep it raw
+  }
+  const code = normalizeCode(raw);
+  return isWellFormedCode(code) && code === raw.toUpperCase() ? code : '';
 }
 
 /** The seed text as sent: trimmed and capped (the server re-applies both). */

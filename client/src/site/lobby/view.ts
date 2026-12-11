@@ -13,7 +13,8 @@
 // control but Leave when the start could not form the match (`fail`: today's
 // words on the start hint's reserved line, 38 a).
 
-import { LOBBY_RULES, clampSeedText, type LobbyStateLike } from '../../net/lobbyApi.js';
+import { LOBBY_RULES } from '@salvo/shared/lobbyRules';
+import { clampSeedText, type LobbyStateLike } from '../../net/lobbyApi.js';
 import { LOBBY_PAGE } from '../copy.js';
 import { elapsedMmSs } from '../play/slot.js';
 

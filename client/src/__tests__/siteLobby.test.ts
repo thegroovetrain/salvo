@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONFIG, type LinkSeat } from '@salvo/shared';
+import type { LinkSeat } from '@salvo/shared';
 import { LOBBY_SEED_DEBOUNCE_MS } from '../config.js';
 import { LOBBY_RULES, LobbyEnded, type LobbyEntry, type LobbyStateLike } from '../net/lobbyApi.js';
 import { MetaError } from '../net/meta.js';
@@ -139,14 +139,8 @@ afterEach(() => {
   stops = [];
 });
 
-describe("the lobby page's rules mirror today's lobby", () => {
-  it('holds the site copies equal to their sources (the site bundle carries no CONFIG)', () => {
-    expect(LOBBY_RULES).toEqual({
-      codeLength: CONFIG.lobby.codeLength,
-      seedTextMax: CONFIG.lobby.seedTextMax,
-      countdownMs: CONFIG.lobby.countdownMs,
-      berths: CONFIG.map.playerCap,
-    });
+describe("the lobby page's seed debounce mirrors the game's", () => {
+  it('holds the site copy equal to client/src/config.ts (config.ts pulls CONFIG into any bundle)', () => {
     expect(SEED_DEBOUNCE_MS).toBe(LOBBY_SEED_DEBOUNCE_MS);
   });
 });
@@ -202,6 +196,33 @@ describe('the lobby page', () => {
     stops.push(startLobbyPage(main, fakeFlow(), net));
     await flush();
     expect(net.followed).toEqual(['stored-ticket-aaaaaaaa']);
+    expect(net.joins).toEqual([]);
+  });
+
+  it("a duplicated tab's copy of a berth another tab holds is dropped, never left nor followed; this tab joins afresh", async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const asked: string[][] = [];
+    net.claims = { hold: vi.fn(), release: vi.fn(), heldElsewhere: async (t) => (asked.push([...t]), true) };
+    saveLobby({ code: 'KRAKEN', ticket: 'stored-ticket-aaaaaaaa' });
+    stops.push(startLobbyPage(main, fakeFlow(), net, async () => false));
+    await flush();
+    expect(asked).toEqual([['stored-ticket-aaaaaaaa']]);
+    expect(net.followed).not.toContain('stored-ticket-aaaaaaaa');
+    expect(net.left).not.toContain('stored-ticket-aaaaaaaa');
+    expect(net.joins).toEqual(['KRAKEN']);
+  });
+
+  it('a stored berth no other tab claims re-attaches after the ask, and the session holds it', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const hold = vi.fn();
+    net.claims = { hold, release: vi.fn(), heldElsewhere: async () => false };
+    saveLobby({ code: 'KRAKEN', ticket: 'stored-ticket-aaaaaaaa' });
+    stops.push(startLobbyPage(main, fakeFlow(), net));
+    await flush();
+    expect(net.followed).toEqual(['stored-ticket-aaaaaaaa']);
+    expect(hold).toHaveBeenCalledWith('stored-ticket-aaaaaaaa');
     expect(net.joins).toEqual([]);
   });
 

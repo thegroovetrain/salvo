@@ -124,11 +124,18 @@ function picksOf(v: unknown): QueuePick[] | null {
 
 // --- the running queue -----------------------------------------------------------
 
+/** The stored tickets: one per pick, each once (R6) — anything else is not a
+ *  queue this site stored. */
+function ticketsFor(v: unknown, picks: number): string[] | null {
+  if (!Array.isArray(v) || v.length !== picks || !v.every(isNonEmptyString)) return null;
+  return new Set(v).size === v.length ? [...v] : null;
+}
+
 export function loadQueue(): StoredQueue | null {
   const v = readJson(session(), PLAY_STORAGE.queue);
   if (!isRecord(v)) return null;
   const picks = picksOf(v.picks);
-  const tickets = Array.isArray(v.tickets) && v.tickets.length > 0 && v.tickets.every(isNonEmptyString) ? [...v.tickets] : null;
+  const tickets = picks === null ? null : ticketsFor(v.tickets, picks.length);
   const startedAt = typeof v.startedAt === 'number' && Number.isFinite(v.startedAt) ? v.startedAt : null;
   if (picks === null || tickets === null || startedAt === null) return null;
   return { tickets, picks, startedAt };

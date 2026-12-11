@@ -5,6 +5,7 @@
 
 import type { TargetKind } from './sim/shell.js';
 import { hmToU } from './sim/hm.js';
+import { LOBBY_RULES, PLAYER_CAP } from './lobbyRules.js';
 
 // THE TWELFTHS LADDER IS RETIRED (Story 11.2, 2026-11-12, epic-11 amendment
 // 4; rulings R1 / R18). The module constants
@@ -135,7 +136,7 @@ export const CONFIG = {
     // sit a 2·0.8R·sin(π/16) ≈ 1,561 u chord apart — outside radar reach.
     baseRadius: 5000, // u — map radius (2400 → 2800 amendment 42; 2800 → 5500 → 4000 Story 9.1; 4000 → 5000 Story 9.8, 2026-10-13)
     capRef: 16, // players the base radius is scaled against (20 → 16 Story 9.8, Eric 2026-10-13)
-    playerCap: 16, // max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13)
+    playerCap: PLAYER_CAP, // lobbyRules.ts — max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13)
     spawnFraction: 0.8, // spawn ring radius as a fraction of map radius
   },
 
@@ -3127,11 +3128,13 @@ export const CONFIG = {
 
   /** Private lobbies — Eric rulings 2026-10-02 (private lobbies, cycle 167). */
   lobby: {
-    codeLength: 6, // join code length, A–Z only, case-insensitive (ruling 5)
+    // The site-shared values live in lobbyRules.ts (import-free, so the
+    // website's eager bundle reads them without the barrel); CONFIG reads them.
+    codeLength: LOBBY_RULES.codeLength, // join code length, A–Z only, case-insensitive (ruling 5)
     // ms — all-ready countdown before the lobby forms the arena (ruling 1); the
     // arena's own CONFIG.match.countdown still runs after boarding (they stack).
-    countdownMs: 10000,
-    seedTextMax: 32, // chars — host seed text cap after trim (ruling 3)
+    countdownMs: LOBBY_RULES.countdownMs,
+    seedTextMax: LOBBY_RULES.seedTextMax, // chars — host seed text cap after trim (ruling 3)
     // ms — a started lobby lingers so a dead code answers MATCH STARTED, then
     // NO SUCH LOBBY once it is gone (ruling 11).
     startedLingerMs: 60000,

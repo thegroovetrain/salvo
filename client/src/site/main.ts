@@ -28,6 +28,7 @@
 
 import { analytics } from '../analytics/index.js';
 import { adoptDevKey } from '../net/devKey.js';
+import { codeFromPath } from '../net/lobbyApi.js';
 import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
@@ -39,18 +40,29 @@ import { startSwap, type Swapper } from './swap.js';
 /** The play flow, once the bar is wired (the lobby page's starter needs it). */
 let play: PlayFlow | null = null;
 
+type LobbyPageModule = typeof import('./lobby/page.js');
+
+/** The lobby page's chunk (a seam for tests). */
+export const lobbyChunk = { load: (): Promise<LobbyPageModule> => import('./lobby/page.js') };
+
 /** The lobby page's starter: its chunk is imported here, then started (a
- *  page left before the chunk arrives is never started). */
+ *  page left before the chunk arrives is never started). A chunk that cannot
+ *  load is handed off like a dead invite: the front page's dialog on Private
+ *  lobby with today's unreachable words. */
 function startLobby(main: HTMLElement): StopPage {
   const flow = play;
   if (flow === null) return () => undefined;
   let stop: StopPage | null = null;
   let left = false;
-  import('./lobby/page.js')
+  lobbyChunk
+    .load()
     .then((m) => {
       if (!left) stop = m.startLobbyPage(main, flow);
     })
-    .catch((err: unknown) => console.error('[site] the lobby page could not be loaded', err));
+    .catch((err: unknown) => {
+      console.error('[site] the lobby page could not be loaded', err);
+      if (!left) flow.lobbyPageFailed(codeFromPath(location.pathname));
+    });
   return () => {
     left = true;
     stop?.();
@@ -73,6 +85,18 @@ export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }
 
+/** Run every stop, each in its own try: one that throws never keeps the rest
+ *  from running (the game must get a site that let go of everything). */
+export function runStops(stops: readonly (() => void)[]): void {
+  for (const stop of stops) {
+    try {
+      stop();
+    } catch (err) {
+      console.error('[site] a stop threw', err);
+    }
+  }
+}
+
 /** Go to a site page through the swap (a real navigation when it can't). */
 function navigateWith(swap: Swapper): (path: string, replace: boolean) => void {
   return (path, replace) => void swap.go(new URL(path, location.href), !replace);
@@ -81,20 +105,20 @@ function navigateWith(swap: Swapper): (path: string, replace: boolean) => void {
 function boot(): void {
   adoptDevKey();
   analytics.boot();
-  const menu = menuEls();
-  if (menu !== null) startMenu(menu);
-  const bar = document.querySelector<HTMLElement>('.site-bar');
   const stops: (() => void)[] = [];
+  const menu = menuEls();
+  if (menu !== null) stops.push(startMenu(menu));
+  const bar = document.querySelector<HTMLElement>('.site-bar');
   if (bar !== null) {
     stops.push(startBarScroll(bar), startLiveCount(bar));
   }
   const tip = serverTipEls();
-  if (tip !== null) startServerTip(tip);
+  if (tip !== null) stops.push(startServerTip(tip));
   paintSetupButton();
   stops.push(startSetupButton());
   const swap = startSwap({ starters: STARTERS });
   stops.push(() => swap.destroy(), stopPage);
-  play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => stops.forEach((stop) => stop()) });
+  play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => runStops(stops) });
   runPage(pageRegion(), STARTERS);
   analytics.pageView();
 }

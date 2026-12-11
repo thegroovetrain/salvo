@@ -135,7 +135,9 @@ describe('the Play dialog', () => {
       expect(line.textContent).toBe('');
     }
     byId('queue-modal-go').click();
+    await flush();
     byId('play-lobby-create').click();
+    await flush();
     typeCode('KRAKEN');
     byId('play-lobby-join').click();
     await flush();
@@ -146,6 +148,26 @@ describe('the Play dialog', () => {
     expect(byId('play-lobby-create').nextElementSibling).toBe(lines[1]);
     expect(byId('play-lobby-join').parentElement?.nextElementSibling).toBe(lines[2]);
     expect(openDialog()).not.toBeNull(); // 38 a: the dialog stays open
+  });
+
+  it('one door at a time: while one is asking, a press on any door is ignored', async () => {
+    let answer: (v: string | null) => void = () => undefined;
+    const a = actions({ go: vi.fn(() => new Promise<string | null>((r) => (answer = r))) });
+    openPlayDialog(a);
+    byId('queue-modal-go').click();
+    byId('play-lobby-create').click();
+    typeCode('KRAKEN');
+    byId('play-lobby-join').click();
+    byId('queue-modal-go').click();
+    await flush();
+    expect(a.go).toHaveBeenCalledTimes(1);
+    expect(a.create).not.toHaveBeenCalled();
+    expect(a.join).not.toHaveBeenCalled();
+    answer(null);
+    await flush();
+    byId('play-lobby-create').click();
+    await flush();
+    expect(a.create).toHaveBeenCalledTimes(1);
   });
 
   it('editing the code clears its failure line; the field keeps the code', async () => {

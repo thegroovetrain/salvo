@@ -19,7 +19,11 @@
 //      page after arriving by invite link (row 27). Leaving the page any other
 //      way inside the site (a link, Back) leaves the lobby too; a reload or a
 //      closed tab does not (the grace keeps the berth for a reload).
-//   7. a fresh join first asks whether another tab holds the game (ruling 4,
+//   7. a stored ticket is asked about first (`play/tabClaim.ts`): a duplicated
+//      tab carries a copy of its source's berth; when another tab holds it the
+//      copy is dropped WITHOUT being left and this tab joins afresh, as any
+//      new tab opening the invite link does;
+//   8. a fresh join first asks whether another tab holds the game (ruling 4,
 //      `play/seaLock.ts`): if one does, the join is not sent and the captain
 //      goes to the front page with that answer (the 38 b hand-off).
 //
@@ -28,7 +32,7 @@
 
 import { LOBBY_REFUSAL } from '@salvo/shared/metaApi';
 import { MetaError } from '../../net/meta.js';
-import { isWellFormedCode, makeDeadlineAnchor, normalizeCode } from '../../net/lobbyApi.js';
+import { codeFromPath, makeDeadlineAnchor } from '../../net/lobbyApi.js';
 import { savedJoinOptions } from '../../net/joinOptions.js';
 import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
 import type { StopPage } from '../starters.js';
@@ -37,19 +41,9 @@ import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure 
 import { REAL_LOBBY_NET, currentSession, openSession, type LobbyNet, type LobbyOutcome, type LobbySession } from './session.js';
 import { LobbyView, lobbyEls, lobbyModel } from './view.js';
 
-/** The lobby code an address names (`/lobby/KRAKEN`, any case), or ''. */
-export function codeFromPath(pathname: string): string {
-  const m = /^\/lobby\/([^/]+)\/?$/.exec(pathname);
-  if (m === null) return '';
-  let raw = m[1];
-  try {
-    raw = decodeURIComponent(raw);
-  } catch {
-    // keep it raw
-  }
-  const code = normalizeCode(raw);
-  return isWellFormedCode(code) && code === raw.toUpperCase() ? code : '';
-}
+/** The lobby code an address names (lives with the lobby wire so the bar's
+ *  module can read it when this chunk cannot load). */
+export { codeFromPath };
 
 /** What the lobby page asks of the play flow (site/play/flow.ts). */
 export interface LobbyPageFlow {
@@ -166,9 +160,30 @@ function takeBerth(run: PageRun): void {
   }
   const stored = loadLobby();
   if (stored !== null && stored.code === run.code) {
-    attach(run, openSession({ ticket: stored.ticket, you: '' }, run.code, run.net));
+    const asking = run.net.claims?.heldElsewhere([stored.ticket]) ?? null;
+    if (asking === null) attach(run, openSession({ ticket: stored.ticket, you: '' }, run.code, run.net));
+    else void asking.then((elsewhere) => afterAsk(run, stored.ticket, elsewhere));
     return;
   }
+  run.rejoined = true;
+  void joinFresh(run);
+}
+
+/** The other tabs answered about the stored berth: another tab's copy is
+ *  dropped (never left) and this tab joins afresh; else it re-attaches. */
+function afterAsk(run: PageRun, ticket: string, elsewhere: boolean): void {
+  if (run.stopped) {
+    if (!elsewhere) {
+      run.net.leave(ticket); // the page was left: so is the lobby
+      clearLobby();
+    }
+    return;
+  }
+  if (!elsewhere) {
+    attach(run, openSession({ ticket, you: '' }, run.code, run.net));
+    return;
+  }
+  clearLobby();
   run.rejoined = true;
   void joinFresh(run);
 }

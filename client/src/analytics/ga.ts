@@ -24,6 +24,9 @@ import type { ConsentDefaultPayload, ConsentSignals } from './consent.js';
 // to name gtag depended on the ad layer, and through it on the vendor origin,
 // for a single string.
 import { CONSENT_DEFAULTS_MARKER } from './consentMarker.js';
+// The page parameters with no room id and no lobby code in them (Story 13.5
+// review): gtag.js would otherwise stamp every hit with the raw document URL.
+import { currentPageParams } from './pageParams.js';
 
 /**
  * The tag host. Named once, here, so a grep for the vendor's domain lands in
@@ -208,6 +211,7 @@ export function startGa(defaults: readonly ConsentDefaultPayload[]): boolean {
       send_page_view: false,
       allow_google_signals: false,
       ...(hasBeacon() ? { transport_type: 'beacon' } : {}),
+      ...pageSet(),
     });
     injectTag(id);
     ready = true;
@@ -242,12 +246,29 @@ export function sendGaConsentUpdate(update: Partial<ConsentSignals>): void {
   }
 }
 
+/**
+ * The page as every hit may carry it: location and title with no room id and
+ * no lobby code (analytics/pageParams.ts). Read at SEND time, because the
+ * address changes under a live tag — the site pushes `/play/<id>` before the
+ * game mounts in the same document.
+ */
+function pageSet(): Record<string, string> {
+  const { page_location, page_title } = currentPageParams();
+  return { page_location, page_title };
+}
+
 /** Push a funnel event. Silently drops if the tag was never built — the
- *  backstop for the blocked and inert-build cases. Callers never branch on it. */
+ *  backstop for the blocked and inert-build cases. Callers never branch on it.
+ *
+ *  A `set` of the safe page parameters goes FIRST, every time (Story 13.5
+ *  review): it overrides the document URL gtag.js would stamp on this hit —
+ *  and on any later hit gtag.js sends by itself — while the event's own
+ *  parameter bag stays exactly what NFR19 allows. */
 export function sendGaEvent(name: string, params?: Record<string, unknown>): void {
   if (!ready) return;
   try {
     const win = globalThis as unknown as GaWindow;
+    win.gtag?.('set', pageSet());
     win.gtag?.('event', name, params ?? {});
   } catch {
     // never let a measurement reach the render loop

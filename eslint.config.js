@@ -150,6 +150,7 @@ export default tseslint.config(
       'client/src/analytics/ga.ts',
       'client/src/analytics/consent.ts',
       'client/src/analytics/consentMarker.ts',
+      'client/src/analytics/pageParams.ts',
       'client/src/net/liveness.ts',
       'client/src/net/meta.ts',
       'client/src/net/devKey.ts',

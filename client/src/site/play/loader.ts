@@ -7,8 +7,11 @@
 //      announcing their older commit — so the seat's `pv` picks `current` or
 //      `previous` from `/game/builds.json`; else the seat's `build` when the
 //      Portal lists it; else `current`. In the dev server `/src/game/mount.ts`;
+//      `builds.json` is read again at seat time (the page may have outlived a
+//      deploy; the cached copy only when the re-read fails), and a known `pv`
+//      that no listed build speaks fails fast (the way out below);
 //   2. the build's `mount.js` is imported FIRST, while the site page is still
-//      up (the slot keeps its queued display), with a 10 s cap;
+//      up (the slot shows its `starting` face), with a 10 s cap;
 //   3. then the remembered page (R10) — the site URL now (path + search +
 //      hash), the front page after a private lobby — goes to sessionStorage
 //      `returnTo` and into the mount options, the address bar becomes
@@ -17,7 +20,8 @@
 //      `<div id="app">`, no site bar; and `mountGame` is called with the seat.
 // A mount that cannot load (or not in time), or rejects, leaves for the
 // remembered page with `location.replace` after writing sessionStorage
-// `playFailed` = today's connection-failed words, which the Play dialog shows.
+// `playFailed` = today's words (at sea in another tab when the game says its
+// session is busy, else connection failed), which the Play dialog shows.
 //
 // PREFETCH (R2): when a queue or a lobby starts, `builds.json` is fetched (3 s
 // cap) and every file of the current build's `preload` list (mount.js and the
@@ -27,6 +31,7 @@
 
 import type { LinkSeat } from '@salvo/shared';
 import {
+  MOUNT_ERROR,
   MOUNT_FILE,
   PLAY_PATH_PREFIX,
   PLAY_STORAGE,
@@ -61,7 +66,13 @@ export interface BuildsManifest {
   previous: BuildRef | null;
 }
 
-const COMMIT_SHAPE = /^[A-Za-z0-9._-]+$/;
+const COMMIT_SHAPE = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Whether `s` may name a build in a URL: a commit-shaped token, never `.`
+ *  or `..` (a seat's `build` comes off the wire). */
+export function isCommitShaped(s: string): boolean {
+  return COMMIT_SHAPE.test(s) && s !== '.' && s !== '..';
+}
 const FILE_SHAPE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\-/]+\.js$/;
 
 /** One `{ commit, pv?, preload? }` entry, read leniently; null when the commit
@@ -69,7 +80,7 @@ const FILE_SHAPE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\-/]+\.js$/;
 function buildRefOf(e: unknown): BuildRef | null {
   const bag = e as { commit?: unknown; pv?: unknown; preload?: unknown } | null | undefined;
   const commit = bag?.commit;
-  if (typeof commit !== 'string' || !COMMIT_SHAPE.test(commit)) return null;
+  if (typeof commit !== 'string' || !isCommitShaped(commit)) return null;
   const pv = typeof bag?.pv === 'number' && Number.isInteger(bag.pv) && bag.pv > 0 ? bag.pv : null;
   const preload = Array.isArray(bag?.preload) ? bag.preload.filter((f): f is string => typeof f === 'string' && FILE_SHAPE.test(f)) : [];
   return { commit, pv, preload };
@@ -113,16 +124,25 @@ function buildForPv(manifest: BuildsManifest, pv: number): BuildRef | null {
 /**
  * Which entry to import for a seat (R2 revised): the dev server's own; else
  * the manifest's build whose `pv` is the seat's (current, then previous); else
- * the seat's `build` when the manifest lists it; else the current build. With
- * no manifest, the seat's `build` (if any). Null: nothing to load.
+ * the seat's `build` when the manifest lists it; else — only when the seat's
+ * pv is unknown (0) — the current build. A known pv that no listed build
+ * speaks is null (fail fast: never a client on another protocol). With no
+ * manifest, the seat's `build` (if any). A `build` that is not commit-shaped
+ * is never put in a URL. Null: nothing to load.
  */
 export function chooseMountUrl(s: SeatBuild, manifest: BuildsManifest | null, dev: boolean): string | null {
   if (dev) return DEV_MOUNT_URL;
-  if (manifest === null) return s.build === '' ? null : mountUrlOf(s.build);
+  const build = isCommitShaped(s.build) ? s.build : '';
+  if (manifest === null) return build === '' ? null : mountUrlOf(build);
   const byPv = buildForPv(manifest, s.pv);
   if (byPv !== null) return mountUrlOf(byPv.commit);
-  const listed = s.build !== '' && (s.build === manifest.current.commit || s.build === manifest.previous?.commit);
-  return mountUrlOf(listed ? s.build : manifest.current.commit);
+  if (isListed(manifest, build)) return mountUrlOf(build);
+  return s.pv > 0 ? null : mountUrlOf(manifest.current.commit);
+}
+
+/** Whether the manifest lists `build` (current or previous). */
+function isListed(manifest: BuildsManifest, build: string): boolean {
+  return build !== '' && (build === manifest.current.commit || build === manifest.previous?.commit);
 }
 
 /** The game's URL for a match (amendment 38 d). */
@@ -135,13 +155,14 @@ function isDev(): boolean {
   return import.meta.env?.DEV === true;
 }
 
-let manifestOnce: Promise<BuildsManifest | null> | null = null;
+/** The last manifest read (a fallback when a seat-time re-read fails). */
+let cached: BuildsManifest | null = null;
+/** A read in flight for the prefetch (shared by its callers). */
+let inflight: Promise<BuildsManifest | null> | null = null;
 
-/** `builds.json`, at most MANIFEST_TIMEOUT_MS; null when it cannot be read in
- *  time. A manifest read is kept for the page life; a failure is not, so a
- *  later call tries again (under the same cap). */
-export function fetchManifest(fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<BuildsManifest | null> {
-  if (manifestOnce !== null) return manifestOnce;
+/** One read of `builds.json`, at most MANIFEST_TIMEOUT_MS; null when it
+ *  cannot be read in time. A good read becomes the cached copy. */
+function readManifest(fetchImpl: typeof fetch): Promise<BuildsManifest | null> {
   const ctl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<null>((resolve) => {
@@ -153,18 +174,34 @@ export function fetchManifest(fetchImpl: typeof fetch = (...a) => fetch(...a)): 
   const read = fetchImpl(BUILDS_URL, { credentials: 'same-origin', signal: ctl.signal })
     .then(async (res) => (res.ok ? parseManifest(await res.json()) : null))
     .catch(() => null);
-  const once = Promise.race([read, timedOut]).then((m) => {
+  return Promise.race([read, timedOut]).then((m) => {
     clearTimeout(timer);
-    if (m === null && manifestOnce === once) manifestOnce = null;
+    if (m !== null) cached = m;
     return m;
   });
-  manifestOnce = once;
+}
+
+/**
+ * `builds.json`. For the prefetch (`fresh` false) a copy already read is
+ * enough, and one read in flight is shared. At seat time (`fresh`) it is
+ * always read again — the page may have outlived a deploy — and the cached
+ * copy is the answer only when that re-read fails. Null: none could be read.
+ */
+export function fetchManifest(fetchImpl: typeof fetch = (...a) => fetch(...a), fresh = false): Promise<BuildsManifest | null> {
+  if (fresh) return readManifest(fetchImpl).then((m) => m ?? cached);
+  if (cached !== null) return Promise.resolve(cached);
+  if (inflight !== null) return inflight;
+  const once = readManifest(fetchImpl).finally(() => {
+    if (inflight === once) inflight = null;
+  });
+  inflight = once;
   return once;
 }
 
 /** Forget the fetched manifest (tests). */
 export function forgetManifest(): void {
-  manifestOnce = null;
+  cached = null;
+  inflight = null;
 }
 
 /** One `<link rel="modulepreload">` per file, each once. */
@@ -239,7 +276,7 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 /** The game build's entry, imported (step 2): its `mountGame`, or a throw. */
 async function importGame(h: SeatHandoff, deps: LoaderDeps): Promise<MountGame> {
   const dev = isDev();
-  const url = chooseMountUrl({ build: h.build, pv: h.pv ?? 0 }, dev ? null : await fetchManifest(deps.fetchImpl), dev);
+  const url = chooseMountUrl({ build: h.build, pv: h.pv ?? 0 }, dev ? null : await fetchManifest(deps.fetchImpl, true), dev);
   if (url === null) throw new Error('no game build to load');
   const importMount = deps.importMount ?? ((u: string) => import(/* @vite-ignore */ u) as Promise<{ mountGame?: MountGame }>);
   const mod = await within(importMount(url), IMPORT_TIMEOUT_MS, `importing ${url}`);
@@ -247,15 +284,32 @@ async function importGame(h: SeatHandoff, deps: LoaderDeps): Promise<MountGame> 
   return mod.mountGame;
 }
 
-/** The way out: today's connection-failed words for the Play dialog, then the
+/** Whether a mount failure is the game's "another tab holds the session". */
+function isSessionBusy(err: unknown): boolean {
+  return err instanceof Error && err.message === MOUNT_ERROR.sessionBusy;
+}
+
+/** The way out: today's words for the Play dialog (at sea in another tab when
+ *  the game says its session is busy, else connection failed), then the
  *  remembered page, replacing `/play/<id>` (or the site page) in history. */
-function leave(returnTo: string, deps: LoaderDeps): void {
+function leave(returnTo: string, deps: LoaderDeps, err: unknown): void {
+  const to = safeReturnTo(returnTo);
   try {
-    sessionStorage.setItem(PLAY_STORAGE.playFailed, PLAY_DIALOG.unreachable);
+    sessionStorage.setItem(PLAY_STORAGE.playFailed, isSessionBusy(err) ? PLAY_DIALOG.atSea : PLAY_DIALOG.unreachable);
+    sessionStorage.setItem(PLAY_STORAGE.lastReturnTo, to); // a later Back into a dead /play/<id> lands here
   } catch {
     /* storage refused: the way out still goes */
   }
-  (deps.fail ?? ((to: string) => location.replace(to)))(returnTo);
+  (deps.fail ?? ((u: string) => location.replace(u)))(to);
+}
+
+/** A same-site page path, never a game URL; else the front page — the game's
+ *  `safeReturnTo` rule (game/matchContext.ts), restated because the site
+ *  never reaches `game/`. */
+export function safeReturnTo(raw: string): string {
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
+  const path = raw.split(/[?#]/, 1)[0] ?? '';
+  return path === PLAY_PATH_PREFIX.slice(0, -1) || path.startsWith(PLAY_PATH_PREFIX) ? '/' : raw;
 }
 
 let loading = false;
@@ -275,7 +329,7 @@ export async function loadGame(h: SeatHandoff, deps: LoaderDeps): Promise<void> 
     await mountGame(opts);
   } catch (err) {
     console.error('[site] the game could not be mounted', err);
-    leave(returnTo, deps);
+    leave(returnTo, deps, err);
   }
 }
 

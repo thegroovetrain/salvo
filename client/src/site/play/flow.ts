@@ -15,7 +15,12 @@
 //   opens the dialog on Private lobby (38 b) — on boot and after each swap;
 //   the loader's "could not play" words (the game could not load, or the seat
 //   could not be used) open it on Matchmaking, under Let's go (38 a).
-//   A seat (queue or lobby) → the game loader (R1/R2/R10).
+//   A seat (queue or lobby) → the game loader (R1/R2/R10). From the seat until
+//   the game mounts (or the way out) the slot shows its `starting` face (PLAY
+//   dimmed, no X) and PLAY and the dialog's doors refuse: the seat is the one
+//   place this captain is.
+//   One place at a time: X (or the lobby page's leave of a queue) while a queue
+//   join is in flight cancels it — its tickets are left when they come back.
 //
 // FRONT STAYS LIGHT (orchestrator ruling 3): only the slot, the queue client
 // and the loader load with the page. The Play dialog is its own chunk, loaded
@@ -40,9 +45,11 @@ import { atSeaElsewhere } from './seaLock.js';
 import { isDisabled, paintSlot, slotEls, startTimer, type SlotEls } from './slot.js';
 import {
   clearLobby,
+  clearLobbyFrom,
   loadLobby,
   markLobbyFrom,
   picksFor,
+  saveInviteFailure,
   saveLastPick,
   takeInviteFailure,
   takePlayFailure,
@@ -99,7 +106,11 @@ export interface PlayFlow extends LobbyPageFlow {
   open(opts?: OpenOptions): Promise<void>;
   /** Whether a queue is running. */
   readonly queued: boolean;
-  /** Undo everything (tests). */
+  /** The lobby page's chunk could not be loaded: today's unreachable words
+   *  for the front page's dialog on Private lobby (the dead-invite hand-off,
+   *  38 b), any stored berth left. */
+  lobbyPageFailed(code: string): void;
+  /** Undo everything (the site is torn down, or tests). */
   stop(): void;
 }
 
@@ -113,6 +124,8 @@ export function startPlayFlow(deps: PlayFlowDeps): PlayFlow | null {
 class Flow implements PlayFlow {
   private stopTimer: () => void = () => undefined;
   private inLobby = false;
+  /** A seat came: the game is loading (until it mounts or the way out). */
+  private loadingSeat = false;
   private readonly queue: QueueClient;
   private readonly onSwapped = (): void => {
     this.takeInviteFailure();
@@ -167,9 +180,9 @@ class Flow implements PlayFlow {
   }
 
   /** A stored berth while not on the lobby page: the captain left that page. */
-  private leaveStrayLobby(): void {
+  private leaveStrayLobby(anywhere = false): void {
     const stored = loadLobby();
-    if (stored === null || location.pathname.startsWith('/lobby/')) return;
+    if (stored === null || (!anywhere && location.pathname.startsWith('/lobby/'))) return;
     leaveLobbyTicket(stored.ticket);
     clearLobby();
   }
@@ -198,7 +211,8 @@ class Flow implements PlayFlow {
     this.stopTimer();
     this.stopTimer = () => undefined;
     const q = this.queue.current;
-    if (q !== null) {
+    if (this.loadingSeat) paintSlot(this.els, 'starting');
+    else if (q !== null) {
       paintSlot(this.els, 'queued', q.picks);
       this.stopTimer = startTimer(this.els, q.startedAt);
     } else if (this.inLobby) paintSlot(this.els, 'lobby');
@@ -211,7 +225,7 @@ class Flow implements PlayFlow {
   }
 
   private readonly onPlay = (): void => {
-    if (isDisabled(this.els.play) || this.queue.queued || this.queue.starting) return;
+    if (isDisabled(this.els.play) || this.loadingSeat || this.queue.queued || this.queue.starting) return;
     void this.open();
   };
 
@@ -236,10 +250,11 @@ class Flow implements PlayFlow {
     return this.deps.lobbyNet ?? (await lobbySession()).REAL_LOBBY_NET;
   }
 
+  /** The dialog's doors; each refuses while a seat is loading. */
   private readonly actions: DialogActions = {
-    go: (pick) => this.go(pick),
-    create: () => this.create(),
-    join: (code) => this.join(code),
+    go: (pick) => (this.loadingSeat ? Promise.resolve(null) : this.go(pick)),
+    create: () => (this.loadingSeat ? Promise.resolve(null) : this.create()),
+    join: (code) => (this.loadingSeat ? Promise.resolve(null) : this.join(code)),
   };
 
   private async go(pick: PlayPick): Promise<string | null> {
@@ -270,7 +285,10 @@ class Flow implements PlayFlow {
     }
     const session = lobby.openSession(entry, '', net);
     const first = await session.first();
-    if (first === null || session.code === '') return PLAY_DIALOG.unreachable;
+    if (first === null || session.code === '') {
+      session.leave(); // no code to go to: the berth is not kept
+      return PLAY_DIALOG.unreachable;
+    }
     this.enterLobby(session.code);
     return null;
   }
@@ -318,6 +336,13 @@ class Flow implements PlayFlow {
     this.deps.navigate(path, replace);
   }
 
+  lobbyPageFailed(code: string): void {
+    this.leaveStrayLobby(true);
+    clearLobbyFrom();
+    saveInviteFailure({ code, error: PLAY_DIALOG.unreachable });
+    this.deps.navigate('/', true);
+  }
+
   back(): void {
     history.back();
   }
@@ -325,7 +350,9 @@ class Flow implements PlayFlow {
   // --- the seat -----------------------------------------------------------------------
 
   private loadSeat({ seat, build, pv }: { seat: LinkSeat; build: string; pv: number }, isPrivate: boolean, queues: readonly QueuePick[]): void {
+    this.loadingSeat = true;
     closeDialog();
+    this.paint();
     void loadGame({ seat, build, pv, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown() });
   }
 
@@ -335,6 +362,7 @@ class Flow implements PlayFlow {
   }
 
   stop(): void {
+    this.queue.stop();
     this.stopTimer();
     this.els.play.removeEventListener('click', this.onPlay);
     this.els.leave.removeEventListener('click', this.onLeave);

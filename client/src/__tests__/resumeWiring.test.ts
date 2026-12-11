@@ -9,6 +9,8 @@
 // results replay in roomBindings.test.ts, and the lock's own refresh behaviour
 // in sessionLock.test.ts.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gameSource } from './gameSource.js';
 
@@ -45,5 +47,22 @@ describe('a deliberate leave is never undone by a later refresh', () => {
     // `/play/<id>` with the token just cleared.
     expect(body).not.toContain('location.reload()');
     expect(body).toContain('leaveToPage');
+  });
+});
+
+// Story 13.5 review (F4). main.ts runs its boot on import (and jsdom cannot
+// follow a cross-document `location.replace`), so its two decisions are pinned
+// by reading it; the logic behind each is tested in matchContext.test.ts and
+// resumeOrFront.test.ts.
+describe('the /play/<id> page (main.ts)', () => {
+  const mainTs = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+
+  it('a dead game URL goes to the tab\'s last way out, not always the front page', () => {
+    const body = bodyOf(mainTs(), 'function toFront(');
+    expect(body).toContain('location.replace(loadLastReturnTo())');
+  });
+
+  it('a reload resumes on the build the seat mounted, when one was kept', () => {
+    expect(bodyOf(mainTs(), 'async function resume(')).toContain('importMount(loadResumeMount(), ownMountPath()');
   });
 });

@@ -12,16 +12,23 @@
 // The page has no home any more.
 
 import { CLIENT_CONFIG } from './config.js';
-import { resumeOrFront, runPlayPage } from './game/resumeOrFront.js';
-import { clearResumeToken, loadResumeToken } from './net/resumeToken.js';
+import { loadLastReturnTo } from './game/matchContext.js';
+import { importMount, ownMountPath, resumeOrFront, runPlayPage, type MountModule } from './game/resumeOrFront.js';
+import { clearResumeToken, loadResumeMount, loadResumeToken } from './net/resumeToken.js';
 
-/** The front page. `replace`, so Back never lands on a dead game URL. */
+/** Off a dead game URL: the tab's last way out (the remembered page it went
+ *  to), else the front page. `replace`, so Back never lands here again. */
 function toFront(): void {
-  location.replace('/');
+  location.replace(loadLastReturnTo());
 }
 
 async function resume(roomId: string, signal: AbortSignal): Promise<void> {
-  const { mountGame } = await import('./game/mount.js');
+  // The build the match was mounted from (the seat may have chosen the
+  // previous one by protocol), else this page's own.
+  const { mountGame } = await importMount(loadResumeMount(), ownMountPath(), {
+    bundled: () => import('./game/mount.js'),
+    foreign: (path) => import(/* @vite-ignore */ path) as Promise<MountModule>,
+  });
   if (signal.aborted) return; // the cap ran out during the download
   await mountGame({ kind: 'resume', roomId, signal });
 }

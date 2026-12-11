@@ -23,7 +23,9 @@
 // ship class, no kills, no placement, no room id, no match id, no gameplay
 // state, ever. The funnel's parameters are `mode` on `mode_pick` and `break`
 // on `requeue` (Story 13.5, R9); `page_view` carries GA4's standard page parameters (location, path, title)
-// and nothing else. The game page (`/play/`) never sends `page_view`.
+// and nothing else. Every hit's page (config, the `set` ahead of each event, the
+// page view) is `pageParams.ts`'s: `/play/<id>` and `/lobby/<code>` go as the
+// bare directory. The game page (`/play/`) never sends `page_view`.
 
 import {
   gpcDenied,
@@ -35,6 +37,7 @@ import {
   type ConsentChoice,
   type ConsentState,
 } from './consent.js';
+import { currentPageParams } from './pageParams.js';
 import { sendGaBeaconEvent, sendGaConsentUpdate, sendGaEvent, startGa } from './ga.js';
 
 export type { ConsentChoice, ConsentState } from './consent.js';
@@ -90,13 +93,10 @@ export const SITE_PAGE_VIEW = 'page_view';
 
 /** GA4's standard page parameters, read off the page as it is now. The
  *  fragment is left out of the location: it is no page of its own (and the
- *  dev key once travelled in it). */
+ *  dev key once travelled in it). A match's room id and a lobby's code never
+ *  leave (analytics/pageParams.ts). */
 function pageViewParams(): Record<string, string> {
-  return {
-    page_location: `${location.origin}${location.pathname}${location.search}`,
-    page_path: location.pathname,
-    page_title: document.title,
-  };
+  return { ...currentPageParams() };
 }
 
 /** One event on its way to the vendor. */

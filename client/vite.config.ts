@@ -453,11 +453,12 @@ export default defineConfig(({ command, mode }) => {
   // yields, passed explicitly: `communityLinks()`'s default reads
   // `import.meta.env`, which the config bundle does not have (Story 13.1).
   const crawlable: CrawlableOptions = { version: pkg.version, community: communityLinks(env) };
-  // Exact matches (Story 13.5): `@salvo/shared/metaApi` lets the site's eager
-  // net files take their wire constants WITHOUT the barrel, which would drag
+  // Exact matches (Story 13.5): `@salvo/shared/metaApi` (and `/lobbyRules`)
+  // let the site's eager net files take their wire constants WITHOUT the barrel, which would drag
   // the sim (catalog, stats, CONFIG) into Front's main chunk.
   const alias: SharedAlias = [
     { find: /^@salvo\/shared\/metaApi$/, replacement: resolve(__dirname, '../shared/src/metaApi.ts') },
+    { find: /^@salvo\/shared\/lobbyRules$/, replacement: resolve(__dirname, '../shared/src/lobbyRules.ts') },
     { find: /^@salvo\/shared$/, replacement: resolve(__dirname, '../shared/src/index.ts') },
   ];
   // `serve` (dev server and `vite preview`): everything at `/` — `/` is Front,

@@ -85,6 +85,33 @@ function loadReturnTo(): string {
   }
 }
 
+// THE TAB'S LAST WAY OUT (Story 13.5 review, F4). Every way out writes where
+// it went, and nothing clears it: a dead `/play/<id>` this tab loads later (Back
+// from the remembered page into the match entry the Back guard pushed, or a
+// stale link) goes there instead of the front page. Per tab, made safe like
+// the remembered page.
+
+/** sessionStorage key for "the page this tab's last way out went to". */
+export const LAST_RETURN_TO_KEY = PLAY_STORAGE.lastReturnTo;
+
+/** Remember where a way out went (already the way out's destination). */
+export function saveLastReturnTo(dest: string): void {
+  try {
+    sessionStorage.setItem(LAST_RETURN_TO_KEY, safeReturnTo(dest));
+  } catch {
+    // blocked storage: a dead game URL goes to the front page
+  }
+}
+
+/** Where a dead game URL goes: the tab's last way out, else the front page. */
+export function loadLastReturnTo(): string {
+  try {
+    return safeReturnTo(sessionStorage.getItem(LAST_RETURN_TO_KEY));
+  } catch {
+    return FRONT_PATH;
+  }
+}
+
 /** One stored pick, exactly as the mount contract types it, or null. */
 function parsePick(raw: unknown): QueuePick | null {
   if (typeof raw !== 'object' || raw === null) return null;

@@ -13,6 +13,10 @@
     "./metaApi": {
       "import": "./dist/metaApi.js",
       "types": "./dist/metaApi.d.ts"
+    },
+    "./lobbyRules": {
+      "import": "./dist/lobbyRules.js",
+      "types": "./dist/lobbyRules.d.ts"
     }
   },
   "scripts": {

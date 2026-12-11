@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { LinkSeat } from '@salvo/shared';
-import { PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
+import { MOUNT_ERROR, PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
 import { PLAY_DIALOG } from '../site/copy.js';
 import {
   DEV_MOUNT_URL,
@@ -22,6 +22,7 @@ import {
   parseManifest,
   prefetchGame,
   resetLoader,
+  safeReturnTo,
   type BuildsManifest,
 } from '../site/play/loader.js';
 
@@ -56,10 +57,24 @@ describe('which game build a seat loads', () => {
     expect(chooseMountUrl({ build: 'old-server', pv: 4 }, manifest, false)).toBe(mountUrlOf('prev0'));
   });
 
-  it('with no protocol match, the seat\'s build when listed, else the current build', () => {
+  it('with no protocol match, the seat\'s build when listed; else the current build only when the pv is unknown', () => {
     expect(chooseMountUrl({ build: 'prev0', pv: 9 }, manifest, false)).toBe(mountUrlOf('prev0'));
-    expect(chooseMountUrl({ build: 'gone9', pv: 9 }, manifest, false)).toBe(mountUrlOf('cur1'));
     expect(chooseMountUrl({ build: '', pv: 0 }, manifest, false)).toBe(mountUrlOf('cur1'));
+    expect(chooseMountUrl({ build: 'gone9', pv: 0 }, manifest, false)).toBe(mountUrlOf('cur1'));
+  });
+
+  it('a known pv that no listed build speaks loads nothing (never a client on another protocol)', () => {
+    expect(chooseMountUrl({ build: 'gone9', pv: 9 }, manifest, false)).toBeNull();
+    expect(chooseMountUrl({ build: '', pv: 9 }, manifest, false)).toBeNull();
+  });
+
+  it("a seat's build that is not commit-shaped never goes into a URL", () => {
+    for (const build of ['..', '.', '../evil', 'a/b', 'x'.repeat(65), 'a b', '%2e%2e']) {
+      expect(chooseMountUrl({ build, pv: 0 }, null, false), build).toBeNull();
+      expect(chooseMountUrl({ build, pv: 0 }, manifest, false), build).toBe(mountUrlOf('cur1'));
+    }
+    expect(chooseMountUrl({ build: 'abc.def_1-2', pv: 0 }, null, false)).toBe(mountUrlOf('abc.def_1-2'));
+    expect(parseManifest({ current: { commit: '..' } })).toBeNull();
   });
 
   it('an unknown pv (0) never matches a build with no pv', () => {
@@ -109,6 +124,45 @@ describe('which game build a seat loads', () => {
     await vi.advanceTimersByTimeAsync(MANIFEST_TIMEOUT_MS);
     expect(await got).toBeNull();
     expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('the manifest at seat time', () => {
+  it('is always read again (the page may have outlived a deploy), even with a copy in hand', async () => {
+    const first = vi.fn(json({ current: { commit: 'old1', pv: 5 } }));
+    await prefetchGame(first as unknown as typeof fetch);
+    const now = vi.fn(json({ current: { commit: 'new2', pv: 6 } }));
+    let imported = '';
+    await loadGame({ seat, build: '', pv: 6, private: false, queues: [] }, {
+      teardown: vi.fn(),
+      fetchImpl: now as unknown as typeof fetch,
+      importMount: async (url) => ((imported = url), { mountGame: async () => undefined }),
+    });
+    expect(now).toHaveBeenCalledTimes(1);
+    expect(imported).toBe(mountUrlOf('new2'));
+  });
+
+  it('falls back to the copy read earlier only when the re-read fails', async () => {
+    await prefetchGame(json({ current: { commit: 'old1', pv: 5 } }) as unknown as typeof fetch);
+    let imported = '';
+    await loadGame({ seat, build: '', pv: 5, private: false, queues: [] }, {
+      teardown: vi.fn(),
+      fetchImpl: (async () => new Response('x', { status: 503 })) as unknown as typeof fetch,
+      importMount: async (url) => ((imported = url), { mountGame: async () => undefined }),
+    });
+    expect(imported).toBe(mountUrlOf('old1'));
+  });
+
+  it('a seat whose pv no listed build speaks fails fast into the way out, nothing imported', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const importMount = vi.fn();
+    const fail = vi.fn();
+    const teardown = vi.fn();
+    await loadGame({ seat, build: 'gone9', pv: 9, private: false, queues: [] }, { teardown, fail, importMount, fetchImpl: json({ current: { commit: 'cur1', pv: 5 } }) as unknown as typeof fetch });
+    expect(importMount).not.toHaveBeenCalled();
+    expect(teardown).not.toHaveBeenCalled();
+    expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
   });
 });
 
@@ -209,6 +263,34 @@ describe('loading the game on a seat', () => {
     });
     expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
     expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+  });
+
+  it("a mount refused because another tab holds the session hands over today's at-sea words", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fail = vi.fn();
+    await loadGame({ seat, build: 'abc', pv: 5, private: false, queues: [] }, {
+      teardown: vi.fn(),
+      fail,
+      fetchImpl: manifestFetch,
+      importMount: async () => ({ mountGame: async () => Promise.reject(new Error(MOUNT_ERROR.sessionBusy)) }),
+    });
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.atSea);
+  });
+
+  it("the way out also records the tab's last way out, so a later Back into a dead /play/<id> lands there", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fail = vi.fn();
+    await loadGame({ seat, build: 'abc', pv: 5, private: false, queues: [] }, { teardown: vi.fn(), fail, fetchImpl: manifestFetch, importMount: async () => ({}) });
+    expect(sessionStorage.getItem(PLAY_STORAGE.lastReturnTo)).toBe('/guide/ships?x=1#top');
+    expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
+  });
+
+  it('a remembered page that is a game URL (or not a site path) is never the way out', () => {
+    expect(safeReturnTo('/play/ROOM1')).toBe('/');
+    expect(safeReturnTo('/play')).toBe('/');
+    expect(safeReturnTo('//evil.example/x')).toBe('/');
+    expect(safeReturnTo('/guide?x=1')).toBe('/guide?x=1');
   });
 
   it('with no fail hook the way out is location.replace', async () => {
