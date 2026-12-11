@@ -3,7 +3,7 @@ baseline_commit: db25500e
 ---
 # Story 13.7: The Content Pages
 
-Status: in-progress
+Status: review
 
 <!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.7 (ACs of 2026-12-07), design delivery DD-004 and test scenario TS-004, the 2.3-guide and plain-pages specs, epic-13 amendments 11, 20, 23, 25, 26, 46, 49 and 51. Eric's rulings taken at this create-story are amendment 51; everything else in this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). Where this file and the 2.3-guide spec disagree about the guide's STRUCTURE, this file (amendment 51) wins. -->
 
@@ -49,30 +49,30 @@ From `epics.md` Story 13.7 (2026-12-07), with amendment 51 folded in. Where they
 
 ## Tasks / Subtasks
 
-- [ ] **T1 — The content pipeline (AC 1, 4, 11).**
-  - [ ] Add `markdown-it` (15.x), `markdown-it-anchor` (10.x), `markdown-it-container` (4.x), `front-matter` (4.x) and `@types/markdown-it` as client devDependencies (build-time only; nothing reaches the browser bundle). Re-check latest versions at install.
-  - [ ] `client/src/content/` (Node-only, build time): `load.ts` reads `client/content/**.md`, parses front matter, validates it (unknown keys / missing title fail the build); `render.ts` turns Markdown into the page's HTML with the placeholders of T3; `toc.ts` returns the `##` list (text + id). Put the folder on the ESLint site fence list and keep it out of the browser bundle (`hc-site-bundle-check`).
-  - [ ] Pages per URL: `SITE_PAGES` / `SITE_INPUTS` / `DOCS` stop being hand lists for content pages. Recommended: a small Vite plugin that, at `config` / `buildStart`, writes one gitignored HTML shell per content page (`client/guide/…/index.html`, `client/news/…`, `client/about/index.html`, …) with its title and description from front matter, and adds them to the Rollup inputs, so every page still goes through `transformIndexHtml` (ad head, `crawlableDocument`, hashed `main.ts`). Dev server: regenerate on a content file change. Front, 404, lobby, play stay hand-written.
-  - [ ] Trailing slash: every content link is drawn at its slash form (`/guide/weapons/`), matching `SITE_PAGES.path` and canonicals; bare forms 301 (nginx `try_files $uri $uri/`, Render static, dev `STATIC_PAGE_PATHS` generated from the content list).
-- [ ] **T2 — The guide (AC 2, 3, 5, 6, 13).**
-  - [ ] `links.ts`: `GUIDE_TOPIC_NAMES` / `SHIPS_TOPIC` / `topicHref` / `shipHref` are replaced by the loaded guide list (front matter `title`, `menu` label, `order`; ships from `client/content/guide/ships/`). `SHIPS` (id + name) stays for the picker; ship page slugs come from the files.
-  - [ ] `frame.ts` `guideTopics` / `mainMenu` draw the eight pages from the loaded list (Ships as the non-link opener of the second level). `menu.ts` behavior is unchanged except "Ships" is a label: keep its keyboard/hover opener semantics (it is a button-like row, not a link).
-  - [ ] Guide page frame: side menu (240) · content · 160 ad column; breadcrumb; H1; the lead (the first paragraph). Side menu = every page, with the open page's `##` rows indented under it (anchors).
-  - [ ] Entry and box layout (`::: entry`, `::: upgrades`), tier tables with fixed identical columns, ship stat block (move the picker's private `tableHtml`/`cellRow` out of `picker/view.ts` into a pure shared module both use — never copy it).
-  - [ ] CSS in `site/styles.ts` (flow layout only, no absolute positioning — `siteShell.test.ts` enforces).
-- [ ] **T3 — Placeholders (AC 4).** Implement exactly these (syntax in Dev Notes); each validates its argument and fails the build with file + line:
-  - [ ] `::: entry <lineId>` … `:::` (icon + game name + the Markdown inside; table by the line's kind: tier / ability / shipUpgrade / none — from today's `HOWTO_SECTIONS` table kinds, moved to a lookup keyed by `lineId`).
-  - [ ] `::: upgrades <heading words>` … `:::`.
-  - [ ] `{{ship <classId>}}`.
-  - [ ] `[[KEY]]` inline → `<kbd>` (so Controls is ordinary Markdown Eric edits).
-  - [ ] `{{km <name>}}` → a km string from a small named table of CONFIG distances (at least sight, sight fade, radar — today's How to Play prose numbers).
-- [ ] **T4 — km everywhere (AC 7).** One formatter (e.g. `client/src/util/kmText.ts`, replacing `hmText.ts`; keep `uToHm` internal): km = hm ÷ 10, two decimals under 1 km, one from 1 km up. Swap every call site: `ui/boonCopy.ts` (`FIELD_FMTS`, `FIELD_UNITS`, smoke `CLOUD` row and its absolute form, every `withUnit`), `render/console/readouts.ts` (`hmReadout`, `fieldText`, secondaries reach), `render/radarDisplay.ts:201` (shared `formatHm` → the km formatter). Grep the client for `hm` / `HM_UNIT` / `formatHm` afterward; no player-facing "hm" left. No wire change, no `PROTOCOL_VERSION` bump.
-- [ ] **T5 — Starting content (AC 1, 10; ruling 7).** Create the files (layout in Dev Notes). Guide pages from today's `client/src/how-to-play/copy.ts` words, sections mapped as in Dev Notes, headings in sentence case; Star Shells and Flash Shells sentences as ruled 2026-12-07 (2.3-guide Decisions); Sight and radar numbers through `{{km …}}`, the "Distances are in hectometers (hm)." sentence dropped (km ruling). Stale sentences (the "open YOUR SHIP on the home screen" line, "how far those guns reach") go in as HTML comments `<!-- STALE: … -->` so they don't render and Eric sees them. Ship pages: `{{ship id}}` + one filler paragraph. About / Contact / Terms: the agent's recommended plain text in the Privacy page's third-person, no-operator-name voice. Privacy: today's `policyCopy.ts` text verbatim. News: one example post with `draft: true`. Then delete `client/src/how-to-play/copy.ts` / `pageMarkup.ts` and `client/src/privacy/policyCopy.ts` / `pageMarkup.ts` once nothing imports them (keep `weaponTables.ts` as the table builder; `KeyBinding` users move off `ui/pageMarkup.ts`). `ui/siteCopy.ts` `HOWTO_*` and the dead `ui/pageMarkup.ts` / `ui/page.ts` go too (`deferred-work.md` "SITE LEFTOVERS" — close that line with evidence).
-- [ ] **T6 — News (AC 8, 9).** Reader page per published post + `/news/` (newest, canonical to it); list with date · version; Front's `FRONT_POSTS` fed from the same loader (newest three — the 1.1 spec's agent default, amendment 25 (c)). Post front matter: `title`, `date` (ISO), optional `version`, optional `draft`. Slug = file name.
-- [ ] **T7 — Plain pages + the ad column (AC 10, 12, 13; ruling 6).** About / Contact / Privacy / Terms in `plainFrame`. `site/tokens.ts` `size-ad-w` 300 → 160 (h 600 unchanged); update `design-artifacts/D-Design-System/tokens.md` `size-ad`, `components/layout/ad-gutter.md` and `plain-pages.md` widths to 160 × 600 with the date and "amendment 51" (only those lines). 404 keeps its Home + Guide links (Guide → `/guide/`). Front's "How to play →" link → `/guide/`.
-- [ ] **T8 — Redirects (AC 2).** `/how-to-play/` and `/guide/how-to-play/` → `/guide/` (301): `render.new.yaml` Portal `routes` (`type: redirect`, both environments — the change goes through this PR's review; touch nothing else in the file), the Compose nginx config in `client/Dockerfile`, the dev/preview middleware in `vite.config.ts`. The old `client/how-to-play/index.html` shell is removed.
-- [ ] **T9 — Tests (AC 15).** Structural only. Update, don't delete: `siteShell.test.ts:98-104` (no longer assume an unbuilt link exists; assert that every linked page that is not built is out of the sitemap), `devNotFound.test.ts:13` (`/guide` is now served), `crawlableNode.test.ts` DOCS list (derive from the loader), `seo.test.ts` page table/sitemap, `ads.test.ts` allowlist. New: the loader (front-matter validation, draft posts excluded, order), the renderer (each placeholder renders its structure; an unknown one throws with file + line), toc ids unique and stable, every built guide/news page in the sitemap and every sitemap URL built, a tier table's numbers equal `weaponTables` for the same line (structural, no pinned values), no player-facing "hm" in the km formatter's output and the converted call sites. Use fixture Markdown in tests, never the real content files.
-- [ ] **T10 — Check and show.** `npm run check:changed`; build the site (`HC_TARGET` site build with `VITE_META_URL`), view source of a guide page, a ship page, a post, About; render the guide (Weapons, a ship), News and a plain page at 1366×768, 1920×1080, ~1366×480 (muted, bounded Playwright) and show Eric before the PR (memory: show visual proposals first). Records at PR time after `git fetch` (cycle, version +1 patch, amendment numbers, both trackers one-line).
+- [x] **T1 — The content pipeline (AC 1, 4, 11).**
+  - [x] Add `markdown-it` (15.x), `markdown-it-anchor` (10.x), `markdown-it-container` (4.x), `front-matter` (4.x) and `@types/markdown-it` as client devDependencies (build-time only; nothing reaches the browser bundle). Re-check latest versions at install.
+  - [x] `client/src/content/` (Node-only, build time): `load.ts` reads `client/content/**.md`, parses front matter, validates it (unknown keys / missing title fail the build); `render.ts` turns Markdown into the page's HTML with the placeholders of T3; `toc.ts` returns the `##` list (text + id). Put the folder on the ESLint site fence list and keep it out of the browser bundle (`hc-site-bundle-check`).
+  - [x] Pages per URL: `SITE_PAGES` / `SITE_INPUTS` / `DOCS` stop being hand lists for content pages. Recommended: a small Vite plugin that, at `config` / `buildStart`, writes one gitignored HTML shell per content page (`client/guide/…/index.html`, `client/news/…`, `client/about/index.html`, …) with its title and description from front matter, and adds them to the Rollup inputs, so every page still goes through `transformIndexHtml` (ad head, `crawlableDocument`, hashed `main.ts`). Dev server: regenerate on a content file change. Front, 404, lobby, play stay hand-written.
+  - [x] Trailing slash: every content link is drawn at its slash form (`/guide/weapons/`), matching `SITE_PAGES.path` and canonicals; bare forms 301 (nginx `try_files $uri $uri/`, Render static, dev `STATIC_PAGE_PATHS` generated from the content list).
+- [x] **T2 — The guide (AC 2, 3, 5, 6, 13).**
+  - [x] `links.ts`: `GUIDE_TOPIC_NAMES` / `SHIPS_TOPIC` / `topicHref` / `shipHref` are replaced by the loaded guide list (front matter `title`, `menu` label, `order`; ships from `client/content/guide/ships/`). `SHIPS` (id + name) stays for the picker; ship page slugs come from the files.
+  - [x] `frame.ts` `guideTopics` / `mainMenu` draw the eight pages from the loaded list (Ships as the non-link opener of the second level). `menu.ts` behavior is unchanged except "Ships" is a label: keep its keyboard/hover opener semantics (it is a button-like row, not a link).
+  - [x] Guide page frame: side menu (240) · content · 160 ad column; breadcrumb; H1; the lead (the first paragraph). Side menu = every page, with the open page's `##` rows indented under it (anchors).
+  - [x] Entry and box layout (`::: entry`, `::: upgrades`), tier tables with fixed identical columns, ship stat block (move the picker's private `tableHtml`/`cellRow` out of `picker/view.ts` into a pure shared module both use — never copy it).
+  - [x] CSS in `site/styles.ts` (flow layout only, no absolute positioning — `siteShell.test.ts` enforces).
+- [x] **T3 — Placeholders (AC 4).** Implement exactly these (syntax in Dev Notes); each validates its argument and fails the build with file + line:
+  - [x] `::: entry <lineId>` … `:::` (icon + game name + the Markdown inside; table by the line's kind: tier / ability / shipUpgrade / none — from today's `HOWTO_SECTIONS` table kinds, moved to a lookup keyed by `lineId`).
+  - [x] `::: upgrades <heading words>` … `:::`.
+  - [x] `{{ship <classId>}}`.
+  - [x] `[[KEY]]` inline → `<kbd>` (so Controls is ordinary Markdown Eric edits).
+  - [x] `{{km <name>}}` → a km string from a small named table of CONFIG distances (at least sight, sight fade, radar — today's How to Play prose numbers).
+- [x] **T4 — km everywhere (AC 7).** One formatter (e.g. `client/src/util/kmText.ts`, replacing `hmText.ts`; keep `uToHm` internal): km = hm ÷ 10, two decimals under 1 km, one from 1 km up. Swap every call site: `ui/boonCopy.ts` (`FIELD_FMTS`, `FIELD_UNITS`, smoke `CLOUD` row and its absolute form, every `withUnit`), `render/console/readouts.ts` (`hmReadout`, `fieldText`, secondaries reach), `render/radarDisplay.ts:201` (shared `formatHm` → the km formatter). Grep the client for `hm` / `HM_UNIT` / `formatHm` afterward; no player-facing "hm" left. No wire change, no `PROTOCOL_VERSION` bump.
+- [x] **T5 — Starting content (AC 1, 10; ruling 7).** Create the files (layout in Dev Notes). Guide pages from today's `client/src/how-to-play/copy.ts` words, sections mapped as in Dev Notes, headings in sentence case; Star Shells and Flash Shells sentences as ruled 2026-12-07 (2.3-guide Decisions); Sight and radar numbers through `{{km …}}`, the "Distances are in hectometers (hm)." sentence dropped (km ruling). Stale sentences (the "open YOUR SHIP on the home screen" line, "how far those guns reach") go in as HTML comments `<!-- STALE: … -->` so they don't render and Eric sees them. Ship pages: `{{ship id}}` + one filler paragraph. About / Contact / Terms: the agent's recommended plain text in the Privacy page's third-person, no-operator-name voice. Privacy: today's `policyCopy.ts` text verbatim. News: one example post with `draft: true`. Then delete `client/src/how-to-play/copy.ts` / `pageMarkup.ts` and `client/src/privacy/policyCopy.ts` / `pageMarkup.ts` once nothing imports them (keep `weaponTables.ts` as the table builder; `KeyBinding` users move off `ui/pageMarkup.ts`). `ui/siteCopy.ts` `HOWTO_*` and the dead `ui/pageMarkup.ts` / `ui/page.ts` go too (`deferred-work.md` "SITE LEFTOVERS" — close that line with evidence).
+- [x] **T6 — News (AC 8, 9).** Reader page per published post + `/news/` (newest, canonical to it); list with date · version; Front's `FRONT_POSTS` fed from the same loader (newest three — the 1.1 spec's agent default, amendment 25 (c)). Post front matter: `title`, `date` (ISO), optional `version`, optional `draft`. Slug = file name.
+- [x] **T7 — Plain pages + the ad column (AC 10, 12, 13; ruling 6).** About / Contact / Privacy / Terms in `plainFrame`. `site/tokens.ts` `size-ad-w` 300 → 160 (h 600 unchanged); update `design-artifacts/D-Design-System/tokens.md` `size-ad`, `components/layout/ad-gutter.md` and `plain-pages.md` widths to 160 × 600 with the date and "amendment 51" (only those lines). 404 keeps its Home + Guide links (Guide → `/guide/`). Front's "How to play →" link → `/guide/`.
+- [x] **T8 — Redirects (AC 2).** `/how-to-play/` and `/guide/how-to-play/` → `/guide/` (301): `render.new.yaml` Portal `routes` (`type: redirect`, both environments — the change goes through this PR's review; touch nothing else in the file), the Compose nginx config in `client/Dockerfile`, the dev/preview middleware in `vite.config.ts`. The old `client/how-to-play/index.html` shell is removed.
+- [x] **T9 — Tests (AC 15).** Structural only. Update, don't delete: `siteShell.test.ts:98-104` (no longer assume an unbuilt link exists; assert that every linked page that is not built is out of the sitemap), `devNotFound.test.ts:13` (`/guide` is now served), `crawlableNode.test.ts` DOCS list (derive from the loader), `seo.test.ts` page table/sitemap, `ads.test.ts` allowlist. New: the loader (front-matter validation, draft posts excluded, order), the renderer (each placeholder renders its structure; an unknown one throws with file + line), toc ids unique and stable, every built guide/news page in the sitemap and every sitemap URL built, a tier table's numbers equal `weaponTables` for the same line (structural, no pinned values), no player-facing "hm" in the km formatter's output and the converted call sites. Use fixture Markdown in tests, never the real content files.
+- [x] **T10 — Check and show.** `npm run check:changed`; build the site (`HC_TARGET` site build with `VITE_META_URL`), view source of a guide page, a ship page, a post, About; render the guide (Weapons, a ship), News and a plain page at 1366×768, 1920×1080, ~1366×480 (muted, bounded Playwright) and show Eric before the PR (memory: show visual proposals first). Records at PR time after `git fetch` (cycle, version +1 patch, amendment numbers, both trackers one-line).
 
 ## Dev Notes
 
@@ -200,14 +200,112 @@ You can see ships clearly out to {{km sight}}.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5); T4 (km call sites) by an Opus subagent, audited.
+
 ### Debug Log References
+
+- markdown-it 15 ships its own types; `@types/markdown-it` conflicted (TS2749, plugin signatures) and was uninstalled (amendment 52 (f)).
+- At 1366 the tier columns are ~64 px: units moved into row labels; Playwright check of every guide page found 0 clipped cells, 0 horizontal overflow, nothing under 14 px.
 
 ### Completion Notes List
 
 - 2026-12-11 create-story: comprehensive context built; Eric's structure and content rulings taken (amendment 51). Status ready-for-dev.
+- 2026-12-11 dev-story (cycle 271, 0.20.29, PV 124 unchanged): all of T1–T10.
+  - Content pipeline: `client/content/**.md` → `client/src/content/` (manifest, renderer, placeholders, frames, served map, generated shells); `sitePages()` from the manifest drives canonicals, sitemap, ads allowlist, dev 404 and Vite inputs.
+  - Guide: eight pages, side menu with the open page's `##` rows, breadcrumb, entries side by side with game tier tables (damage as % of 1000 hp), upgrades boxes, ship stat block shared with the picker (`site/picker/statBlock.ts`); "Ships" a label button in the top-bar menu.
+  - News reader (list · post · ad), `/news/` canonical to the newest post, Front updates from the same files; drafts never built.
+  - About / Contact / Privacy (verbatim) / Terms in the plain frame; ad column 160 × 600 everywhere; design docs' `size-ad` lines updated.
+  - km everywhere a player reads (`util/kmText.ts`); hm internal only.
+  - Redirects `/how-to-play/`, `/guide/how-to-play/` → `/guide/` (Render routes both envs, nginx, Vite).
+  - Removed: old How to Play / Privacy copy and markup, `ui/page(Markup).ts`, `siteCopy` HOWTO_*, `CLIENT_CONFIG.page`.
+  - Tests: new `content.test.ts` (fixtures), `kmText.test.ts`, `pageSource.ts` helper; site tests read the site table; copy-pinning How to Play / Privacy tests deleted (copy is Eric's Markdown now).
+  - Shown to Eric before the PR: https://claude.ai/artifact/WP5WQupVrGedQQafznCf3H (agent defaults flagged there: units in labels, 760 text measure, burn flat; Privacy/AdSense gaps in deferred-work).
 
 ### File List
+
+- `client/content/**` (new: 8 guide pages, 4 plain pages, 1 draft post)
+- `VERSION` (modified)
+- `_bmad-output/gds-workflow-status.yaml` (modified)
+- `_bmad-output/implementation-artifacts/13-7-the-content-pages.md` (modified)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (modified)
+- `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` (modified)
+- `_bmad-output/implementation-artifacts/spec-13-7-the-content-pages.md` (new)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+- `client/Dockerfile` (modified)
+- `client/how-to-play/index.html` (deleted)
+- `client/package.json` (modified)
+- `client/privacy/index.html` (deleted)
+- `client/src/__tests__/ads.test.ts` (modified)
+- `client/src/__tests__/analytics.test.ts` (modified)
+- `client/src/__tests__/boonCopy.test.ts` (modified)
+- `client/src/__tests__/cardStatRows.test.ts` (modified)
+- `client/src/__tests__/catalogUnderIndexCards.test.ts` (modified)
+- `client/src/__tests__/content.test.ts` (new)
+- `client/src/__tests__/crawlableNode.test.ts` (modified)
+- `client/src/__tests__/devNotFound.test.ts` (modified)
+- `client/src/__tests__/hmText.test.ts` (deleted)
+- `client/src/__tests__/howToPlay.test.ts` (deleted)
+- `client/src/__tests__/kmText.test.ts` (new)
+- `client/src/__tests__/page.test.ts` (deleted)
+- `client/src/__tests__/pageSource.ts` (new)
+- `client/src/__tests__/privacyPolicy.test.ts` (deleted)
+- `client/src/__tests__/seo.test.ts` (modified)
+- `client/src/__tests__/siteFrameBehavior.test.ts` (modified)
+- `client/src/__tests__/siteLobby.test.ts` (modified)
+- `client/src/__tests__/siteMain.test.ts` (modified)
+- `client/src/__tests__/sitePlayFlow.test.ts` (modified)
+- `client/src/__tests__/sitePlayMatchFoundCue.test.ts` (modified)
+- `client/src/__tests__/sitePlayQueueStates.test.ts` (modified)
+- `client/src/__tests__/siteSettingsGear.test.ts` (modified)
+- `client/src/__tests__/siteSetupButton.test.ts` (modified)
+- `client/src/__tests__/siteShell.test.ts` (modified)
+- `client/src/__tests__/siteSwap.test.ts` (modified)
+- `client/src/__tests__/tokens.test.ts` (modified)
+- `client/src/ads/adsHead.ts` (modified)
+- `client/src/config.ts` (modified)
+- `client/src/content/manifest.ts` (new)
+- `client/src/content/pages.ts` (new)
+- `client/src/content/placeholders.ts` (new)
+- `client/src/content/render.ts` (new)
+- `client/src/content/served.ts` (new)
+- `client/src/content/shells.ts` (new)
+- `client/src/how-to-play/copy.ts` (deleted)
+- `client/src/how-to-play/pageMarkup.ts` (deleted)
+- `client/src/how-to-play/weaponTables.ts` (modified)
+- `client/src/privacy/pageMarkup.ts` (deleted)
+- `client/src/privacy/policyCopy.ts` (deleted)
+- `client/src/render/console/flyout.ts` (modified)
+- `client/src/render/console/readouts.ts` (modified)
+- `client/src/render/radarDisplay.ts` (modified)
+- `client/src/seo/site.ts` (modified)
+- `client/src/site/copy.ts` (modified)
+- `client/src/site/document.ts` (modified)
+- `client/src/site/frame.ts` (modified)
+- `client/src/site/links.ts` (modified)
+- `client/src/site/main.ts` (modified)
+- `client/src/site/menu.ts` (modified)
+- `client/src/site/pages.ts` (modified)
+- `client/src/site/picker/statBlock.ts` (new)
+- `client/src/site/picker/styles.ts` (modified)
+- `client/src/site/picker/view.ts` (modified)
+- `client/src/site/styles.ts` (modified)
+- `client/src/site/tokens.ts` (modified)
+- `client/src/ui/boonCopy.ts` (modified)
+- `client/src/ui/page.ts` (deleted)
+- `client/src/ui/pageMarkup.ts` (deleted)
+- `client/src/ui/siteCopy.ts` (modified)
+- `client/src/util/hmText.ts` (deleted)
+- `client/src/util/kmText.ts` (new)
+- `client/vite.config.ts` (modified)
+- `design-artifacts/C-UX-Scenarios/00-plain-pages/plain-pages.md` (modified)
+- `design-artifacts/D-Design-System/components/layout/ad-gutter.md` (modified)
+- `design-artifacts/D-Design-System/tokens.md` (modified)
+- `eslint.config.js` (modified)
+- `package-lock.json` (modified)
+- `package.json` (modified)
+- `render.new.yaml` (modified)
 
 ## Change Log
 
 - 2026-12-11 — story created (gds-create-story), epic-13 amendment 51.
+- 2026-12-11 — built (gds-dev-story), cycle 271, 0.20.29, epic-13 amendment 52; status review.

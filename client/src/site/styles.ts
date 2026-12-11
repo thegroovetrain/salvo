@@ -297,6 +297,9 @@ const GUIDE = [
   '.crumb a{color:var(--color-phosphor);text-decoration:none}',
   '.crumb a:hover{text-decoration:underline;text-underline-offset:3px}',
   '.guide-body{margin-top:14px}',
+  // The lead's 760 measure for the page's own text too (agent default, flagged
+  // to Eric): entries and tables keep the full column.
+  '.guide-body>:is(p,ul,ol){max-width:760px}',
   '.entry{display:grid;grid-template-columns:330px minmax(0,1fr);column-gap:var(--space-xl);align-items:start;' +
     'padding:22px 0;border-top:1px solid var(--color-line-1)}',
   '.prose .entry-name{display:flex;align-items:center;gap:var(--space-sm);margin:0 0 6px;font-size:var(--text-xl);font-weight:800;line-height:1.2;color:var(--color-ink)}',

@@ -11,6 +11,7 @@ import { CLIENT_CONFIG } from '../config.js';
 import { cssHex } from '../util/color.js';
 import { escapeHtml, unescapeHtml } from '../seo/escape.js';
 import { servedContent } from '../content/served.js';
+import { contentPages } from '../content/manifest.js';
 import { injectTheme, themeCss, themeVars } from '../ui/theme.js';
 import { headTags, injectHead, readDescription, readTitle } from '../seo/head.js';
 import { robotsTxt, sitemapXml } from '../seo/robots.js';
@@ -179,6 +180,11 @@ describe('robots.txt and sitemap.xml', () => {
     expect(locs.sort()).toEqual(indexedPages().map(canonicalUrl).sort());
     for (const p of sitePages().filter((pg) => !pg.indexed)) expect(locs, p.key).not.toContain(canonicalUrl(p));
     expect(xml.getElementsByTagName('lastmod')).toHaveLength(0);
+  });
+
+  it('every built content page is in the sitemap at its canonical (Story 13.7)', () => {
+    const sitemap = sitemapXml();
+    for (const page of contentPages()) expect(sitemap, page.path).toContain(`<loc>${SITE_ORIGIN}${page.path}</loc>`);
   });
 });
 
