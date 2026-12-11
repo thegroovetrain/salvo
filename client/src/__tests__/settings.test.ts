@@ -1,7 +1,8 @@
 // Story 2.3 — the settings store (schema/defaults/coercion/migration/subscribe),
 // the derived accessibility helpers (motion, UI scale + its 1600px gate, the 9px
-// mono floor, volume gain), the uniform ESC routing law, and the overlay's pure
-// view model + its DOM shell (gear entry, live effect, danger confirm gating).
+// mono floor, volume gain), the uniform ESC routing law, and the settings
+// window's pure model (key list, confirm machine). The window's DOM is
+// settingsWindow.test.ts (Story 13.6).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -22,31 +23,13 @@ import {
   saveSettings,
   scaleFactor,
   scaleTierEnabled,
-  scaleTierNote,
   viewportScale,
   volumeGain,
   type Settings,
 } from '../settings/store.js';
-import {
-  ABANDON_BUTTON_ID,
-  CLOSE_BUTTON_ID,
-  AIM_COLOR_LABEL,
-  AIM_SIZE_LABEL,
-  HUD_SIDE_LABEL,
-  WEAPON_SELECT_LABEL,
-  WEAPON_SELECT_OPTIONS,
-  HUD_SIDE_OPTIONS,
-  RESET_BUTTON_ID,
-  SettingsOverlay,
-  bindingRows,
-  canAbandon,
-  canOpenSurface,
-  dangerLabel,
-  escapeAction,
-  nextArmed,
-  scaleOptions,
-  wheelScrollsSurface,
-} from '../ui/settings.js';
+import { canAbandon, canOpenSurface, escapeAction, wheelScrollsSurface } from '../ui/settings.js';
+import { bindingRows, keyCaps, nextArmed, scaleOptions } from '../settings/window/model.js';
+import { dangerLabel } from '../settings/window/copy.js';
 import { CLIENT_CONFIG } from '../config.js';
 import {
   BOOST_KEY_CODES,
@@ -177,13 +160,14 @@ describe('UI scale — tiers, the 1600px gate, and the mono floor', () => {
     expect(scaleTierEnabled(125, S.scaleGateWidthPx)).toBe(true);
   });
 
-  it('a gated tier is SHOWN but disabled, with an explanatory note', () => {
+  it('a gated tier is LISTED but disabled (no caption: Story 13.6)', () => {
     const opts = scaleOptions(S.scaleGateWidthPx - 1);
-    expect(opts.map((o) => o.value)).toEqual([...S.scaleTiers]);
-    const gated = opts.find((o) => o.value === 125)!;
-    expect(gated.enabled).toBe(false);
-    expect(gated.note).not.toBe('');
-    expect(opts.filter((o) => o.value !== 125).every((o) => o.enabled && o.note === '')).toBe(true);
+    expect(opts.map((o) => Number(o.value))).toEqual([...S.scaleTiers]);
+    const gated = opts.filter((o) => !scaleTierEnabled(Number(o.value), S.scaleGateWidthPx - 1));
+    expect(gated.length).toBeGreaterThan(0);
+    expect(gated.every((o) => !o.enabled)).toBe(true);
+    expect(opts.filter((o) => !gated.includes(o)).every((o) => o.enabled)).toBe(true);
+    expect(scaleOptions(S.scaleGateWidthPx).every((o) => o.enabled)).toBe(true);
   });
 
   it('a stored 125 falls back to 100 on a narrow viewport without rewriting the choice', () => {
@@ -380,6 +364,14 @@ describe('bindingRows — the view-only reference model', () => {
     expect(new Set(rows.map((r) => r.keys)).size).toBe(rows.length);
   });
 
+  it('the caps a row draws are exactly its keys label, nothing dropped (Story 13.6)', () => {
+    for (const r of bindingRows()) {
+      const caps = keyCaps(r.keys);
+      expect(caps.every((c) => c.trim() !== ''), r.keys).toBe(true);
+      expect(caps.join(' / ')).toBe(r.keys);
+    }
+  });
+
   // Story 7-3 ruling: the reference is RECONCILED against input/keyboard.ts so
   // the two cannot disagree. The expectation is derived from keyboard.ts's own
   // tables — no copy string is pinned; each row's `keys` label is tokenized and
@@ -467,281 +459,6 @@ describe('danger row — confirm-gated, no stacked modal', () => {
   });
 });
 
-// --- the overlay's DOM shell -------------------------------------------------
-
-describe('SettingsOverlay — DOM shell', () => {
-  let overlay: SettingsOverlay;
-  let store: SettingsStore;
-  let inMatch: boolean;
-  let abandons: number;
-  let viewportW: number;
-  let visibility: boolean[];
-
-  beforeEach(() => {
-    localStorage.clear();
-    inMatch = false;
-    abandons = 0;
-    viewportW = 1920;
-    visibility = [];
-    store = new SettingsStore({ ...DEFAULT_SETTINGS });
-    overlay = new SettingsOverlay({
-      store,
-      inMatch: () => inMatch,
-      onAbandon: () => (abandons += 1),
-      viewportWidth: () => viewportW,
-      onVisibility: (v) => visibility.push(v),
-    });
-  });
-  afterEach(() => overlay.destroy());
-
-  function panelText(): string {
-    return document.getElementById('hc-settings')?.textContent ?? '';
-  }
-
-  it('opens with every committed setting plus the binding reference', () => {
-    overlay.open();
-    expect(overlay.visible).toBe(true);
-    const values = [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].map((b) => b.dataset.value);
-    for (const v of ['full', 'reduced', 'off', ...S.scaleTiers.map(String)]) expect(values, v).toContain(v);
-    // master + effects volume + AIM SIZE (Story 11.1), and the AIM COLOR picker
-    expect(document.querySelectorAll('#hc-settings input[type=range]')).toHaveLength(3);
-    expect(document.querySelectorAll('#hc-settings input[type=color]')).toHaveLength(1);
-    // the view-only bindings render the reference model, row for row
-    const t = panelText();
-    for (const r of bindingRows()) expect(t, r.keys).toContain(r.action);
-  });
-
-  it('carries the HUD SIDE choice row — its options, the stored one selected — and a pick writes through', () => {
-    overlay.open();
-    const row = [...document.querySelectorAll<HTMLElement>('#hc-settings div')].find((d) => d.firstElementChild?.textContent === HUD_SIDE_LABEL);
-    expect(row).toBeDefined();
-    const buttons = [...row!.querySelectorAll<HTMLButtonElement>('button')];
-    expect(buttons.map((b) => b.dataset.value)).toEqual(HUD_SIDE_OPTIONS.map((o) => o.value));
-    const other = HUD_SIDE_OPTIONS.find((o) => o.value !== store.current.hudSide)!.value;
-    expect(buttons.find((b) => b.dataset.value === store.current.hudSide)!.style.color).toContain('amber');
-    buttons.find((b) => b.dataset.value === other)!.click();
-    expect(store.current.hudSide).toBe(other);
-    expect(loadSettings().hudSide).toBe(other);
-  });
-
-  it('carries the WEAPON SELECT choice row and committing TOGGLE persists', () => {
-    overlay.open();
-    const row = [...document.querySelectorAll<HTMLElement>('#hc-settings div')].find((d) => d.firstElementChild?.textContent === WEAPON_SELECT_LABEL);
-    expect(row).toBeDefined();
-    const buttons = [...row!.querySelectorAll<HTMLButtonElement>('button')];
-    expect(buttons.map((b) => b.dataset.value)).toEqual(WEAPON_SELECT_OPTIONS.map((o) => o.value));
-    buttons.find((b) => b.dataset.value === 'TOGGLE')!.click();
-    expect(store.current.weaponSelect).toBe('TOGGLE');
-    expect(loadSettings().weaponSelect).toBe('TOGGLE');
-  });
-
-  it('toggle() closes an open overlay (the ESC toggle path)', () => {
-    overlay.toggle();
-    expect(overlay.visible).toBe(true);
-    overlay.toggle();
-    expect(overlay.visible).toBe(false);
-  });
-
-  it('a choice click writes through the store, live and persisted', () => {
-    overlay.open();
-    const off = [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].find(
-      (b) => b.dataset.value === 'off',
-    );
-    off?.click();
-    expect(store.current.motion).toBe('off');
-    expect(loadSettings().motion).toBe('off');
-  });
-
-  it('the overlay reflects an EXTERNAL mute write (the M key) while open', () => {
-    overlay.open();
-    store.set({ muted: true });
-    const on = [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].filter(
-      (b) => b.dataset.value === 'true',
-    );
-    // The MUTE row's ON button is selected (amber) once the store says muted.
-    expect(on.some((b) => b.style.color.includes('amber'))).toBe(true);
-  });
-
-  it('ABANDON MATCH renders only in a live match, and is confirm-gated', () => {
-    overlay.open();
-    expect(document.getElementById(ABANDON_BUTTON_ID)).toBeNull(); // at the home port
-    overlay.close();
-    inMatch = true;
-    overlay.open();
-    const btn = (): HTMLButtonElement => document.getElementById(ABANDON_BUTTON_ID) as HTMLButtonElement;
-    btn().click();
-    expect(abandons).toBe(0); // armed, not fired
-    expect(btn().textContent).toBe(dangerLabel('abandon', 'abandon'));
-    btn().click();
-    expect(abandons).toBe(1);
-    expect(overlay.visible).toBe(false); // the overlay closes into the leave flow
-  });
-
-  // THE VANISHING EXIT (playtest 2026-08-20, Eric): *"if I go to the settings
-  // menu and click 'abandon match' during the 10s countdown, i am still in the
-  // match, and the 'abandon match button' disappears from the menu."* The leave
-  // was in flight but not yet home (the ad break held the chain ~37s), and the
-  // overlay's gate consulted that in-flight flag — so the player was still on
-  // the water with no way off it. The way out may never leave the screen while
-  // the player is still in a match.
-  it('the exit STAYS in the menu after the player presses it — a leave in flight is not a reason to hide the way out', () => {
-    let returning = false;
-    const live = new SettingsOverlay({
-      store,
-      // main.ts's inLiveMatch in shape: the polled phase and the client-side
-      // matchOver latch, and NOTHING about a leave already being under way.
-      inMatch: () => canAbandon('countdown', false),
-      onAbandon: () => (returning = true),
-      viewportWidth: () => viewportW,
-    });
-    try {
-      const btn = (): HTMLButtonElement => document.getElementById(ABANDON_BUTTON_ID) as HTMLButtonElement;
-      live.open();
-      btn().click(); // arm
-      btn().click(); // fire — the chain latches and the leave starts
-      expect(returning).toBe(true);
-      expect(live.visible).toBe(false);
-      live.open(); // ESC back into the menu, exactly what Eric did
-      expect(document.getElementById(ABANDON_BUTTON_ID)).not.toBeNull();
-    } finally {
-      live.destroy();
-    }
-  });
-
-  it('RESET SETTINGS is confirm-gated and restores the defaults', () => {
-    store.set({ motion: 'off', masterVolume: 10 });
-    overlay.open();
-    const btn = (): HTMLButtonElement => document.getElementById(RESET_BUTTON_ID) as HTMLButtonElement;
-    btn().click();
-    expect(store.current.motion).toBe('off'); // armed only
-    btn().click();
-    expect(store.current).toEqual(DEFAULT_SETTINGS);
-  });
-
-  it('changing a setting disarms a pending danger confirm', () => {
-    inMatch = true;
-    overlay.open();
-    (document.getElementById(ABANDON_BUTTON_ID) as HTMLButtonElement).click();
-    const off = [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].find(
-      (b) => b.dataset.value === 'off',
-    );
-    off?.click();
-    expect((document.getElementById(ABANDON_BUTTON_ID) as HTMLButtonElement).textContent).toBe(dangerLabel('abandon', null));
-    expect(abandons).toBe(0);
-  });
-
-  // --- THE AIM ROWS (Story 11.1, R15 / R18) -----------------------------------
-
-  function rowOf(label: string): HTMLElement {
-    const row = [...document.querySelectorAll<HTMLElement>('#hc-settings div')].find((d) => d.firstElementChild?.textContent === label);
-    if (row === undefined) throw new Error(`no ${label} row`);
-    return row;
-  }
-
-  it('AIM COLOR: a color picker showing the stored color; a pick writes through, persists, and keeps the picker', () => {
-    overlay.open();
-    const input = rowOf(AIM_COLOR_LABEL).querySelector<HTMLInputElement>('input[type=color]')!;
-    expect(input.value).toBe(DEFAULT_SETTINGS.aimColor);
-    input.value = '#33ccff';
-    input.dispatchEvent(new Event('input'));
-    expect(store.current.aimColor).toBe('#33ccff');
-    expect(loadSettings().aimColor).toBe('#33ccff');
-    expect(document.body.contains(input)).toBe(true); // no rebuild under the open picker
-  });
-
-  it('AIM SIZE: a slider over the configured range and step; a drag writes through and persists', () => {
-    overlay.open();
-    const input = rowOf(AIM_SIZE_LABEL).querySelector<HTMLInputElement>('input[type=range]')!;
-    expect(Number(input.min)).toBe(CLIENT_CONFIG.reticle.sizeMin);
-    expect(Number(input.max)).toBe(CLIENT_CONFIG.reticle.sizeMax);
-    expect(Number(input.step)).toBe(CLIENT_CONFIG.reticle.sizeStep);
-    expect(Number(input.value)).toBe(DEFAULT_SETTINGS.aimSize);
-    input.value = '3.5';
-    input.dispatchEvent(new Event('input'));
-    expect(store.current.aimSize).toBe(3.5);
-    expect(loadSettings().aimSize).toBe(3.5);
-    expect(document.body.contains(input)).toBe(true);
-  });
-
-  // --- REGRESSIONS (Story 2.3 review gate) ------------------------------------
-
-  /** The VOLUME sliders (master first) — the AIM SIZE slider is not one. */
-  function sliders(): HTMLInputElement[] {
-    return [...document.querySelectorAll<HTMLInputElement>('#hc-settings input[type=range]')]
-      .filter((el) => el.parentElement?.firstElementChild?.textContent !== AIM_SIZE_LABEL);
-  }
-
-  it('a volume drag updates in place — the dragged input SURVIVES every input event', () => {
-    overlay.open();
-    const input = sliders()[0];
-    expect(input).toBeDefined();
-    // A full panel rebuild per input event destroyed the very element the
-    // pointer was dragging, so a drag moved one step and then died.
-    for (const v of ['70', '40', '15']) {
-      input.value = v;
-      input.dispatchEvent(new Event('input'));
-      expect(sliders()[0], `after ${v}`).toBe(input); // same node, still in the DOM
-      expect(document.body.contains(input)).toBe(true);
-    }
-    expect(store.current.masterVolume).toBe(15);
-    expect(loadSettings().masterVolume).toBe(15); // persisted all the same
-    // The readout tracked it without a rebuild.
-    expect(document.getElementById('hc-settings')?.textContent).toContain('15');
-  });
-
-  it('the slider blurs on pointerup (mouse focus hygiene) but never mid-input', () => {
-    overlay.open();
-    const input = sliders()[0];
-    input.focus();
-    input.value = '50';
-    input.dispatchEvent(new Event('input'));
-    expect(document.activeElement).toBe(input); // keyboard arrows keep working
-    input.dispatchEvent(new Event('pointerup'));
-    expect(document.activeElement).not.toBe(input);
-  });
-
-  it('re-evaluates the 125% gate on a LIVE resize while open', () => {
-    const tier125 = (): HTMLButtonElement | undefined =>
-      [...document.querySelectorAll<HTMLButtonElement>('#hc-settings button')].find((b) => b.dataset.value === '125');
-    overlay.open();
-    expect(tier125()?.disabled).toBe(false); // 1920px: selectable
-    viewportW = S.scaleGateWidthPx - 1;
-    window.dispatchEvent(new Event('resize'));
-    expect(tier125()?.disabled).toBe(true);
-  });
-
-  it('ENTER fires an ARMED danger action (amendment 19: second click OR Enter)', () => {
-    inMatch = true;
-    overlay.open();
-    expect(overlay.confirmArmed()).toBe(false); // nothing armed: the key is not consumed
-    (document.getElementById(ABANDON_BUTTON_ID) as HTMLButtonElement).click(); // arm
-    expect(abandons).toBe(0);
-    expect(overlay.confirmArmed()).toBe(true);
-    expect(abandons).toBe(1);
-  });
-
-  it('ENTER confirms an armed RESET too, and disarms with it', () => {
-    store.set({ motion: 'off' });
-    overlay.open();
-    (document.getElementById(RESET_BUTTON_ID) as HTMLButtonElement).click(); // arm
-    expect(store.current.motion).toBe('off');
-    expect(overlay.confirmArmed()).toBe(true);
-    expect(store.current).toEqual(DEFAULT_SETTINGS);
-    expect(overlay.confirmArmed()).toBe(false); // no longer armed
-  });
-
-  it('reports EVERY open/close so the home chrome can yield under it', () => {
-    overlay.open();
-    overlay.close();
-    overlay.toggle();
-    expect(visibility).toEqual([true, false, true]);
-    // Including the panel's own CLOSE button — the path that left the home
-    // permanently swallowing clicks when it was the only unreported close.
-    (document.getElementById(CLOSE_BUTTON_ID) as HTMLButtonElement).click();
-    expect(visibility).toEqual([true, false, true, false]);
-  });
-});
-
 describe('canAbandon — where the leave button belongs (amendment 19)', () => {
   it('offers it while the match can still be abandoned', () => {
     for (const phase of ['waiting', 'gathering', 'countdown', 'active']) {
@@ -761,120 +478,5 @@ describe('canAbandon — where the leave button belongs (amendment 19)', () => {
   // holding the chain ~37s in production the player spent that whole window
   // still in the match with the only exit they knew about gone. The predicate
   // no longer takes the argument at all; the invariant it broke is pinned in
-  // the DOM shell suite ("the exit STAYS in the menu…").
-});
-
-// --- THE ANALYTICS WITHDRAWAL ROW (Story 7.2, review gate) -------------------
-//
-// WHY THIS ROW EXISTS AT ALL: GDPR Art. 7(3) requires withdrawing consent to be
-// as easy as giving it. The shipped answer was "clear site data", which also
-// destroys the callsign, class, colour and every accessibility setting — i.e.
-// strictly harder than the single ACCEPT press that granted it. Eric ruled the
-// row in at the review gate.
-//
-// It is wired by CALLBACK, not by importing the analytics layer, so this suite
-// drives it with plain spies and the overlay stays renderable with no GA4.
-
-describe('the analytics consent row', () => {
-  function mount(initial: boolean | null): {
-    overlay: SettingsOverlay;
-    sets: boolean[];
-    text: () => string;
-  } {
-    let granted = initial;
-    const sets: boolean[] = [];
-    const overlay = new SettingsOverlay({
-      store: new SettingsStore({ ...DEFAULT_SETTINGS }),
-      inMatch: () => false,
-      onAbandon: () => undefined,
-      viewportWidth: () => 1920,
-      consent: {
-        granted: () => granted,
-        set: (v) => {
-          granted = v;
-          sets.push(v);
-        },
-      },
-    });
-    overlay.open();
-    return {
-      overlay,
-      sets,
-      text: () => document.getElementById('hc-settings')?.textContent ?? '',
-    };
-  }
-
-  function analyticsButton(label: 'ON' | 'OFF'): HTMLButtonElement {
-    const rows = [...document.querySelectorAll('div')].filter((d) =>
-      d.textContent?.startsWith('ANALYTICS'),
-    );
-    const row = rows[rows.length - 1] as HTMLElement;
-    return [...row.querySelectorAll('button')].find((b) => b.textContent === label)!;
-  }
-
-  /** The segmented control marks its selection with the amber accent — the same
-   *  grammar every other settings row uses (`makeChoiceRow`), not aria-pressed. */
-  function isSelected(b: HTMLButtonElement): boolean {
-    return b.style.color === 'var(--hc-amber)';
-  }
-
-  it('is absent entirely when no consent wiring is supplied', () => {
-    // Every pre-7.2 construction site passes no `consent`, so the overlay must
-    // be byte-identical for them.
-    const overlay = new SettingsOverlay({
-      store: new SettingsStore({ ...DEFAULT_SETTINGS }),
-      inMatch: () => false,
-      onAbandon: () => undefined,
-      viewportWidth: () => 1920,
-    });
-    overlay.open();
-    const toggles = (): number => document.querySelectorAll('#hc-settings button[data-value="true"]').length;
-    const without = toggles();
-    overlay.destroy();
-    // the consent wiring adds exactly one on/off row and nothing else
-    const m = mount(null);
-    expect(toggles()).toBe(without + 1);
-    m.overlay.destroy();
-  });
-
-  it('renders an UNANSWERED choice as ON, which is the truth under Advanced mode', () => {
-    // INVERTED BY STORY 7.4 (Eric rulings 2026-08-19), and the old assertion is
-    // RETIRED rather than weakened. 7.2 asserted OFF because Consent Mode BASIC
-    // meant no Google script existed until an explicit grant, so OFF was the
-    // literal truth. 7.4 deleted the consent card, adopted Google's own CMP and
-    // moved to ADVANCED with a GRANTED global default — a player with no local
-    // override IS being measured, so OFF would now be a lie about shipped
-    // behaviour. `null` means "no local override", not "unanswered question".
-    const m = mount(null);
-    expect(isSelected(analyticsButton('ON'))).toBe(true);
-    m.overlay.destroy();
-  });
-
-  it('only an EXPLICIT local denial reads as OFF', () => {
-    // The other half of the inversion: `null` sits with granted, `false` alone
-    // is off. Pinned separately so a future `=== true` regression cannot pass by
-    // making both cases agree.
-    const m = mount(false);
-    expect(isSelected(analyticsButton('OFF'))).toBe(true);
-    m.overlay.destroy();
-  });
-
-  it('reflects a stored grant, and withdrawing is ONE press', () => {
-    const m = mount(true);
-    expect(isSelected(analyticsButton('ON'))).toBe(true);
-    analyticsButton('OFF').click();
-    expect(m.sets).toEqual([false]);
-    // …and the control repaints to the new truth rather than going stale.
-    expect(isSelected(analyticsButton('OFF'))).toBe(true);
-    m.overlay.destroy();
-  });
-
-  it('is a real second door INTO consent too, not just out of it', () => {
-    // A player who declined on day one can opt in later without clearing
-    // storage — the card is gone by then, so this is the only route.
-    const m = mount(false);
-    analyticsButton('ON').click();
-    expect(m.sets).toEqual([true]);
-    m.overlay.destroy();
-  });
+  // settingsWindow.test.ts ("the exit STAYS in the window…").
 });

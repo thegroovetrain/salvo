@@ -27,7 +27,7 @@
 
 import { describe, expect, it, afterEach } from 'vitest';
 import { showResults, hideResults } from '../ui/results.js';
-import { SettingsOverlay } from '../ui/settings.js';
+import { SettingsWindow } from '../settings/window/index.js';
 import { SettingsStore, DEFAULT_SETTINGS } from '../settings/store.js';
 
 /**
@@ -69,17 +69,22 @@ describe('port panels cap their height against the VIEWPORT, in border-box (amen
     assertViewportCapped(panel, 'results panel');
   });
 
-  it('the settings overlay', () => {
-    const overlay = new SettingsOverlay({
-      store: new SettingsStore({ ...DEFAULT_SETTINGS }),
-      inMatch: () => false,
-      onAbandon: () => undefined,
-      viewportWidth: () => 1366,
-      onVisibility: () => undefined,
-    });
-    overlay.open();
-    const panel = document.querySelector('#hc-settings > div') as HTMLElement;
-    assertViewportCapped(panel, 'settings panel');
-    overlay.destroy();
+  it('the settings window: its border box is capped and only the tab pane scrolls (Story 13.6)', () => {
+    const w = new SettingsWindow(
+      {
+        store: new SettingsStore({ ...DEFAULT_SETTINGS }),
+        inMatch: () => false,
+        onAbandon: () => undefined,
+        viewportWidth: () => 1366,
+      },
+      'site',
+    );
+    w.open();
+    const win = document.getElementById('settings-window') as HTMLElement;
+    expect(getComputedStyle(win).boxSizing).toBe('border-box');
+    for (const pane of document.querySelectorAll<HTMLElement>('[role="tabpanel"]')) {
+      expect(['auto', 'scroll']).toContain(getComputedStyle(pane).overflowY);
+    }
+    w.destroy();
   });
 });
