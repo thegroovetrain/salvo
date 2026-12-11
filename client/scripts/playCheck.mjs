@@ -8,49 +8,53 @@
 // It surfaced only in a REAL match, zooming / speeding across a fog raster size
 // step, which no staged scene reached. So this check plays one.
 //
-// It boots the game server itself from `server/` on a scratch port
-// (NODE_ENV=production so the server serves the BUILT client from client/dist,
-// HC_DEV_OPTIONS=1), opens the real client, enters SOLO VS AI, waits for the
-// buzzer, then for at least RUN_S seconds: presses W, holds A / D in turn,
-// wheel-zooms out in bursts to the whole board and back in, works the X / Z
-// zoom keys, pans the camera with a middle drag and the held arrows and snaps
-// it home with Space (Story 11.8). It FAILS (exit 1) on
+// It plays on the Compose TEST stack (`npm run stack:test`): the built Portal
+// at http://localhost:5183 (its site and its game build), the stack's Meta API
+// and game servers (Story 13.5: the game client has no home any more — the
+// play flow is the site's). It opens the site on START_PAGE (a page that is
+// not the front page, so the way home is proved), sets the callsign in the
+// ship picker, plays Vs AI · Solo from the Play dialog, waits for the game to
+// mount at /play/<id> and for the buzzer, then for at least RUN_S seconds:
+// presses W, holds A / D in turn, wheel-zooms out in bursts to the whole board
+// and back in, works the X / Z zoom keys, pans the camera with a middle drag
+// and the held arrows and snaps it home with Space (Story 11.8). Then it
+// leaves the way a captain does — Esc → ABANDON MATCH (armed, then
+// confirmed), the same way-out chain as RETURN TO PORT — and the page must be
+// START_PAGE again with the site's bar. It FAILS (exit 1) on
 //   - any `pageerror` or console error;
 //   - a lost game WebGL context, an incomplete framebuffer, or a GPU allocation
 //     over the GL budget (glProbe.mjs, the glBudget.mjs rules);
 //   - a frozen loop: a FREEZE_MS window with no input message sent while the
-//     own hull is afloat, or with no draw call.
+//     own hull is afloat, or with no draw call;
+//   - the way out not landing on START_PAGE.
 // at device scale factor 2, viewports 1440×900 and 1536×850, in Chromium and —
 // when Playwright's Firefox is installed — Firefox.
 //
-//   npm run build -w shared && npm run build -w client
+//   npm run stack:test
 //   node client/scripts/playCheck.mjs
+//   npm run stack:test:down
 //
 // env: HC_PLAY_ENGINES — comma list (default "chromium,firefox"; a missing
 //      engine is reported and skipped), HC_PLAY_RUN_S — seconds of play after
 //      the buzzer (default 45, floor 40), HC_PLAY_BUZZ_S — seconds from the
-//      first frame to the buzzer (default 16), HC_PLAY_PORT — the server port
-//      (default: a free one), HC_GL_ARGS — Chromium flags (as glBudget.mjs),
-//      HC_PLAY_HEADFUL=1 — show the browser.
+//      first frame to the buzzer (default 16), HC_PLAY_PORTAL — the Portal
+//      (default the test stack's http://localhost:5183), HC_PLAY_START — the
+//      page the captain starts from (default /how-to-play/), HC_GL_ARGS —
+//      Chromium flags (as glBudget.mjs), HC_PLAY_HEADFUL=1 — show the browser,
+//      HC_PLAY_TIMEOUT_S — the hard cap on the whole run (default 900).
 //
 // EVERY BROWSER IT LAUNCHES IS MUTED (perfLib.mjs `launchMuted`: the engine's
 // mute switch plus an init script that routes every realtime AudioContext into
 // a gain-0 node — the game's audio graph still builds and runs, silently).
-//
-// REMEMBER: client/dist is what vitest then sees — `rm -rf client/dist` before
-// running the client tests.
 
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { join } from 'node:path';
 import { unpackMultiple } from 'msgpackr';
-import { REPO, loadPlaywright, launchMuted } from './perfLib.mjs';
+import { loadPlaywright, launchMuted } from './perfLib.mjs';
 import { CONSOLE_BAD, instrument, judgeGlRecord } from './glProbe.mjs';
+import { openSite, pageUntil, queueFor, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
 
-const DIST = join(REPO, 'client', 'dist', 'play', 'index.html');
-const SERVER_DIR = join(REPO, 'server');
-const TSX = join(REPO, 'node_modules', '.bin', 'tsx');
+const PORTAL = (process.env.HC_PLAY_PORTAL ?? 'http://localhost:5183').replace(/\/$/, '');
+const START_PAGE = process.env.HC_PLAY_START ?? '/how-to-play/';
+const RUN_TIMEOUT_MS = Number(process.env.HC_PLAY_TIMEOUT_S ?? 900) * 1000;
 
 const DPR = 2;
 const VIEWPORTS = [
@@ -66,44 +70,6 @@ const POLL_MS = 500;
 const DEFAULT_ARGS = process.platform === 'darwin'
   ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
   : ['--enable-unsafe-swiftshader'];
-
-function freePort() {
-  return new Promise((ok, fail) => {
-    const s = createServer();
-    s.once('error', fail);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => ok(port));
-    });
-  });
-}
-
-/** Boot the game server in its own process group (tsx spawns a node child). */
-async function bootServer(port) {
-  const child = spawn(TSX, ['src/index.ts'], {
-    cwd: SERVER_DIR,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), HC_DEV_OPTIONS: '1', HC_STAGING_KEY: '', HC_QUEUE_BOT_FILL: '' },
-  });
-  let out = '';
-  child.stdout.on('data', (d) => { out = (out + d).slice(-4000); });
-  child.stderr.on('data', (d) => { out = (out + d).slice(-4000); });
-  const stop = () => {
-    try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ }
-  };
-  const t0 = Date.now();
-  while (Date.now() - t0 < 60000) {
-    if (child.exitCode !== null) throw new Error(`server exited (${child.exitCode}):\n${out}`);
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/health`);
-      if (r.ok) return { stop, pid: child.pid };
-    } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  stop();
-  throw new Error(`server did not answer /health within 60 s:\n${out}`);
-}
 
 /** Colyseus ROOM_DATA (13) message type, or null. */
 function msgType(buf) {
@@ -134,15 +100,30 @@ function watchSockets(page, st) {
   });
 }
 
-async function enterSolo(page, base) {
-  await page.goto(`${base}/play/`, { waitUntil: 'load', timeout: 60000 });
-  await page.waitForTimeout(3000);
-  await page.locator('input').first().fill('playcheck');
-  await page.locator('[title="Open the class-select layer"]').click();
-  await page.waitForTimeout(700);
-  await page.getByText('CONFIRM SELECTION').click();
-  await page.waitForTimeout(700);
-  await page.getByRole('button', { name: 'SOLO VS AI', exact: true }).click();
+/** From START_PAGE on the site: the callsign in the ship picker, then Vs AI ·
+ *  Solo from the Play dialog; resolves once the game has mounted. */
+async function enterSolo(page) {
+  await openSite(null, START_PAGE, { page });
+  await setDeploy(page, 'playcheck');
+  await queueFor(page, 'vsai');
+  return await waitMounted(page, 60000, 'the game mounting on the seat');
+}
+
+/** The way out: Esc opens settings, ABANDON MATCH armed then confirmed; the
+ *  page must come back to START_PAGE with the site's bar. */
+async function leaveToPort(page) {
+  await page.keyboard.press('Escape');
+  const abandon = page.locator('#hc-settings-abandon');
+  await abandon.waitFor({ state: 'visible', timeout: 10000 });
+  await abandon.click();
+  await abandon.click();
+  await pageUntil(
+    page,
+    (start) => location.pathname === start && document.querySelector('#play-slot')?.dataset.state === 'idle' && !document.documentElement.classList.contains('hc-game'),
+    START_PAGE,
+    20000,
+    `the way out landing on ${START_PAGE}`,
+  );
 }
 
 /** The play script after the buzzer: [second, label, action]. */
@@ -231,7 +212,7 @@ async function play(page, vp, st, failures) {
   return st.inputs - inputs0;
 }
 
-async function runOne(browser, base, vp, engine) {
+async function runOne(browser, vp, engine) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: DPR });
   const page = await ctx.newPage();
   await page.addInitScript(instrument);
@@ -245,12 +226,13 @@ async function runOne(browser, base, vp, engine) {
   watchSockets(page, st);
   let sent = 0;
   try {
-    await enterSolo(page, base);
+    const roomId = await enterSolo(page);
     sent = await play(page, vp, st, failures);
     const rec = await page.evaluate(() => JSON.parse(JSON.stringify(window.__glb)));
     const gl = judgeGlRecord(rec);
     failures.push(...gl.failures);
-    return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: gl.worst, renderer: gl.renderer };
+    await leaveToPort(page);
+    return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: gl.worst, renderer: gl.renderer, roomId, home: new URL(page.url()).pathname };
   } catch (e) {
     failures.push(`run aborted: ${String(e).slice(0, 300)}`);
     return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: null, renderer: null };
@@ -268,7 +250,7 @@ function launchOpts(engine) {
 function print(run) {
   const w = run.worst ? `${run.worst.kind} ${run.worst.w}x${run.worst.h}` : 'none';
   console.log(`\n[${run.tag}] renderer: ${run.renderer}`);
-  console.log(`  frames received: ${run.frames}, inputs sent during play: ${run.sent}, afloat at end: ${run.afloat}, largest allocation: ${w}`);
+  console.log(`  match /play/${run.roomId ?? '?'}, frames received: ${run.frames}, inputs sent during play: ${run.sent}, afloat at end: ${run.afloat}, largest allocation: ${w}, way out landed on: ${run.home ?? '—'}`);
   if (run.failures.length === 0) console.log('  PASS');
   else {
     console.log(`  FAIL (${run.failures.length}):`);
@@ -277,8 +259,9 @@ function print(run) {
 }
 
 async function main() {
-  if (!existsSync(DIST)) {
-    console.error(`No client build at ${DIST}. Run: npm run build -w shared && npm run build -w client`);
+  const up = await fetch(`${PORTAL}/`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  if (!up?.ok) {
+    console.error(`The Portal at ${PORTAL} is not answering. Bring the test stack up: npm run stack:test`);
     return 2;
   }
   const pw = await loadPlaywright();
@@ -287,36 +270,36 @@ async function main() {
     return 2;
   }
   const engines = (process.env.HC_PLAY_ENGINES ?? 'chromium,firefox').split(',').map((s) => s.trim()).filter(Boolean);
-  const port = Number(process.env.HC_PLAY_PORT) || (await freePort());
-  const server = await bootServer(port);
-  console.log(`server on :${port} (pid group ${server.pid}); ${RUN_S} s of play per run`);
+  console.log(`site ${PORTAL}${START_PAGE}; ${RUN_S} s of play per run`);
   let failed = 0;
   let ran = 0;
-  try {
-    for (const engine of engines) {
-      let browser;
-      try {
-        browser = await launchMuted(pw, engine, launchOpts(engine)); // muted: switch + init script (perfLib)
-      } catch (e) {
-        console.log(`\n[${engine}] SKIPPED — not launchable here: ${String(e).split('\n')[0].slice(0, 200)}`);
-        continue;
-      }
-      try {
-        for (const vp of VIEWPORTS) {
-          const run = await runOne(browser, `http://127.0.0.1:${port}`, vp, engine);
-          ran++;
-          if (run.failures.length > 0) failed++;
-          print(run);
-        }
-      } finally {
-        await browser.close().catch(() => {});
-      }
+  for (const engine of engines) {
+    let browser;
+    try {
+      browser = await launchMuted(pw, engine, launchOpts(engine)); // muted: switch + init script (perfLib)
+    } catch (e) {
+      console.log(`\n[${engine}] SKIPPED — not launchable here: ${String(e).split('\n')[0].slice(0, 200)}`);
+      continue;
     }
-  } finally {
-    server.stop();
+    try {
+      for (const vp of VIEWPORTS) {
+        const run = await runOne(browser, vp, engine);
+        ran++;
+        if (run.failures.length > 0) failed++;
+        print(run);
+      }
+    } finally {
+      await browser.close().catch(() => {});
+    }
   }
   console.log(`\nPlay check: ${ran > 0 && failed === 0 ? 'PASS' : `FAIL (${failed} of ${ran} runs)`}`);
   return ran > 0 && failed === 0 ? 0 : 1;
 }
 
-process.exit(await main());
+const cap = setTimeout(() => {
+  console.log(`\nPlay check: FAIL — the run passed its hard cap of ${RUN_TIMEOUT_MS / 1000} s`);
+  process.exit(1);
+}, RUN_TIMEOUT_MS);
+const code = await main();
+clearTimeout(cap);
+process.exit(code);

@@ -22,10 +22,13 @@
 //   (d) CORS: the Meta API allows the Portal's origin and no other (and so
 //       does each game server).
 //   (e) A client built at commit X, served from the Portal's origin, plays
-//       Solo vs AI in a real (headless, MUTED) Chromium on a game server whose
-//       /health reports build X. The page holds the live stream
-//       (`/liveness/stream`) and never polls `GET /liveness` (epic-13
-//       amendment 37).
+//       Vs AI · Solo from the SITE (Story 13.5: ship picker → PLAY → Let's go
+//       → the game mounts at /play/<id>) in a real (headless, MUTED) Chromium
+//       on a game server whose /health reports build X. A reload of
+//       /play/<id> resumes the same match on the same server; /play/garbage
+//       and the bare /play/ go to the front page. The page holds the live
+//       stream (`/liveness/stream`) and never polls `GET /liveness`
+//       (epic-13 amendment 37).
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to
 // the Meta APIs (their dev-only `/dev/*` routes, on under HC_DEV_OPTIONS=1),
@@ -43,9 +46,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
-import { LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
+import { CONFIG, LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
-import { holdGates, installDevKey, portalUrl } from '../server/scripts/stackLib.mjs';
+import { holdGates, installDevKey } from '../server/scripts/stackLib.mjs';
+import { openSite, queueFor, setDeploy, waitMounted } from '../server/scripts/siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -310,15 +314,14 @@ async function stepD() {
 
 // --- (e) -------------------------------------------------------------------------
 
+/** Vs AI · Solo from the site's front page, as a captain plays it (Story
+ *  13.5): the ship picker sets the callsign, PLAY opens the Play dialog, Let's
+ *  go queues, and the game mounts on the seat at `/play/<match id>`. */
 async function enterSolo(page) {
-  await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
-  await page.waitForTimeout(2000);
-  await page.locator('input').first().fill('stacksmoke');
-  await page.locator('[title="Open the class-select layer"]').click();
-  await page.waitForTimeout(700);
-  await page.getByText('CONFIRM SELECTION').click();
-  await page.waitForTimeout(700);
-  await page.getByRole('button', { name: 'SOLO VS AI', exact: true }).click();
+  await openSite(null, '/', { page });
+  await setDeploy(page, 'stacksmoke');
+  await queueFor(page, 'vsai');
+  return await waitMounted(page, 30000, 'the game mounting on the seat');
 }
 
 async function playInBrowser() {
@@ -327,7 +330,7 @@ async function playInBrowser() {
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    const seen = { playStatus: null, socket: null, frames: 0, liveStreams: 0, livenessPolls: 0 };
+    const seen = { playStatus: null, socket: null, sockets: [], frames: 0, liveStreams: 0, livenessPolls: 0 };
     page.on('request', (req) => {
       const url = new URL(req.url());
       if (!Object.values(META).includes(url.origin)) return;
@@ -341,15 +344,38 @@ async function playInBrowser() {
       const address = Object.values(GAME).find((a) => ws.url().startsWith(`ws://${a}/`));
       if (!address) return;
       seen.socket = address;
+      seen.sockets.push(address);
       ws.on('framereceived', ({ payload }) => {
         if (typeof payload !== 'string') seen.frames++;
       });
     });
-    await enterSolo(page);
+    const roomId = await enterSolo(page);
     await until(() => seen.playStatus !== null, 20000, 'the browser asking the Meta API to play', 200);
     assert(seen.playStatus === 200, `POST /play/solo answered ${seen.playStatus}`);
     // A few seconds of the match's own traffic: frames arrive at 20 a second.
     await until(() => seen.frames >= 100, 30000, 'the browser receiving frames from a game server', 200);
+    seen.roomId = roomId;
+    // A RELOAD MID-MATCH RESUMES (R3, 38 d): the same /play/<id>, the same
+    // server, frames again — and the front page is never shown. MID-MATCH: the
+    // game server holds a dropped captain's berth only once the match is
+    // active (server/src/game/match.ts `dropPolicy`), so the reload waits out
+    // the pre-start countdown (CONFIG.match.countdown) with a margin.
+    await until(() => seen.frames >= ((CONFIG.match.countdown + 4000) / 1000) * 20, CONFIG.match.countdown + 30000, 'the match going active', 200);
+    const before = seen.frames;
+    await page.reload({ waitUntil: 'load', timeout: 60000 });
+    const again = await waitMounted(page, 15000, 'the match resuming after a reload');
+    assert(again === roomId, `the reload landed on /play/${again}, not /play/${roomId}`);
+    await until(() => seen.frames >= before + 60, 20000, 'frames again after the reload', 200);
+    assert(seen.sockets.length >= 2 && seen.sockets.at(-1) === seen.sockets[0], `the resume went to ${seen.sockets.at(-1)}, the match is on ${seen.sockets[0]}`);
+    // A STALE GAME ADDRESS GOES HOME: /play/<anything this tab holds no match
+    // for> and the bare /play/ land on the front page.
+    for (const stale of ['/play/garbage', '/play/']) {
+      const other = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await other.goto(`${PORTAL}${stale}`, { waitUntil: 'load', timeout: 60000 });
+      await until(async () => new URL(other.url()).pathname === '/', 10000, `${stale} going to the front page`, 200);
+      await other.locator('#play-slot').waitFor({ state: 'visible', timeout: 10000 });
+      await other.close();
+    }
     return seen;
   } finally {
     await browser.close();
@@ -370,7 +396,7 @@ async function stepE() {
     const m = (await json(`${meta}/health`)).body;
     assert(m.build === want, `the Meta API at ${meta} reports build "${m.build}", the client is "${want}"`);
   }
-  return `the Portal's client (build ${want}) played Solo vs AI in Chromium on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames); the page opened the live stream ${seen.liveStreams}x and polled /liveness 0x`;
+  return `the Portal's site (build ${want}) played Vs AI · Solo in Chromium: Let's go → the game mounted at /play/${seen.roomId} on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames); a reload of /play/<id> resumed the same match on the same server; /play/garbage and /play/ went to the front page; the page opened the live stream ${seen.liveStreams}x and polled /liveness 0x`;
 }
 
 // --- run -------------------------------------------------------------------------

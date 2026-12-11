@@ -38,9 +38,14 @@
 //      member sees them go; the host leaves and the longest-present captain is
 //      host; a member whose stream closes stays aboard inside the grace and is
 //      gone after it; the last captains leave and the code names no lobby.
-//   7. THE REAL SCREENS — the built Portal in two headless, MUTED Chromium
-//      contexts: one presses CREATE, the other JOIN and types the code off the
-//      first one's lobby window; both READY; both land in the same match.
+//   7. THE REAL SCREENS — the built Portal's site (Story 13.5) in headless,
+//      MUTED Chromium contexts: one creates a lobby from the Play dialog and
+//      lands on /lobby/CODE (Copy invite link copies <origin>/lobby/CODE),
+//      another joins with the code typed in lowercase, a third opens the
+//      invite link cold; a reload keeps the berth; all Ready, the countdown
+//      runs, and all three mount the game in ONE match. A dead invite
+//      (/lobby/ZZZZZZ) goes to the front page with the dialog on Private
+//      lobby, the code kept and the answer on its line.
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to the
 // Meta APIs, WebSockets to the game servers, the Portal's page — never Redis.
@@ -63,6 +68,7 @@ import {
 } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey, portalUrl } from './stackLib.mjs';
+import { aboardCount, createLobby, joinLobby, openSite, pageUntil, setDeploy, slotState, waitMounted, watchGame } from './siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -411,29 +417,44 @@ async function stepLeaveAndDrop({ h, members, code }) {
 
 // --- the real screens ------------------------------------------------------------
 
-/** A page on the built Portal's home with a callsign and a hull chosen. */
-async function captainPage(browser, name, seen) {
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+/** A site page (its own context) with a callsign set through the ship picker,
+ *  every lobby request and game socket watched. */
+async function captainPage(browser, name, seen, path = '/') {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await ctx.newPage();
   page.on('response', (res) => {
-    const path = new URL(res.url()).pathname;
-    if (path.startsWith('/lobby/')) seen.calls.push(`${path} ${res.status()}`);
+    const url = new URL(res.url());
+    if (url.port !== '5183' && url.pathname.startsWith('/lobby/')) seen.calls.push(`${url.pathname} ${res.status()}`);
   });
-  page.on('websocket', (ws) => {
-    const address = GAME.find((x) => ws.url().startsWith(`ws://${x}/`));
-    if (!address) return;
-    seen.arena = `${address}/${new URL(ws.url()).pathname.split('/').filter(Boolean).at(-1)}`;
-    ws.on('framereceived', ({ payload }) => {
-      if (typeof payload !== 'string') seen.frames++;
-    });
-  });
-  await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
-  await page.waitForTimeout(2000);
-  await page.locator('input').first().fill(name);
-  await page.locator('[title="Open the class-select layer"]').click();
-  await page.waitForTimeout(700);
-  await page.getByText('CONFIRM SELECTION').click();
-  await page.waitForTimeout(700);
+  watchGame(page, GAME, seen);
+  await openSite(null, '/', { page });
+  await setDeploy(page, name);
+  if (path !== '/') await page.goto(portalUrl(path), { waitUntil: 'load', timeout: 60000 });
   return page;
+}
+
+/** The lobby page as one captain sees it: the code, the filled berths, and
+ *  whether this captain holds the host's Start now. */
+async function lobbyView(page) {
+  return {
+    path: new URL(page.url()).pathname,
+    code: ((await page.locator('#lobby-code').textContent()) ?? '').trim(),
+    aboard: await aboardCount(page),
+    start: await page.locator('#lobby-start').count(),
+    slot: await slotState(page),
+  };
+}
+
+async function allAboard(pages, n, code, label) {
+  for (const page of pages) {
+    await pageUntil(
+      page,
+      ([want, c]) => location.pathname === `/lobby/${c}` && document.querySelectorAll('#lobby-berths li.lobby-berth:not([data-state="empty"])').length === want,
+      [n, code],
+      15000,
+      `${label}: ${n} aboard`,
+    );
+  }
 }
 
 async function stepBrowser() {
@@ -443,38 +464,67 @@ async function stepBrowser() {
   try {
     const seenA = { calls: [], arena: null, frames: 0 };
     const seenB = { calls: [], arena: null, frames: 0 };
+    const seenC = { calls: [], arena: null, frames: 0 };
     const hostPage = await captainPage(browser, 'hostsmoke', seenA);
     const guestPage = await captainPage(browser, 'guestsmoke', seenB);
 
-    await hostPage.getByRole('button', { name: 'CREATE', exact: true }).click();
-    const codeLine = hostPage.getByText(new RegExp(`^CODE [A-Z]{${CONFIG.lobby.codeLength}}$`));
-    await codeLine.waitFor({ state: 'visible', timeout: 15000 });
-    const code = (await codeLine.textContent()).trim().split(' ')[1];
-    await hostPage.getByText(`1/${CAP} ABOARD`, { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    // CREATE: the Play dialog's Private lobby tab → the lobby page.
+    const code = await createLobby(hostPage);
+    const host = await lobbyView(hostPage);
+    assert(host.aboard === 1 && host.start === 1 && host.slot === 'lobby', `the host's lobby page reads ${JSON.stringify(host)}`);
+    assert((await hostPage.locator('#setup-button').getAttribute('aria-disabled')) === 'true', 'the setup button is not disabled in a lobby');
+    await hostPage.locator('#lobby-copy-link').click();
+    const copied = await hostPage.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+    assert(copied === `${PORTAL}/lobby/${code}`, `Copy invite link copied "${copied}", not ${PORTAL}/lobby/${code}`);
 
-    await guestPage.getByRole('button', { name: 'JOIN', exact: true }).click();
-    await guestPage.getByText('ENTER CODE', { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
-    await guestPage.locator('input').last().fill(code.toLowerCase());
-    await guestPage.getByRole('button', { name: 'JOIN', exact: true }).last().click();
-    for (const page of [hostPage, guestPage]) {
-      await page.getByText(`2/${CAP} ABOARD`, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
-      await page.getByText(`CODE ${code}`, { exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    // JOIN BY CODE (typed in lowercase), and THE INVITE LINK opened cold.
+    const joined = await joinLobby(guestPage, code.toLowerCase());
+    assert(joined === code, `the guest landed on /lobby/${joined}, not /lobby/${code}`);
+    const linkPage = await captainPage(browser, 'linksmoke', seenC, `/lobby/${code}`);
+    await allAboard([hostPage, guestPage, linkPage], 3, code, 'create, join by code and the invite link');
+    for (const [who, page] of [['guest', guestPage], ['invited', linkPage]]) {
+      const v = await lobbyView(page);
+      assert(v.code === code && v.start === 0 && v.slot === 'lobby', `the ${who}'s lobby page reads ${JSON.stringify(v)}`);
+      assert((await page.locator('#lobby-start-cell').count()) === 1, `the ${who}'s page lost the host's Start box`);
     }
-    assert(seenA.arena === null && seenB.arena === null, 'a browser reached a game server before the lobby started');
 
-    await hostPage.getByRole('button', { name: 'READY', exact: true }).click();
-    await guestPage.getByRole('button', { name: 'READY', exact: true }).click();
-    await hostPage.getByText(/^STARTS IN \d:\d\d$/).waitFor({ state: 'visible', timeout: 5000 });
-    await guestPage.getByText(/^STARTS IN \d:\d\d$/).waitFor({ state: 'visible', timeout: 5000 });
-    await until(() => seenA.frames >= 60 && seenB.frames >= 60, COUNT_MS + 40000, 'both browsers receiving frames from a game server', 200);
-    assert(seenA.arena === seenB.arena, `the two browsers are in different matches: ${seenA.arena} vs ${seenB.arena}`);
-    for (const page of [hostPage, guestPage]) {
-      assert(!(await page.getByText(`CODE ${code}`, { exact: true }).isVisible().catch(() => false)), 'the lobby window is still up after the match started');
+    // A RELOAD KEEPS THE BERTH (R5): the stored ticket re-attaches.
+    const berthOf = (page, name) => page.locator('#lobby-berths li.lobby-berth:not([data-state="empty"])').evaluateAll((lis, n) => lis.find((li) => li.querySelector('.berth-name')?.textContent?.trim().toLowerCase() === n)?.dataset.slot ?? null, name);
+    const slotBefore = await berthOf(hostPage, 'guestsmoke');
+    await guestPage.reload({ waitUntil: 'load', timeout: 30000 });
+    await allAboard([hostPage, guestPage, linkPage], 3, code, 'after the guest reloaded');
+    const slotAfter = await berthOf(hostPage, 'guestsmoke');
+    assert(slotBefore !== null && slotAfter === slotBefore, `the guest's berth moved from ${slotBefore} to ${slotAfter} across a reload`);
+    assert(seenA.arena === null && seenB.arena === null && seenC.arena === null, 'a browser reached a game server before the lobby started');
+
+    // READY ×3 → the countdown → each mounts the game in ONE match.
+    for (const page of [hostPage, guestPage, linkPage]) await page.locator('#lobby-ready').click();
+    for (const page of [hostPage, guestPage, linkPage]) {
+      await pageUntil(page, () => /\d:\d\d/.test(document.querySelector('#lobby-countdown')?.textContent ?? ''), undefined, 8000, 'the lobby countdown showing');
     }
-    const bad = [...seenA.calls, ...seenB.calls].filter((c) => !c.endsWith(' 200'));
+    const rooms = [];
+    for (const page of [hostPage, guestPage, linkPage]) rooms.push(await waitMounted(page, COUNT_MS + 40000, 'the game mounting on the lobby seat'));
+    await until(() => seenA.frames >= 60 && seenB.frames >= 60 && seenC.frames >= 60, 40000, 'every browser receiving frames from a game server', 200);
+    assert(new Set(rooms).size === 1 && seenA.arena === seenB.arena && seenB.arena === seenC.arena, `the browsers are in different matches: ${rooms.join(', ')} / ${seenA.arena} ${seenB.arena} ${seenC.arena}`);
+    const bad = [...seenA.calls, ...seenB.calls, ...seenC.calls].filter((c) => !c.endsWith(' 200'));
     assert(bad.length === 0, `a lobby request from the real screens did not answer 200: ${bad.join(', ')}`);
+
+    // A DEAD INVITE (38 b): /lobby/<a code no lobby holds> → the front page,
+    // the Play dialog open on Private lobby, the code kept, the answer shown.
+    const dead = await captainPage(browser, 'deadsmoke', { calls: [], arena: null, frames: 0 }, '/lobby/ZZZZZZ');
+    const answer = await pageUntil(
+      dead,
+      () => location.pathname === '/' && document.querySelector('#play-tab-lobby')?.getAttribute('aria-selected') === 'true'
+        ? (document.querySelector('#play-lobby-error')?.textContent ?? '').trim() || null
+        : null,
+      undefined,
+      15000,
+      'the dead invite going to the front page with the answer on Private lobby',
+    );
+    const kept = await dead.locator('#play-lobby-code').inputValue();
+    assert(kept === 'ZZZZZZ', `the dead invite's code field reads "${kept}"`);
     const routes = (seen) => [...new Set(seen.calls.map((c) => c.split(' ')[0]))].join(' ');
-    return `two browser contexts on the built Portal: CREATE showed "CODE ${code}" and "1/${CAP} ABOARD"; JOIN + the code typed in lowercase showed "2/${CAP} ABOARD" on both; READY + READY showed STARTS IN on both; both then played in ONE match ${seenA.arena} (${seenA.frames} / ${seenB.frames} frames). host: ${routes(seenA)}; guest: ${routes(seenB)}`;
+    return `three browser contexts on the built Portal's site: Create (Play dialog → Private lobby) landed the host on /lobby/${code}, Copy invite link copied ${PORTAL}/lobby/${code}; Join with the code typed in lowercase and the invite link opened cold put 3 aboard on every page (Start only on the host's); a guest reload kept berth ${slotAfter}; Ready ×3 → the countdown → all three mounted /play/${rooms[0]}, ONE match ${seenA.arena} (${seenA.frames} / ${seenB.frames} / ${seenC.frames} frames); /lobby/ZZZZZZ went to / with the dialog on Private lobby, the code kept and "${answer}" shown. host: ${routes(seenA)}; guest: ${routes(seenB)}`;
   } finally {
     await browser.close();
   }

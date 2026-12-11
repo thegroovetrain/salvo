@@ -51,9 +51,11 @@
 //      goes active, every captain but one leaves, the last one afloat wins,
 //      and exactly ONE `match.result` line for it is logged across the two
 //      Meta API copies — counts only.
-//   8. THE REAL HOME SCREEN — the built Portal in a headless, MUTED Chromium:
-//      the queue button, the queue window's count, then a match on a game
-//      server.
+//   8. THE REAL SITE — the built Portal in a headless, MUTED Chromium (Story
+//      13.5): Casual · Solo from the Play dialog, the slot's X leaving at
+//      once; queued again, the slot keeps counting across a link to another
+//      page and a reload (re-attached, not re-joined); at the hold's end the
+//      game mounts at /play/<id> and plays on a game server.
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to the
 // Meta APIs, WebSockets to the game servers, the Portal's page — never Redis.
@@ -64,7 +66,8 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
-import { holdGates, installDevKey, logLines, portalUrl } from './stackLib.mjs';
+import { holdGates, installDevKey, logLines } from './stackLib.mjs';
+import { openSite, queueFor, setDeploy, slotState, waitMounted, waitSlot, watchGame } from './siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -464,54 +467,93 @@ async function stepResultOnce(first) {
   return `the queue's ${CAP}-captain match went active, ${CAP - 1} left and the last one afloat won; exactly one match.result line across both copies: mode ${line.mode}, ${line.participants} participants, ${line.durationS}s — counts only`;
 }
 
+/** The slot's elapsed wait in seconds (`#play-timer`'s m:ss), or null. */
+async function timerSeconds(page) {
+  const text = ((await page.locator('#play-timer').textContent()) ?? '').trim();
+  const m = /^(\d+):(\d\d)$/.exec(text);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** The queued display, as the bar shows it: the slot `queued`, a running
+ *  m:ss, the queues line filled, and the setup button disabled. */
+async function readQueued(page, label) {
+  assert((await slotState(page)) === 'queued', `${label}: the play slot reads "${await slotState(page)}", not queued`);
+  const secs = await timerSeconds(page);
+  assert(secs !== null, `${label}: the slot's timer reads "${await page.locator('#play-timer').textContent()}"`);
+  assert(((await page.locator('#play-queues').textContent()) ?? '').trim() !== '', `${label}: the slot names no queue`);
+  assert((await page.locator('#setup-button').getAttribute('aria-disabled')) === 'true', `${label}: the setup button is not disabled while queued`);
+  return secs;
+}
+
 async function stepBrowser(holdMs) {
   const pw = await loadPlaywright();
   assert(pw, 'playwright-core is not installed (npm install; npx playwright-core install chromium)');
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    const seen = { join: null, stream: null, streamType: '', streamTicket: null, socket: null, frames: 0, ticketInUrl: false };
+    const seen = { join: null, joins: 0, stream: null, streamType: '', streamTicket: null, leaves: 0, socket: null, frames: 0, ticketInUrl: false };
     page.on('request', (req) => {
       if (/[?&]ticket=/.test(req.url())) seen.ticketInUrl = true;
-      if (new URL(req.url()).pathname === '/queue/stream') seen.streamTicket = req.headers()[TICKET_HEADER.toLowerCase()] ?? null;
+      const path = new URL(req.url()).pathname;
+      if (path === '/queue/stream') seen.streamTicket = req.headers()[TICKET_HEADER.toLowerCase()] ?? null;
+      if (path === '/queue/leave') seen.leaves++;
     });
     page.on('response', (res) => {
       const url = res.url();
-      if (url.endsWith('/queue/join')) seen.join = res.status();
+      if (url.endsWith('/queue/join')) {
+        seen.join = res.status();
+        seen.joins++;
+      }
       if (new URL(url).pathname === '/queue/stream') {
         seen.stream = res.status();
         seen.streamType = res.headers()['content-type'] ?? '';
       }
     });
-    page.on('websocket', (ws) => {
-      const address = GAME.find((x) => ws.url().startsWith(`ws://${x}/`));
-      if (!address) return;
-      seen.socket = address;
-      ws.on('framereceived', ({ payload }) => {
-        if (typeof payload !== 'string') seen.frames++;
-      });
-    });
-    await page.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
-    await page.waitForTimeout(2000);
-    await page.locator('input').first().fill('queuesmoke');
-    await page.locator('[title="Open the class-select layer"]').click();
-    await page.waitForTimeout(700);
-    await page.getByText('CONFIRM SELECTION').click();
-    await page.waitForTimeout(700);
-    await page.getByRole('button', { name: 'SOLO', exact: true }).click();
+    watchGame(page, GAME, seen);
+    await openSite(null, '/', { page });
+    await setDeploy(page, 'queuesmoke');
+
+    // X LEAVES: a queue joined from the dialog, left from the slot at once.
+    await queueFor(page, 'casual');
     await until(() => seen.join !== null && seen.stream !== null, 20000, 'the browser joining the queue and opening its stream');
     assert(seen.join === 200, `POST /queue/join answered ${seen.join}`);
     assert(seen.stream === 200 && seen.streamType.includes('text/event-stream'), `GET /queue/stream answered ${seen.stream} "${seen.streamType}"`);
     assert(typeof seen.streamTicket === 'string' && seen.streamTicket.length > 0, 'the browser opened its stream without the ticket header');
-    assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
-    // The queue window, exactly as it has always read.
-    const count = page.getByText(`1/${CAP} QUEUED`, { exact: true });
-    await count.waitFor({ state: 'visible', timeout: 10000 });
-    await page.getByRole('button', { name: 'CANCEL', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+    await until(async () => (await counts('A')).pooled === 1, 10000, 'the captain pooled');
+    await readQueued(page, 'queued');
+    await page.locator('#play-leave').click();
+    await waitSlot(page, 'idle', 5000);
+    assert((await page.locator('#setup-button').getAttribute('aria-disabled')) === null, 'the setup button stayed disabled after X');
+    await until(async () => (await counts('A')).pooled === 0 && (await counts('B')).pooled === 0, 10000, 'X emptying the pool');
+    assert(seen.leaves >= 1, 'X sent no /queue/leave');
+
+    // THE QUEUE ACROSS PAGES (R5): queued on the front page, the captain
+    // follows a link (the page swap) and then reloads (a real navigation):
+    // the slot stays queued and the timer keeps counting from the stored start.
+    await queueFor(page, 'casual');
+    const joinedAt = Date.now();
+    await until(async () => (await counts('A')).pooled === 1, 10000, 'the captain pooled again');
+    await sleep(1200);
+    const t0 = await readQueued(page, 'queued on the front page');
+    await page.locator('a.front-link[href="/how-to-play/"]').first().click();
+    await until(async () => new URL(page.url()).pathname === '/how-to-play/' && (await page.locator('#page').getAttribute('data-page')) === 'how-to-play', 10000, 'the link landing on /how-to-play/', 100);
+    await sleep(1500);
+    const t1 = await readQueued(page, 'after the page move');
+    assert(t1 > t0, `the timer did not keep counting across the page move (${t0}s, then ${t1}s)`);
+    await page.reload({ waitUntil: 'load', timeout: 30000 });
+    await waitSlot(page, 'queued', 10000);
+    await sleep(1200);
+    const t2 = await readQueued(page, 'after a reload');
+    assert(t2 > t1, `the timer did not keep counting across the reload (${t1}s, then ${t2}s)`);
+    assert(seen.joins === 2, `the page joined ${seen.joins} times — the reload re-joined instead of re-attaching`);
     assert(seen.socket === null, 'the browser reached a game server before the hold ended');
-    await until(() => seen.frames >= 100, holdMs + 40000, 'the browser receiving frames from a game server', 200);
-    assert(!(await count.isVisible().catch(() => false)), 'the queue window is still up after the match started');
-    return `the built Portal's home screen queued through the Meta API (join 200, an event stream, the ticket in its header), showed "1/${CAP} QUEUED" with CANCEL, and at the hold's end played on ${seen.socket} (${seen.frames} frames)`;
+
+    // THE SEAT: at the hold's end the game mounts on /play/<id> and plays.
+    const roomId = await waitMounted(page, holdMs + 40000, 'the game mounting on the seat');
+    await until(() => seen.frames >= 100, 40000, 'the browser receiving frames from a game server', 200);
+    assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
+    const waited = ((Date.now() - joinedAt) / 1000).toFixed(1);
+    return `the built Portal's site queued Casual · Solo through the Meta API (join 200, an event stream, the ticket in its header); X left at once (slot idle, setup enabled, pool 0); queued again, the slot kept counting across a link to /how-to-play/ (${t0}s → ${t1}s) and a reload (→ ${t2}s, re-attached, not re-joined); at the hold's end (${waited}s) the game mounted at /play/${roomId} and played on ${seen.socket} (${seen.frames} frames)`;
   } finally {
     await browser.close();
   }
@@ -558,8 +600,8 @@ async function main() {
     await step('5 the countdown waits for the last loader', 60000, () => stepLastLoader(cap.first));
     await step('6 the surplus forms its own match', 90000, () => stepSurplus(cap, holdMs));
     await step('7 a queue-formed match’s result is taken once', 150000, () => stepResultOnce(cap.first));
-    if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 8 the real home screen (HC_SMOKE_NO_BROWSER=1)');
-    else await step('8 the real home screen queues and lands in a match', 150000, () => stepBrowser(holdMs));
+    if (process.env.HC_SMOKE_NO_BROWSER === '1') console.log('SKIP 8 the real site (HC_SMOKE_NO_BROWSER=1)');
+    else await step('8 the real site queues across pages and lands in a match', 150000, () => stepBrowser(holdMs));
     console.log(`QUEUE SMOKE OK: ${done.length} steps`);
     return 0;
   } catch (err) {
