@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-12-11 (one join, kind with the request: cycle 266, 0.20.24, PV 123, amendment 45)
+# last_updated: 2026-12-11 (13-6 settings story created, ready-for-dev, amendment 47)
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -394,7 +394,7 @@ development_status:
   13-3-three-services: review  # 2026-12-09 PR #405 merged; production on the new stack (PRs #409-#414), 0.20.17, PV 118, amendments 13-19; the capacity run (AC 3) is still open
   13-4-the-site-shell: done  # 2026-12-10 MERGED PR #418 (cycle 260, 0.20.18, PV 119, epic-13 amendments 20-34; spec-13-4-the-site-shell.md)
   13-5-the-play-flow: done  # 2026-12-11 cycle 264, 0.20.22, PV 121, epic-13 amendments 38–40 → spec-13-5-the-play-flow.md
-  13-6-settings: backlog  # DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
+  13-6-settings: ready-for-dev  # 2026-12-11 story created (13-6-settings.md; epic-13 amendment 47); was: DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
   13-7-the-content-pages: backlog  # DD-004: the Guide (10 topics + 4 ships), News reader (Markdown), About, Contact, Privacy, Terms; km in the game; no leaderboard scaffold
   13-8-publisher-approval: backlog  # was 13-4; resubmit; production CMP + interstitial smoke (Epic 7 debt); ad distance from PLAY checked before a display unit is switched on
   epic-13-retrospective: optional
