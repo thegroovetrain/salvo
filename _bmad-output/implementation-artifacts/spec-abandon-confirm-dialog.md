@@ -106,3 +106,55 @@ The first renders showed the dim covering only part of the window, with the wind
 
 Cycle 270, 0.20.28, PV 124 unchanged, epic-13 amendment 50. Both trackers stamped.
 
+
+## Suggested Review Order
+
+**Asking instead of arming**
+
+- Entry point: Abandon opens the dialog, disarms Reset, focuses deny.
+  [`index.ts:206`](../../client/src/settings/window/index.ts#L206)
+
+- Confirm re-checks the match can still be left before the way out.
+  [`index.ts:225`](../../client/src/settings/window/index.ts#L225)
+
+- The game's Enter never answers the dialog.
+  [`index.ts:117`](../../client/src/settings/window/index.ts#L117)
+
+- Arming narrowed to Reset; Abandon has no armed label.
+  [`model.ts:158`](../../client/src/settings/window/model.ts#L158)
+
+**Keys and focus**
+
+- Keys while asking: held keys answer once, Esc denies, Tab wraps.
+  [`index.ts:277`](../../client/src/settings/window/index.ts#L277)
+
+- A focused button presses itself; Enter on Abandon asks, never resets.
+  [`index.ts:266`](../../client/src/settings/window/index.ts#L266)
+
+- Everything behind the dialog is inert while it asks.
+  [`index.ts:311`](../../client/src/settings/window/index.ts#L311)
+
+- A click off the dialog's buttons keeps focus in it.
+  [`index.ts:144`](../../client/src/settings/window/index.ts#L144)
+
+**Look**
+
+- The dim is a grid item over the window only; the game stays undimmed.
+  [`styles.ts:167`](../../client/src/settings/window/styles.ts#L167)
+
+- One declared column so the dim overlaps instead of opening a second.
+  [`styles.ts:170`](../../client/src/settings/window/styles.ts#L170)
+
+- The dialog's DOM: alertdialog, deny then confirm.
+  [`view.ts:36`](../../client/src/settings/window/view.ts#L36)
+
+- Draft words, one place.
+  [`copy.ts:71`](../../client/src/settings/window/copy.ts#L71)
+
+**Proof**
+
+- Window tests for the matrix, keys, inert, late confirm.
+  [`settingsWindow.test.ts:222`](../../client/src/__tests__/settingsWindow.test.ts#L222)
+
+- Size check: nothing under the dialog moves (position and size).
+  [`settingsSizes.mjs:131`](../../client/scripts/settingsSizes.mjs#L131)
