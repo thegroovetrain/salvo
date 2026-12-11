@@ -3,7 +3,7 @@ baseline_commit: 1915d976
 ---
 # Story 13.6: Settings
 
-Status: in-progress
+Status: review
 
 <!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.6 (ACs of 2026-12-07), design delivery DD-003 and test scenario TS-003, the settings-window spec, epic-13 amendments 3, 11, 20, 38 (e) and 48. Eric's rulings taken at this create-story are amendment 48; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
 
@@ -40,32 +40,32 @@ From `epics.md` Story 13.6 (2026-12-07), with amendment 48 folded in.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Tokens** (AC 2, 3, 6, 12)
-  - [ ] Add the missing site tokens to `client/src/site/tokens.ts` from `design-artifacts/D-Design-System/tokens.md`: `window-w` settings 900, `size-control` 240 × 44, `size-row` 52, `size-btn-dense` 44, the side `size-tab` 48 (only those the window uses and that are absent; check `tokens.md` for exact names). `tokens.test.ts` keeps color literals inside `site/tokens.ts` only.
-- [ ] **T2. The component** — `client/src/settings/window/` (site-safe, beside `settings/store.ts`, which is already on the site fence) (AC 2–8, 11, 12)
-  - [ ] `model.ts` (pure): the four tabs and their rows as data (row id → store field / control kind / options), `scaleOptions(viewportW)` (enabled flag only; caption gone), `nextArmed`, `dangerLabel`, `bindingRows`, `aimSizeReadout` moved here from `ui/settings.ts`. Unit tests on these pure functions.
-  - [ ] `copy.ts`: today's labels in sentence case (draft words, ONE place to change them).
-  - [ ] `view.ts`: DOM builders — window shell (head / tabs / pane / footer), dropdown box, switch box, slider box, color box, key-caps list, danger button. Every control the same 240 × 44 box; nothing sized by its content.
-  - [ ] `styles.ts`: one self-injected `<style id="settings-window-style">` (the picker's `ensurePickerStyles` pattern) that ALSO declares the site token variables it uses, scoped to the window's root (from `site/tokens.ts`), because in a match `emptyDocument()` has removed `#hc-site` and its `:root` tokens. Two root modifiers: site (dim from the top bar down, top under `bar-h` + `window-gap`) and match (transparent full-viewport layer that still catches pointer events, top at `window-gap`). The window ignores `--hc-ui-scale` (fixed size in both places). Disabled = 40%.
-  - [ ] `index.ts`: `SettingsWindow` with the API today's callers use (`open()`, `close()`, `toggle()`, `visible`, `confirmArmed()`, `destroy()`), deps as today (`store`, `inMatch()`, `onAbandon()`, `viewportWidth()`, `consent{granted,set}`, `onVisibility?`) plus `returnFocus?: HTMLElement`. Its own capture-phase `document` keydown: Escape → close (preventDefault + stopPropagation), Tab trap, Up/Down on tabs. Store subscription repaints values in place (no full rebuild while a control is in use); `resize` re-checks the 125% option while open. Opens on Display every time.
-- [ ] **T3. The game uses it** (AC 1, 6, 7, 8)
-  - [ ] `game/mount.ts` `buildSettingsOverlay` constructs `SettingsWindow` (same deps; `viewportWidth: () => stage.app.screen.width`); `gameTypes.ts`, `session.ts`, `stagedScene.ts`, `offerSpend.ts`, `matchResults.ts`, `wayOut.ts`, `zoom.ts` keep working through the same API.
-  - [ ] `ui/settings.ts` keeps only the game-surface helpers (`escapeAction`, `canOpenSurface`, `wheelScrollsSurface`, `canAbandon`, `OpenSurfaces`); the `SettingsOverlay` class, its inline-CSS builders and the stale "home gear / home ESC" comments are deleted. Delete the now-dead `scaleTierNote` (store) and `CLIENT_CONFIG.settings.panelWidth/panelRadius/panelPad` if nothing else reads them (the `results` group's own copies stay).
-  - [ ] Keys: with focus on a button / select inside the window, `input/keyboard.ts`'s `textEntryFocused` makes the game ignore every key (Esc, Enter, M included). Esc is the window's own handler (T2). Make M (mute) and Enter (fire the armed button — `handleConfirm` → `confirmArmed()`) still work while the window is open in a match; keep every other sim key held off. Prove it with a test through the keyboard chokepoint.
-- [ ] **T4. The site gear** (AC 1, 8, 9)
-  - [ ] `client/src/site/settingsGear.ts` (the `site/setup.ts` pattern): a click on `#settings-button` does `import('../settings/window/index.js')` and opens the window with `{ store: settings, inMatch: () => false, onAbandon: noop, viewportWidth: () => innerWidth, consent: from analytics (as `game/mount.ts:129-139` builds it), returnFocus: the gear }`. One window at a time. Wire it in `site/main.ts` `boot()` and push its stop into `stops` (the game load closes it).
-  - [ ] Update the inert-gear comment in `site/frame.ts:175-176`.
-  - [ ] Add every new file the site reaches to the ESLint site fence list (`eslint.config.js`); `siteImportGraph.test.ts` must pass unchanged in its rules.
-- [ ] **T5. Tests (structural)** (AC 1–13)
-  - [ ] Replace the "SettingsOverlay — DOM shell" section of `client/src/__tests__/settings.test.ts` and the settings case of `containerFit.test.ts` with tests of the new window: dialog / tab roles; four tabs, one pane shown; each row's control writes its own store field (via the model table, not copy); switch `aria-checked` follows the store; 125% disabled below the gate width; Reset/Abandon arming, cross-arming, disarm on close and on a change; Abandon present iff `inMatch()`; Esc closes and does not propagate; focus returns to the opener; opens on Display after a close on another tab; the model table names every `Settings` field exactly once (so no setting is dropped).
-  - [ ] Store compatibility: a `hullcracker.settings` blob written by today's build loads unchanged (sanitize round-trip); `hullcracker.consent` path untouched.
-  - [ ] Site: a `siteSettingsGear.test.ts` modelled on `siteSetupButton.test.ts` (lazy open on click, not at boot; focus back to the gear on close; the game-load stop closes it).
-  - [ ] Keyboard: while the window is open in a match, a sim key is suppressed, M toggles mute, Esc closes.
-- [ ] **T6. Sizes and look check** (AC 2, 3, 12)
-  - [ ] Render the window on a site page and in a live match at 1366 × 768, 1920 × 1080 and 1366 × 480 (Playwright, muted browser, bounded run) on your own worktree stack; confirm 900 wide, same height on every tab, only the pane scrolls when capped, nothing under 14 px, no size change between tabs or places. Compare against the picked mock A (`design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/settings-options.html`, option A). Show Eric the renders before the PR (no PR on an unjudged look).
-- [ ] **T7. Gate and records**
-  - [ ] `npm run check:changed`; then `npm run build` with `VITE_META_URL` set so `hc-site-bundle-check` runs on the real site build.
-  - [ ] Per-cycle record `spec-13-6-settings.md`; one-line stamps in both trackers; amendment number, cycle and version taken after `git fetch` at PR time (+1 patch; PV unchanged — no wire change).
+- [x] **T1. Tokens** (AC 2, 3, 6, 12)
+  - [x] Add the missing site tokens to `client/src/site/tokens.ts` from `design-artifacts/D-Design-System/tokens.md`: `window-w` settings 900, `size-control` 240 × 44, `size-row` 52, `size-btn-dense` 44, the side `size-tab` 48 (only those the window uses and that are absent; check `tokens.md` for exact names). `tokens.test.ts` keeps color literals inside `site/tokens.ts` only.
+- [x] **T2. The component** — `client/src/settings/window/` (site-safe, beside `settings/store.ts`, which is already on the site fence) (AC 2–8, 11, 12)
+  - [x] `model.ts` (pure): the four tabs and their rows as data (row id → store field / control kind / options), `scaleOptions(viewportW)` (enabled flag only; caption gone), `nextArmed`, `dangerLabel`, `bindingRows`, `aimSizeReadout` moved here from `ui/settings.ts`. Unit tests on these pure functions.
+  - [x] `copy.ts`: today's labels in sentence case (draft words, ONE place to change them).
+  - [x] `view.ts`: DOM builders — window shell (head / tabs / pane / footer), dropdown box, switch box, slider box, color box, key-caps list, danger button. Every control the same 240 × 44 box; nothing sized by its content.
+  - [x] `styles.ts`: one self-injected `<style id="settings-window-style">` (the picker's `ensurePickerStyles` pattern) that ALSO declares the site token variables it uses, scoped to the window's root (from `site/tokens.ts`), because in a match `emptyDocument()` has removed `#hc-site` and its `:root` tokens. Two root modifiers: site (dim from the top bar down, top under `bar-h` + `window-gap`) and match (transparent full-viewport layer that still catches pointer events, top at `window-gap`). The window ignores `--hc-ui-scale` (fixed size in both places). Disabled = 40%.
+  - [x] `index.ts`: `SettingsWindow` with the API today's callers use (`open()`, `close()`, `toggle()`, `visible`, `confirmArmed()`, `destroy()`), deps as today (`store`, `inMatch()`, `onAbandon()`, `viewportWidth()`, `consent{granted,set}`, `onVisibility?`) plus `returnFocus?: HTMLElement`. Its own capture-phase `document` keydown: Escape → close (preventDefault + stopPropagation), Tab trap, Up/Down on tabs. Store subscription repaints values in place (no full rebuild while a control is in use); `resize` re-checks the 125% option while open. Opens on Display every time.
+- [x] **T3. The game uses it** (AC 1, 6, 7, 8)
+  - [x] `game/mount.ts` `buildSettingsOverlay` constructs `SettingsWindow` (same deps; `viewportWidth: () => stage.app.screen.width`); `gameTypes.ts`, `session.ts`, `stagedScene.ts`, `offerSpend.ts`, `matchResults.ts`, `wayOut.ts`, `zoom.ts` keep working through the same API.
+  - [x] `ui/settings.ts` keeps only the game-surface helpers (`escapeAction`, `canOpenSurface`, `wheelScrollsSurface`, `canAbandon`, `OpenSurfaces`); the `SettingsOverlay` class, its inline-CSS builders and the stale "home gear / home ESC" comments are deleted. Delete the now-dead `scaleTierNote` (store) and `CLIENT_CONFIG.settings.panelWidth/panelRadius/panelPad` if nothing else reads them (the `results` group's own copies stay).
+  - [x] Keys: with focus on a button / select inside the window, `input/keyboard.ts`'s `textEntryFocused` makes the game ignore every key (Esc, Enter, M included). Esc is the window's own handler (T2). Make M (mute) and Enter (fire the armed button — `handleConfirm` → `confirmArmed()`) still work while the window is open in a match; keep every other sim key held off. Prove it with a test through the keyboard chokepoint.
+- [x] **T4. The site gear** (AC 1, 8, 9)
+  - [x] `client/src/site/settingsGear.ts` (the `site/setup.ts` pattern): a click on `#settings-button` does `import('../settings/window/index.js')` and opens the window with `{ store: settings, inMatch: () => false, onAbandon: noop, viewportWidth: () => innerWidth, consent: from analytics (as `game/mount.ts:129-139` builds it), returnFocus: the gear }`. One window at a time. Wire it in `site/main.ts` `boot()` and push its stop into `stops` (the game load closes it).
+  - [x] Update the inert-gear comment in `site/frame.ts:175-176`.
+  - [x] Add every new file the site reaches to the ESLint site fence list (`eslint.config.js`); `siteImportGraph.test.ts` must pass unchanged in its rules.
+- [x] **T5. Tests (structural)** (AC 1–13)
+  - [x] Replace the "SettingsOverlay — DOM shell" section of `client/src/__tests__/settings.test.ts` and the settings case of `containerFit.test.ts` with tests of the new window: dialog / tab roles; four tabs, one pane shown; each row's control writes its own store field (via the model table, not copy); switch `aria-checked` follows the store; 125% disabled below the gate width; Reset/Abandon arming, cross-arming, disarm on close and on a change; Abandon present iff `inMatch()`; Esc closes and does not propagate; focus returns to the opener; opens on Display after a close on another tab; the model table names every `Settings` field exactly once (so no setting is dropped).
+  - [x] Store compatibility: a `hullcracker.settings` blob written by today's build loads unchanged (sanitize round-trip); `hullcracker.consent` path untouched.
+  - [x] Site: a `siteSettingsGear.test.ts` modelled on `siteSetupButton.test.ts` (lazy open on click, not at boot; focus back to the gear on close; the game-load stop closes it).
+  - [x] Keyboard: while the window is open in a match, a sim key is suppressed, M toggles mute, Esc closes.
+- [x] **T6. Sizes and look check** (AC 2, 3, 12)
+  - [x] Render the window on a site page and in a live match at 1366 × 768, 1920 × 1080 and 1366 × 480 (Playwright, muted browser, bounded run) on your own worktree stack; confirm 900 wide, same height on every tab, only the pane scrolls when capped, nothing under 14 px, no size change between tabs or places. Compare against the picked mock A (`design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/prototypes/settings-options.html`, option A). Show Eric the renders before the PR (no PR on an unjudged look).
+- [x] **T7. Gate and records**
+  - [x] `npm run check:changed`; then `npm run build` with `VITE_META_URL` set so `hc-site-bundle-check` runs on the real site build.
+  - [x] Per-cycle record `spec-13-6-settings.md`; one-line stamps in both trackers; amendment number, cycle and version taken after `git fetch` at PR time (+1 patch; PV unchanged — no wire change).
 
 ## Dev Notes
 
@@ -133,14 +133,46 @@ From `epics.md` Story 13.6 (2026-12-07), with amendment 48 folded in.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (`claude-opus-5-5`), gds-dev-story, 2026-12-11.
+
 ### Debug Log References
+
+- Size check, first run: the four side tabs scrolled at 1366 × 480 (the capped window left 190 px for 192); fixed by tightening the window's gaps on windows ≤ 540 px tall. Its "page grew" readings were a late web font moving the footer on its own; the check now compares the page with the window open against just closed.
+- Mutation check: with the window's `stopPropagation` removed, the two key-isolation tests fail.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created (2026-12-11, gds-create-story).
+- One `SettingsWindow` (`client/src/settings/window/`) now serves the site gear (lazy chunk, `site/settingsGear.ts`) and Esc in a match (`game/mount.ts`); `SettingsOverlay` and its CSS are gone, `ui/settings.ts` keeps only the game-surface helpers.
+- Keys: a focused control inside the window made `input/keyboard.ts` ignore every key, so the window owns keys aimed inside it with its own capture-phase listener (Esc closes, Tab wraps, Up/Down tabs, M mutes through `onMuteKey`, Enter fires an armed button) and stops them reaching the game. With focus outside it in a match the game's chokepoint still holds sim keys off (`overlayFocused`) and Esc / Enter / M reach the game's own handlers. Proven against the real `KeyboardInput`.
+- In a match the site tokens are gone with `#hc-site`, so the window declares them on its own layer; no dim there (amendment 48 (b)); the site dims from the bar down.
+- Rows are built once and repainted in place, so a dragged slider or open dropdown survives the store's writes (and the M key's outside write).
+- Not carried over: `onVisibility` (no caller in the old code). Deleted as dead: `scaleTierNote`, `CLIENT_CONFIG.settings.panelWidth / panelRadius / panelPad`.
+- Words are drafts in `settings/window/copy.ts` (today's labels in sentence case).
+- Gate: `npm run check:changed` 210 files / 4552 tests pass, lint clean (6 old warnings); `npm run build` with `VITE_META_URL` passes the site bundle check; the window is its own 22.5 KB chunk with no Pixi / Colyseus. `settingsSizes.mjs` PASS (Chromium + Firefox × 3 sizes × site + match); `playCheck.mjs` PASS.
+- Merged `development` at cycle 267 (lobby ship change), which took amendment 47; this story's rulings are renumbered 48.
 
 ### File List
+
+- `client/src/settings/window/model.ts` (new)
+- `client/src/settings/window/copy.ts` (new)
+- `client/src/settings/window/controls.ts` (new)
+- `client/src/settings/window/view.ts` (new)
+- `client/src/settings/window/styles.ts` (new)
+- `client/src/settings/window/index.ts` (new)
+- `client/src/site/settingsGear.ts` (new)
+- `client/src/site/main.ts`, `client/src/site/frame.ts`, `client/src/site/tokens.ts`
+- `client/src/game/mount.ts`, `client/src/game/gameTypes.ts`, `client/src/game/session.ts`
+- `client/src/ui/settings.ts`, `client/src/ui/pageMarkup.ts`
+- `client/src/settings/store.ts`, `client/src/config.ts`
+- `eslint.config.js`
+- `client/src/__tests__/settingsWindow.test.ts` (new), `client/src/__tests__/siteSettingsGear.test.ts` (new), `client/src/__tests__/settings.test.ts`, `client/src/__tests__/containerFit.test.ts`
+- `client/scripts/settingsSizes.mjs` (new), `client/scripts/playCheck.mjs`, `client/scripts/siteSizes.mjs`
+- `_bmad-output/implementation-artifacts/spec-13-6-settings.md` (new), `_bmad-output/implementation-artifacts/spec-13-6-shots/` (new, renders)
+- `_bmad-output/implementation-artifacts/13-6-settings.md`, `epic-13-context-amendments.md`, `sprint-status.yaml`, `_bmad-output/gds-workflow-status.yaml`, `design-artifacts/_progress/00-design-log.md`
+- `VERSION`, `package.json`, `package-lock.json`
 
 ## Change Log
 
 - 2026-12-11: story created (gds-create-story); Eric's rulings recorded as epic-13 amendment 47 (renumbered 48 at the build: cycle 267 took 47).
+- 2026-12-11: built (gds-dev-story, cycle 268, 0.20.26, PV 124): one settings window for the site gear and in-match Esc; status review.
