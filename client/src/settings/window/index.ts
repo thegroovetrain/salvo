@@ -14,8 +14,13 @@
 // listener takes every keydown whose target is inside it and stops it there,
 // so no sim key reaches the game: Esc closes, Tab wraps, Up/Down move between
 // tabs, M mutes through `onMuteKey` (the game's own mute, present only in a
-// match), Enter fires the armed danger action. Everything else keeps its
-// native meaning (a dropdown's arrows, a slider's arrows, a button's Space).
+// match), Enter fires an armed Reset. Everything else keeps its native meaning
+// (a dropdown's arrows, a slider's arrows, a button's Space).
+//
+// ABANDON MATCH ASKS FIRST (Eric 2026-12-11, epic-13 amendment 50): it opens a
+// confirm / deny dialog over the window (deny focused). In it Esc denies, Tab
+// wraps inside it, M still mutes, Enter / Space press the focused button; a
+// click on the dim keeps focus in it, so the game never takes a key meanwhile.
 // A key with focus outside the window (the player clicked the empty layer) is
 // the game's: its focused-overlay rule holds sim keys off and routes Esc /
 // Enter / M as before.
@@ -54,6 +59,8 @@ export class SettingsWindow {
   private els: WindowEls | null = null;
   private shown = false;
   private armed: DangerAction | null = null;
+  /** Abandon match's confirm / deny dialog is up. */
+  private asking = false;
   private tab: TabId = 'display';
   private unsubscribe: (() => void) | null = null;
   private readonly onKey = (e: KeyboardEvent): void => this.key(e);
@@ -87,6 +94,7 @@ export class SettingsWindow {
     if (!this.shown) return;
     this.shown = false;
     this.armed = null;
+    this.hideAsk();
     const els = this.els;
     const hadFocus = els !== null && els.layer.contains(document.activeElement);
     els?.layer.remove();
@@ -103,10 +111,11 @@ export class SettingsWindow {
     else this.open();
   }
 
-  /** Enter from the game's chokepoint (focus outside the window): fire the
-   *  armed danger action, if any. True when it consumed the key. */
+  /** Enter from the game's chokepoint (focus outside the window): fire an
+   *  armed Reset, if any. Never Abandon — only its dialog's own button leaves
+   *  the match. True when it consumed the key. */
   confirmArmed(): boolean {
-    if (this.armed === null) return false;
+    if (this.asking || this.armed === null) return false;
     this.press(this.armed);
     return true;
   }
@@ -128,7 +137,13 @@ export class SettingsWindow {
     els.close.addEventListener('click', () => this.close());
     for (const [id, t] of els.tabs) t.addEventListener('click', () => this.select(id, false));
     els.reset.addEventListener('click', () => this.press('reset'));
-    els.abandon.addEventListener('click', () => this.press('abandon'));
+    els.abandon.addEventListener('click', () => this.ask());
+    els.confirm.yes.addEventListener('click', () => this.abandon());
+    els.confirm.no.addEventListener('click', () => this.deny());
+    // While it asks, a click anywhere but a button keeps focus where it is.
+    els.layer.addEventListener('mousedown', (e) => {
+      if (this.asking && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
+    });
     this.els = els;
     return els;
   }
@@ -176,19 +191,42 @@ export class SettingsWindow {
     this.deps.store.set(patch);
   }
 
-  /** A danger button was pressed: arm it, or fire it if it was armed. */
+  /** Reset settings was pressed: arm it, or fire it if it was armed. */
   private press(action: DangerAction): void {
     const next = nextArmed(this.armed, action);
     this.armed = next.armed;
     this.paintFoot();
     if (!next.fire) return;
-    if (action === 'reset') {
-      this.deps.store.reset();
-      this.paintRows(); // reset repaints even when nothing changed
-      return;
-    }
+    this.deps.store.reset();
+    this.paintRows(); // reset repaints even when nothing changed
+  }
+
+  /** Abandon match was pressed: ask in the dialog (an armed Reset disarms). */
+  private ask(): void {
+    const els = this.els;
+    if (els === null) return;
+    this.armed = null;
+    this.paintFoot();
+    this.asking = true;
+    els.confirm.dim.hidden = false;
+    els.confirm.no.focus();
+  }
+
+  /** Deny: back to the window, focus on Abandon match, nothing changed. */
+  private deny(): void {
+    this.hideAsk();
+    this.els?.abandon.focus();
+  }
+
+  /** Confirm: leave the match through the way out. */
+  private abandon(): void {
     this.close();
     this.deps.onAbandon();
+  }
+
+  private hideAsk(): void {
+    this.asking = false;
+    if (this.els !== null) this.els.confirm.dim.hidden = true;
   }
 
   private key(e: KeyboardEvent): void {
@@ -207,20 +245,42 @@ export class SettingsWindow {
   }
 
   private windowKey(e: KeyboardEvent, els: WindowEls): void {
-    if (e.key === 'Escape') {
+    if (this.asking) {
+      this.askKey(e, els);
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       this.close();
     } else if (e.key === 'Tab') {
       trapTab(els.win, e);
-    } else if (e.code === 'KeyM' && this.deps.onMuteKey !== undefined && !e.repeat) {
-      e.preventDefault();
-      this.deps.onMuteKey();
+    } else if (this.muteKey(e)) {
+      return;
     } else if (e.key === 'Enter' && this.armed !== null) {
       e.preventDefault();
       this.confirmArmed();
     } else {
       this.tabKey(e);
     }
+  }
+
+  /** Keys while the dialog asks: Esc denies, Tab wraps inside it, M mutes;
+   *  Enter / Space press the focused button natively. */
+  private askKey(e: KeyboardEvent, els: WindowEls): void {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.deny();
+    } else if (e.key === 'Tab') {
+      trapTab(els.confirm.box, e);
+    } else {
+      this.muteKey(e);
+    }
+  }
+
+  /** M is the game's mute (match only). True when it took the key. */
+  private muteKey(e: KeyboardEvent): boolean {
+    if (e.code !== 'KeyM' || this.deps.onMuteKey === undefined || e.repeat) return false;
+    e.preventDefault();
+    this.deps.onMuteKey();
+    return true;
   }
 
   /** Up / Down on a tab move between tabs. */
@@ -234,7 +294,7 @@ export class SettingsWindow {
   }
 }
 
-/** Tab and Shift+Tab wrap inside the window. */
+/** Tab and Shift+Tab wrap inside the window (or the dialog). */
 function trapTab(win: HTMLElement, e: KeyboardEvent): void {
   const items = [...win.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     (x) => x.tabIndex >= 0 && x.closest('[hidden]') === null,

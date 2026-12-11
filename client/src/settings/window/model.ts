@@ -158,8 +158,9 @@ export type DangerAction = 'abandon' | 'reset';
 
 /**
  * Pure: the two-step confirm machine. A first press ARMS the action (the button
- * relabels to its confirm word); a second press on the SAME action fires it;
- * pressing the other one arms that one instead. No second dialog.
+ * relabels to its confirm word); a second press on the SAME action fires it.
+ * Only Reset settings uses it: Abandon match asks in its own confirm / deny
+ * dialog instead (epic-13 amendment 50), so the window never passes 'abandon'.
  */
 export function nextArmed(
   armed: DangerAction | null,

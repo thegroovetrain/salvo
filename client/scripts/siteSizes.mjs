@@ -241,7 +241,7 @@ async function game(browser, vp, tag, fails) {
     const abandon = page.locator('#settings-abandon');
     await abandon.waitFor({ state: 'visible', timeout: 10000 });
     await abandon.click();
-    await abandon.click();
+    await page.locator('#settings-abandon-confirm').click(); // the confirm / deny dialog (amendment 50)
     await pageUntil(page, () => location.pathname === '/' && document.querySelector('#play-slot') !== null, undefined, 20000, 'abandon landing home');
   } finally {
     await page.context().close();

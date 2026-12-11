@@ -31,12 +31,13 @@ One look per state, so the same state reads the same everywhere.
 
 ## Two-step confirm
 
-Two patterns, kept apart on purpose because each was picked:
+Three patterns, kept apart on purpose because each was picked:
 
 | Pattern | Where | How |
 |---------|-------|-----|
 | Confirm panel | `sign-out-panel` (2.1, Eric 2026-12-07) | an [anchored panel](../layout/anchored-panel.md) with one Confirm ([`btn-white`](../interactive/button.md)); the X is cancel |
-| Armed button | `settings-reset`, `settings-abandon` (today's `nextArmed`) | the first press relabels the same box to its confirm word; the second fires; pressing the other arms that one; closing disarms. No size change |
+| Armed button | `settings-reset` (`nextArmed`) | the first press relabels the same box to its confirm word; the second fires; closing disarms. No size change |
+| Confirm dialog | `settings-abandon` (Eric 2026-12-11, epic-13 amendment 50) | a confirm / deny dialog over the settings window (the window dimmed, never the game), deny focused; Esc denies |
 
 ## Busy
 

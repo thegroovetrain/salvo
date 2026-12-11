@@ -56,6 +56,9 @@ const shownPanes = (): HTMLElement[] =>
 const rowEl = (m: RowModel): HTMLElement => document.getElementById(`settings-row-${m.id}`) as HTMLElement;
 const reset = (): HTMLButtonElement => document.getElementById('settings-reset') as HTMLButtonElement;
 const abandon = (): HTMLButtonElement => document.getElementById('settings-abandon') as HTMLButtonElement;
+const askDialog = (): HTMLElement => document.getElementById('settings-abandon-dialog') as HTMLElement;
+const askYes = (): HTMLButtonElement => document.getElementById('settings-abandon-confirm') as HTMLButtonElement;
+const askNo = (): HTMLButtonElement => document.getElementById('settings-abandon-cancel') as HTMLButtonElement;
 const tabEl = (id: TabId): HTMLElement => document.getElementById(`settings-tab-${id}`) as HTMLElement;
 
 function allRows(): RowModel[] {
@@ -205,7 +208,7 @@ describe('the window — the UI scale gate', () => {
   });
 });
 
-describe('the window — Reset settings and Abandon match (two-step, on the button)', () => {
+describe('the window — Reset settings (two-step, on the button) and Abandon match (asks in a dialog)', () => {
   it('Abandon match is shown only in a live match; its spot is kept otherwise', () => {
     win.open();
     expect(abandon().hidden).toBe(true);
@@ -216,38 +219,93 @@ describe('the window — Reset settings and Abandon match (two-step, on the butt
     expect(abandon().hidden).toBe(false);
   });
 
-  it('a first press arms (relabels), a second fires', () => {
+  it('Abandon match never relabels: it opens a confirm / deny dialog, deny focused (amendment 50)', () => {
     inMatch = true;
     win.open();
     const base = abandon().textContent;
+    expect(askDialog().closest('[hidden]')).not.toBeNull();
     abandon().click();
-    expect(abandon().textContent).not.toBe(base);
+    expect(abandon().textContent).toBe(base);
+    expect(askDialog().closest('[hidden]')).toBeNull();
+    expect(askDialog().getAttribute('role')).toBe('alertdialog');
+    expect(document.getElementById(askDialog().getAttribute('aria-labelledby') ?? '')?.textContent?.trim()).not.toBe('');
+    expect(document.activeElement).toBe(askNo());
     expect(abandons).toBe(0);
-    abandon().click();
-    expect(abandons).toBe(1);
-    expect(win.visible).toBe(false);
   });
 
-  it('the exit STAYS in the window after one press — the way out never leaves', () => {
+  it('confirm leaves the match once and closes everything', () => {
     inMatch = true;
     win.open();
     abandon().click();
-    expect(abandon().hidden).toBe(false);
+    askYes().click();
+    expect(abandons).toBe(1);
+    expect(win.visible).toBe(false);
+    expect(dialog()).toBeNull();
   });
 
-  it('pressing the other button arms that one instead; closing disarms both', () => {
+  it('deny (button or Esc) goes back to the window, focus on Abandon match, nothing left', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    askNo().click();
+    expect(askDialog().closest('[hidden]')).not.toBeNull();
+    expect(document.activeElement).toBe(abandon());
+    abandon().click();
+    key(askNo(), { key: 'Escape', code: 'Escape' });
+    expect(win.visible).toBe(true);
+    expect(askDialog().closest('[hidden]')).not.toBeNull();
+    expect(document.activeElement).toBe(abandon());
+    expect(abandons).toBe(0);
+  });
+
+  it('a forced close takes the dialog with it; reopening shows none', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    win.close();
+    win.open();
+    expect(askDialog().closest('[hidden]')).not.toBeNull();
+    expect(abandons).toBe(0);
+  });
+
+  it('Abandon disarms an armed Reset; Enter from the game never abandons', () => {
     inMatch = true;
     win.open();
     const resetBase = reset().textContent;
-    const abandonBase = abandon().textContent;
     reset().click();
     abandon().click();
     expect(reset().textContent).toBe(resetBase);
-    expect(abandon().textContent).not.toBe(abandonBase);
+    expect(win.confirmArmed()).toBe(false);
     expect(abandons).toBe(0);
-    win.close();
+    expect(win.visible).toBe(true);
+  });
+
+  it('in the dialog Tab wraps between its two buttons, M still mutes, no key reaches the game', () => {
+    let reached = 0;
+    const game = (): void => void (reached += 1);
+    window.addEventListener('keydown', game);
+    inMatch = true;
     win.open();
-    expect(abandon().textContent).toBe(abandonBase);
+    abandon().click();
+    askYes().focus();
+    const e = key(askYes(), { key: 'Tab', code: 'Tab' });
+    expect(e.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(askNo());
+    key(askNo(), { key: 'm', code: 'KeyM' });
+    key(askNo(), { key: 'w', code: 'KeyW' });
+    window.removeEventListener('keydown', game);
+    expect(mutes).toBe(1);
+    expect(reached).toBe(0);
+  });
+
+  it('a click on the dim keeps focus in the dialog', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    const dim = askDialog().parentElement!;
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    dim.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
   });
 
   it('Reset settings restores the defaults', () => {

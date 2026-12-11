@@ -1,0 +1,80 @@
+---
+title: 'Abandon match asks in a confirm / deny dialog'
+type: 'feature'
+created: '2026-12-11'
+status: 'in-progress'
+baseline_commit: '0503faf7'
+context:
+  - '{project-root}/design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md'
+  - '{project-root}/design-artifacts/D-Design-System/components/feedback/states.md'
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** In a match, Abandon match's two-step confirm relabels the 200 × 44 button in place ("Abandon match — confirm?"), the words do not fit, and the confirm is not clear. Eric 2026-12-11: *"We need to open up a confirm/deny dialog on abandoning."*
+
+**Approach:** Pressing Abandon match opens a small confirm / deny dialog over the settings window: a question and two buttons, confirm (leave the match through today's way out) and deny (back to the settings window, nothing changed). Abandon no longer arms in place. Reset settings keeps its in-place two-step (not named).
+
+## Boundaries & Constraints
+
+**Always:** The dialog belongs to the settings window (built, keyed and removed with it; any close of the window — X, Esc on the window, the game's forced closes — removes it). Focus moves into the dialog on open (deny focused: the safe default) and back to Abandon match on deny. Inside the dialog: Esc = deny (the settings window stays open), Tab wraps inside the dialog, Enter / Space press the focused button (native), M still mutes, no key reaches the game. A click on the dim around the dialog keeps focus in it. Words are drafts in `copy.ts`. Fixed sizes: the dialog and its two buttons are one size; nothing in the settings window moves. Pressing Abandon while Reset is armed disarms Reset. The game keeps running underneath, no dim on the game beyond the settings layer's (none in a match); the dialog dims only the settings window under it.
+
+**Ask First:** Any change to Reset settings' confirm; any new copy beyond the dialog's question and two button words.
+
+**Never:** No pause of the match; no change to the way-out chain (`onAbandon` is called exactly as today); no absolute positioning (a fixed full-layer flex centering like the window's own layer); no new wire or store field.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Confirm | Abandon match pressed, then the confirm button | dialog and window close, `onAbandon` once | N/A |
+| Deny | Abandon pressed, then deny / Esc in the dialog | dialog closes, settings window open, focus on Abandon match, `onAbandon` never | N/A |
+| Forced close | dialog open, match ends (results) or way out closes the window | window and dialog gone; reopening shows no dialog | N/A |
+| Reset armed | Reset armed, then Abandon pressed | Reset disarmed, dialog open | N/A |
+| Enter from the game | dialog open, focus clicked away onto the game (chokepoint `confirmArmed`) | nothing fires (returns false) — only the dialog's own buttons abandon | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `client/src/settings/window/index.ts` -- `SettingsWindow`: `press('abandon')`, `confirmArmed`, keys (`windowKey`, `trapTab`), close
+- `client/src/settings/window/view.ts` -- DOM builders; the footer's danger buttons
+- `client/src/settings/window/styles.ts` -- the window's stylesheet and layers
+- `client/src/settings/window/copy.ts` -- `dangerLabel`, every word
+- `client/src/settings/window/model.ts` -- `nextArmed`, `DangerAction`
+- `client/src/game/offerSpend.ts:256` -- the game's Enter → `confirmArmed()`
+- `client/src/__tests__/settingsWindow.test.ts`, `settings.test.ts` -- window and model tests
+- `client/scripts/playCheck.mjs`, `siteSizes.mjs`, `settingsSizes.mjs` -- leave a match by pressing Abandon twice today
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `client/src/settings/window/copy.ts` -- add the dialog's draft words (question, confirm, deny); `dangerLabel` keeps only Reset's armed suffix -- one place for words
+- [x] `client/src/settings/window/model.ts` -- the armed state is Reset only (`nextArmed` over `'reset'`) -- Abandon never arms
+- [x] `client/src/settings/window/view.ts` -- `buildConfirm()`: a dim layer holding a `role="alertdialog"` box (`aria-modal`, labelled by its question) with confirm (`#settings-abandon-confirm`, `btn-danger`) and deny (`#settings-abandon-cancel`, `btn-outline`); appended to the window's layer, hidden until used -- part of the window
+- [x] `client/src/settings/window/styles.ts` -- the dialog's CSS from the site tokens (modal-window look, `dim` over the settings window, buttons 200 × 44) -- fixed sizes
+- [x] `client/src/settings/window/index.ts` -- open / confirm / deny the dialog; keys inside it; `confirmArmed` fires Reset only; close hides it -- behavior
+- [x] `client/src/__tests__/settingsWindow.test.ts`, `settings.test.ts` -- replace Abandon's armed tests with the matrix above; keys in the dialog -- proof
+- [x] `client/scripts/playCheck.mjs`, `siteSizes.mjs`, `settingsSizes.mjs` -- leave a match through the dialog's confirm; the size check also measures the dialog -- smokes keep working
+- [x] Design records: `settings-window.md` (Abandon state row), `states.md` (Abandon moves to a confirm dialog), epic-13 amendment for the ruling -- docs are downstream of Eric
+
+**Acceptance Criteria:**
+- Given a live match with the settings window open, when Abandon match is pressed, then a dialog asks to confirm and the Abandon button's label does not change.
+- Given the dialog is open, when any key other than M, Tab, Esc, Enter or Space on its buttons is pressed, then the game does not receive it.
+- Given any width from 1366 to 1920 and heights down to 480, when the dialog is open, then its words fit (no clipped label) and no box in the settings window moves.
+
+## Design Notes
+
+The dialog sits in the settings layer, so `owns()` (keys aimed inside the layer) already covers it; only `windowKey` needs a dialog-first branch. A `mousedown` on the dialog's dim layer is `preventDefault`ed so a stray click cannot hand focus (and Esc) to the game while the question is open.
+
+## Verification
+
+**Commands:**
+- `cd client && timeout 300 npx vitest run src/__tests__/settingsWindow.test.ts src/__tests__/settings.test.ts` -- expected: pass
+- `npm run check:changed` -- expected: pass
+- `npm run stack:test && node client/scripts/settingsSizes.mjs && HC_PLAY_ENGINES=chromium node client/scripts/playCheck.mjs && npm run stack:test:down` -- expected: PASS
+
+**Manual checks (if no CLI):**
+- Renders of the dialog in a match at 1366 × 768, 1920 × 1080 and 1366 × 480, shown to Eric before the PR.

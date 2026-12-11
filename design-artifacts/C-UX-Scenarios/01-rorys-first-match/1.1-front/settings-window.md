@@ -83,11 +83,11 @@ Each row: label left (`text-lg` 600, N9: the mock's 17px folded), one control ri
 |-------|------|------------|---------|
 | Default (site) | the gear pressed | Display tab open; Abandon spot empty | tabs, controls, Reset, X |
 | Default (match) | Esc in a live match | as site, plus Abandon match in its spot | as site + Abandon |
-| Reset armed | first press on Reset | the same box relabels to its confirm word (today: "… — CONFIRM?", draft) | a second press on Reset resets every setting; pressing Abandon arms Abandon instead; closing disarms |
-| Abandon armed | first press on Abandon | the same box relabels to its confirm word | a second press leaves the match (→ 1.2's way out); pressing Reset arms Reset instead; closing disarms |
+| Reset armed | first press on Reset | the same box relabels to its confirm word (today: "… — CONFIRM?", draft) | a second press on Reset resets every setting; pressing Abandon disarms it and asks; closing disarms |
+| Abandon asked | a press on Abandon | a confirm / deny dialog over the window (the window dimmed, the game not), deny focused; the button does not relabel (Eric 2026-12-11, epic-13 amendment 50) | confirm leaves the match (→ 1.2's way out); deny or Esc → back to the window, focus on Abandon; closing the window removes it |
 | Short window | the browser window is shorter than the fixed height | the window at its capped height; the tab pane scrolls | as Default |
 
-Both danger buttons keep today's two-step confirm ([Shared states → Armed button](../../../D-Design-System/components/feedback/states.md#two-step-confirm)) (`nextArmed`, `dangerLabel` in `client/src/ui/settings.ts`): the confirm happens on the button itself, no second dialog, nothing moves.
+Reset keeps today's two-step confirm ([Shared states → Armed button](../../../D-Design-System/components/feedback/states.md#two-step-confirm)): the confirm happens on the button itself, nothing moves. Abandon match asks in a confirm / deny dialog instead (Eric 2026-12-11, epic-13 amendment 50: the relabelled words did not fit the box).
 
 ## Accessibility
 

@@ -3,7 +3,7 @@
 // side tabs and one pane per tab, and the footer's two danger buttons. Built
 // once per window; `index.ts` drives it.
 
-import { CLOSE_LABEL, ROW_LABELS, WINDOW_TITLE } from './copy.js';
+import { ABANDON_DIALOG, CLOSE_LABEL, ROW_LABELS, WINDOW_TITLE } from './copy.js';
 import { glyph, buildRow, type RowContext, type RowView } from './controls.js';
 import { TAB_IDS, TAB_ROWS, tabLabel, type TabId } from './model.js';
 
@@ -19,6 +19,44 @@ export interface WindowEls {
   rows: readonly RowView[];
   reset: HTMLButtonElement;
   abandon: HTMLButtonElement;
+  confirm: ConfirmEls;
+}
+
+/** Abandon match's confirm / deny dialog: a dim over the settings window
+ *  holding one small box (epic-13 amendment 50). Hidden until asked. */
+export interface ConfirmEls {
+  dim: HTMLDivElement;
+  box: HTMLElement;
+  yes: HTMLButtonElement;
+  no: HTMLButtonElement;
+}
+
+const CONFIRM_TITLE_ID = 'settings-abandon-question';
+
+function buildConfirm(): ConfirmEls {
+  const dim = document.createElement('div');
+  dim.className = 'sw-confirm-dim';
+  dim.hidden = true;
+  const box = document.createElement('section');
+  box.className = 'sw-confirm';
+  box.id = 'settings-abandon-dialog';
+  box.setAttribute('role', 'alertdialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-labelledby', CONFIRM_TITLE_ID);
+  const q = document.createElement('h3');
+  q.className = 'sw-confirm-q';
+  q.id = CONFIRM_TITLE_ID;
+  q.textContent = ABANDON_DIALOG.question;
+  const row = document.createElement('div');
+  row.className = 'sw-confirm-row';
+  const no = button('sw-outline', 'settings-abandon-cancel');
+  no.textContent = ABANDON_DIALOG.cancel;
+  const yes = button('sw-danger', 'settings-abandon-confirm');
+  yes.textContent = ABANDON_DIALOG.confirm;
+  row.append(no, yes);
+  box.append(q, row);
+  dim.appendChild(box);
+  return { dim, box, yes, no };
 }
 
 const CLOSE_PATH = 'M3 3l10 10M13 3L3 13';
@@ -104,6 +142,8 @@ export function buildWindow(place: Place, ctx: RowContext): WindowEls {
   const abandon = button('sw-danger', 'settings-abandon');
   foot.append(reset, abandon);
   win.append(h, body, foot);
+  const confirm = buildConfirm();
+  win.appendChild(confirm.dim); // over the window only (styles.ts CONFIRM)
   layer.appendChild(win);
-  return { layer, win, close, tabs, panes, rows, reset, abandon };
+  return { layer, win, close, tabs, panes, rows, reset, abandon, confirm };
 }
