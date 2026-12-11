@@ -205,8 +205,9 @@ function liveCount(): string {
   );
 }
 
-/** The footer: About · Contact · Privacy · Terms. */
-export function siteFooter(lit: Lit): string {
+/** The footer: About · Contact · Privacy · Terms, then "© year holder · vX.Y.Z"
+ *  (the game version, Eric 2026-12-11; written at build from the root package.json). */
+export function siteFooter(lit: Lit, version?: string): string {
   const items = (Object.keys(FOOTER) as FooterKey[])
     // `data-label` feeds the invisible bold copy that reserves the lit (600) width,
     // so lighting a link never widens it or moves its neighbors (AC 2).
@@ -214,11 +215,16 @@ export function siteFooter(lit: Lit): string {
     .join('');
   return (
     `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav>` +
-    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}</p></footer>`
+    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}${versionTag(version)}</p></footer>`
   );
 }
 
+/** " · vX.Y.Z" after the copyright, or nothing when the build gave no version. */
+function versionTag(version?: string): string {
+  return version ? ` · <span class="footer-version">v${escapeHtml(version)}</span>` : '';
+}
+
 /** The whole frame around a page's content: bar, the swap region, footer. */
-export function siteFrame(page: string, lit: Lit, content: string): string {
-  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit)}`;
+export function siteFrame(page: string, lit: Lit, content: string, version?: string): string {
+  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit, version)}`;
 }

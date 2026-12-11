@@ -65,9 +65,9 @@ function injectPlainHead(html: string, extra: readonly string[]): string {
  * `<main id="page">` is returned with its head only (a build step never
  * throws; the structure tests catch it).
  */
-export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }): string {
+export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }, version?: string): string {
   const doc = DOCS[page.key];
   const extras = headExtras(page.key);
   const withHead = page.indexed ? injectHead(html, page, extras) : injectPlainHead(html, extras);
-  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content()));
+  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content(), version));
 }
