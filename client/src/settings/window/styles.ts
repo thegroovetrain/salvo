@@ -55,7 +55,7 @@ const LAYER = [
 
 const SHELL = [
   `.sw-win{box-sizing:border-box;flex:none;width:var(--window-w-settings);height:min(${FULL_H}, var(--sw-cap));` +
-    'display:grid;grid-template-rows:var(--size-icon-close) minmax(0,1fr) var(--size-btn-dense);gap:var(--space-md);' +
+    'display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--size-icon-close) minmax(0,1fr) var(--size-btn-dense);gap:var(--space-md);' +
     'padding:var(--window-pad);background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
     'border-radius:var(--radius-md);color:var(--color-ink);font-family:var(--font-sans)}',
   // A very short window (~480 tall, capped under the bar): the gaps tighten so
@@ -165,7 +165,10 @@ const DANGER = [
 // padding), so it darkens the settings window only — never the running game
 // (amendment 48 (b)); the box sits centered on it. Fixed sizes.
 const CONFIRM = [
-  '.sw-confirm-dim{grid-row:1/-1;grid-column:1/-1;z-index:1;margin:calc(-1 * var(--window-pad));' +
+  // Every child in the one column, so the dim overlaps them instead of
+  // opening a second column beside them.
+  '.sw-win>*{grid-column:1}',
+  '.sw-confirm-dim{grid-row:1/-1;z-index:1;margin:calc(-1 * var(--window-pad));' +
     'border-radius:var(--radius-md);background:var(--dim);display:flex;align-items:center;justify-content:center}',
   '.sw-confirm-dim[hidden]{display:none}',
   `.sw-confirm{box-sizing:border-box;width:calc(2 * ${DANGER_W}px + var(--space-md) + 2 * var(--window-pad));` +

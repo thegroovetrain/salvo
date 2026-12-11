@@ -27,7 +27,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO, launchMuted, loadPlaywright } from './perfLib.mjs';
-import { boxesOf, openSite, pageUntil, queueFor, sameSize, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
+import { boxesOf, openSite, pageUntil, queueFor, sameBox, sameSize, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
 
 const SHOTS = join(REPO, '_bmad-output', 'implementation-artifacts', 'spec-13-6-shots');
 const SIZES = [
@@ -128,7 +128,8 @@ async function match(browser, vp, tag, siteBoxes, fails) {
     }
     const abandon = page.locator('#settings-abandon');
     if (!(await abandon.isVisible())) fails.push(`${tag} match: no Abandon match`);
-    const before = await boxesOf(page, PARTS);
+    const UNDER = [...PARTS, '#settings-header', '#settings-tab-display', '#settings-tabs'];
+    const before = await boxesOf(page, UNDER);
     await abandon.click();
     // The confirm / deny dialog (amendment 50): inside the window, its words
     // whole, nothing under it moved.
@@ -144,8 +145,10 @@ async function match(browser, vp, tag, siteBoxes, fails) {
     });
     if (ask.cut.length > 0) fails.push(`${tag} match: dialog words cut: ${ask.cut.join(', ')}`);
     if (!ask.inside) fails.push(`${tag} match: the dialog leaves the window`);
-    const during = await boxesOf(page, PARTS);
-    for (const sel of PARTS) if (!sameSize(before[sel], during[sel])) fails.push(`${tag} match: ${sel} moved under the dialog`);
+    // Position AND size: nothing under the dialog may move (a size-only check
+    // missed the window's content shifting into a second grid column).
+    const during = await boxesOf(page, UNDER);
+    for (const sel of UNDER) if (!sameBox(before[sel], during[sel])) fails.push(`${tag} match: ${sel} moved under the dialog`);
     await page.locator('#settings-abandon-confirm').click();
     await pageUntil(page, () => location.pathname === '/' && document.querySelector('#play-slot') !== null, undefined, 20000, 'abandon landing home');
   } finally {
