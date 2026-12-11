@@ -7,10 +7,10 @@
 // `gtag(...)` command stays parked in `window.dataLayer` to be read.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 import { consentDefaultsScript } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
 import { CONSENT_KEY } from '../analytics/consent.js';
@@ -18,10 +18,9 @@ import { CONSENT_KEY } from '../analytics/consent.js';
 const g = globalThis as unknown as Record<string, unknown>;
 
 function load(key: 'privacy' | 'howToPlay'): void {
-  const page = SITE_PAGES.find((p) => p.key === key);
+  const page = sitePages().find((p) => p.path === (key === 'privacy' ? '/privacy/' : '/guide/'));
   if (page === undefined) throw new Error(key);
-  const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
-  const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
+  const html = crawlableDocument(pageSource(page), pageAbs(page), { version: '9.9.9', community: [] });
   const doc = new DOMParser().parseFromString(html, 'text/html');
   document.head.replaceWith(document.importNode(doc.head, true));
   document.body.replaceWith(document.importNode(doc.body, true));

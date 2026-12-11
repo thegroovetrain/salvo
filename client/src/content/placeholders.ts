@@ -118,10 +118,31 @@ function inHullShares(lineId: string, table: StatTable): StatTable {
     if (dmg !== undefined && r.values.every((v, i) => v === hits?.[i])) {
       return { ...r, values: dmg.damage.map((d) => `${share(d, dmg.maxHp, 1)}%`) };
     }
-    if (r.values.every((v) => / hp\/s$/.test(v))) return { ...r, values: r.values.map((v) => `${share(parseFloat(v), maxHp, 2)}%/s`) };
+    if (r.values.every((v) => / hp\/s$/.test(v))) return { ...r, values: r.values.map((v) => `${share(parseFloat(v), maxHp, 2)} %/s`) };
     return r;
   });
   return { ...table, rows };
+}
+
+/** A unit every cell of a row ends with after a space (" s", " km",
+ *  " rad/s"), or undefined. */
+function sharedUnit(values: readonly string[]): string | undefined {
+  const units = values.map((v) => /^[-+]?[\d.]+ ([^\d\s][^\s]*)$/.exec(v)?.[1]);
+  const first = units[0];
+  return first !== undefined && units.every((u) => u === first) ? first : undefined;
+}
+
+/**
+ * A row with its shared unit moved into its label ("Run (km)" over bare
+ * numbers): a tier column at 1366 is about 64 px, and "14.0 km" or
+ * "0.5 rad/s" at the 14 px floor does not fit in it (Story 13.7, the agent's
+ * fit default, flagged to Eric).
+ */
+function unitInLabel(row: StatTable['rows'][number]): { label: string; values: readonly string[] } {
+  const unit = sharedUnit(row.values);
+  const label = titleCaseLabel(row.label);
+  if (unit === undefined) return { label, values: row.values };
+  return { label: `${label} (${unit})`, values: row.values.map((v) => v.slice(0, -(unit.length + 1))) };
 }
 
 /** A table: header row (first cell empty), then the row label and one value
@@ -130,11 +151,8 @@ function inHullShares(lineId: string, table: StatTable): StatTable {
 export function tierTableHtml(table: StatTable): string {
   const head = `<thead><tr><th></th>${table.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead>`;
   const rows = table.rows
-    .map(
-      (r) =>
-        `<tr><th scope="row">${escapeHtml(titleCaseLabel(r.label))}</th>` +
-        `${r.values.map((v) => `<td>${escapeHtml(v)}</td>`).join('')}</tr>`,
-    )
+    .map(unitInLabel)
+    .map((r) => `<tr><th scope="row">${escapeHtml(r.label)}</th>${r.values.map((v) => `<td>${escapeHtml(v)}</td>`).join('')}</tr>`)
     .join('');
   return `<table class="tier-table">${head}<tbody>${rows}</tbody></table>`;
 }

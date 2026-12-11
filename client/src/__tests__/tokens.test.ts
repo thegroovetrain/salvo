@@ -37,7 +37,9 @@ const CONFIG_PATH = join(SRC_DIR, 'config.ts'); // the token source — excluded
 const SITE_TOKENS_PATH = join(SRC_DIR, 'site', 'tokens.ts');
 // The website's served HTML shells (Story 13.4) are scanned too: their look
 // comes from the build-time site stylesheet, so they carry no color literal.
-const SITE_HTML = ['index.html', '404.html', join('privacy', 'index.html'), join('how-to-play', 'index.html')].map((r) => join(CWD, r));
+// Content pages' shells are generated (`content/shells.ts`, Story 13.7): its
+// source is scanned with the rest of client/src.
+const SITE_HTML = ['index.html', '404.html', join('lobby', 'index.html')].map((r) => join(CWD, r));
 
 interface ScanFile {
   path: string;

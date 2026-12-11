@@ -3,7 +3,7 @@ baseline_commit: db25500e
 ---
 # Story 13.7: The Content Pages
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.7 (ACs of 2026-12-07), design delivery DD-004 and test scenario TS-004, the 2.3-guide and plain-pages specs, epic-13 amendments 11, 20, 23, 25, 26, 46, 49 and 51. Eric's rulings taken at this create-story are amendment 51; everything else in this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). Where this file and the 2.3-guide spec disagree about the guide's STRUCTURE, this file (amendment 51) wins. -->
 
