@@ -49,7 +49,7 @@ import { Client } from '@colyseus/sdk';
 import { CONFIG, LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey } from '../server/scripts/stackLib.mjs';
-import { openSite, queueFor, setDeploy, waitMounted } from '../server/scripts/siteLib.mjs';
+import { assertFaces, assertTrail, followSlot, openSite, queueFor, setDeploy, waitMounted } from '../server/scripts/siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -349,7 +349,14 @@ async function playInBrowser() {
         if (typeof payload !== 'string') seen.frames++;
       });
     });
+    const faces = await followSlot(page);
     const roomId = await enterSolo(page);
+    // The slot's states on the way (amendment 39): a solo with room is never
+    // shown a search — the join, at most the ask, then the seat.
+    const slotTrail = faces.map((f) => f.state).filter((st) => st !== null).filter((st, i, all) => st !== all[i - 1]);
+    assertTrail(slotTrail, ['QUEUE_JOINING?', 'WAITING_FOR_SERVER?', 'ALLOCATING_SERVER?', 'CONNECTING'], 'the Vs AI slot');
+    assertFaces(faces, 'the Vs AI slot');
+    seen.slotTrail = slotTrail;
     await until(() => seen.playStatus !== null, 20000, 'the browser asking the Meta API to play', 200);
     assert(seen.playStatus === 200, `POST /play/solo answered ${seen.playStatus}`);
     // A few seconds of the match's own traffic: frames arrive at 20 a second.
@@ -396,7 +403,7 @@ async function stepE() {
     const m = (await json(`${meta}/health`)).body;
     assert(m.build === want, `the Meta API at ${meta} reports build "${m.build}", the client is "${want}"`);
   }
-  return `the Portal's site (build ${want}) played Vs AI · Solo in Chromium: Let's go → the game mounted at /play/${seen.roomId} on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames); a reload of /play/<id> resumed the same match on the same server; /play/garbage and /play/ went to the front page; the page opened the live stream ${seen.liveStreams}x and polled /liveness 0x`;
+  return `the Portal's site (build ${want}) played Vs AI · Solo in Chromium: Let's go → the slot read [${seen.slotTrail.join(' → ')}] → the game mounted at /play/${seen.roomId} on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames); a reload of /play/<id> resumed the same match on the same server; /play/garbage and /play/ went to the front page; the page opened the live stream ${seen.liveStreams}x and polled /liveness 0x`;
 }
 
 // --- run -------------------------------------------------------------------------

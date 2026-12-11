@@ -16,8 +16,8 @@
 //      `/metrics`, and a browser's preflight (which can carry no key) is still
 //      answered.
 //   2. OPEN WITH IT: solo is given a ticket and seated down its stream, the
-//      queue and a lobby take the captain and both streams open and push —
-//      through either copy.
+//      queue and a lobby take the captain and both streams open and push (the
+//      queue's first push a SEARCHING state) — through either copy.
 //   3. THE BROWSER (AC 19): the built Portal's site opened at `/#key=<key>`
 //      strips the fragment from the address bar (site/main.ts → net/devKey.ts),
 //      keeps the key, and plays Vs AI · Solo from the Play dialog — the
@@ -39,7 +39,7 @@
 //      the next is refused on EITHER copy with the existing words; the queue
 //      door keeps its own count; a refusal uses up nothing, so one create is
 //      admitted again as soon as the oldest leaves the rolling window.
-import { PROTOCOL_VERSION, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
+import { PROTOCOL_VERSION, QUEUE_EVENT, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import {
   DEV_KEY, GAME, META, PORTAL, assert, bareFetch, follow, get, installDevKey, joinOptions, portalUrl, post, run, sleep, soloSeat, until,
@@ -145,6 +145,7 @@ async function stepOpen() {
     const qs = await follow(copy === 'A' ? 'B' : 'A', '/queue/stream', queued.body.ticket);
     assert(qs.http === 200 && qs.type.includes('text/event-stream'), `the queue stream with the key answered ${qs.http} (${qs.type})`);
     await until(() => qs.events.length > 0, 5000, 'the queue stream pushing');
+    assert(qs.events[0].event === QUEUE_EVENT.state && qs.events[0].data.state === 'SEARCHING', `the queue stream's first push is ${JSON.stringify(qs.events[0])}, not a SEARCHING state (amendment 39)`);
     await post(copy, '/queue/leave', { ticket: queued.body.ticket });
     qs.close();
 

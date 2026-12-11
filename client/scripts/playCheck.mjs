@@ -50,7 +50,7 @@
 import { unpackMultiple } from 'msgpackr';
 import { loadPlaywright, launchMuted } from './perfLib.mjs';
 import { CONSOLE_BAD, instrument, judgeGlRecord } from './glProbe.mjs';
-import { openSite, pageUntil, queueFor, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
+import { assertFaces, assertTrail, followSlot, openSite, pageUntil, queueFor, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
 
 const PORTAL = (process.env.HC_PLAY_PORTAL ?? 'http://localhost:5183').replace(/\/$/, '');
 const START_PAGE = process.env.HC_PLAY_START ?? '/how-to-play/';
@@ -224,15 +224,29 @@ async function runOne(browser, vp, engine) {
   });
   page.on('crash', () => failures.push('page crashed'));
   watchSockets(page, st);
+  const faces = await followSlot(page);
   let sent = 0;
+  let slot = '—';
   try {
     const roomId = await enterSolo(page);
+    // The slot's queue states on the way (amendment 39): a solo with room —
+    // the join, at most the ask, then the seat; every face per Q3.
+    const trail = faces.map((f) => f.state).filter((s) => s !== null).filter((s, i, all) => s !== all[i - 1]);
+    slot = trail.join(' → ');
+    try {
+      assertTrail(trail, ['QUEUE_JOINING?', 'WAITING_FOR_SERVER?', 'ALLOCATING_SERVER?', 'CONNECTING'], 'the Vs AI slot');
+      assertFaces(faces, 'the Vs AI slot');
+    } catch (err) {
+      failures.push(err.message);
+    }
     sent = await play(page, vp, st, failures);
     const rec = await page.evaluate(() => JSON.parse(JSON.stringify(window.__glb)));
     const gl = judgeGlRecord(rec);
     failures.push(...gl.failures);
     await leaveToPort(page);
-    return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: gl.worst, renderer: gl.renderer, roomId, home: new URL(page.url()).pathname };
+    const after = await page.locator('#play-slot').getAttribute('data-queue-state');
+    if (after !== null) failures.push(`back on the site the slot still reads queue state ${after}`);
+    return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: gl.worst, renderer: gl.renderer, roomId, slot, home: new URL(page.url()).pathname };
   } catch (e) {
     failures.push(`run aborted: ${String(e).slice(0, 300)}`);
     return { tag: `${engine} ${DPR}x ${vp.width}x${vp.height}`, failures: [...new Set(failures)], sent, frames: st.frames, afloat: st.afloat, worst: null, renderer: null };
@@ -250,6 +264,7 @@ function launchOpts(engine) {
 function print(run) {
   const w = run.worst ? `${run.worst.kind} ${run.worst.w}x${run.worst.h}` : 'none';
   console.log(`\n[${run.tag}] renderer: ${run.renderer}`);
+  console.log(`  slot states: [${run.slot ?? '—'}]`);
   console.log(`  match /play/${run.roomId ?? '?'}, frames received: ${run.frames}, inputs sent during play: ${run.sent}, afloat at end: ${run.afloat}, largest allocation: ${w}, way out landed on: ${run.home ?? '—'}`);
   if (run.failures.length === 0) console.log('  PASS');
   else {

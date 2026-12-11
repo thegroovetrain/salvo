@@ -9,8 +9,9 @@
 // lobby markup, `site/picker/view.ts`). Never the words on screen — those are
 // Eric's to change.
 //
-//   bar      #play-slot[data-state=idle|queued|lobby] > #play-button,
-//            #play-queued, #play-timer, #play-queues, #play-leave;
+//   bar      #play-slot[data-state=idle|queued|starting|lobby]
+//            [data-queue-state=<QUEUE_STATE>] > #play-button, #play-queued,
+//            #play-word, #play-timer, #play-queues, #play-leave;
 //            #setup-button (aria-disabled while queued / in a lobby)
 //   dialog   #queue-modal (lazy chunk) — tabs, kinds, size ticks, Let's go,
 //            Create, the code field, Join, the reserved failure lines
@@ -18,7 +19,9 @@
 //   picker   #front-ship-picker (lazy chunk)
 //   game     html.hc-game, a canvas in #app, the address /play/<id>
 
-import { portalUrl } from './stackLib.mjs';
+import { readFile } from 'node:fs/promises';
+import { QUEUE_CANCELLABLE, QUEUE_EVENT } from '@salvo/shared';
+import { REPO, portalUrl } from './stackLib.mjs';
 
 export const SLOT = '#play-slot';
 export const DIALOG = '#queue-modal';
@@ -199,5 +202,154 @@ export async function boxesOf(page, selectors) {
 const near = (p, q) => Math.abs(p - q) <= 0.5;
 export const sameSize = (a, b) => a != null && b != null && near(a.width, b.width) && near(a.height, b.height);
 export const sameBox = (a, b) => sameSize(a, b) && near(a.x, b.x) && near(a.y, b.y);
+
+// --- the queue's state machine (epic-13 amendment 39) ---------------------------
+
+/** The site's own words (`client/src/site/copy.ts`, Node-safe: a type import
+ *  only), transpiled and imported as they are built — a smoke compares the
+ *  screen with these, never with a literal of its own. */
+export async function siteCopy() {
+  const { transform } = await import('esbuild');
+  const source = await readFile(`${REPO}/client/src/site/copy.ts`, 'utf8');
+  const { code } = await transform(source, { loader: 'ts', format: 'esm' });
+  return await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+}
+
+/** A queue stream's trail: each `state` event's name, then `seat` / `failed`
+ *  / `gone` — consecutive repeats folded (a SEARCHING whose count changed is
+ *  still SEARCHING). `events` are `{ event, data }`. */
+export function stateTrail(events) {
+  const out = [];
+  for (const e of events) {
+    const name = e.event === QUEUE_EVENT.state ? e.data.state : e.event;
+    if (name !== QUEUE_EVENT.status && out.at(-1) !== name) out.push(name);
+  }
+  return out;
+}
+
+/** Whether `trail` reads `pattern` exactly: names in order, a trailing `?`
+ *  marks one that may be missing. */
+export function trailReads(trail, pattern) {
+  const re = pattern.map((t) => (t.endsWith('?') ? `(?:${t.slice(0, -1)} )?` : `${t} `)).join('');
+  return new RegExp(`^${re}$`).test(trail.map((t) => `${t} `).join(''));
+}
+
+/** Throw unless `trail` reads `pattern` (see trailReads). */
+export function assertTrail(trail, pattern, label) {
+  if (!trailReads(trail, pattern)) throw new Error(`${label}: the queue states read [${trail.join(' → ')}], expected [${pattern.join(' → ')}]`);
+}
+
+/**
+ * Follow the play slot's `data-queue-state` across every document the page
+ * loads (an init script + a MutationObserver; a page swap or a reload
+ * re-installs it). Each change lands in the returned array as
+ * `{ state, word, fits, timer, queues, leave }` — what the slot showed with
+ * it (`leave`: the X's computed visibility; `fits`: `#play-word` not cut —
+ * scrollWidth <= clientWidth; `word`: '' for a state only passed
+ * through inside one paint, whose face nobody saw). `state` null = no queue
+ * state shows.
+ */
+export async function followSlot(page) {
+  const seen = [];
+  await page.exposeFunction('__hcSlotState', (snap) => {
+    if (seen.at(-1)?.state !== snap.state || snap.word !== '') seen.push(snap);
+  });
+  await page.addInitScript(() => {
+    const read = () => {
+      const slot = document.querySelector('#play-slot');
+      const text = (id) => (document.querySelector(id)?.textContent ?? '').trim();
+      const leave = document.querySelector('#play-leave');
+      const word = document.querySelector('#play-word');
+      return {
+        state: slot?.dataset.queueState ?? null,
+        fits: word === null ? null : word.scrollWidth <= word.clientWidth,
+        word: text('#play-word'),
+        timer: text('#play-timer'),
+        queues: text('#play-queues'),
+        leave: leave === null ? null : getComputedStyle(leave).visibility,
+      };
+    };
+    const watch = () => {
+      const slot = document.querySelector('#play-slot');
+      if (slot === null) return;
+      new MutationObserver((records) => {
+        // States passed through inside one batch: each record's old value is
+        // the state before it; the batch's last is the slot as it stands.
+        for (const r of records.slice(1)) window.__hcSlotState({ state: r.oldValue, word: '', timer: '', queues: '', leave: null });
+        window.__hcSlotState(read());
+      }).observe(slot, { attributes: true, attributeFilter: ['data-queue-state'], attributeOldValue: true });
+      window.__hcSlotState(read());
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+    else watch();
+  });
+  return seen;
+}
+
+/**
+ * Answer the page's queue join and queue stream itself (Playwright routes), so
+ * a slot state the stack cannot hold still — MATCH_FOUND, ALLOCATING_SERVER,
+ * a `failed` — can be shown on purpose. The join hands back a made-up ticket
+ * (the real pool is never touched); every stream request is answered with the
+ * events of `fake.events` (`[[event, data], …]`), the body then ending — the
+ * page re-opens it, so a lone `state` simply holds. `fake.stop()` removes the
+ * routes. The answers carry the Meta API's CORS headers for the Portal.
+ */
+export async function fakeQueue(page) {
+  const { randomBytes } = await import('node:crypto');
+  const origin = new URL(portalUrl('/')).origin;
+  const cors = {
+    'access-control-allow-origin': origin,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': '*, authorization, content-type, x-hc-ticket',
+    'access-control-max-age': '0',
+    'cache-control': 'no-store',
+  };
+  const fake = { events: [], streams: 0, ticket: randomBytes(24).toString('base64url') };
+  const preflight = (route) => route.request().method() === 'OPTIONS' && (route.fulfill({ status: 204, headers: cors }), true);
+  const join = (route) => preflight(route) || route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({ ticket: fake.ticket }) });
+  const stream = (route) => {
+    if (preflight(route)) return;
+    fake.streams++;
+    const body = fake.events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+    route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body });
+  };
+  await page.route('**/queue/join', join);
+  await page.route('**/play/solo', join);
+  await page.route('**/queue/stream', stream);
+  fake.stop = async () => {
+    await page.unroute('**/queue/join', join);
+    await page.unroute('**/play/solo', join);
+    await page.unroute('**/queue/stream', stream);
+  };
+  return fake;
+}
+
+/** Whether `#play-word` shows its words whole (not cut with …): its content
+ *  is no wider than its box. */
+export async function wordFits(page) {
+  return await page.evaluate(() => {
+    const el = document.querySelector('#play-word');
+    if (el === null) return { fits: false, word: null, scrollWidth: 0, clientWidth: 0 };
+    return { fits: el.scrollWidth <= el.clientWidth, word: (el.textContent ?? '').trim(), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+  });
+}
+
+/** The face rules of amendment 39 Q3, on every face the slot showed: the
+ *  timer only SEARCHING → FINALIZING_LOBBY, the counter only SEARCHING /
+ *  EXPANDING_SEARCH, the X visible only in QUEUE_CANCELLABLE. */
+export function assertFaces(faces, label) {
+  const TIMED = ['SEARCHING', 'EXPANDING_SEARCH', 'FINALIZING_LOBBY'];
+  const COUNTED = ['SEARCHING', 'EXPANDING_SEARCH'];
+  for (const f of faces) {
+    if (f.state === null || f.word === '') continue;
+    const at = `${label}, ${f.state}`;
+    if (!TIMED.includes(f.state) && f.timer !== '') throw new Error(`${at}: the timer shows "${f.timer}"`);
+    if (COUNTED.includes(f.state) ? !/^\d+\/\d+$/.test(f.queues) : f.queues !== '') throw new Error(`${at}: the counter reads "${f.queues}"`);
+    const visible = f.leave === 'visible';
+    if (visible !== QUEUE_CANCELLABLE.includes(f.state)) throw new Error(`${at}: the X is ${f.leave}`);
+  }
+}
 
 export { sleep };
