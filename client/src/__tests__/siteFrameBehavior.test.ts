@@ -15,7 +15,7 @@ import { LEAVE_GRACE_MS, menuEls, startBarScroll, startMenu } from '../site/menu
 import { startSwap } from '../site/swap.js';
 import { updatesSection } from '../site/pages.js';
 import { serverTipEls, startServerTip, type PingDeps } from '../site/serverTip.js';
-import { rememberLiveness, startFront, startLiveCount } from '../site/live.js';
+import { forgetApiName, rememberLiveness, startFront, startLiveCount, type OpenLiveStream } from '../site/live.js';
 import { paintSetupButton } from '../site/setup.js';
 import { SHIPS } from '../site/links.js';
 import { API_ROW_NAME, PING_UNKNOWN } from '../site/copy.js';
@@ -69,9 +69,30 @@ function payload(servers: LivenessServer[], playersOnline = 3): LivenessPayload 
 
 let teardown: (() => void)[] = [];
 
+/** A stand-in for the live stream (pushed, never polled — amendment 37):
+ *  `push` delivers what the Meta API would; null = the stream dropped. */
+interface FakeLive {
+  open: OpenLiveStream;
+  push(payload: LivenessPayload | null): void;
+  stopped: boolean;
+}
+function fakeLive(): FakeLive {
+  let deliver: (payload: LivenessPayload | null) => void = () => undefined;
+  const live: FakeLive = {
+    stopped: false,
+    push: (payload) => deliver(payload),
+    open: (on) => {
+      deliver = on;
+      return { stop: () => void (live.stopped = true) };
+    },
+  };
+  return live;
+}
+
 beforeEach(() => {
   loadFront();
   rememberLiveness(null);
+  forgetApiName();
   localStorage.clear();
 });
 
@@ -341,14 +362,16 @@ describe("Front's top bar on scroll", () => {
 
 describe('the server tooltip', () => {
   const API_HEALTH = 'https://api.example/health';
+  /** The tooltip over `latest` as the stream's latest payload. */
   function start(
-    read: () => Promise<LivenessPayload | null>,
+    latest: LivenessPayload | null,
     ping: PingDeps,
     apiHealth: string | null = API_HEALTH,
   ): NonNullable<ReturnType<typeof serverTipEls>> {
     const els = serverTipEls();
     if (els === null) throw new Error('the frame has no server tooltip hooks');
-    teardown.push(startServerTip(els, { readLiveness: read, ping, apiHealth }));
+    rememberLiveness(latest);
+    teardown.push(startServerTip(els, { ping, apiHealth }));
     return els;
   }
   let clock = 0;
@@ -366,7 +389,7 @@ describe('the server tooltip', () => {
 
   it('opens on a click with aria-expanded, and draws one row per server with a status and a ping', async () => {
     const servers = [server('A', 'good.example:2567'), server('B', 'bad.example:2567', 'down')];
-    const els = start(async () => payload(servers), okPing());
+    const els = start(payload(servers), okPing());
     expect(els.button.getAttribute('aria-controls')).toBe(els.tip.id);
     els.button.click();
     expect(els.button.getAttribute('aria-expanded')).toBe('true');
@@ -390,9 +413,7 @@ describe('the server tooltip', () => {
       [payload([]), 'online'],
       [null, 'down'],
     ] as const) {
-      // The tooltip's own read becomes the latest read: forget it between cases.
-      rememberLiveness(null);
-      const els = start(async () => answer, okPing());
+      const els = start(answer, okPing());
       els.button.click();
       await flush();
       const [api] = rows(els);
@@ -404,15 +425,28 @@ describe('the server tooltip', () => {
       for (const t of teardown.splice(0)) t();
     }
     // No Meta API to time: the API row's ping is the unknown mark.
-    const els = start(async () => payload([server('A', 'good.example')]), okPing(), null);
+    const els = start(payload([server('A', 'good.example')]), okPing(), null);
     els.button.click();
     await flush();
     expect(rows(els)[0].querySelector('.tip-ping')?.textContent).toBe(PING_UNKNOWN);
   });
 
+  it('names the API row by the Meta API’s own name, keeps the last known name while Down, and the fallback before any', async () => {
+    const els = start(null, okPing());
+    els.button.click();
+    await flush();
+    const api = (): HTMLElement => rows(els)[0];
+    expect(api().querySelector('.tip-name')?.textContent).toBe(API_ROW_NAME);
+    rememberLiveness({ ...payload([server('A', 'good.example')]), apiName: 'meta-own-name' });
+    expect(api().querySelector('.tip-name')?.textContent).toBe('meta-own-name');
+    rememberLiveness(null);
+    expect(api().querySelector('.tip-name')?.textContent).toBe('meta-own-name');
+    expect(statusOf(api())).toBe('down');
+  });
+
   it('shows one "cannot be read" row after the API row when the read fails or lists no server', async () => {
     for (const answer of [null, payload([])]) {
-      const els = start(async () => answer, okPing());
+      const els = start(answer, okPing());
       els.button.click();
       await flush();
       expect(gameRows(els)).toHaveLength(1);
@@ -423,21 +457,27 @@ describe('the server tooltip', () => {
     }
   });
 
-  it("reuses Front's fresh answer instead of reading again", async () => {
-    rememberLiveness(payload([server('A', 'good.example')]));
-    const read = vi.fn(async () => payload([]));
-    const els = start(read, okPing());
+  it('makes no read of its own: it draws the latest pushed payload and re-draws on the next push, pinging only the new row', async () => {
+    const ping = okPing();
+    const els = start(payload([server('A', 'good.example')]), ping);
     els.slot.dispatchEvent(new Event('pointerenter'));
     await flush();
-    expect(read).not.toHaveBeenCalled();
+    const asked = (): string[] => (ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([u]) => String(u));
+    expect(asked().every((u) => u.endsWith('/health'))).toBe(true);
     expect(gameRows(els)).toHaveLength(1);
-    expect(gameRows(els)[0].querySelector('.tip-status')).not.toBeNull();
+    const before = asked().length;
+    rememberLiveness(payload([server('A', 'good.example'), server('B', 'other.example')]));
+    await flush();
+    expect(gameRows(els)).toHaveLength(2);
+    const added = asked().slice(before);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.every((u) => u.includes('other.example'))).toBe(true);
   });
 
   it('closes on Esc, on pointer-leave and on a second click; pings stop while closed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ping = okPing();
-    const els = start(async () => payload([server('A', 'good.example')]), ping);
+    const els = start(payload([server('A', 'good.example')]), ping);
     els.button.click();
     await flush();
     const pinged = (ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -459,7 +499,7 @@ describe('the server tooltip', () => {
   });
 
   it('a click pins it open after hover or focus already showed it; a second click closes; Esc closes and keeps focus', async () => {
-    const els = start(async () => payload([server('A', 'good.example')]), okPing());
+    const els = start(payload([server('A', 'good.example')]), okPing());
     const isOpen = (): boolean => els.slot.dataset.open === 'true' && els.button.getAttribute('aria-expanded') === 'true';
     const isClosed = (): boolean => els.slot.dataset.open === 'false' && els.button.getAttribute('aria-expanded') === 'false';
 
@@ -504,32 +544,38 @@ describe('the server tooltip', () => {
   });
 
   it('tints the icon from what it read, so the icon and the rows it opens agree', async () => {
-    const els = start(async () => payload([server('A', 'good.example', 'maintenance')]), okPing());
+    const els = start(payload([server('A', 'good.example', 'maintenance')]), okPing());
     els.button.click();
     await flush();
     expect(els.button.dataset.health).toBe('maintenance');
   });
 
-  it('re-measures the pings while open', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  it('measures the pings once when it opens, never on a timer; a new opening measures again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const ping = okPing();
-    const els = start(async () => payload([server('A', 'good.example')]), ping);
+    const calls = (): number => (ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+    const els = start(payload([server('A', 'good.example')]), ping);
     els.button.click();
     await flush();
-    const first = (ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
-    vi.advanceTimersByTime(60_000);
+    const first = calls();
+    expect(first).toBeGreaterThan(0);
+    vi.advanceTimersByTime(10 * 60_000);
     await flush();
-    expect((ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(first);
+    expect(calls()).toBe(first);
+    els.button.click();
+    els.button.click();
+    await flush();
+    expect(calls()).toBeGreaterThan(first);
   });
 });
 
 describe('the icon and an open tooltip show one latest read', () => {
   const bar = (): HTMLElement => document.querySelector('.site-bar') as HTMLElement;
   const ping: PingDeps = { now: () => 0, fetchImpl: (async () => new Response('ok', { status: 200 })) as unknown as typeof fetch };
-  function tip(read: () => Promise<LivenessPayload | null>): NonNullable<ReturnType<typeof serverTipEls>> {
+  function tip(): NonNullable<ReturnType<typeof serverTipEls>> {
     const els = serverTipEls();
     if (els === null) throw new Error('the frame has no server tooltip hooks');
-    teardown.push(startServerTip(els, { readLiveness: read, ping, apiHealth: null }));
+    teardown.push(startServerTip(els, { ping, apiHealth: null }));
     return els;
   }
   /** The API row's status and the icon's tint, read together. */
@@ -537,45 +583,32 @@ describe('the icon and an open tooltip show one latest read', () => {
     els.rows.firstElementChild?.querySelector('.tip-status')?.getAttribute('data-status') ?? null,
     els.button.dataset.health,
   ];
-  const poll = (answers: (LivenessPayload | null)[]): void =>
-    void teardown.push(startLiveCount(bar(), { fetchOnce: async () => answers.shift() ?? null }));
+  function stream(): FakeLive {
+    const live = fakeLive();
+    teardown.push(startLiveCount(bar(), live.open));
+    return live;
+  }
 
-  it('a later failed poll turns both the open rows and the icon Down', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    poll([payload([server('A', 'a.example')]), null]);
-    await flush();
-    const els = tip(async () => payload([server('A', 'a.example')]));
+  it('a dropped stream turns both the open rows and the icon Down', async () => {
+    const live = stream();
+    live.push(payload([server('A', 'a.example')]));
+    const els = tip();
     els.button.click();
     await flush();
     expect(shown(els)).toEqual(['online', 'online']);
-    vi.advanceTimersByTime(60_000);
+    live.push(null);
     await flush();
     expect(shown(els)).toEqual(['down', 'down']);
   });
 
-  it("an older tooltip read that lands after a newer poll changes nothing", async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let land: (p: LivenessPayload | null) => void = () => undefined;
-    const els = tip(() => new Promise((resolve) => (land = resolve)));
-    els.button.click();
-    await flush();
-    poll([payload([server('A', 'a.example')])]);
-    await flush();
-    expect(shown(els)).toEqual(['online', 'online']);
-    land(null);
-    await flush();
-    expect(shown(els)).toEqual(['online', 'online']);
-  });
-
-  it('a recovering poll re-renders the open rows', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    poll([null, payload([server('A', 'a.example')])]);
-    await flush();
-    const els = tip(async () => null);
+  it('a recovering stream re-renders the open rows', async () => {
+    const live = stream();
+    live.push(null);
+    const els = tip();
     els.button.click();
     await flush();
     expect(shown(els)).toEqual(['down', 'down']);
-    vi.advanceTimersByTime(60_000);
+    live.push(payload([server('A', 'a.example')]));
     await flush();
     expect(shown(els)).toEqual(['online', 'online']);
     expect(els.rows.querySelector('.tip-unreadable')).toBeNull();
@@ -634,20 +667,19 @@ describe("Front's title screen and the bar's live count", () => {
     expect(host.querySelectorAll('li a')).toHaveLength(2);
   });
 
-  it('shows the number on a good read and the unknown mark on a failed one', async () => {
+  it('shows each pushed number, and the unknown mark while the stream is down', () => {
     const served = count();
-    const answers: (LivenessPayload | null)[] = [payload([], 42), null];
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const stop = startLiveCount(document.querySelector('.site-bar') as HTMLElement, { fetchOnce: async () => answers.shift() ?? null });
-    teardown.push(stop);
-    await flush();
+    const live = fakeLive();
+    teardown.push(startLiveCount(document.querySelector('.site-bar') as HTMLElement, live.open));
+    live.push(payload([], 42));
     expect(count()).toBe('42');
-    vi.advanceTimersByTime(60_000);
-    await flush();
+    live.push(null);
     expect(count()).toBe(served);
+    live.push(payload([], 43));
+    expect(count()).toBe('43');
   });
 
-  it("the bar's poll tints the server icon with the tooltip closed: trouble shows, and clears", async () => {
+  it("the bar's stream tints the server icon with the tooltip closed: trouble shows, and clears", async () => {
     const icon = document.getElementById('server-button') as HTMLElement;
     const slot = document.getElementById('server-slot') as HTMLElement;
     // The served page carries no tint: the icon is phosphor until a read says otherwise.
@@ -657,28 +689,23 @@ describe("Front's title screen and the bar's live count", () => {
       payload([server('A', 'a.example')]),
       null,
     ];
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    teardown.push(startLiveCount(document.querySelector('.site-bar') as HTMLElement, { fetchOnce: async () => answers.shift() ?? null }));
+    const live = fakeLive();
+    teardown.push(startLiveCount(document.querySelector('.site-bar') as HTMLElement, live.open));
     const seen: (string | undefined)[] = [];
-    for (let i = 0; i < 3; i++) {
-      await flush();
+    for (const answer of answers) {
+      live.push(answer);
       seen.push(icon.dataset.health);
-      vi.advanceTimersByTime(60_000);
     }
     expect(seen).toEqual(['down', 'online', 'down']);
     expect(slot.dataset.open).not.toBe('true');
   });
 
-  it('stops polling when stopped', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const fetchOnce = vi.fn(async () => payload([]));
-    const stop = startLiveCount(document.querySelector('.site-bar') as HTMLElement, { fetchOnce });
-    await flush();
+  it('closes its stream when stopped', () => {
+    const live = fakeLive();
+    const stop = startLiveCount(document.querySelector('.site-bar') as HTMLElement, live.open);
+    expect(live.stopped).toBe(false);
     stop();
-    const calls = fetchOnce.mock.calls.length;
-    vi.advanceTimersByTime(120_000);
-    await flush();
-    expect(fetchOnce.mock.calls.length).toBe(calls);
+    expect(live.stopped).toBe(true);
   });
 });
 

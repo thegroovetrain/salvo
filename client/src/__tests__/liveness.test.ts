@@ -1,5 +1,6 @@
 // Story 6.6 — the home screen's `/liveness` client: the strict shape guard,
-// the clock-skew correction, and the fail-safe poll.
+// the clock-skew correction, and the fail-safe live stream (pushed, never
+// polled: epic-13 amendment 37).
 //
 // Everything here is about ONE property: the home screen must never be broken,
 // blocked, or lied to by this module. Every failure mode — an outage, a 500, a
@@ -9,19 +10,20 @@
 // null", deliberately.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { LivenessPayload } from '@salvo/shared';
+import { LIVENESS_EVENT, LIVENESS_STREAM_PATH, SSE_HEARTBEAT, encodeSseEvent, type LivenessPayload } from '@salvo/shared';
 import {
-  fetchLiveness,
+  LIVENESS_STREAM,
   livenessPath,
   localizeDeadline,
   parseLiveness,
   presenceId,
   skewOffsetMs,
-  startLivenessPoll,
+  startLivenessStream,
+  type LivenessStream,
 } from '../net/liveness.js';
 import { metaUrl } from '../net/meta.js';
 
-/** The URL a read is sent to: the Meta API's, with the route's path. */
+/** The URL the stream is opened at: the Meta API's, with the route's path. */
 function livenessUrl(countMe = true): string {
   return `${metaUrl()}${livenessPath(countMe)}`;
 }
@@ -44,30 +46,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('the liveness route — asked of the Meta API', () => {
+describe('the liveness stream — asked of the Meta API', () => {
   it('is the Meta API\'s own origin with the route appended once', () => {
     const url = livenessUrl();
     expect(url.startsWith(metaUrl())).toBe(true);
     expect(url.match(/\/liveness/g)).toHaveLength(1);
     expect(url).not.toContain('//liveness'); // a trailing-slash origin must not double up
-    expect(new URL(url).pathname).toBe('/liveness');
-  });
-
-  it('the real fetch goes to the Meta API, never to a game server', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
-    vi.stubGlobal('fetch', fetchMock);
-    await fetchLiveness();
-    expect(new URL(fetchMock.mock.calls[0][0] as string).origin).toBe(new URL(metaUrl()).origin);
+    expect(new URL(url).pathname).toBe(LIVENESS_STREAM_PATH);
   });
 });
 
 // --- the presence id (Eric ruling 2026-08-18) --------------------------------
 //
 // `playersOnline` now counts home-screen viewers, who hold no room and no socket
-// — so the POLL is their heartbeat, and `?c=` is the tab it heartbeats for.
+// — so their open stream is their presence, and `?c=` is the tab it is for.
 
-describe('the presence id — the poll IS the heartbeat', () => {
-  it('rides every read as the `c` query parameter', () => {
+describe('the presence id — the open stream IS the presence', () => {
+  it('rides the stream as the `c` query parameter', () => {
     const url = new URL(livenessUrl());
     expect(url.searchParams.get('c')).toBe(presenceId());
     expect(url.searchParams.get('c')).toBeTruthy();
@@ -87,27 +82,10 @@ describe('the presence id — the poll IS the heartbeat', () => {
     // somebody sitting alone in the pool.
     const url = new URL(livenessUrl(false));
     expect(url.searchParams.has('c')).toBe(false);
-    expect(url.pathname).toBe('/liveness');
+    expect(url.pathname).toBe(LIVENESS_STREAM_PATH);
     expect(url.search).toBe(''); // no stray `?`, so no empty-parameter edge
     // ...and the default is still to COUNT: a poll from the port is a viewer.
     expect(new URL(livenessUrl()).searchParams.get('c')).toBe(presenceId());
-  });
-
-  it('a countMe:false POLL never beacons, on any cycle', async () => {
-    // The flag has to reach the real fetch path, not just the url helper — a poll
-    // that quietly beaconed on its second cycle would be the same double count,
-    // only harder to see.
-    vi.useFakeTimers();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
-    vi.stubGlobal('fetch', fetchMock);
-    const poll = startLivenessPoll(() => undefined, { intervalMs: 10, countMe: false });
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(35);
-    poll.stop();
-    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3);
-    for (const [url] of fetchMock.mock.calls) {
-      expect(new URL(url as string).searchParams.has('c')).toBe(false);
-    }
   });
 
   it('carries NO identity: not the callsign, not the colour, nothing persisted', () => {
@@ -132,36 +110,21 @@ describe('the presence id — the poll IS the heartbeat', () => {
     expect(url).toBe(`${url.split('?')[0]}?c=${encodeURIComponent(presenceId())}`);
     expect(new URL(url).searchParams.get('c')).toBe(presenceId());
   });
-
-  it('the real fetch sends it (with `no-store` and the abort signal intact)', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
-    vi.stubGlobal('fetch', fetchMock);
-    await fetchLiveness();
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(new URL(url as string).searchParams.get('c')).toBe(presenceId());
-    expect(init.cache).toBe('no-store');
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it('every poll cycle sends it — the heartbeat is the read, not a one-shot', async () => {
-    vi.useFakeTimers();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
-    vi.stubGlobal('fetch', fetchMock);
-    const poll = startLivenessPoll(() => undefined, { intervalMs: 10 });
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(25);
-    poll.stop();
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
-    for (const [url] of fetchMock.mock.calls) {
-      expect(new URL(url as string).searchParams.get('c')).toBe(presenceId());
-    }
-  });
 });
 
 describe('parseLiveness — the strict shape guard', () => {
   it('accepts a well-formed payload and returns it unchanged', () => {
     const p = payload();
     expect(parseLiveness(p)).toBe(p);
+  });
+
+  it('keeps a well-formed apiName, and drops a malformed one without failing the read', () => {
+    expect(parseLiveness(payload({ apiName: 'meta-name' }))?.apiName).toBe('meta-name');
+    for (const bad of [42, '', '   ', 'x'.repeat(10_000), null, {}]) {
+      const parsed = parseLiveness(payload({ apiName: bad as unknown as string }));
+      expect(parsed, String(bad)).not.toBeNull();
+      expect(parsed && 'apiName' in parsed, String(bad)).toBe(false);
+    }
   });
 
   it('accepts `queue: null` — no queue room is the NORMAL empty state, not an error', () => {
@@ -283,206 +246,165 @@ describe('clock skew — the countdown is correct on a wrong client clock', () =
   });
 });
 
-describe('fetchLiveness — fails SAFE on every path', () => {
-  it('parses a healthy 200', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => payload() }));
-    await expect(fetchLiveness()).resolves.toMatchObject({ playersOnline: 23 });
-  });
+// --- the stream (epic-13 amendment 37: pushed, never polled) ----------------------
 
-  it('resolves null on a network error — never rejects into the home screen', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-    await expect(fetchLiveness()).resolves.toBeNull();
-  });
+const enc = new TextEncoder();
 
-  it('resolves null on a non-2xx', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => payload() }));
-    await expect(fetchLiveness()).resolves.toBeNull();
+/** A `/liveness/stream` answer: these chunks, then — when `open` — a stream
+ *  that stays open, sending the Meta API's heartbeat every few seconds. */
+function sseResponse(chunks: string[], open = false): Response {
+  let beat: ReturnType<typeof setInterval> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      for (const c of chunks) ctrl.enqueue(enc.encode(c));
+      if (!open) ctrl.close();
+      else beat = setInterval(() => ctrl.enqueue(enc.encode(SSE_HEARTBEAT)), 5000);
+    },
+    cancel() {
+      clearInterval(beat);
+    },
   });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
 
-  it('resolves null when the body is not JSON (a proxy error page, a captive portal)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => {
-        throw new SyntaxError('Unexpected token <');
-      },
-    }));
-    await expect(fetchLiveness()).resolves.toBeNull();
+const pushed = (p: unknown): string => encodeSseEvent(LIVENESS_EVENT, p);
+
+describe('startLivenessStream — pushed, never polled', () => {
+  const streams: LivenessStream[] = [];
+  afterEach(() => {
+    for (const s of streams.splice(0)) s.stop();
   });
+  function follow(seen: Array<LivenessPayload | null>, opts: Parameters<typeof startLivenessStream>[1] = {}): LivenessStream {
+    const s = startLivenessStream((p) => seen.push(p), { now: () => 900_000, ...opts });
+    streams.push(s);
+    return s;
+  }
 
-  it('resolves null when the JSON parses but the SHAPE does not hold', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ playersOnline: 'lots' }) }));
-    await expect(fetchLiveness()).resolves.toBeNull();
-  });
-
-  it('carries an abort signal (the timeout bound), and asks for GET', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
+  it('opens the Meta API’s stream with this tab’s presence id, and publishes each pushed payload', async () => {
+    const fetchMock = vi.fn(async (_url: string) => sseResponse([pushed(payload()), pushed(payload({ playersOnline: 24 }))], true));
     vi.stubGlobal('fetch', fetchMock);
-    await fetchLiveness(1234);
-    const [, init] = fetchMock.mock.calls[0];
-    expect(init.method).toBe('GET');
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-    // NOT `mode:'no-cors'` — that is probeServer's ping, which reads no body.
-    // This one needs the JSON, so it must be a real CORS request.
-    expect(init.mode).toBeUndefined();
-  });
-});
-
-describe('startLivenessPoll', () => {
-  it('reads IMMEDIATELY — a 10s blank home would read as broken, not as loading', async () => {
     const seen: Array<LivenessPayload | null> = [];
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      fetchOnce: async () => payload(),
-      now: () => 900_000,
-    });
+    follow(seen);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen.map((p) => p?.playersOnline)).toEqual([23, 24]);
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.origin).toBe(new URL(metaUrl()).origin);
+    expect(url.pathname).toBe(LIVENESS_STREAM_PATH);
+    expect(url.searchParams.get('c')).toBe(presenceId());
+  });
+
+  it('a reader (countMe false) is not present: no `c` on the stream', async () => {
+    const fetchMock = vi.fn(async (_url: string) => sseResponse([pushed(payload())], true));
+    vi.stubGlobal('fetch', fetchMock);
+    const seen: Array<LivenessPayload | null> = [];
+    follow(seen, { countMe: false });
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    poll.stop();
-    expect(seen[0]?.playersOnline).toBe(23);
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.has('c')).toBe(false);
   });
 
   it('localizes the deadline against the injected clock before publishing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([pushed(payload())], true)));
     const seen: Array<LivenessPayload | null> = [];
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      fetchOnce: async () => payload(),
-      now: () => 5_000_000,
-    });
+    follow(seen, { now: () => 5_000_000 });
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    poll.stop();
     expect(seen[0]?.queue?.deadlineAt).toBe(5_100_000);
   });
 
-  it('publishes NULL (unavailable) when the read fails, and keeps polling', async () => {
+  it('makes NO further request while the stream is open, however long it stays open', async () => {
     vi.useFakeTimers();
+    const fetchMock = vi.fn(async (_url: string) => sseResponse([pushed(payload())], true));
+    vi.stubGlobal('fetch', fetchMock);
     const seen: Array<LivenessPayload | null> = [];
+    follow(seen);
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('publishes NULL when the stream drops, then reconnects with backoff and picks the pushes back up', async () => {
+    vi.useFakeTimers();
     let attempt = 0;
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      intervalMs: 1000,
-      fetchOnce: async () => (++attempt === 1 ? null : payload()),
-      now: () => 900_000,
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(seen).toEqual([null]); // the outage is published, not swallowed
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(seen).toHaveLength(2);
-    expect(seen[1]).not.toBeNull(); // ...and recovery is picked up on the next cycle
-    poll.stop();
-  });
-
-  it('an injected fetcher that REJECTS is still just "unavailable"', async () => {
+    const fetchMock = vi.fn(async () => (++attempt === 1 ? sseResponse([pushed(payload())]) : sseResponse([pushed(payload({ playersOnline: 7 }))], true)));
+    vi.stubGlobal('fetch', fetchMock);
     const seen: Array<LivenessPayload | null> = [];
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      fetchOnce: async () => {
-        throw new Error('boom');
-      },
-    });
-    await vi.waitFor(() => expect(seen).toEqual([null]));
-    poll.stop();
-  });
-
-  it('stop() ends the chain AND suppresses an in-flight response', async () => {
-    vi.useFakeTimers();
-    const seen: Array<LivenessPayload | null> = [];
-    const gate: { release: (() => void) | null } = { release: null };
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      intervalMs: 1000,
-      fetchOnce: () => new Promise<LivenessPayload>((res) => {
-        gate.release = () => res(payload());
-      }),
-    });
+    follow(seen);
     await vi.advanceTimersByTimeAsync(0);
-    poll.stop();
-    gate.release?.(); // the home is already gone; this must paint nothing
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(seen).toEqual([]);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([23, null]);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the reconnect waits its backoff
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.retryFirst);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(seen.at(-1)?.playersOnline).toBe(7);
   });
 
-  it('does not stack requests: the next cycle is scheduled only after the last settles', async () => {
+  it('backs off: failed reconnects wait longer and longer, never a fixed poll', async () => {
     vi.useFakeTimers();
-    let inFlight = 0;
-    let peak = 0;
-    const poll = startLivenessPoll(() => undefined, {
-      intervalMs: 100,
-      fetchOnce: async () => {
-        peak = Math.max(peak, ++inFlight);
-        await new Promise((res) => setTimeout(res, 5000)); // slower than the interval
-        inFlight--;
-        return payload();
+    const fetchMock = vi.fn(async () => new Response('', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    follow([]);
+    await vi.advanceTimersByTimeAsync(0);
+    const times: number[] = [];
+    let last = fetchMock.mock.calls.length;
+    for (let t = 0; t < 10 * 60_000; t += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      if (fetchMock.mock.calls.length !== last) {
+        last = fetchMock.mock.calls.length;
+        times.push(t);
+      }
+    }
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    expect(gaps.length).toBeGreaterThan(2);
+    expect(gaps[1]).toBeGreaterThan(gaps[0]);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(LIVENESS_STREAM.retryMax + 100);
+  });
+
+  it('fails SAFE: a network error, a non-2xx and a malformed event are all just "unavailable"', async () => {
+    for (const answer of [
+      async () => {
+        throw new Error('offline');
       },
-    });
-    await vi.advanceTimersByTimeAsync(20_000);
-    poll.stop();
-    expect(peak).toBe(1);
+      async () => new Response('', { status: 500 }),
+      async () => sseResponse([encodeSseEvent(LIVENESS_EVENT, { playersOnline: 'lots' })], true),
+      async () => sseResponse([`event: ${LIVENESS_EVENT}\ndata: <html>\n\n`], true),
+    ]) {
+      vi.stubGlobal('fetch', vi.fn(answer));
+      const seen: Array<LivenessPayload | null> = [];
+      const s = follow(seen);
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+      expect(seen[0]).toBeNull();
+      s.stop();
+    }
   });
 
-  it('a THROWING consumer does not kill the poll', async () => {
-    vi.useFakeTimers();
+  it('a THROWING consumer does not kill the stream', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([pushed(payload()), pushed(payload())], true)));
     let calls = 0;
-    const poll = startLivenessPoll(
-      () => {
+    streams.push(
+      startLivenessStream(() => {
         calls++;
         throw new Error('the home blew up');
-      },
-      { intervalMs: 100, fetchOnce: async () => payload() },
+      }),
     );
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(100);
-    poll.stop();
-    expect(calls).toBeGreaterThanOrEqual(2);
+    await vi.waitFor(() => expect(calls).toBe(2));
   });
-});
 
-// =============================================================================
-// REVIEW-GATE REGRESSIONS (Story 6.6, second pass)
-// =============================================================================
-
-describe('fetchLiveness — an external cancel (F13)', () => {
-  it('resolves null WITHOUT fetching at all when the signal is already aborted', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => payload() });
+  it('stop() aborts the request in the air, publishes nothing more and never reconnects', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((_url: string, init: { signal: AbortSignal }) => {
+      signals.push(init.signal);
+      return new Promise<Response>(() => undefined); // a server that never answers
+    });
     vi.stubGlobal('fetch', fetchMock);
-    const ctrl = new AbortController();
-    ctrl.abort();
-    await expect(fetchLiveness(4000, ctrl.signal)).resolves.toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('resolves null (never throws) when aborted mid-flight', async () => {
-    vi.stubGlobal('fetch', (_url: string, init: { signal: AbortSignal }) => new Promise((_res, rej) => {
-      init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
-    }));
-    const ctrl = new AbortController();
-    const p = fetchLiveness(4000, ctrl.signal);
-    ctrl.abort();
-    await expect(p).resolves.toBeNull();
-  });
-});
-
-describe('startLivenessPoll.stop — aborts the request in the air (F13)', () => {
-  it('aborts the signal it handed to fetch, rather than only suppressing the reply', async () => {
-    // Suppressing the callback was never the same as cancelling: a player who
-    // enters the port, deploys, is bounced back and repeats on a slow server
-    // accumulated abandoned requests, each holding a socket to its own 4s
-    // timeout and then being parsed and thrown away.
-    const seen: { signal: AbortSignal | null } = { signal: null };
-    vi.stubGlobal('fetch', (_url: string, init: { signal: AbortSignal }) => {
-      seen.signal = init.signal;
-      return new Promise(() => undefined); // a server that never answers
-    });
-    const poll = startLivenessPoll(() => undefined);
-    await vi.waitFor(() => expect(seen.signal).not.toBeNull());
-    expect(seen.signal?.aborted).toBe(false);
-    poll.stop();
-    expect(seen.signal?.aborted).toBe(true);
-  });
-
-  it('is idempotent and safe after the request already settled', async () => {
     const seen: Array<LivenessPayload | null> = [];
-    const poll = startLivenessPoll((p) => seen.push(p), {
-      fetchOnce: async () => payload(),
-      now: () => 900_000,
-    });
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(() => {
-      poll.stop();
-      poll.stop();
-    }).not.toThrow();
+    const s = follow(seen);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signals[0].aborted).toBe(false);
+    s.stop();
+    s.stop(); // idempotent
+    expect(signals[0].aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
   });
 });

@@ -325,12 +325,12 @@ describe('homeViewers — record, then count, across every copy', () => {
   it('degrades to 0 rather than throwing when Redis fails', async () => {
     const counters = new FakeCounters(new FakeClock());
     counters.down = true;
-    expect(await homeViewers(counters, 'tab-aaaaaaaa')).toBe(0);
+    expect(await homeViewers(counters, ['tab-aaaaaaaa'])).toBe(0);
   });
 });
 
 /** A LiveCounts over scripted sources, counting its reads. */
-function liveWorld(clock = new FakeClock(), counters = new FakeCounters(clock)) {
+function liveWorld(clock = new FakeClock(), counters = new FakeCounters(clock), apiName?: string) {
   const w = {
     clock,
     counters,
@@ -353,6 +353,7 @@ function liveWorld(clock = new FakeClock(), counters = new FakeCounters(clock)) 
     queue: async () => w.queue,
     lobbies: async () => w.lobbies,
     counters,
+    apiName,
     now: () => clock.now,
   });
   return w;
@@ -517,6 +518,13 @@ describe('GET /liveness', () => {
     expect(Object.keys(body).sort()).toEqual(['liveGames', 'modes', 'playersOnline', 'queue', 'serverNow', 'servers']);
     expect(body.servers.map((row) => Object.keys(row).sort())).toEqual([['address', 'name', 'status']]);
     expect(body.liveGames).toBe(1);
+  });
+
+  it('carries this Meta API’s own name as apiName when it has one, and no apiName when it has none', async () => {
+    const named = await boot(liveWorld(undefined, undefined, 'meta-test-name'));
+    expect(((await (await fetch(`${named}/liveness`)).json()) as LivenessPayload).apiName).toBe('meta-test-name');
+    const unnamed = await boot(liveWorld());
+    expect(Object.keys((await (await fetch(`${unnamed}/liveness`)).json()) as LivenessPayload)).not.toContain('apiName');
   });
 
   it('counts a tab by its ?c= and no ?c= value can ever break the payload', async () => {

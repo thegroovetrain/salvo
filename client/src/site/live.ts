@@ -1,33 +1,31 @@
-// THE SITE'S LIVE DATA (Story 13.4, T5; AC 6; spec R8): Front's "{n} online"
-// and the latest `/liveness` answer the server tooltip may reuse.
+// THE SITE'S LIVE DATA (Story 13.4, T5; AC 6; spec R8): the bar's "{n} online"
+// and the latest pushed `/liveness` payload the server tooltip draws from.
 //
-// The bar polls (every page, amendment 29) exactly like today's game home: `net/liveness.ts`'s
-// `startLivenessPoll` (same interval, timeout, strict parse and this tab's
-// `?c=` presence id — Front is where a visitor stands before choosing to play,
-// today's meaning of "online"). Like the home's poll it pays no attention to
-// tab visibility.
+// The bar holds ONE live stream for the page's life (every page, amendment 29;
+// pushed, never polled — amendment 37): `net/liveness.ts`'s
+// `startLivenessStream`, with this tab's `?c=` presence id — the open stream is
+// the visitor's presence in "online". Like the game home's it pays no
+// attention to tab visibility.
 
 import type { LivenessPayload } from '@salvo/shared';
-import { fetchLiveness, startLivenessPoll, type LivenessPoll, type LivenessPollOpts } from '../net/liveness.js';
+import { startLivenessStream, type LivenessStream } from '../net/liveness.js';
 import { pickTagline } from '../ui/taglines.js';
-import { FRONT } from './copy.js';
+import { API_ROW_NAME, FRONT } from './copy.js';
 import { paintServerHealth, serverButton } from './serverHealth.js';
 import type { StopPage } from './starters.js';
 
-/** How old a remembered answer may be and still stand in for a fresh read. */
-const FRESH_MS = 10_000;
-
-// THE ONE LATEST READ (review fix, amendment 36). The bar's poll and the
-// tooltip's own read both land here. Each read takes a ticket when it STARTS;
-// a result whose ticket is older than the newest accepted one is dropped (a
-// slow read must not paint over a newer one). Every accepted result goes to
-// every listener at once — the icon's tint, the live count and, when open,
-// the tooltip's rows — so they never disagree. Pings are not reads: they keep
-// their own cycle.
+// THE ONE LATEST READ (review fix, amendment 36). Every pushed payload — and a
+// dropped stream, as null — lands here. Each takes a ticket; a result whose
+// ticket is older than the newest accepted one is dropped. Every accepted
+// result goes to every listener at once — the icon's tint, the live count and,
+// when open, the tooltip's rows — so they never disagree.
 let issued = 0;
 let accepted = 0;
-let latest: { payload: LivenessPayload; at: number } | null = null;
+let latest: LivenessPayload | null = null;
 const listeners = new Set<(payload: LivenessPayload | null) => void>();
+/** The Meta API's name from the newest accepted read that carried one — kept
+ *  through a failed read for the rest of the page's life (amendment 36 (b)). */
+let knownApiName: string | null = null;
 
 /** A ticket for a read that is starting now. */
 export function livenessTicket(): number {
@@ -36,10 +34,11 @@ export function livenessTicket(): number {
 
 /** Offer a read's result (null = the read failed). Accepted — remembered and
  *  sent to every listener — only when no newer read has been accepted. */
-export function acceptLiveness(ticket: number, payload: LivenessPayload | null, now = Date.now()): boolean {
+export function acceptLiveness(ticket: number, payload: LivenessPayload | null): boolean {
   if (ticket <= accepted) return false;
   accepted = ticket;
-  latest = payload === null ? null : { payload, at: now };
+  latest = payload;
+  if (payload?.apiName !== undefined) knownApiName = payload.apiName;
   for (const listener of [...listeners]) listener(payload);
   return true;
 }
@@ -51,13 +50,27 @@ export function onLiveness(listener: (payload: LivenessPayload | null) => void):
 }
 
 /** Remember an answer as the newest read (a failed read forgets the last one). */
-export function rememberLiveness(payload: LivenessPayload | null, now = Date.now()): void {
-  acceptLiveness(livenessTicket(), payload, now);
+export function rememberLiveness(payload: LivenessPayload | null): void {
+  acceptLiveness(livenessTicket(), payload);
 }
 
-/** The last answer if it is still fresh, else null. */
-export function freshLiveness(now = Date.now()): LivenessPayload | null {
-  return latest !== null && now - latest.at <= FRESH_MS ? latest.payload : null;
+/** The server tooltip's API row name (amendment 36 (b)): a read's own
+ *  `apiName`; when the read failed, the last name known this page-life; else
+ *  the plain fallback. */
+export function apiRowName(payload: LivenessPayload | null): string {
+  if (payload !== null) return payload.apiName ?? API_ROW_NAME;
+  return knownApiName ?? API_ROW_NAME;
+}
+
+/** Forget the known API name (a fresh page-life; tests). */
+export function forgetApiName(): void {
+  knownApiName = null;
+}
+
+/** The newest accepted payload; null before the first or after a failed read
+ *  (the stream keeps it current: no age limit). */
+export function latestLiveness(): LivenessPayload | null {
+  return latest;
 }
 
 /** The live count's text: the number, or the unknown mark. */
@@ -73,34 +86,25 @@ export function startFront(main: HTMLElement): StopPage {
   return () => {};
 }
 
-/** The top bar's "{n} online" (Eric 2026-12-10, amendment 29: in the bar
- *  between the wordmark and the setup button, so on every page): poll
- *  `/liveness` for as long as the page lives (the bar is never swapped) and
- *  write the count into `#live-count` ("—" until a count arrives and whenever a
- *  read fails). Every accepted read — this poll's or the tooltip's — writes
- *  the count and tints the server icon (amendment 36), the tooltip open or not. */
-export function startLiveCount(bar: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
+/** Opens the live stream: each pushed payload (null = the stream dropped). */
+export type OpenLiveStream = (onLiveness: (payload: LivenessPayload | null) => void) => LivenessStream;
+
+/** The top bar's "{n} online" (Eric 2026-12-10, amendment 29: in the bar's
+ *  play block, so on every page): hold the live stream for as long as the page
+ *  lives (the bar is never swapped) and write the count into `#live-count` ("—"
+ *  until a count arrives and while the stream is down). Every accepted payload
+ *  writes the count and tints the server icon (amendment 36), the tooltip open
+ *  or not. `open` is injected in tests. */
+export function startLiveCount(bar: HTMLElement, open: OpenLiveStream = (on) => startLivenessStream(on)): StopPage {
   const el = bar.querySelector<HTMLElement>('#live-count');
   const icon = serverButton(bar);
   const unlisten = onLiveness((payload) => {
     paintServerHealth(icon, payload);
     if (el !== null) el.textContent = onlineText(payload);
   });
-  // The poll is self-chained (one read at a time), so the ticket taken as a
-  // read starts is the one its answer is offered under.
-  const cancel = new AbortController();
-  const fetchOnce = pollOpts.fetchOnce ?? ((): Promise<LivenessPayload | null> => fetchLiveness(pollOpts.timeoutMs, cancel.signal, pollOpts.countMe ?? true));
-  let ticket = 0;
-  const poll: LivenessPoll = startLivenessPoll((payload) => void acceptLiveness(ticket, payload), {
-    ...pollOpts,
-    fetchOnce: () => {
-      ticket = livenessTicket();
-      return fetchOnce();
-    },
-  });
+  const stream = open((payload) => void acceptLiveness(livenessTicket(), payload));
   return () => {
-    poll.stop();
-    cancel.abort();
+    stream.stop();
     unlisten();
   };
 }

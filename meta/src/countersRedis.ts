@@ -31,14 +31,16 @@ redis.call('PEXPIRE', KEYS[1], window)
 return 1`;
 
 /**
- * KEYS viewersKey · ARGV ttlMs, viewer | '' → the live count.
+ * KEYS viewersKey · ARGV ttlMs, viewer... → the live count.
  * RECORD FIRST, THEN COUNT: a first-time visitor is in the number they are
  * shown.
  */
 const VIEWERS = `${NOW}
 local ttl = tonumber(ARGV[1])
-if ARGV[2] ~= '' then
-  redis.call('ZADD', KEYS[1], now, ARGV[2])
+for i = 2, #ARGV do
+  redis.call('ZADD', KEYS[1], now, ARGV[i])
+end
+if #ARGV > 1 then
   redis.call('PEXPIRE', KEYS[1], ttl)
 end
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
@@ -49,8 +51,8 @@ export function createCountersPort(redis: Redis): CountersPort {
     async admit(key, limit, windowMs, member) {
       return (await redis.eval(ADMIT, 1, key, limit, windowMs, member)) === 1;
     },
-    async viewers(key, viewer, ttlMs) {
-      return Number(await redis.eval(VIEWERS, 1, key, ttlMs, viewer ?? ''));
+    async viewers(key, seen, ttlMs) {
+      return Number(await redis.eval(VIEWERS, 1, key, ttlMs, ...seen));
     },
   };
 }
