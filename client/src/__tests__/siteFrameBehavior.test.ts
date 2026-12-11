@@ -390,6 +390,8 @@ describe('the server tooltip', () => {
       [payload([]), 'online'],
       [null, 'down'],
     ] as const) {
+      // The tooltip's own read becomes the latest read: forget it between cases.
+      rememberLiveness(null);
       const els = start(async () => answer, okPing());
       els.button.click();
       await flush();
@@ -518,6 +520,65 @@ describe('the server tooltip', () => {
     vi.advanceTimersByTime(60_000);
     await flush();
     expect((ping.fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(first);
+  });
+});
+
+describe('the icon and an open tooltip show one latest read', () => {
+  const bar = (): HTMLElement => document.querySelector('.site-bar') as HTMLElement;
+  const ping: PingDeps = { now: () => 0, fetchImpl: (async () => new Response('ok', { status: 200 })) as unknown as typeof fetch };
+  function tip(read: () => Promise<LivenessPayload | null>): NonNullable<ReturnType<typeof serverTipEls>> {
+    const els = serverTipEls();
+    if (els === null) throw new Error('the frame has no server tooltip hooks');
+    teardown.push(startServerTip(els, { readLiveness: read, ping, apiHealth: null }));
+    return els;
+  }
+  /** The API row's status and the icon's tint, read together. */
+  const shown = (els: ReturnType<typeof tip>): [string | null, string | undefined] => [
+    els.rows.firstElementChild?.querySelector('.tip-status')?.getAttribute('data-status') ?? null,
+    els.button.dataset.health,
+  ];
+  const poll = (answers: (LivenessPayload | null)[]): void =>
+    void teardown.push(startLiveCount(bar(), { fetchOnce: async () => answers.shift() ?? null }));
+
+  it('a later failed poll turns both the open rows and the icon Down', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    poll([payload([server('A', 'a.example')]), null]);
+    await flush();
+    const els = tip(async () => payload([server('A', 'a.example')]));
+    els.button.click();
+    await flush();
+    expect(shown(els)).toEqual(['online', 'online']);
+    vi.advanceTimersByTime(60_000);
+    await flush();
+    expect(shown(els)).toEqual(['down', 'down']);
+  });
+
+  it("an older tooltip read that lands after a newer poll changes nothing", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let land: (p: LivenessPayload | null) => void = () => undefined;
+    const els = tip(() => new Promise((resolve) => (land = resolve)));
+    els.button.click();
+    await flush();
+    poll([payload([server('A', 'a.example')])]);
+    await flush();
+    expect(shown(els)).toEqual(['online', 'online']);
+    land(null);
+    await flush();
+    expect(shown(els)).toEqual(['online', 'online']);
+  });
+
+  it('a recovering poll re-renders the open rows', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    poll([null, payload([server('A', 'a.example')])]);
+    await flush();
+    const els = tip(async () => null);
+    els.button.click();
+    await flush();
+    expect(shown(els)).toEqual(['down', 'down']);
+    vi.advanceTimersByTime(60_000);
+    await flush();
+    expect(shown(els)).toEqual(['online', 'online']);
+    expect(els.rows.querySelector('.tip-unreadable')).toBeNull();
   });
 });
 

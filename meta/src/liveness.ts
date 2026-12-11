@@ -79,33 +79,57 @@ function isLabel(v: unknown): v is string {
   return typeof v === 'string' && v !== '';
 }
 
-/** A row's label: the server's name when it announces one, else its region
- *  upper-cased; undefined when it has neither (or no address) — such a server
- *  is not shown rather than shown as "UNDEFINED" (its counts still add up). */
-function rowLabel(s: ServerCounts): string | undefined {
-  if (!isLabel(s.address)) return undefined;
-  if (isLabel(s.name)) return s.name;
-  return isLabel(s.region) ? s.region.toUpperCase() : undefined;
+/** A row's label and whether it is the server's own name: its name when it
+ *  announces one, else its region upper-cased (the fallback); undefined when it
+ *  has neither (or no address) — such a server is not shown rather than shown
+ *  as "UNDEFINED" (its counts still add up). */
+interface RowPick {
+  label: string;
+  named: boolean;
+  /** The address as the server registered it — what the row shows. */
+  address: string;
 }
 
-/** One label per public address: several live announcements from one address
- *  are one logical server (an old and a new instance during a deploy). Should
- *  they disagree on the label, the first in sort order stands, so the row does
- *  not flicker between polls. */
-function labelsByAddress(servers: readonly ServerCounts[]): Map<string, string> {
-  const byAddress = new Map<string, string>();
+function rowPick(s: ServerCounts): RowPick | undefined {
+  if (!isLabel(s.address)) return undefined;
+  if (isLabel(s.name)) return { label: s.name, named: true, address: s.address };
+  return isLabel(s.region) ? { label: s.region.toUpperCase(), named: false, address: s.address } : undefined;
+}
+
+/** The address one logical server is known by: addresses are a bare
+ *  host[:port] and a host name is case-blind, so lower-cased. */
+function canonicalAddress(address: string): string {
+  return address.toLowerCase();
+}
+
+/** Whether `a` should stand for the server over `b`: a registered name beats
+ *  the region fallback (an old instance without one during a rollout); else
+ *  the first label, then the first address, in sort order — deterministic, so
+ *  the row does not flicker between polls. */
+function beats(a: RowPick, b: RowPick): boolean {
+  if (a.named !== b.named) return a.named;
+  if (a.label !== b.label) return a.label < b.label;
+  return a.address < b.address;
+}
+
+/** One pick per logical server: several live announcements from one address
+ *  (by `canonicalAddress`) are one server (an old and a new instance during a
+ *  deploy). */
+function picksByAddress(servers: readonly ServerCounts[]): Map<string, RowPick> {
+  const byAddress = new Map<string, RowPick>();
   for (const s of servers) {
-    const label = rowLabel(s);
-    if (label === undefined) continue;
-    const prev = byAddress.get(s.address);
-    if (prev === undefined || label < prev) byAddress.set(s.address, label);
+    const pick = rowPick(s);
+    if (pick === undefined) continue;
+    const key = canonicalAddress(pick.address);
+    const prev = byAddress.get(key);
+    if (prev === undefined || beats(pick, prev)) byAddress.set(key, pick);
   }
   return byAddress;
 }
 
 /**
  * The public server rows (epic-13 amendment 36): ONE PER LOGICAL SERVER, keyed
- * by its public address, all `online`. Named by the server's own name (else
+ * by its public address (case-blind), all `online`. Named by the server's own name (else
  * its region); should two different servers share a name (a safety net) each
  * is numbered by its address's sorted place, so a name does not hop between servers from one poll to the next.
  * Sorted by name, so the tooltip's order is stable too.
@@ -117,7 +141,7 @@ function labelsByAddress(servers: readonly ServerCounts[]): Map<string, string> 
  */
 function serverRows(servers: readonly ServerCounts[]): LivenessServer[] {
   const byName = new Map<string, string[]>();
-  for (const [address, label] of labelsByAddress(servers)) {
+  for (const { label, address } of picksByAddress(servers).values()) {
     byName.set(label, [...(byName.get(label) ?? []), address]);
   }
   const rows: LivenessServer[] = [];

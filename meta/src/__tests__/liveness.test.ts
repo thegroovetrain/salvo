@@ -205,6 +205,31 @@ describe('foldLiveness — the public server rows', () => {
     expect(twins.servers.map((row) => row.name)).toEqual([name]);
   });
 
+  it('during a rollout a named announcement beats the region fallback from the same address, in either order', () => {
+    // Sorts after the upper-cased region, so a smallest-label pick would lose it.
+    const name = 'zz-named';
+    const named = server({ name, address: 'a.test:1' });
+    const bare = server({ address: 'a.test:1' });
+    for (const servers of [[named, bare], [bare, named]]) {
+      expect(foldLiveness(sources({ servers }), NOW).servers.map((row) => row.name)).toEqual([name]);
+    }
+    // Two named instances disagreeing: the same pick whatever the order.
+    const other = server({ name: 'aa-named', address: 'a.test:1' });
+    const a = foldLiveness(sources({ servers: [named, other] }), NOW).servers;
+    const b = foldLiveness(sources({ servers: [other, named] }), NOW).servers;
+    expect(a).toHaveLength(1);
+    expect(a).toEqual(b);
+  });
+
+  it('addresses differing only in case are one server, shown as registered', () => {
+    const name = 'Somewhere';
+    const p = foldLiveness(sources({ servers: [server({ name, address: 'Game.Test:1' }), server({ name, address: 'game.test:1' })] }), NOW);
+    expect(p.servers).toHaveLength(1);
+    expect(['Game.Test:1', 'game.test:1']).toContain(p.servers[0].address);
+    const one = foldLiveness(sources({ servers: [server({ name, address: 'Game.Test:1' })] }), NOW);
+    expect(one.servers[0].address).toBe('Game.Test:1');
+  });
+
   it('a row carries exactly a name, a status and an address — no ops figure leaks', () => {
     const full = announcement({ region: 'us', address: 'game-1.test:2567', matches: 3, players: 9 });
     const p = foldLiveness(sources({ servers: [full] }), NOW);
