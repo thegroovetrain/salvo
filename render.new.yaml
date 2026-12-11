@@ -203,8 +203,11 @@ projects:
                   type: keyvalue
                   name: hullcracker-dev-kv
                   property: connectionString
+              # Dev is open to anyone with the URL (Eric 2026-12-11): an empty key
+              # means no door (meta/src/settings.ts `present`). Empty, not deleted,
+              # so Render's earlier generated value cannot linger on the service.
               - key: HC_DEV_KEY
-                generateValue: true
+                value: ""
               - key: HC_PORTAL_ORIGIN
                 value: https://dev.hullcracker.io,https://hullcracker-dev-portal.onrender.com
               - key: HC_REGION
