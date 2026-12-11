@@ -105,10 +105,10 @@ export const PLAY_SLOT = {
 export const QUEUE_WORDS: Record<QueueState, string> = {
   QUEUE_JOINING: 'Joining queue...',
   SEARCHING: 'Searching for match...',
-  EXPANDING_SEARCH: 'Expanding search parameters...',
+  EXPANDING_SEARCH: 'Expanding search...',
   FINALIZING_LOBBY: 'Finalizing lobby...',
   MATCH_FOUND: 'Match found!',
-  WAITING_FOR_SERVER: 'Waiting for available game server...',
+  WAITING_FOR_SERVER: 'Awaiting game server...',
   ALLOCATING_SERVER: 'Allocating server...',
   CONNECTING: 'Connecting to match...',
   SYNCHRONIZING: 'Synchronizing game state...',
