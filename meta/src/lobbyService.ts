@@ -278,11 +278,14 @@ export class LobbyService {
   private async refit(lobby: StoredLobby, seat: LobbySeatRecord, captain: HostCaptain): Promise<boolean> {
     const { record, v } = lobby;
     // The callsign too (Eric 2026-12-11, "Yes, update the name too"): sanitized
-    // at the door as a fresh join's; a blank one keeps the name already shown.
-    const name = captain.name ?? seat.captain.name ?? '';
+    // at the door as a fresh join's; a blank one gets a fresh CAPTAIN-n, the
+    // join count bumped exactly as a fresh join's ("Give a fresh CAPTAIN-n").
+    const joins = captain.name === undefined ? record.joins + 1 : record.joins;
+    const name = captain.name ?? `CAPTAIN-${joins}`;
     const refitted: LobbySeatRecord = { ...seat, captain: { ...captain, name } };
     const next: LobbyRecord = {
       ...record,
+      joins,
       policy: { ...record.policy, captains: record.policy.captains.map((c) => (c.id === seat.id ? { ...c, name } : c)) },
       seats: record.seats.map((s) => (s.ticket === seat.ticket ? refitted : s)),
     };

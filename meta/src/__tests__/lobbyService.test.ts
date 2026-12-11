@@ -144,6 +144,22 @@ describe('boarding', () => {
     expect(after.seats.filter((s) => s.ticket !== guest.ticket)).toEqual(before.seats.filter((s) => s.ticket !== guest.ticket));
   });
 
+  it('a re-join with a blank callsign gets a fresh CAPTAIN-n, as a fresh join with no name would', async () => {
+    const w = world();
+    const copy = metaCopy(w);
+    const { code, members } = await lobbyOf(w, copy, 2);
+    await copy.lobbies.join(code, captain(), members[1].ticket);
+    const refitName = recordOf(w, members[1].ticket).seats[1].captain.name;
+    const fresh = await boarded(copy.lobbies.join(code, captain()));
+    const record = recordOf(w, fresh.ticket);
+    const freshName = record.seats[2].captain.name;
+    expect(refitName).not.toBe('CAP-1');
+    expect(new Set([refitName, freshName, ...record.seats.slice(0, 2).map((s) => s.captain.name)]).size).toBe(3);
+    expect(record.policy.captains.map((c) => c.name)).toEqual(record.seats.map((s) => s.captain.name));
+    // The fresh join's fallback is the next one after the re-join's.
+    expect(freshName).toBe(refitName?.replace(/\d+$/, (n) => String(Number(n) + 1)));
+  });
+
   it('a re-join is not refused for a full lobby; a ticket that is not a member joins as a new captain', async () => {
     const w = world();
     const copy = metaCopy(w);
