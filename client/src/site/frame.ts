@@ -172,8 +172,9 @@ function playBlock(): string {
   );
 }
 
-/** The right group: server | person · gear. The person icon and the gear are
- *  inert on site pages (ruling 2; AC 8). */
+/** The right group: server | person · gear. The person icon is inert on site
+ *  pages (ruling 2); the gear opens the settings window (Story 13.6,
+ *  `settingsGear.ts`). */
 function barRight(): string {
   return (
     `<div class="bar-right">${serverSlot()}<span class="bar-sep" aria-hidden="true"></span>` +

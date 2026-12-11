@@ -238,7 +238,7 @@ async function game(browser, vp, tag, fails) {
     await page.waitForTimeout(4000);
     await shot(page, tag, 'game-mounted');
     await page.keyboard.press('Escape');
-    const abandon = page.locator('#hc-settings-abandon');
+    const abandon = page.locator('#settings-abandon');
     await abandon.waitFor({ state: 'visible', timeout: 10000 });
     await abandon.click();
     await abandon.click();
