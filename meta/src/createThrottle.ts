@@ -4,10 +4,10 @@
 // guards (Story 13.3, AC 7). THE POLICY IS UNCHANGED:
 //
 //   WHAT IS METERED   the two requests that start something on one captain's
-//                     say-so: `POST /play/solo` (a full simulating match per
-//                     request) and `POST /lobby/create`. They share ONE bucket
+//                     say-so: `POST /queue/join` with kind 'vsai' (a full
+//                     simulating match per request) and `POST /lobby/create`. They share ONE bucket
 //                     per address. A join by code and a resume are not metered.
-//   THE QUEUE JOIN    has its OWN bucket and its own limit (epic-13 amendment
+//   THE QUEUE JOIN    (kind 'casual') has its OWN bucket and its own limit (epic-13 amendment
 //                     14 b, Eric 2026-12-08: "queue join should certainly be
 //                     limited" — 20 per minute per address): the same gate,
 //                     window, address rule and "a refusal records nothing",

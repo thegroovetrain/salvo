@@ -149,14 +149,15 @@ export async function follow(copy, streamPath, ticket) {
 }
 
 /**
- * SOLO VS AI as a browser plays it (epic-13 amendment 15): the door answers a
+ * SOLO VS AI as a browser plays it (epic-13 amendment 15): the one join, kind
+ * 'vsai', answers a
  * TICKET, and the seat is pushed down that ticket's stream — at once when a
  * game server has room, later when none has. The stream is opened on the
  * OTHER copy. Returns `{ ticket, via, stream }`; the caller reads the stream.
  */
 export async function soloTicket(copy, name, extra = {}) {
-  const res = await post(copy, '/play/solo', { ...joinOptions(name), ...extra });
-  assert(res.status === 200 && typeof res.body?.ticket === 'string', `POST /play/solo on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
+  const res = await post(copy, '/queue/join', { ...joinOptions(name), kind: 'vsai', ...extra });
+  assert(res.status === 200 && typeof res.body?.ticket === 'string', `POST /queue/join (kind vsai) on copy ${copy} answered ${res.status} ${JSON.stringify(res.body)}`);
   const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `the solo ticket's stream on copy ${OTHER[copy]} answered ${stream.http}`);
   return { name, ticket: res.body.ticket, via: copy, stream };

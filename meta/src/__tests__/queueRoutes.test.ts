@@ -10,6 +10,7 @@ import {
   FORM_FAILED_ERROR,
   PROTOCOL_VERSION,
   QUEUE_EVENT,
+  QUEUE_KIND,
   QUEUE_STATE,
   TICKET_HEADER,
   isQueueTicket,
@@ -42,7 +43,7 @@ async function stack(): Promise<Stack> {
 }
 
 async function joinVia(copy: HttpCopy, name: string): Promise<string> {
-  const res = await post(copy.base, '/queue/join', { pv: PROTOCOL_VERSION, name });
+  const res = await post(copy.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual, name });
   expect(res.status).toBe(200);
   return ((await res.json()) as QueueJoinResponse).ticket;
 }
@@ -71,7 +72,7 @@ describe('POST /queue/join', () => {
   it('pools a sanitized captain and hands back an unguessable ticket', async () => {
     const s = await stack();
     const res = await post(s.a.base, '/queue/join', {
-      pv: PROTOCOL_VERSION, name: '  ERIC  ', cls: 'no-such-hull', shift: 42, mapSeed: 7, botFill: true, solo: true,
+      pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual, name: '  ERIC  ', cls: 'no-such-hull', shift: 42, mapSeed: 7, botFill: true, solo: true,
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe('http://portal.test');
@@ -87,7 +88,7 @@ describe('POST /queue/join', () => {
   it('turns a stale bundle away with the refresh sentence, and pools nobody', async () => {
     const s = await stack();
     for (const pv of [undefined, PROTOCOL_VERSION - 1, String(PROTOCOL_VERSION)]) {
-      const res = await post(s.a.base, '/queue/join', { pv, name: 'STALE' });
+      const res = await post(s.a.base, '/queue/join', { pv, kind: QUEUE_KIND.casual, name: 'STALE' });
       expect(res.status).toBe(409);
       expect((await res.json()) as PlayErrorResponse).toEqual({ error: protocolVersionError(pv), kind: 'version' });
     }
@@ -104,10 +105,38 @@ describe('POST /queue/join', () => {
     expect(s.w.queueStore.pool).toEqual([]);
   });
 
+  it('refuses a missing or unknown kind as a bad request — there is no default — and pools or lines nobody', async () => {
+    const s = await stack();
+    for (const kind of [undefined, '', 'solo', 'ranked', 'CASUAL', 1, null, ['vsai']]) {
+      const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION, kind, name: 'NOKIND' });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as PlayErrorResponse).kind).toBe('bad-request');
+    }
+    expect(s.w.queueStore.pool).toEqual([]);
+    expect(s.w.line.order()).toEqual([]);
+  });
+
+  it('kind casual pools the captain; kind vsai puts a ready match in line and pools nobody', async () => {
+    const s = await stack();
+    const casual = await joinVia(s.a, 'POOLED');
+    expect(s.w.queueStore.pool).toContain(casual);
+    expect(s.w.line.order()).toEqual([]);
+    const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.vsai, name: 'SOLO' });
+    expect(res.status).toBe(200);
+    const { ticket } = (await res.json()) as QueueJoinResponse;
+    expect(isQueueTicket(ticket)).toBe(true);
+    expect(s.w.queueStore.pool).toEqual([casual]);
+    // The ready match goes through the line to a game server: a solo, alone.
+    const asked = await waitFor(() => s.w.former.requests[0], 'the solo to be hosted');
+    expect(asked).toMatchObject({ mode: 'soloVsAi', botFill: true });
+    expect(asked.captains).toHaveLength(1);
+    expect(s.w.former.requests).toHaveLength(1);
+  });
+
   it('answers 503 in the API’s own shape while Redis is away', async () => {
     const s = await stack();
     s.w.queueStore.down = true;
-    const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION });
+    const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual });
     expect(res.status).toBe(503);
     expect((await res.json()) as PlayErrorResponse).toEqual({ error: FORM_FAILED_ERROR, kind: 'unavailable' });
   });

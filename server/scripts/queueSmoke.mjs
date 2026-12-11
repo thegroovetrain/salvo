@@ -147,7 +147,7 @@ const everyone = [];
 
 /** Join the queue through `copy`. */
 async function join(copy, name, extra = {}) {
-  const res = await post(copy, '/queue/join', { pv: PROTOCOL_VERSION, name, cls: DEFAULT_CLASS_ID, horn: 'standard', ...extra });
+  const res = await post(copy, '/queue/join', { pv: PROTOCOL_VERSION, kind: 'casual', name, cls: DEFAULT_CLASS_ID, horn: 'standard', ...extra });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `join via ${copy} failed: ${res.status} ${JSON.stringify(res.body)}`);
   const captain = { name, ticket: res.body.ticket, joinedVia: copy, stream: null, room: null, welcome: null, frames: [], results: null };
   everyone.push(captain);
@@ -276,7 +276,7 @@ async function poolEmptyOnBoth(label) {
 
 async function stepDoors() {
   for (const copy of ['A', 'B']) {
-    const stale = await post(copy, '/queue/join', { name: 'STALE' }); // no pv on purpose
+    const stale = await post(copy, '/queue/join', { kind: 'casual', name: 'STALE' }); // no pv on purpose
     assert(stale.status === 409 && stale.body?.kind === 'version', `copy ${copy}: a pv-less join answered ${stale.status} ${JSON.stringify(stale.body)}`);
     assert(/refresh/.test(stale.body.error ?? ''), `copy ${copy}: the pv refusal lacks the refresh sentence (got: ${stale.body.error})`);
     const malformed = await post(copy, '/queue/leave', { ticket: 'nope' });

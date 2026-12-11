@@ -102,9 +102,9 @@ const line = new MatchLine({
 });
 line.start();
 
-// THE DOOR (AC 7): the dev key on every play, queue and lobby route (open when
+// THE DOOR (AC 7): the dev key on every queue and lobby route (open when
 // no key is set), and the two per-IP limits, counted in Redis so every copy
-// shares one count: match starts (solo and lobby create, one bucket) and queue
+// shares one count: match starts (a Vs AI join and lobby create, one bucket) and queue
 // joins (their own).
 const door = keyDoor(settings.devKey);
 const counters = createCountersPort(redis);
@@ -129,8 +129,7 @@ const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
   proxyHops: settings.proxyHops,
-  play: { solo: (captain) => queue.solo(captain), door, admitCreate },
-  queue: { queue, streams: queueStreams, door, admitJoin },
+  queue: { queue, streams: queueStreams, door, admitJoin, admitCreate },
   lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
   live: { live, streams: liveStreams },
   dev: settings.devOptions

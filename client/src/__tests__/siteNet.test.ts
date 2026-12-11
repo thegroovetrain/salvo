@@ -2,10 +2,10 @@
 // sends (the same body the game's doors send), the seat event with its build,
 // and the lobby stream's ends. Structure only; no ruled number is pinned.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_CLASS_ID, DEFAULT_HORN_ID, DEFAULT_SHIFT, PROTOCOL_VERSION } from '@salvo/shared';
 import { HORN_KEY, SHIFT_KEY, joinOptions, savedJoinOptions } from '../net/joinOptions.js';
-import { queueStateEventOf, seatEventOf } from '../net/queue.js';
+import { QUEUE_JOIN_PATH, joinQueueTicket, queueStateEventOf, seatEventOf } from '../net/queue.js';
 import { makeDeadlineAnchor, clampSeedText, LOBBY_RULES } from '../net/lobbyApi.js';
 import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
 
@@ -29,6 +29,23 @@ describe('the join options', () => {
 
   it('send no name for an empty callsign (the server names the captain, 38 c)', () => {
     expect('name' in savedJoinOptions()).toBe(false);
+  });
+});
+
+describe('the one queue join (Eric 2026-12-11: the kind rides the request)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends Casual and Vs AI to the same route, each with its kind beside the join options', async () => {
+    const sent: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+      return Promise.resolve(new Response(JSON.stringify({ ticket: 't'.repeat(32) })));
+    });
+    const opts = joinOptions('SASHA', 'iowa', 'hunker');
+    expect(await joinQueueTicket('casual', opts)).toBe('t'.repeat(32));
+    expect(await joinQueueTicket('vsai', opts)).toBe('t'.repeat(32));
+    expect(sent.map((c) => new URL(c.url).pathname)).toEqual([QUEUE_JOIN_PATH, QUEUE_JOIN_PATH]);
+    expect(sent.map((c) => c.body)).toEqual([{ ...opts, kind: 'casual' }, { ...opts, kind: 'vsai' }]);
   });
 });
 

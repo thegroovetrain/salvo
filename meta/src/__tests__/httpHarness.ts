@@ -78,8 +78,7 @@ export async function bootHttp(w: World, o: HttpOptions = {}): Promise<HttpCopy>
     build: { version: '9.9.9-test', build: 'abc123' },
     portalOrigins: [PORTAL],
     proxyHops: o.proxyHops,
-    play: { solo: (c) => copy.queue.solo(c), door, admitCreate },
-    queue: { queue: copy.queue, streams: queueStreams, door, admitJoin },
+    queue: { queue: copy.queue, streams: queueStreams, door, admitJoin, admitCreate },
     lobby: { lobbies: copy.lobbies, streams: lobbyStreams, door, admitCreate },
     live: { live: new LiveCounts({ servers, queue: queueCounts, lobbies: aboard, counters: w.counters, now: () => w.clock.now }) },
     dev: o.dev === true

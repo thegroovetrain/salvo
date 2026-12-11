@@ -10,7 +10,7 @@ import type { LinkSeat } from '@salvo/shared';
 import { PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 import { crawlableDocument } from '../seo/crawlable.js';
 import { SITE_PAGES } from '../seo/site.js';
-import { QueueClient, doorOf, type QueueNet } from '../site/play/queueClient.js';
+import { QueueClient, type QueueNet } from '../site/play/queueClient.js';
 import { paintSlot, queueFace, slotEls, waitMmSs } from '../site/play/slot.js';
 import { startPlayFlow } from '../site/play/flow.js';
 import { resetLoader } from '../site/play/loader.js';
@@ -31,7 +31,7 @@ import {
   takeInviteFailure,
   takeRequeue,
 } from '../site/play/storage.js';
-import { QueueEnded, SEAT_DOOR, type SeatWithBuild } from '../net/queue.js';
+import { QueueEnded, type SeatWithBuild } from '../net/queue.js';
 import { MetaError } from '../net/meta.js';
 import { analytics } from '../analytics/index.js';
 import { PLAY_DIALOG, QUEUE_WORDS } from '../site/copy.js';
@@ -50,7 +50,8 @@ const flush = async (): Promise<void> => {
 interface FakeNet extends QueueNet {
   joined: string[];
   left: string[];
-  doors: string[];
+  /** The kind each join sent, in order. */
+  kinds: string[];
   seatOn(ticket: string, roomId: string): void;
   /** Push a `state` event down a ticket's stream. */
   stateOn(ticket: string, ev: QueueStateEvent): void;
@@ -69,9 +70,9 @@ function fakeNet(): FakeNet {
   const net: FakeNet = {
     joined: [],
     left: [],
-    doors: [],
-    async join(door) {
-      net.doors.push(door);
+    kinds: [],
+    async join(kind) {
+      net.kinds.push(kind);
       if (held !== null) await new Promise<void>((r) => held?.push(r));
       if (refusal !== null) {
         const err = refusal;
@@ -194,9 +195,10 @@ describe('what the play flow keeps', () => {
 describe('the queue client', () => {
   const hooks = () => ({ onQueued: vi.fn(), onIdle: vi.fn(), onSeat: vi.fn() });
 
-  it('knocks on the queue door for Casual and the solo door for Vs AI', () => {
-    expect(doorOf(CASUAL)).toBe(SEAT_DOOR.queue);
-    expect(doorOf(VSAI)).toBe(SEAT_DOOR.solo);
+  it('joins each pick by its kind: Casual and Vs AI through the one join', async () => {
+    const net = fakeNet();
+    await new QueueClient(hooks(), net).start([CASUAL, VSAI], {});
+    expect(net.kinds).toEqual(['casual', 'vsai']);
   });
 
   it('joins one queue per pick and keeps the tickets, picks and start (R5/R6)', async () => {
@@ -215,9 +217,9 @@ describe('the queue client', () => {
     const err = new MetaError('refused');
     const realJoin = net.join.bind(net);
     let calls = 0;
-    net.join = async (door, opts) => {
+    net.join = async (kind, opts) => {
       if (++calls === 2) throw err;
-      return realJoin(door, opts);
+      return realJoin(kind, opts);
     };
     await expect(q.start([CASUAL, CASUAL], {})).rejects.toBe(err);
     expect(net.left).toEqual(net.joined);
@@ -288,7 +290,7 @@ describe('the queue client, when a join or a stream goes wrong', () => {
     expect(q.starting).toBe(true);
     net.release();
     await Promise.all([first, second]);
-    expect(net.doors).toHaveLength(1);
+    expect(net.kinds).toHaveLength(1);
     expect(loadQueue()?.tickets).toEqual(net.joined);
     expect(net.left).toEqual([]);
   });
@@ -441,7 +443,7 @@ describe('the play flow', () => {
     (document.getElementById('queue-modal-go') as HTMLElement).click();
     await vi.waitFor(() => expect(openDialog()).toBeNull());
     expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
-    expect(net.doors).toEqual([SEAT_DOOR.queue]);
+    expect(net.kinds).toEqual(['casual']);
     (document.getElementById('play-leave') as HTMLElement).click();
     expect((document.getElementById('play-leave') as HTMLButtonElement).disabled).toBe(true); // the answer is out: no second X
     await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('idle'));
@@ -478,7 +480,7 @@ describe('the play flow', () => {
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
     const net = fakeNet();
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
-    await vi.waitFor(() => expect(net.doors).toEqual([SEAT_DOOR.solo]));
+    await vi.waitFor(() => expect(net.kinds).toEqual(['vsai']));
     expect(sessionStorage.getItem(PLAY_STORAGE.requeue)).toBeNull();
     expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
     flow?.stop();
@@ -578,7 +580,7 @@ describe('the play flow', () => {
     code.dispatchEvent(new Event('input'));
     (document.getElementById('play-lobby-join') as HTMLElement).click();
     await vi.waitFor(() => expect(line('play-lobby-error')).toBe(PLAY_DIALOG.atSea));
-    expect(net.doors).toEqual([]);
+    expect(net.kinds).toEqual([]);
     expect(lobbyNet.create).not.toHaveBeenCalled();
     expect(lobbyNet.join).not.toHaveBeenCalled();
     flow?.stop();
@@ -589,7 +591,7 @@ describe('the play flow', () => {
     const net = fakeNet();
     net.holdJoins();
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
-    await vi.waitFor(() => expect(net.doors).toHaveLength(1));
+    await vi.waitFor(() => expect(net.kinds).toHaveLength(1));
     const play = document.getElementById('play-button') as HTMLElement;
     expect(play.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById('play-slot')?.dataset.state).not.toBe('queued');
@@ -598,7 +600,7 @@ describe('the play flow', () => {
     expect(openDialog()).toBeNull();
     net.release();
     await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
-    expect(net.doors).toHaveLength(1);
+    expect(net.kinds).toHaveLength(1);
     flow?.stop();
   });
 
@@ -654,7 +656,7 @@ describe('the play flow', () => {
     await flow?.open(); // even an open dialog's doors refuse
     (document.getElementById('queue-modal-go') as HTMLElement).click();
     await flush();
-    expect(net.doors).toHaveLength(1);
+    expect(net.kinds).toHaveLength(1);
     flow?.stop();
   });
 
@@ -748,7 +750,7 @@ describe('the play flow', () => {
     const net = fakeNet();
     net.holdJoins();
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
-    await vi.waitFor(() => expect(net.doors).toHaveLength(1));
+    await vi.waitFor(() => expect(net.kinds).toHaveLength(1));
     flow?.leaveQueue();
     net.release();
     await vi.waitFor(() => expect(net.left).toHaveLength(1));
