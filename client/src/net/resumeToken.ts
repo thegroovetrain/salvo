@@ -85,8 +85,9 @@ export function clearResumeToken(): void {
 }
 
 // THE PRIVATE FLAG (cycle 167 review). Whether the live session came through a
-// private lobby decides what a cohort collapse does — home, never the Standard
-// queue (app/requeue.ts `collapseAutoQueues`). It lives in main.ts's memory,
+// private lobby decides what a cohort collapse does — the front page, never the
+// Standard queue (game/matchContext.ts `collapseHandBack`). It lives in the
+// game's memory (`matchContext`),
 // which a refresh wipes, so a reload during a private arena's boarding would
 // resume the match as if it were Standard. It is persisted HERE, beside the
 // token whose session it describes, with the same scope (per tab, dies with the

@@ -179,7 +179,7 @@ export function playDenied(g: Game): void {
  * feedback is suppressed — mirroring handleServerDenial's guard. The twin walk
  * (amendment 60, epic-4-context-amendments.md) found the FIFO-full path missing
  * exactly this, because the keyboard chokepoint deliberately doesn't gate on
- * life itself (onFoghorn's doc: "alive, spectating, cooldown — is main.ts's
+ * life itself (onFoghorn's doc: "alive, spectating, cooldown — is the game's
  * call"). Story 5.2: a SINKING hull still has its hotbar on screen, so the twin
  * exists and the feedback plays — hence conningNow, not `alive`.
  */
@@ -397,7 +397,7 @@ function handleShiftPress(g: Game, actSeq: number): void {
     // marking denialDedup on this branch). The twin walk (amendment 60,
     // epic-4-context-amendments.md) found this predicted path missing it —
     // the keyboard chokepoint deliberately doesn't gate on life itself
-    // (onFoghorn's doc: "alive, spectating, cooldown — is main.ts's call").
+    // (onFoghorn's doc: "alive, spectating, cooldown — is the game's call").
     // Story 5.2: widened like the gate above — the sinking hotbar is the twin.
     if (deniedFeedbackHasNoTwin(g.state.spectating, conningNow(g))) return;
     g.abilityDeniedPress[slot] = true;

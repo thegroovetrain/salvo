@@ -181,7 +181,7 @@ export function updateZone(
  * thresholds straight out of shared CONFIG) — extracted there so the wiring
  * itself is covered by a test, not just the edge math (amendment 60).
  *
- * IT LIVES IN main.ts AND NOWHERE ELSE because this is the only place that holds
+ * IT LIVES HERE AND NOWHERE ELSE because this is the only place that holds
  * BOTH numbers: net/roomBindings.ts sees `you.hp` but has no `maxHp` seam —
  * `maxHp` is an effectiveStats() output, swapped wholesale whenever a boon
  * lands. The shape is the `stormEnterEdge` idiom two lines up: previous value on

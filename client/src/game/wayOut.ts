@@ -7,7 +7,7 @@
 import { analytics } from '../analytics/index.js';
 import { destroyResultsAd } from '../ads/resultsAd.js';
 import { createBreakSignal, waitForAdBreak } from '../app/adBreakWait.js';
-import { drawMarble, type Marble } from '../app/marbleBag.js';
+import { drawMarble } from '../app/marbleBag.js';
 import { makeRequeue } from '../app/requeue.js';
 import { makeReturnToPort } from '../app/returnToPort.js';
 import { releaseSessionLock } from '../app/sessionLock.js';
@@ -34,29 +34,15 @@ function leaveToPage(): void {
 }
 
 /**
- * THIS MATCH'S MARBLE (R8), drawn at most once per match and at the first of
- * its two moments: the score screen opening (where `match_end` is reported,
- * and has to carry it — R9) or a way out that never saw one (ABANDON MATCH).
- * Every finished match draws, whatever its kind, a resumed one included.
- */
-export function drawBreakOnce(g: Game): Marble {
-  g.breakMarble ??= drawMarble();
-  return g.breakMarble;
-}
-
-/**
  * Report the player's own exit from play, at most once per match (Eric ruling
  * R5), and ONLY if this page load reported the start. Both real exits route
  * here: the results/elimination modal, and a deliberate leave that never opens
  * one. The two navigations that leave with no player action never call it.
- * The marble is drawn first, so the event carries it and a resumed match
- * (which reports nothing) still draws.
  */
 export function sendMatchEndOnce(g: Game): void {
-  const marble = drawBreakOnce(g);
   if (!matchContext.funnelStartSent || g.analyticsEndSent) return;
   g.analyticsEndSent = true;
-  analytics.matchEnd(marble);
+  analytics.matchEnd();
 }
 
 /** The bounded ad-break wait for a black marble (app/adBreakWait.ts). */
@@ -76,17 +62,20 @@ function adBreak(g: Game | null): Promise<void> {
  * the bounded ad break → the remembered page. Late-bound over gRef exactly
  * like onSpendClick: the deps are read at activation time, never captured at
  * construction.
+ *
+ * THE DRAW IS AT THE BUTTON (13.5 AC: "Return to Port or Abandon match draws
+ * one marble"): drawn here, never when the score screen opens, so a captain
+ * who closes the tab on the results spends no marble. One chain per Game, and
+ * the chain is latched, so it is one marble per match — any kind, a resumed
+ * match included. The collapse requeue never draws.
  */
 export function makeGameReturnToPort(getG: () => Game | null): () => void {
   return makeReturnToPort({
-    drawMarble: () => {
-      const g = getG();
-      return g ? drawBreakOnce(g) : 'white';
-    },
+    drawMarble: () => (getG() ? drawMarble() : 'white'),
     adBreak: () => adBreak(getG()),
     leaveRoom: () => getG()?.room.leave() ?? Promise.resolve(),
     navigate: leaveToPage,
-    onStart: () => {
+    onStart: (marble) => {
       const g = getG();
       if (!g) return;
       // FUNNEL: requeue (Eric ruling R6's fifth moment). It fires HERE, before
@@ -98,9 +87,10 @@ export function makeGameReturnToPort(getG: () => Game | null): () => void {
       // arrive here, deliberately: it is a player choosing to leave.
       // ABANDON MATCH reaches here without ever opening a results modal, so the
       // end is reported here too — latched, so the ordinary results path that
-      // already reported it does not double-fire.
+      // already reported it does not double-fire. `requeue` carries this
+      // exit's marble as `break` (R9).
       sendMatchEndOnce(g);
-      analytics.requeue();
+      analytics.requeue(marble);
       g.returning = true; // handleRoomLeave: the navigation is already on its way
       // A DELIBERATE LEAVE IS NEVER UNDONE BY A LATER REFRESH (Story 6.7). The
       // ad break can keep this page up for a while, and a reload of

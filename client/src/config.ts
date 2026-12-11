@@ -1398,223 +1398,6 @@ export const CLIENT_CONFIG = {
     paleAtBlocks: 3,
   },
 
-  /** THE HOME NOTICE (ui/homeNotice.ts, Eric 2026-11-27): a status message
-   *  under CREATE | JOIN shows at full opacity for `homeNoticeHoldMs`, then
-   *  fades out over `homeNoticeFadeMs` and the slot goes blank. Feel knobs. */
-  homeNoticeHoldMs: 4000,
-  homeNoticeFadeMs: 1000,
-
-  /** Pre-join home chrome + class-select (Story 1.14). Two groups: absolute pip
-   *  scale anchors (gameplay-adjacent DISPLAY knobs — they map a raw stat to a
-   *  1..5 filled-pip count, they do NOT change the sim) and the ambient CIC scene
-   *  feel knobs (render/ambient.ts). Colors are NOT here — the scene reads
-   *  CLIENT_CONFIG.colors tokens (void/phosphorBright/silver/island*). */
-  home: {
-    /** Pip scale anchors (objective rework Eric ruling 2026-08-03, superseding
-     *  the 2026-07-24 relative-maxima scheme) — ABSOLUTE OBJECTIVE LADDERS: 1
-     *  pip = `base`, each additional pip = `+step`, via util/pips.ts's pipFill:
-     *  clamp(1 + round((value - base) / step), 1, 5). Fixed per-stat ladders
-     *  (not per-batch relative) so a hull's pips never shift when the class
-     *  roster changes AND the pip count means the same real-world value
-     *  everywhere it's shown. */
-    // STORY 10.3 (Eric 2026-11-04, epic-10 amendment 8): the three rows are
-    // INDICES now — ENGINES / ARMOR / RUDDER, read off the hull envelope's
-    // `index` — on index anchors: 1 pip = the average ship (`CONFIG.index.base`,
-    // 100), +1 pip per +20 (one ship-ladder card's step). [Story 10.3 reading]
-    // Under the scaffold every hull reads the same ARMOR — the truth of it.
-    // (Until 10.3: SPEED 30 kn +5, HULL 200 hp +50, TURNING 0.2 rad/s +0.2.)
-    // STORY 10.4 wave 2c: ARMOR / POWER / ENGINES (RUDDER is 100 on all four
-    // hulls; seven rows measured too tall for the card at 1366×768 — see
-    // ui/classSelect.ts PIP_ROWS). [Story 10.4 reading]
-    pip: {
-      armor: { base: 100, step: 20 },
-      power: { base: 100, step: 20 },
-      engines: { base: 100, step: 20 },
-    },
-    /** Ship-card art (Story 10.4 wave 2c): the inset (px) between the 158 px
-     *  silhouette box and the art, and the art's opacity on an UNSELECTED card
-     *  (the retired silver outline's job: the picked card's ship reads first). */
-    cardArtPadPx: 16,
-    cardArtOffAlpha: 0.55,
-    /** The home class chip's art box (px) — bow right, fitted to the width. */
-    chipArtW: 88,
-    chipArtH: 40,
-    chipArtHullPx: 1.5,
-
-    /**
-     * THE HOME SCENE (render/ambientScene.ts + render/ambient.ts) — the game
-     * "breathing" behind the DOM menu (UX-DR25), rebuilt in cycle 82 as a real,
-     * seeded, WORLD-UNIT slice of the ocean driven by the SHIPPED renderers.
-     *
-     * The Story 1.14 block this replaces is gone entirely, and so are the things
-     * it described: reference-height ring radii, viewport-FRACTION contact
-     * drift, ellipse island stand-ins and their `islandFill`/`islandStroke`
-     * yellow (both tokens retired with their last consumer). Everything the
-     * menu draws is now the game's own — `generateMap` terrain in the
-     * hypsometric ramp, the real `Radar` in `return` grammar with the height
-     * raster and wake sources wired, `ShipView` hulls on `stepShip` kinematics,
-     * the real `Fog` and `Camera` — because the standing Eric ruling of
-     * 2026-07-24 is that the ambient must not be "its own thing with its own
-     * rules". Nothing here may re-derive a sensor range or a sweep rate: those
-     * come from `effectiveStats` at runtime.
-     *
-     * Photosensitivity: nothing in the scene flashes, and no combat renders on
-     * the menu at all.
-     */
-    ambient: {
-      /** The ocean's map seed. Written in DECIMAL — the token guard scan
-       *  (tokens.test.ts) rejects a `0x` literal outside the colour source, and
-       *  a seed is not worth an exemption (worstCaseScene.ts's precedent). */
-      mapSeed: 20260814,
-      /** The SCENE seed: anchor, hull placement, circulation senses. */
-      seed: 82142026,
-      /** The hull the camera follows and the scope belongs to. A battleship:
-       *  slow and steady is the right helm for a backdrop. */
-      observerClass: 'bismarck',
-      /** Rival hull classes, cycled over `rivalBands`. */
-      rivalClasses: ['iowa', 'warspite', 'yamato'],
-      /**
-       * Each rival's roaming ANNULUS about the scene anchor (u), as multiples
-       * of base truesight. Band 0 sits inside the bubble (a live silhouette
-       * with an on-water wake); bands 1-2 sit out in the radar annulus (pure
-       * returns). The outermost radius plus `observerRoamU` stays under base
-       * radar range, so a far rival never quietly falls off the scope.
-       */
-      rivalBands: [
-        // Multiples of the RETIRED 500 u sight — today's absolute sizes kept
-        // (Story 11.2, 2026-11-12: `FEEL_SIGHT_U`).
-        { minU: FEEL_SIGHT_U * 0.2, maxU: FEEL_SIGHT_U * 0.55 },
-        { minU: FEEL_SIGHT_U * 1.0, maxU: FEEL_SIGHT_U * 1.2 },
-        { minU: FEEL_SIGHT_U * 1.15, maxU: FEEL_SIGHT_U * 1.35 },
-      ],
-      /** The observer's own roaming disc about the anchor (u). */
-      observerRoamU: FEEL_SIGHT_U * 0.33,
-      /** How far off the map centre the anchor may be picked (fraction of map
-       *  radius) — well inside the boundary, so no hull ever presses the rim. */
-      anchorSpreadFrac: 0.5,
-      /**
-       * SEA ROOM FOR THE WHOLE FORMATION, not for a point.
-       *
-       * This was 180u — less than a THIRD of the radius the formation actually
-       * occupies — so the anchor could legally sit a couple of hull-lengths off a
-       * coast while its rivals orbited out to 1.6x truesight straight through the
-       * island. The hulls never grounded (the helm is sound) but they spent the
-       * whole scene in the coast-escape clause, which walks a hull ALONG a shore
-       * and outward: measured across 40 random oceans, every seed that pushed a
-       * rival off the scope had anchor room under 300u, and every seed with 315u
-       * or more was clean.
-       *
-       * So the requirement is now DERIVED from what the formation needs — the
-       * outermost orbit plus a hull length of slack — instead of being a number
-       * that predated the bands it has to contain. On a 2-3% land ocean such
-       * water is common (the same 40-seed sweep found rooms up to 910u); when it
-       * genuinely is not, `pickWater` still falls back to the roomiest candidate
-       * it saw, which is exactly the right failure.
-       */
-      anchorClearU: FEEL_SIGHT_U * 1.35 + 130,
-      spawnClearU: 110,
-      /** Seeded rejection-sampling attempts before taking the roomiest miss.
-       *  Raised with `anchorClearU`: a stricter predicate needs more looks, and
-       *  each look is one `islandDistance` per island against a broadphase. */
-      placementTries: 160,
-      /** Fixed throttle for every hull — a calm sea, and a tighter turn radius
-       *  than full ahead, which is what keeps coast avoidance comfortable. */
-      throttle: 0.55,
-      /** Coast standoff (u) the helm starts easing away at, and the weight of
-       *  that push relative to the circulation term. */
-      avoidU: 160,
-      avoidGain: 3.2,
-      /** The HARD standoff (u): inside this the escape direction is the only
-       *  term in the helm. Sized past the worst hull's turning circle at this
-       *  throttle (a battleship needs ~48u to swing 90°) — see `desiredHeading`
-       *  for the grounding a summed-field-only router actually produced. */
-      avoidHardU: 90,
-      /** Weight of the spring that holds a hull inside its own annulus. */
-      bandGain: 1.6,
-      /**
-       * THE LEASH, and it is the one term allowed to argue with the coast.
-       *
-       * Everything else in the helm loses to the hard coast clause by design —
-       * that clause returns the escape heading OUTRIGHT, which is what keeps
-       * hulls off the rocks and must stay true. But it is also blind to where
-       * home is, so a hull hugging a long shore gets walked outward indefinitely,
-       * and past base radar range it stops painting and is simply missing from
-       * the picture with no cue that anything is wrong.
-       *
-       * The resolution is to bias WITHIN the escape cone rather than against it:
-       * once a hull is past `leashStartFrac` of radar range the escape heading is
-       * rotated toward home by at most `leashMaxRad`, scaled by how far past it
-       * has drifted. At the cap the hull still holds a majority of its escape
-       * component (cos 55 deg ~ 0.57), so the safety property survives — verified
-       * by the seed sweep, which asserts zero grounding across every ocean it
-       * tries, not just the shipped one.
-       *
-       * Deliberately NOT an unclamped inward spring in the soft field: that was
-       * measured and made things WORSE (6 bad seeds of 40 against 5), because a
-       * hull yanked inward drives into the coast it was clearing and re-enters
-       * the hard clause more often, which is the mechanism doing the walking.
-       */
-      leashStartFrac: 0.72,
-      leashMaxRad: (55 * Math.PI) / 180,
-      /** Heading error (rad) at which the rudder is hard over. */
-      rudderBandRad: 0.5,
-      /** Camera follow rate (1/s) — slower than the in-match camera: a backdrop
-       *  should drift, not track. */
-      followRate: 1.2,
-      /**
-       * The scene's framing: world units across the viewport's SHORT axis.
-       * Every placement in this block is a multiple of base truesight, and the
-       * picture was composed at a 1,320 u span over a 330 u bubble — four
-       * truesights across. Story 9.8 retired the camera's radar-diameter fit
-       * (ruling 127) and grew truesight to 500 u, so the span is written in the
-       * same unit as the rest of the composition (4 × sight) and the picture —
-       * hull out on the right flank, bubble and rivals clear of the home column
-       * — holds exactly as composed rather than shrinking behind the DOM.
-       */
-      spanU: FEEL_SIGHT_U * 4,
-      /**
-       * Camera-centre offset from the observer (u), in multiples of base
-       * truesight. NEGATIVE x pushes the camera left of the hull, which seats
-       * the hull — and the one genuinely BRIGHT region of the picture, its
-       * truesight bubble — out on the right flank instead of behind the ~480px
-       * centred home column. DOM legibility is a gate, not a nicety.
-       */
-      observerOffset: { x: FEEL_SIGHT_U * -1.45, y: FEEL_SIGHT_U * 0.08 },
-      /**
-       * Master scene dimmer — alpha over worldRoot + chartRoot (Eric
-       * 2026-07-24: the idle radar reads at half strength on the menu).
-       *
-       * TUNED BY EYE (the Design Note's instruction), and the first pass was
-       * far too dark: at 0.55 under the fog AND the scrim, the terrain read as
-       * near-black outlines and the ocean as nothing at all. Three darkening
-       * layers multiply, so each one has to be gentler than it would be alone.
-       * The ruling this honours is comparative — the menu scope reads DIMMER
-       * than the in-match one — not a specific number.
-       */
-      sceneAlpha: 0.82,
-      /** The game's OWN fog composite, held back. It is a third darkening layer
-       *  over a page that must stay legible, and at full strength it would take
-       *  the terrain outside the bubble with it. */
-      fogAlpha: 0.38,
-      /** Radial legibility scrim (void) over the whole scene, so DOM text stays
-       *  readable: centre → mid → edge. Centre is a fraction of viewport height
-       *  (the ratified mock's `.scrim` is authored `at 50% 46%`).
-       *
-       *  PROVENANCE OF THESE NUMBERS, stated exactly: they were tuned BY EYE
-       *  against screenshots captured at 1366x768 and 1920x1080, together with
-       *  `sceneAlpha` 0.82 and `fogAlpha` 0.38 — three darkening layers that
-       *  multiply, so none of them can be judged alone. No contrast ratio was
-       *  measured and there is no computed margin over a legibility floor; an
-       *  earlier version of this comment claimed one, and nothing in the cycle
-       *  supported it. Re-tune the same way (capture, look), or measure — but
-       *  do not cite a measurement that was never taken. */
-      scrimCenterYFrac: 0.46,
-      scrimInnerAlpha: 0.1,
-      scrimMidAlpha: 0.26,
-      scrimOuterAlpha: 0.44,
-    },
-  },
-
   /** Alive camera framing (Story 2.1, Eric ruling 2026-07-24; ABSOLUTE since
    *  Story 9.8, epic-9 ruling 127). Every framing is a world SPAN across the
    *  viewport's SHORT axis — never a factor over radar: today's framings
@@ -2042,8 +1825,8 @@ export const CLIENT_CONFIG = {
    * lives on `settings.zIndex`.
    *
    * `policyHref` SURVIVES BECAUSE IT IS LOAD-BEARING, and by more than one
-   * reader. `ui/home.ts` builds the port's PRIVACY link from it and the
-   * How-to-Play page footers to it, and that anchor has to be a real, crawlable
+   * reader. The website's PRIVACY links point at it and the How-to-Play page
+   * footers to it, and that anchor has to be a real, crawlable
    * URL for AdSense's site review — which is exactly why Story 7.2 built it as
    * an `<a>` rather than a click handler.
    */
@@ -2083,14 +1866,11 @@ export const CLIENT_CONFIG = {
      *  faster; a new pulsing surface reads this, never its own literal. */
     pulseCapHz: 1.1,
     /**
-     * Overlay chrome: z between the refit modal (1000) and the home (1100).
+     * Overlay chrome: z above the refit modal (1000).
      *
-     * THE FULL RATIFIED LADDER, stated once here: toast stacks 900 < refit modal
-     * 1000 < settings 1050 < home 1100 < queue modal 1150 (ui/queueModal.ts,
-     * Eric 2026-08-18) < class bay 1200. The queue modal takes the rung ABOVE
-     * the home because it covers the port while a join is in flight; the class
-     * bay is above it in turn but unreachable then (`openLayer` refuses while
-     * busy). The class bay is the top of the ladder.
+     * THE LADDER, stated once here: toast stacks 900 < refit modal 1000 <
+     * settings 1050. The game's home (1100), queue modal (1150) and class bay
+     * (1200) rungs retired with those surfaces (Story 13.5).
      *
      * STORY 7.2's CONSENT BAR HELD A 1250 RUNG ABOVE ALL OF THEM, AND IT IS
      * RETIRED (Story 7.4): Eric deleted the self-built consent card in favour of

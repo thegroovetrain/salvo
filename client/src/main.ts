@@ -14,7 +14,6 @@
 import { CLIENT_CONFIG } from './config.js';
 import { resumeOrFront, runPlayPage } from './game/resumeOrFront.js';
 import { clearResumeToken, loadResumeToken } from './net/resumeToken.js';
-import { PRERENDER_ID } from './seo/homeMarkup.js';
 
 /** The front page. `replace`, so Back never lands on a dead game URL. */
 function toFront(): void {
@@ -54,17 +53,7 @@ function stagedSceneRequested(): boolean {
   }
 }
 
-/**
- * The build still writes the retired home's words into this document for a
- * scripting-off reader (`seo/crawlable.ts`). With scripting on they must not
- * sit, focusable, under the game's opaque `#app`, so they are taken out.
- */
-function dropServedHome(): void {
-  document.getElementById(PRERENDER_ID)?.remove();
-}
-
 async function main(): Promise<void> {
-  dropServedHome();
   if ((import.meta.env.DEV || __HC_PERF__) && (await stagedScene())) return;
   await runPlayPage(resumeOrFront(location.pathname, loadResumeToken()), {
     resume,

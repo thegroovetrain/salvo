@@ -61,7 +61,7 @@ import { cancelZoomFogRebake, feedCameraRing } from './zoom.js';
  * and the live interpolated one, visibly diverging for the whole results
  * period. Only a hull that is genuinely gone is absent from the contact set and
  * therefore needs drawing itself. `=== false` rather than `!alive` on purpose:
- * a missing `you` must read as afloat here, never as a wreck (main.ts's
+ * a missing `you` must read as afloat here, never as a wreck (the game's
  * standing `alive ?? true` trap).
  */
 export function enterSpectateVisuals(g: Game): void {

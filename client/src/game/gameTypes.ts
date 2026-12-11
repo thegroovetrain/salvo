@@ -75,7 +75,6 @@ import type { ScoreState } from '../score.js';
 import { Audio } from '../audio/context.js';
 import { EngineMix } from '../audio/engineMix.js';
 import type { AudioCueState } from '../audio/tones.js';
-import type { Marble } from '../app/marbleBag.js';
 import type { PortalAdapter } from '../portal/portalAdapter.js';
 
 /** Everything the loop closures share, assembled once at join. */
@@ -459,9 +458,6 @@ export interface Game {
   resumeCueSeed: boolean;
   /** FUNNEL match_end latch (Story 7.2) — see `presentResults`. */
   analyticsEndSent: boolean;
-  /** This match's marble (app/marbleBag.ts), once drawn — see game/wayOut.ts
-   *  `drawBreakOnce`. Null until the score screen opens or the captain leaves. */
-  breakMarble: Marble | null;
   /** Countdown-tick / match-start edge-detector state (audio/tones.ts). */
   audioCueState: AudioCueState;
   /** Own-ship storm-membership last frame — feeds the continuous storm bed (Story 10.13). */

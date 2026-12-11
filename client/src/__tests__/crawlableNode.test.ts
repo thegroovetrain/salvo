@@ -15,7 +15,6 @@ import { crawlableDocument } from '../seo/crawlable.js';
 const OPTS = { version: '9.9.9', community: [] };
 /** Each served document, and whether it is an indexed page (a canonical). */
 const DOCS = [
-  { rel: 'play/index.html', canonical: false, navs: 1 },
   { rel: 'index.html', canonical: true, navs: 2 },
   { rel: 'how-to-play/index.html', canonical: true, navs: 2 },
   { rel: 'privacy/index.html', canonical: true, navs: 2 },
@@ -42,4 +41,10 @@ describe('the crawlable builder in plain Node', () => {
       expect(count(out, /<script\b/gi)).toBe(count(source, /<script\b/gi));
     });
   }
+
+  it('play/index.html (the game document, no home since Story 13.5) passes through unchanged', () => {
+    const abs = join(process.cwd(), 'play/index.html');
+    const source = readFileSync(abs, 'utf8');
+    expect(crawlableDocument(source, abs, OPTS)).toBe(source);
+  });
 });

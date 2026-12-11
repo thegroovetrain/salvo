@@ -17,14 +17,9 @@
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
-  DEFAULT_SHIFT,
   generateMap,
   MSG,
-  PROTOCOL_VERSION,
-  sanitizeHornId,
   type FrameMsg,
-  type ShiftId,
-  type HornId,
   type GameMap,
   type LinkSeat,
   type PingMsg,
@@ -38,12 +33,12 @@ import {
   saveResumeAddress,
   saveResumeToken,
 } from './resumeToken.js';
-import { gameEndpoint, isGameAddress, metaFetch } from './meta.js';
-import { QueueError } from './queue.js';
+import { gameEndpoint, isGameAddress } from './meta.js';
 
-// The queue's own error and hooks live with the queue (net/queue.ts); every
-// importer keeps finding them here.
-export { QueueError };
+// The join options are built by the site-safe `net/joinOptions.ts` (Story 13.5,
+// R7): the site sends them at every door, and this re-export keeps the game's
+// importers finding them here.
+export { joinOptions } from './joinOptions.js';
 
 /**
  * Deadline for the ARENA welcome handshake ONLY.
@@ -57,39 +52,6 @@ export { QueueError };
  * CANCEL, not a timeout.
  */
 const WELCOME_TIMEOUT_MS = 5000;
-
-/** localStorage key for the persisted foghorn variant — the same
- *  `hullcracker.*` family as the name/class/color keys. */
-export const HORN_PREF_KEY = 'hullcracker.horn';
-
-/**
- * The persisted foghorn variant (Story 4.5, amendment 52). Since Story 10.13
- * the catalog is Eric's ruling of 2026-11-11 (four selectable horns), and the
- * class bay's HORN row writes this key (`saveHornPref`); every join sends it.
- *
- * `sanitizeHornId` is fail-open, so a corrupt, stale, or absent key resolves to
- * the default horn rather than to an error; the server re-sanitizes the value
- * in `onJoin` regardless. The try/catch covers blocked/private-mode storage,
- * where `getItem` itself throws.
- */
-export function loadHornPref(): HornId {
-  try {
-    return sanitizeHornId(localStorage.getItem(HORN_PREF_KEY));
-  } catch {
-    return sanitizeHornId(undefined);
-  }
-}
-
-/** Persist the captain's horn (Story 10.13 — the class bay's HORN row). The id
- *  is sanitized on the way in as on the way out; blocked storage is a silent
- *  no-op (the pick then lives for this page only, through the open bay). */
-export function saveHornPref(id: HornId): void {
-  try {
-    localStorage.setItem(HORN_PREF_KEY, sanitizeHornId(id));
-  } catch {
-    // private mode / blocked storage
-  }
-}
 
 /**
  * How many same-Room auto-reconnect attempts the SDK makes before giving up.
@@ -151,29 +113,6 @@ export interface Connection {
 }
 
 /**
- * Client-only server health probe (Story 1.14) for the home's server icon — NOT a
- * new server endpoint (Eric ruling: probe the existing HTTP surface). Fires a
- * best-effort request at the Meta API's `/health` (Story 13.3, AC 18: the
- * program every door on the home leads to), through `metaFetch`, with a short
- * abort timeout. Resolves `true` if the origin answered at all (a CORS-
- * opaque `no-cors` response still resolves = reachable), `false` on any network
- * failure or timeout. Never throws — a rejected fetch is caught. Independent of
- * the actual matchmake attempt, which still governs CONNECTING / failure copy.
- */
-export async function probeServer(timeoutMs = 4000): Promise<boolean> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    await metaFetch('/health', { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * THE DEV DOOR'S GAME SERVER — the everyday Compose stack's own (compose.yml
  * publishes it on :2567). NOT a way into a match for a player: a browser
  * reaches a game server only through a seat the Meta API handed it, or by
@@ -212,43 +151,6 @@ function waitForWelcome(room: Room): Promise<WelcomeMsg> {
       reject(new Error(`connection closed during welcome handshake (code ${code})`));
     });
   });
-}
-
-/** The join options. Sent at the QUEUE door (Story 6.1) — the Meta API's, since
- *  Story 13.3 — which runs both the `pv` gate and the sanitizers: a seated
- *  captain never passes a game server's own join gate.
- *
- *  `shift` is THE SEAT'S SHIFT (Story 10.4 — the pick that replaced the seat's
- *  gun): the captain's pick, frozen at queue and re-sanitized server-side
- *  exactly as `cls` is (`sanitizeShiftId`). Chosen on the class-select SPECIAL
- *  row, stored under `hullcracker.shift` (ui/home.ts) and threaded here through
- *  `startGame` → `connect(…, shift)`. Always SENT, never omitted. No `gun` and
- *  no color preference ride the join any more (R6: the hue wheel is gone). The
- *  consumable `kit` left the join with the kit (Story 10.5, 2026-11-05,
- *  epic-10 amendment 11). */
-export function joinOptions(
-  name?: string,
-  cls?: string,
-  shift: ShiftId = DEFAULT_SHIFT,
-): Record<string, unknown> {
-  // `pv` is the join-time protocol gate: the door rejects a missing or
-  // mismatched PROTOCOL_VERSION with a "version mismatch" refusal that
-  // startGame() surfaces on the menu status line. Reconnects bypass the door,
-  // so they are never re-gated.
-  const opts: {
-    pv: number;
-    name?: string;
-    cls?: string;
-    horn?: string;
-    shift: ShiftId;
-  } = { pv: PROTOCOL_VERSION, shift };
-  if (name) opts.name = name;
-  if (cls) opts.cls = cls;
-  // Story 4.5: the equipped foghorn variant, alongside cls. Always
-  // forwarded (loadHornPref never returns undefined) and re-sanitized server-
-  // side in onJoin exactly as `cls` is.
-  opts.horn = loadHornPref();
-  return opts;
 }
 
 /**
@@ -446,51 +348,6 @@ export async function resumeConnection(): Promise<Connection | null> {
   // microtask that the reconnect promise resolved into.
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
-}
-
-/**
- * The home notice for a resume that could not land (Story 6.7).
- *
- * The two-part `<STATE> — <REMEDY>` grammar every other denied/info line on this
- * surface already uses (`VERSION MISMATCH — PLEASE REFRESH THE PAGE`, `QUEUE
- * CLOSED — PLEASE TRY AGAIN`), and it goes out on the line EXPERIENCE.md already
- * names for exactly this: *"failed connection surfaces on the home status line,
- * never a dead screen"*. `info`, not `denied` — an expired grace is an ordinary
- * outcome, not a rejection.
- */
-export function resumeFailedStatus(): { text: string; tone: 'info' } {
-  return { text: 'COULD NOT REJOIN YOUR MATCH — BACK IN PORT', tone: 'info' };
-}
-
-/**
- * Map a failed joinOrCreate into a menu status line. The server's join-time
- * `pv` gate rejects a stale bundle with `ServerError(AUTH_FAILED, …)`, which the
- * SDK preserves as a MatchMakeError carrying that exact CODE (525). Discriminate
- * primarily on the code so a clean refresh prompt shows only for a real version
- * rejection; an unrelated failure whose text merely contains "version" (a ws
- * protocol error, a proxy page) must NOT tell the player to refresh futilely.
- * The exact-phrase fallback covers only errors that carry no code (e.g. a
- * welcome timeout is a plain Error). Every other failure keeps the dev-friendly
- * "is the server running" hint rather than leaking a raw socket error.
- *
- * Story 6.1 adds the queue branch FIRST: once the queue has been joined the
- * server is demonstrably reachable, so a drop or error while pooled must stop
- * reading as ":2567 is down". A CANCEL comes through the same door (it rejects
- * `connect()`), and it is not a failure at all — the caller paints it quiet.
- */
-export function connectErrorStatus(err: unknown): string {
-  if (err instanceof QueueError) {
-    // No cancelled branch: a CANCEL never reaches the status line any more
-    // (Eric ruling 2026-08-18), so a copy string for it would be a dead knob.
-    // The caller tests `isQueueCancelled` first and hands the line back to the
-    // server register instead.
-    return 'QUEUE CLOSED — PLEASE TRY AGAIN';
-  }
-  const code = (err as { code?: unknown } | null | undefined)?.code;
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  const isVersionGate = code === 525 || (code == null && /version mismatch/i.test(msg));
-  if (isVersionGate) return 'VERSION MISMATCH — PLEASE REFRESH THE PAGE';
-  return 'CONNECTION FAILED — IS THE SERVER RUNNING ON :2567?';
 }
 
 /**

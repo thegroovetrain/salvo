@@ -273,8 +273,8 @@ describe('the settings ANALYTICS row', () => {
     seam.home();
     seam.modePick('soloVsAi');
     seam.matchStart();
-    seam.matchEnd('white');
-    seam.requeue();
+    seam.matchEnd();
+    seam.requeue('white');
     expect(localStorage.getItem(CONSENT_KEY)).toBe('denied');
     const updates = commands().filter((c) => c[0] === 'consent' && c[1] === 'update');
     expect(updates).toHaveLength(1);
@@ -376,8 +376,8 @@ describe('no measurement ID configured (a fork, or a local build with no .env)',
     seam.grantConsent();
     seam.modePick('standard');
     seam.matchStart();
-    seam.matchEnd('white');
-    seam.requeue();
+    seam.matchEnd();
+    seam.requeue('white');
     expect(localStorage.getItem(CONSENT_KEY)).toBe('granted');
     expect(injectedScripts()).toHaveLength(0);
     expect((globalThis as Record<string, unknown>).dataLayer).toBeUndefined();
@@ -456,22 +456,23 @@ describe('the game funnel is exactly five events, and `mode` and `break` are its
     seam.home();
     seam.modePick('standard');
     seam.matchStart();
-    seam.matchEnd('black');
-    seam.requeue();
+    seam.matchEnd();
+    seam.requeue('black');
     expect(eventNames()).toEqual(['home', 'mode_pick', 'match_start', 'match_end', 'requeue']);
-    const [home, modePick, matchStart, matchEnd] = events();
+    const [home, modePick, matchStart, matchEnd, requeue] = events();
     expect(home.params).toEqual({});
     expect(modePick.params).toEqual({ mode: 'standard' });
     expect(matchStart.params).toEqual({});
-    // Story 13.5, R9: the match's marble rides `match_end` as `break`.
-    expect(matchEnd.params).toEqual({ break: 'black' });
+    expect(matchEnd.params).toEqual({});
+    // Story 13.5, R9: the way out's marble rides `requeue` as `break`.
+    expect(requeue.params).toEqual({ break: 'black' });
   });
 
-  it('`match_end` carries the marble it was given, black or white', () => {
+  it('`requeue` carries the marble it was given, black or white', () => {
     localStorage.setItem(CONSENT_KEY, 'granted');
     const seam = bootedSeam();
-    seam.matchEnd('black');
-    seam.matchEnd('white');
+    seam.requeue('black');
+    seam.requeue('white');
     expect(events().map((e) => e.params)).toEqual([{ break: 'black' }, { break: 'white' }]);
   });
 
@@ -480,7 +481,7 @@ describe('the game funnel is exactly five events, and `mode` and `break` are its
     // directive rather than payload. The review gate was right that a documented
     // exception to NFR19 is worse than not needing one: gtag.js takes the
     // transport on `config`, so every parameter bag is empty except
-    // `mode_pick`'s and (Story 13.5, R9) `match_end`'s. See the config
+    // `mode_pick`'s and (Story 13.5, R9) `requeue`'s. See the config
     // assertion in the beacon suite below.
     localStorage.setItem(CONSENT_KEY, 'granted');
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
@@ -488,8 +489,8 @@ describe('the game funnel is exactly five events, and `mode` and `break` are its
     seam.home();
     seam.modePick('soloVsAi');
     seam.matchStart();
-    seam.matchEnd('white');
-    seam.requeue();
+    seam.matchEnd();
+    seam.requeue('white');
     const keys = new Set(events().flatMap((e) => Object.keys(e.params)));
     expect([...keys].sort()).toEqual(['break', 'mode']);
     Reflect.deleteProperty(navigator, 'sendBeacon');
@@ -557,19 +558,19 @@ describe('requeue must outlive the reload', () => {
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     localStorage.setItem(CONSENT_KEY, 'granted');
     const seam = bootedSeam();
-    seam.requeue();
+    seam.requeue('white');
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBe('beacon');
-    // …and the event itself stays empty, which is what NFR19 asks for.
-    expect(events()).toEqual([{ name: 'requeue', params: {} }]);
+    // …and the event itself carries only its marble, which is what NFR19 asks for.
+    expect(events()).toEqual([{ name: 'requeue', params: { break: 'white' } }]);
   });
 
   it('still sends — and never throws — on a browser with no sendBeacon (jsdom has none)', () => {
     expect(typeof navigator.sendBeacon).toBe('undefined');
     localStorage.setItem(CONSENT_KEY, 'granted');
     const seam = bootedSeam();
-    expect(() => seam.requeue()).not.toThrow();
-    expect(events()).toEqual([{ name: 'requeue', params: {} }]);
+    expect(() => seam.requeue('white')).not.toThrow();
+    expect(events()).toEqual([{ name: 'requeue', params: { break: 'white' } }]);
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBeUndefined();
   });
@@ -581,11 +582,11 @@ describe('requeue must outlive the reload', () => {
     // one, whatever the player's override says later.
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     const seam = bootedSeam();
-    seam.requeue();
+    seam.requeue('black');
     seam.grantConsent();
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBe('beacon');
-    expect(events()[0]).toEqual({ name: 'requeue', params: {} });
+    expect(events()[0]).toEqual({ name: 'requeue', params: { break: 'black' } });
   });
 });
 
@@ -607,7 +608,7 @@ describe('nothing in the analytics graph may reach the game', () => {
       throw new Error('vendor blew up');
     };
     expect(() => seam.home()).not.toThrow();
-    expect(() => seam.requeue()).not.toThrow();
+    expect(() => seam.requeue('white')).not.toThrow();
   });
 
   it('every method returns undefined — the seam is fire-and-forget, never awaited', () => {
@@ -616,8 +617,8 @@ describe('nothing in the analytics graph may reach the game', () => {
     expect(seam.home()).toBeUndefined();
     expect(seam.modePick('standard')).toBeUndefined();
     expect(seam.matchStart()).toBeUndefined();
-    expect(seam.matchEnd('white')).toBeUndefined();
-    expect(seam.requeue()).toBeUndefined();
+    expect(seam.matchEnd()).toBeUndefined();
+    expect(seam.requeue('white')).toBeUndefined();
     expect(seam.grantConsent()).toBeUndefined();
     expect(seam.denyConsent()).toBeUndefined();
   });
