@@ -13,7 +13,7 @@ import { LOBBY_RULES, LobbyEnded, type LobbyEntry, type LobbyStateLike } from '.
 import { MetaError } from '../net/meta.js';
 import type { SeatWithBuild } from '../net/queue.js';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
 import { codeFromPath, startLobbyPage, type LobbyPageFlow } from '../site/lobby/page.js';
 import { forgetSession, openSession, type LobbyNet } from '../site/lobby/session.js';
 import { SEED_DEBOUNCE_MS, inviteLink } from '../site/lobby/view.js';
@@ -31,7 +31,7 @@ const seat: LinkSeat = { name: 'arena', sessionId: 's', roomId: 'R1', processId:
 let served: Document | null = null;
 
 function lobbyDocument(): HTMLElement {
-  const page = SITE_PAGES.find((p) => p.key === 'lobby');
+  const page = sitePages().find((p) => p.key === 'lobby');
   if (page === undefined) throw new Error('no lobby page');
   const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
   const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });

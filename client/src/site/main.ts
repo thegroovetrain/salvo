@@ -82,7 +82,7 @@ export function pageRegion(): HTMLElement | null {
   return document.getElementById('page');
 }
 
-/** The current page's name (`front`, `how-to-play`, `privacy`, `404`). */
+/** The current page's name (`front`, `guide`, `news`, `privacy`, `404`, …: a content page's top-level folder). */
 export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }

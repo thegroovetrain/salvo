@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-12-11 (Discord/Reddit icons in the site footer: cycle 271, 0.20.29, PV 124, amendment 52)
+# last_updated: 2026-12-11 (Discord/Reddit icons in the site footer: cycle 272, 0.20.30, PV 124, amendment 55)
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -395,7 +395,7 @@ development_status:
   13-4-the-site-shell: done  # 2026-12-10 MERGED PR #418 (cycle 260, 0.20.18, PV 119, epic-13 amendments 20-34; spec-13-4-the-site-shell.md)
   13-5-the-play-flow: done  # 2026-12-11 cycle 264, 0.20.22, PV 121, epic-13 amendments 38–40 → spec-13-5-the-play-flow.md
   13-6-settings: review  # 2026-12-11 built (cycle 268, 0.20.26, PV 124, amendment 48; spec-13-6-settings.md); 2026-12-11 story created (13-6-settings.md); was: DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
-  13-7-the-content-pages: ready-for-dev  # 2026-12-11 story created (13-7-the-content-pages.md; epic-13 amendment 51: eight Markdown guide pages, all content in Markdown, ad column 160x600); was: DD-004: the Guide (10 topics + 4 ships), News reader (Markdown), About, Contact, Privacy, Terms; km in the game; no leaderboard scaffold
+  13-7-the-content-pages: review  # 2026-12-11 built (cycle 271, 0.20.29, PV 124, amendments 51-54; spec-13-7-the-content-pages.md); 2026-12-11 story created (13-7-the-content-pages.md; epic-13 amendment 51: eight Markdown guide pages, all content in Markdown, ad column 160x600); was: DD-004: the Guide (10 topics + 4 ships), News reader (Markdown), About, Contact, Privacy, Terms; km in the game; no leaderboard scaffold
   13-8-publisher-approval: backlog  # was 13-4; resubmit; production CMP + interstitial smoke (Epic 7 debt); ad distance from PLAY checked before a display unit is switched on
   epic-13-retrospective: optional
   epic-14: backlog  # 2026-12-07 correct-course (sprint-change-proposal-2026-12-07.md, epic-13 amendment 11): 14-2 client clauses follow DD-005, 14-13 deferred, account pages designed before 14-4/14-6/14-7; 2026-12-01: re-pointed at the Meta API (14-1/14-2/14-6/14-7), +14-13 the leaderboard; 2026-11-20: +14-12 reading the match data (was 12-2), store built whole by 14-1; 2026-11-08 correct-course: was epic-13, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): was epic-10 from 2026-10-06; shifted right, text kept whole; 14-1 inherits the Epic 12 store

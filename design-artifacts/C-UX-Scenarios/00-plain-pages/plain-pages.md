@@ -55,7 +55,7 @@ Meta description: one per page, written with the page's words at build. **Agent 
 | Section heads | — | H2, `h-section` (`text-2xl` 700), 28px above, 8px below |
 | Body text | — | `body` (`text-lg` 400, line height 1.65, `color-ink-2`); lists the same; code-like names in Geist Mono |
 | Links in text | — | [`link-body`](../../D-Design-System/components/navigation/links.md): `color-ink`, underlined ([Phosphor rule](../../D-Design-System/tokens.md#phosphor-rule-site-wide): never phosphor for body-text links) |
-| Ad gutter | `plain-ad-gutter` | [Ad gutter](../../D-Design-System/components/layout/ad-gutter.md): one display unit (`size-ad` 300 × 600), top-aligned with the title. The gutter is always reserved, so nothing moves when an ad fills; it shows nothing until Google reports the slot filled (today's rule), and nothing at all before ad approval. **Agent default (not ruled):** not sticky (one impression, one place) |
+| Ad gutter | `plain-ad-gutter` | [Ad gutter](../../D-Design-System/components/layout/ad-gutter.md): one display unit (`size-ad` 160 × 600; 2026-12-11, amendment 51), top-aligned with the title. The gutter is always reserved, so nothing moves when an ad fills; it shows nothing until Google reports the slot filled (today's rule), and nothing at all before ad approval. **Agent default (not ruled):** not sticky (one impression, one place) |
 
 **Window sizes:** 720 + 80 + 300 = 1100px, plus `page-margin` (56) each side = 1212px: fits 1366×768 with room to spare and sits centered at 1920×1080. On short windows the page scrolls under the fixed top bar; the gutter stays reserved.
 
@@ -108,10 +108,10 @@ Meta description: one per page, written with the page's words at build. **Agent 
 | Object ID | Type | Description |
 |-----------|------|-------------|
 | `plain-frame` | Page frame | top bar, body, footer |
-| `plain-body` | Container | 720px text + 80px gap + 300px gutter |
+| `plain-body` | Container | 720px text + 80px gap + 160px gutter (2026-12-11, amendment 51) |
 | `plain-title` | H1 | the page's title |
 | `plain-date` | Text | "Last updated …" / a post's date |
-| `plain-ad-gutter` | Ad slot (reserved) | one 300 × 600 display unit |
+| `plain-ad-gutter` | Ad slot (reserved) | one 160 × 600 display unit (2026-12-11, amendment 51) |
 | `news-reader` | Page layout | list · open post · gutter |
 | `news-list` | List | every post, newest first |
 | `news-list-item` | Link | title over date · version |

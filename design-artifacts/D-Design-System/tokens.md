@@ -172,6 +172,6 @@ Nothing on the site resizes or moves its neighbors when its state, text or data 
 | `size-tab` | height 52 (horizontal) / 48 (side) | [Tabs](components/interactive/tabs.md) |
 | `size-row` | height 52 | settings rows |
 | `size-berth` | height 44 | lobby berths |
-| `size-ad` | 300 × 600 | [Ad gutter](components/layout/ad-gutter.md) |
+| `size-ad` | 160 × 600 (2026-12-11, amendment 51) | [Ad gutter](components/layout/ad-gutter.md) |
 | `size-panel` | 380 wide | [Anchored panel](components/layout/anchored-panel.md) |
 | `window-w-*` | 520 (Play dialog) · 1040 (ship picker) · 900 (settings) | [Modal window](components/layout/modal-window.md) |

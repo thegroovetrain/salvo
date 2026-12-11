@@ -34,8 +34,8 @@ import { consentDefaults, consentRegionDefaults } from '../analytics/consent.js'
 // origin with it, for one identifier.
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
 import { AD_SCRIPT_SRC } from './adsense.js';
-// The table of served documents: a leaf with no imports (`seo/site.ts`).
-import { pageForHtmlPath, SITE_PAGES } from '../seo/site.js';
+// The table of served documents (`seo/site.ts`; it reads the content manifest).
+import { pageForHtmlPath, sitePages } from '../seo/site.js';
 
 /**
  * The `ads.txt` certification authority ID for Google's exchange — a published
@@ -152,7 +152,7 @@ export function isServedDocumentPath(filename: string): boolean {
   const norm = filename.replace(/\\/g, '/');
   if (pageForHtmlPath(norm) !== undefined) return true;
   const rel = norm.startsWith('/') ? norm : `/${norm}`;
-  return SITE_PAGES.some((p) => p.sourceSuffix === `/client${rel}`);
+  return sitePages().some((p) => p.sourceSuffix === `/client${rel}`);
 }
 
 /**
