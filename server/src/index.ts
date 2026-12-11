@@ -50,6 +50,7 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
     serverId: matchMaker.processId,
     address: settings.publicAddress,
     region: settings.region,
+    name: settings.name,
     build: settings.build,
     version: getGameVersion(),
     capacity: settings.link.capacity,

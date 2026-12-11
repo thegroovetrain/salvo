@@ -168,6 +168,7 @@ interface LinkOver {
   roomTick?: () => Timings;
   log?: Logger;
   loadLogEveryMs?: number;
+  name?: string;
 }
 
 const links: Link[] = [];
@@ -178,6 +179,7 @@ function link(port: FakePort, maker: FakeMaker, over: LinkOver = {}): Link {
     log: over.log ?? quiet,
     ...WHO,
     region: 'us',
+    name: over.name,
     build: 'abc123',
     version: '9.9.9',
     capacity: over.capacity ?? 8,
@@ -477,6 +479,14 @@ describe('the announcement', () => {
     expect(a.open).toBe(true);
   });
 
+  it('carries the server\'s name when it has one (the site\'s server list shows it)', async () => {
+    const port = new FakePort();
+    const name = 'Somewhere';
+    await link(port, new FakeMaker(), { name }).announceOnce();
+    const a = JSON.parse(port.announced[port.announced.length - 1].json) as GameServerAnnouncement;
+    expect(a.name).toBe(name);
+  });
+
   it('never reads one match\'s step on the beat — that figure grows with the matches; the minute\'s reading rides along', async () => {
     const port = new FakePort();
     let reads = 0;
@@ -756,6 +766,18 @@ describe('the game server\'s settings', () => {
     expect(parseServerSettings({ ...base, HC_PUBLIC_ADDRESS: 'game.test:2567', HC_CAPACITY: '0' }).ok).toBe(false);
     const ok = parseServerSettings({ ...base, HC_PUBLIC_ADDRESS: 'game.test:2567', HC_CAPACITY: '6', HC_REGION: 'eu' });
     expect(ok.ok && ok.settings).toMatchObject({ publicAddress: 'game.test:2567', region: 'eu', link: { capacity: 6 } });
+  });
+
+  it("reads its name: HC_SERVER_NAME, else Render's service name; unset or blank is none", () => {
+    const [own, render] = ['Somewhere', 'render-service'];
+    const r = parseServerSettings({ HC_SERVER_NAME: ` ${own} `, RENDER_SERVICE_NAME: render });
+    expect(r.ok && r.settings.name).toBe(own);
+    const fallback = parseServerSettings({ HC_SERVER_NAME: '  ', RENDER_SERVICE_NAME: render });
+    expect(fallback.ok && fallback.settings.name).toBe(render);
+    for (const env of [{}, { HC_SERVER_NAME: '  ' }]) {
+      const none = parseServerSettings(env);
+      expect(none.ok && none.settings.name).toBeUndefined();
+    }
   });
 
   it("takes Render's hostname when no address is given, and refuses one with a scheme", () => {

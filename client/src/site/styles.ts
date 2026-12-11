@@ -151,6 +151,9 @@ const ICONS = [
   '.icon-slot:hover{background:var(--tint-hover)}',
   '.icon-slot svg{display:block;height:var(--size-icon-glyph);width:auto}',
   '.icon-server,.icon-settings{color:var(--color-phosphor)}',
+  // The server icon shows trouble (amendment 36): only its color changes.
+  '.icon-server[data-health="maintenance"]{color:var(--color-amber)}',
+  '.icon-server[data-health="down"]{color:var(--color-red)}',
   '.icon-account{color:var(--color-amber)}',
   '.icon-anchor{flex:none;display:flex;flex-direction:column;width:var(--size-icon-bar)}',
   '.tip-anchor{height:0;display:flex;justify-content:flex-end;align-items:flex-start}',

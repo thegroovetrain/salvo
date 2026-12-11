@@ -76,6 +76,10 @@ export const SERVER_STATUS = {
   down: 'Down',
 } as const;
 
+/** The tooltip's first row: the Meta API itself (amendment 36, Eric's "where's
+ *  the indicator of the API's status?"). */
+export const API_ROW_NAME = 'API';
+
 /** The tooltip's one row when the server list cannot be read (the fetch
  *  failed, or no game server is listed). DRAFT (states.md has no words for
  *  it); Eric settles it at build. The page script writes it, so it carries no

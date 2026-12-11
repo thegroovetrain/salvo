@@ -11,6 +11,7 @@ import type { LivenessPayload } from '@salvo/shared';
 import { startLivenessPoll, type LivenessPoll, type LivenessPollOpts } from '../net/liveness.js';
 import { pickTagline } from '../ui/taglines.js';
 import { FRONT } from './copy.js';
+import { paintServerHealth, serverButton } from './serverHealth.js';
 import type { StopPage } from './starters.js';
 
 /** How old a remembered answer may be and still stand in for a fresh read. */
@@ -45,11 +46,14 @@ export function startFront(main: HTMLElement): StopPage {
  *  between the wordmark and the setup button, so on every page): poll
  *  `/liveness` for as long as the page lives (the bar is never swapped) and
  *  write the count into `#live-count` ("—" until a count arrives and whenever a
- *  read fails). */
+ *  read fails). The same read tints the server icon (amendment 36), whether
+ *  its tooltip is open or not. */
 export function startLiveCount(bar: HTMLElement, pollOpts: LivenessPollOpts = {}): StopPage {
   const el = bar.querySelector<HTMLElement>('#live-count');
+  const icon = serverButton(bar);
   const poll: LivenessPoll = startLivenessPoll((payload) => {
     rememberLiveness(payload);
+    paintServerHealth(icon, payload);
     if (el !== null) el.textContent = onlineText(payload);
   }, pollOpts);
   return () => poll.stop();

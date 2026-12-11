@@ -146,9 +146,12 @@ export interface LivenessPayload {
    * capacity, build, id, matches, players: epic-13 amendment 14 (a)). Those
    * stay in the logs and behind the key-gated `/dev/servers`.
    *
-   * `name` is the region upper-cased, numbered only when two servers share a
-   * region — a draft label, Eric's to settle. `address` is a bare host[:port],
-   * no scheme: the page's own scheme decides it, exactly as for the game socket.
+   * One row per LOGICAL server: rows are keyed by `address`, so an old and a
+   * new instance of one server (both announcing during a deploy) are one row
+   * (epic-13 amendment 36). `name` is the server's own name (HC_SERVER_NAME,
+   * else Render's RENDER_SERVICE_NAME), else its region upper-cased; numbered
+   * only when two different servers share it (a safety net). `address` is a bare host[:port], no scheme: the page's
+   * own scheme decides it, exactly as for the game socket.
    *
    * `online` = a fresh announcement. `down` is in the type for a known server
    * gone quiet, but the registry forgets an expired announcement whole, so

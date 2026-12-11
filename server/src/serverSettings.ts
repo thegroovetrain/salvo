@@ -13,6 +13,8 @@
 //   HC_CAPACITY        how many matches this server may hold at once: a
 //                      positive integer. REQUIRED with REDIS_URL.
 //   HC_REGION          the region it serves (default "us").
+//   HC_SERVER_NAME     its name in the site's server list; unset = Render's
+//                      RENDER_SERVICE_NAME, else the list names it by region.
 //   HC_PORTAL_ORIGIN   comma-separated EXACT origins allowed by CORS
 //                      (scheme://host[:port]); unset = no cross-origin browser.
 //   HC_BUILD           the commit this build came from; else RENDER_GIT_COMMIT,
@@ -30,6 +32,9 @@ export interface ServerSettings {
   /** Bare host[:port] a seat names; undefined on a stand-alone server. */
   publicAddress: string | undefined;
   region: string;
+  /** HC_SERVER_NAME, else RENDER_SERVICE_NAME, else undefined: the list then
+   *  names it by region. */
+  name: string | undefined;
   build: string;
   /** Exact origins only; empty = no cross-origin browser is allowed. */
   portalOrigins: readonly string[];
@@ -144,6 +149,7 @@ export function parseServerSettings(env: ServerEnv): ServerSettingsResult {
     settings: {
       publicAddress,
       region: present(env.HC_REGION) ?? DEFAULT_REGION,
+      name: present(env.HC_SERVER_NAME) ?? present(env.RENDER_SERVICE_NAME),
       build: buildId(env),
       portalOrigins,
       link,

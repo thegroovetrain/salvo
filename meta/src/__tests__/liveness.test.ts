@@ -173,6 +173,38 @@ describe('foldLiveness — the public server rows', () => {
     expect(a).toEqual(b);
   });
 
+  it('several live announcements from one address are ONE row (an old and a new instance during a deploy)', () => {
+    const p = foldLiveness(
+      sources({ servers: [server({ address: 'a.test:1', matches: 1 }), server({ address: 'a.test:1', matches: 2 })] }),
+      NOW,
+    );
+    expect(p.servers).toHaveLength(1);
+    expect(p.servers[0].address).toBe('a.test:1');
+    // Both instances' matches still count: each runs its own.
+    expect(p.liveGames).toBe(3);
+  });
+
+  it('a server is named by its own name when it announces one, else by its region', () => {
+    const name = 'Somewhere';
+    const named = foldLiveness(sources({ servers: [server({ region: 'us', name, address: 'a.test' })] }), NOW);
+    expect(named.servers.map((row) => row.name)).toEqual([name]);
+    const bare = foldLiveness(sources({ servers: [server({ region: 'us', address: 'a.test' })] }), NOW);
+    expect(bare.servers.map((row) => row.name)).toEqual(['US']);
+  });
+
+  it('two different servers sharing a name are numbered; one server in two instances is not', () => {
+    const name = 'Somewhere';
+    const pair = foldLiveness(
+      sources({ servers: [server({ name, address: 'z.test' }), server({ name, address: 'a.test' })] }),
+      NOW,
+    );
+    const names = pair.servers.map((row) => row.name);
+    expect(new Set(names).size).toBe(2);
+    expect(names.every((n) => n.startsWith(`${name} `) && n !== name)).toBe(true);
+    const twins = foldLiveness(sources({ servers: [server({ name, address: 'a.test' }), server({ name, address: 'a.test' })] }), NOW);
+    expect(twins.servers.map((row) => row.name)).toEqual([name]);
+  });
+
   it('a row carries exactly a name, a status and an address — no ops figure leaks', () => {
     const full = announcement({ region: 'us', address: 'game-1.test:2567', matches: 3, players: 9 });
     const p = foldLiveness(sources({ servers: [full] }), NOW);

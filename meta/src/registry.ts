@@ -85,6 +85,9 @@ export function parseAnnouncement(raw: string | null): GameServerAnnouncement | 
     id: bag.id as string,
     address: bag.address as string,
     region: bag.region as string,
+    // Optional: a missing or malformed name drops the name alone (the list
+    // falls back to the region), never the server.
+    ...(isText(bag.name) ? { name: bag.name } : {}),
     build: bag.build as string,
     version: bag.version as string,
     pv: bag.pv as number,

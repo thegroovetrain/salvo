@@ -4,20 +4,26 @@
 //   - open while hovered or focused, or pinned by a click (Enter / Space): a
 //     click pins it, a click on a pinned tip closes it; Esc closes it (focus
 //     stays); a click outside unpins; `aria-expanded` / `aria-controls`;
-//   - while open, one row per game server from `/liveness` (Front's last answer
+//   - while open, the API row (the Meta API itself, amendment 36: Online when
+//     the `/liveness` answer it shows was read, Down when the read failed),
+//     then one row per game server from `/liveness` (the bar's last answer
 //     when it is under ten seconds old, else one read that claims no presence:
 //     only Front counts a viewer, spec R8): name · status · ping;
-//   - the ping: the round trip of the server's public `/health`, median of
-//     three, "—" when any try fails or takes over two seconds; re-measured
-//     every five seconds while open, never while closed.
+//   - the ping: the round trip of the server's public `/health` (the Meta
+//     API's own `/health` for the API row), median of three, "—" when any try
+//     fails or takes over two seconds; re-measured every five seconds while
+//     open, never while closed.
+//   - the read it shows also tints the icon (serverHealth.ts).
 // The tooltip has a fixed width and the ping column a reserved one, so nothing
 // resizes as pings arrive.
 
 import type { LivenessPayload, LivenessServer } from '@salvo/shared';
 import { fetchLiveness } from '../net/liveness.js';
-import { PING_UNKNOWN, SERVER_STATUS, SERVER_UNREADABLE } from './copy.js';
+import { metaUrl } from '../net/meta.js';
+import { API_ROW_NAME, PING_UNKNOWN, SERVER_STATUS, SERVER_UNREADABLE } from './copy.js';
 import { freshLiveness } from './live.js';
 import { listen } from './listen.js';
+import { paintServerHealth } from './serverHealth.js';
 
 const PING_TRIES = 3;
 const PING_LIMIT_MS = 2000;
@@ -28,6 +34,15 @@ const PING_EVERY_MS = 5000;
 export function healthUrl(address: string): string {
   const secure = typeof location !== 'undefined' && location.protocol === 'https:';
   return `${secure ? 'https' : 'http'}://${address.replace(/\/+$/, '')}/health`;
+}
+
+/** The Meta API's health URL, or null when the build names no Meta API. */
+function metaHealthUrl(): string | null {
+  try {
+    return `${metaUrl()}/health`;
+  } catch {
+    return null;
+  }
 }
 
 export interface PingDeps {
@@ -54,11 +69,13 @@ async function pingOnce(url: string, deps: PingDeps, cancel: AbortSignal): Promi
   }
 }
 
-/** The median of three round trips, rounded; null when any try fails. */
-export async function measurePing(address: string, deps: PingDeps, cancel: AbortSignal): Promise<number | null> {
+/** The median of three round trips to a health URL, rounded; null when any
+ *  try fails (or there is no URL to time). */
+export async function measurePing(url: string | null, deps: PingDeps, cancel: AbortSignal): Promise<number | null> {
+  if (url === null) return null;
   const samples: number[] = [];
   for (let i = 0; i < PING_TRIES; i++) {
-    const ms = await pingOnce(healthUrl(address), deps, cancel);
+    const ms = await pingOnce(url, deps, cancel);
     if (ms === null) return null;
     samples.push(ms);
   }
@@ -78,30 +95,39 @@ function span(cls: string, text = ''): HTMLSpanElement {
   return el;
 }
 
-function serverRow(s: LivenessServer): HTMLElement {
-  const row = document.createElement('div');
-  row.className = 'tip-row';
-  const status = span('tip-status');
-  status.dataset.status = s.status;
-  status.append(span('tip-dot'), document.createTextNode(SERVER_STATUS[s.status]));
-  row.append(span('tip-name', s.name), status, span('tip-ping', PING_UNKNOWN));
-  return row;
+/** A ping cell and the health URL it times (null = nothing to time: "—"). */
+export interface PingCell {
+  cell: HTMLElement;
+  url: string | null;
 }
 
-/** Fill the rows: one per server, or the one "cannot be read" row. Returns
- *  each server's ping cell with its address. */
-export function renderServerRows(rows: HTMLElement, payload: LivenessPayload | null): { cell: HTMLElement; address: string }[] {
+function statusRow(name: string, status: LivenessServer['status'], url: string | null): { row: HTMLElement; ping: PingCell } {
+  const row = document.createElement('div');
+  row.className = 'tip-row';
+  const state = span('tip-status');
+  state.dataset.status = status;
+  state.append(span('tip-dot'), document.createTextNode(SERVER_STATUS[status]));
+  const cell = span('tip-ping', PING_UNKNOWN);
+  row.append(span('tip-name', name), state, cell);
+  return { row, ping: { cell, url } };
+}
+
+/** Fill the rows: the API row first (Online when `payload` was read, Down when
+ *  the read failed), then one per game server, or the one "cannot be read"
+ *  row when none is listed. Returns each row's ping cell with what it times. */
+export function renderServerRows(rows: HTMLElement, payload: LivenessPayload | null, apiHealth: string | null): PingCell[] {
+  const api = statusRow(API_ROW_NAME, payload === null ? 'down' : 'online', apiHealth);
   const servers = payload?.servers ?? [];
   if (servers.length === 0) {
     const row = document.createElement('div');
     row.className = 'tip-row tip-unreadable';
     row.append(span('tip-name', SERVER_UNREADABLE));
-    rows.replaceChildren(row);
-    return [];
+    rows.replaceChildren(api.row, row);
+    return [api.ping];
   }
-  const els = servers.map(serverRow);
-  rows.replaceChildren(...els);
-  return els.map((row, i) => ({ cell: row.querySelector<HTMLElement>('.tip-ping') as HTMLElement, address: servers[i].address }));
+  const els = servers.map((s) => statusRow(s.name, s.status, healthUrl(s.address)));
+  rows.replaceChildren(api.row, ...els.map((e) => e.row));
+  return [api.ping, ...els.map((e) => e.ping)];
 }
 
 export interface ServerTipEls {
@@ -115,6 +141,9 @@ export interface ServerTipDeps {
   /** One read of `/liveness`. Injected in tests. */
   readLiveness?: (cancel: AbortSignal) => Promise<LivenessPayload | null>;
   ping?: PingDeps;
+  /** The Meta API's health URL (the API row's ping); null = "—". Defaults to
+   *  the build's Meta API. */
+  apiHealth?: string | null;
 }
 
 /** The tooltip's elements in the live document, or null if any is missing. */
@@ -167,14 +196,15 @@ function listenOpenSources(els: ServerTipEls, setOpen: (open: boolean) => void):
 export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () => void {
   const read = deps.readLiveness ?? ((c: AbortSignal) => fetchLiveness(undefined, c, false));
   const ping: PingDeps = deps.ping ?? { fetchImpl: (...a) => fetch(...a), now: () => performance.now() };
+  const apiHealth = deps.apiHealth !== undefined ? deps.apiHealth : metaHealthUrl();
   let open = false;
   let session: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const pingRound = async (cells: { cell: HTMLElement; address: string }[], signal: AbortSignal): Promise<void> => {
+  const pingRound = async (cells: PingCell[], signal: AbortSignal): Promise<void> => {
     await Promise.all(
-      cells.map(async ({ cell, address }) => {
-        const ms = await measurePing(address, ping, signal);
+      cells.map(async ({ cell, url }) => {
+        const ms = await measurePing(url, ping, signal);
         if (!signal.aborted) cell.textContent = pingText(ms);
       }),
     );
@@ -184,8 +214,8 @@ export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () 
   const fill = async (signal: AbortSignal): Promise<void> => {
     const payload = freshLiveness() ?? (await read(signal));
     if (signal.aborted) return;
-    const cells = renderServerRows(els.rows, payload);
-    if (cells.length > 0) await pingRound(cells, signal);
+    paintServerHealth(els.button, payload);
+    await pingRound(renderServerRows(els.rows, payload, apiHealth), signal);
   };
 
   const setOpen = (next: boolean): void => {
