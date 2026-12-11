@@ -79,8 +79,6 @@ const MENU = [
   '.pop-item{display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);height:var(--menu-row);' +
     'padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
   '.pop-item svg{flex:none;display:block}',
-  // "Ships" is a label (a button), drawn as the rows around it.
-  'button.pop-item{width:100%;border:0;background:none;cursor:default;text-align:left}',
   '.pop-item:hover,.pop-item:focus-visible,.pop-item[aria-expanded="true"],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}',
   '.pop-sub{display:flex;align-items:flex-start}',
   '.pop-sub>.pop-item{flex:1}',
@@ -279,7 +277,7 @@ const SIDE_LIST = [
     'border-left:3px solid transparent;font-size:var(--text-lg);font-weight:600;line-height:1.3;color:var(--color-ink-3);text-decoration:none}',
   'a.side-row:hover{color:var(--color-ink)}',
   '.side-row[aria-current="page"]{border-left-color:var(--color-phosphor);background:var(--tint-row);color:var(--color-ink)}',
-  '.side-label[data-up="true"]{color:var(--color-ink)}',
+  '.side-row[data-up="true"]{color:var(--color-ink)}',
   '.side-kid{padding-left:calc(var(--space-xl) + var(--space-3xs))}',
   '.side-sub{font-size:var(--text-md);font-weight:500;padding-left:calc(var(--space-xl) + var(--space-3xs))}',
   '.side-kid+.side-list .side-sub{padding-left:calc(var(--space-2xl) + var(--space-3xs))}',

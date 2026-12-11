@@ -169,11 +169,10 @@ export const LOBBY_PAGE = {
   notReady: 'not ready',
 } as const;
 
-/** The guide's frame words (2.3-guide; epic-13 amendment 51 (2): "Ships" is
- *  only a label). DRAFTS. */
+/** The guide's frame words (2.3-guide). The Ships page's own words come from
+ *  its file (client/content/guide/ships.md). DRAFTS. */
 export const GUIDE = {
   crumb: 'Guide',
-  ships: 'Ships',
   sideLabel: 'Guide pages',
 } as const;
 

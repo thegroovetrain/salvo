@@ -28,8 +28,8 @@ import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
 import { hullSvg } from './hullArt.js';
-import { isShipPage, loadContent, type GuidePage } from '../content/manifest.js';
-import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, GUIDE, PLAY_SLOT, WORDMARK } from './copy.js';
+import { isShipPage, isShipsPage, loadContent, type GuidePage } from '../content/manifest.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
 import { FOOTER, MENU, SHIPS, type FooterKey, type MenuKey, type SiteLink } from './links.js';
 
 /** What a page lights: its menu section and/or its footer page. */
@@ -84,14 +84,16 @@ function guideItem(page: GuidePage): string {
 function guideTopics(): string {
   const guide = loadContent().guide;
   const ships = guide.filter(isShipPage);
-  const items = guide.map((page) => {
-    if (!isShipPage(page)) return guideItem(page);
-    if (page !== ships[0]) return '';
-    return (
-      `<li role="none" class="pop-sub" id="guide-ships">${opener(GUIDE.ships, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
-      `${sideLevel('guide-ships-list', GUIDE.ships, ships.map(guideItem).join(''), true)}</li>`
-    );
-  });
+  const items = guide
+    .filter((page) => !isShipPage(page))
+    .map((page) => {
+      if (!isShipsPage(page)) return guideItem(page);
+      const link = { label: page.menu, href: page.path };
+      return (
+        `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
+        `${sideLevel('guide-ships-list', page.menu, ships.map(guideItem).join(''), true)}</li>`
+      );
+    });
   return sideLevel('guide-topics', MENU.guide.label, items.join(''), false);
 }
 

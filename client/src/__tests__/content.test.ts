@@ -42,6 +42,7 @@ const fm = (fields: Record<string, string | number | boolean>, body = 'Text.\n')
 const GUIDE = {
   'guide/b.md': fm({ title: 'B', order: 20 }),
   'guide/a.md': fm({ title: 'A', order: 10, index: true }),
+  'guide/ships.md': fm({ title: 'S', order: 12 }),
   'guide/ships/yamato.md': fm({ title: 'Y', order: 15, ship: 'yamato' }),
 };
 
@@ -51,7 +52,7 @@ const render = (body: string): ReturnType<typeof renderBody> => renderBody(body,
 describe('the manifest', () => {
   it('orders the guide by `order`; the index page is /guide/, the rest /guide/<slug>/, ships under /guide/ships/', () => {
     const site = loadContent(tree(GUIDE));
-    expect(site.guide.map((p) => p.path)).toEqual(['/guide/', '/guide/ships/yamato/', '/guide/b/']);
+    expect(site.guide.map((p) => p.path)).toEqual(['/guide/', '/guide/ships/', '/guide/ships/yamato/', '/guide/b/']);
   });
 
   it('builds no draft post, and lists posts newest first', () => {
@@ -67,13 +68,14 @@ describe('the manifest', () => {
     expect(contentPages(site).some((p) => p.title === 'Wip')).toBe(false);
   });
 
-  it('refuses, naming the file: an unknown key, a missing title, a bad date, two index pages, a reserved slug', () => {
+  it('refuses, naming the file: an unknown key, a missing title, a bad date, two index pages, a reserved slug, ships without the Ships page', () => {
     const bad: Record<string, string>[] = [
       { ...GUIDE, 'guide/c.md': fm({ title: 'C', order: 30, colour: 'red' }) },
       { ...GUIDE, 'guide/c.md': fm({ order: 30 }) },
       { ...GUIDE, 'news/p.md': fm({ title: 'P', date: '11 Dec 2026' }) },
       { ...GUIDE, 'guide/c.md': fm({ title: 'C', order: 30, index: true }) },
       { ...GUIDE, 'pages/play.md': fm({ title: 'Play' }) },
+      Object.fromEntries(Object.entries(GUIDE).filter(([k]) => k !== 'guide/ships.md')),
     ];
     for (const files of bad) expect(() => loadContent(tree(files))).toThrow(/client\/content\//);
   });
@@ -161,15 +163,29 @@ describe('the pages', () => {
     }),
   );
 
-  it('a guide page: the side menu lists every guide page, the open one lit with its sub-rows, then the content and the ad column', () => {
+  it('a guide page: the side menu lists every guide page but the (folded) ships, the open one lit with its sub-rows, then the content and the ad column', () => {
     const page = site.guide.find((p) => p.slug === 'b')!;
     const doc = parse(guideMarkup(page, site).html);
     const rows = [...doc.querySelectorAll('nav.guide-side a.side-row:not(.side-sub)')].map((a) => a.getAttribute('href'));
-    expect(rows).toEqual(expect.arrayContaining(site.guide.map((p) => p.path)));
+    expect(rows).toEqual(expect.arrayContaining(site.guide.filter((p) => p.ship === undefined).map((p) => p.path)));
     expect(doc.querySelector('nav.guide-side [aria-current="page"]')?.getAttribute('href')).toBe(page.path);
     expect([...doc.querySelectorAll('a.side-sub')].map((a) => a.getAttribute('href'))).toEqual(['#first', '#second']);
     expect(doc.querySelectorAll('h1')).toHaveLength(1);
     expect(doc.querySelector('.guide > aside.ad-gutter')).not.toBeNull();
+  });
+
+  it('the ships show in the side menu only under an open Ships page or ship, and their crumb links the Ships page', () => {
+    const kids = (path: string): string[] => {
+      const page = site.guide.find((p) => p.path === path)!;
+      return [...parse(guideMarkup(page, site).html).querySelectorAll('nav.guide-side a.side-kid')].map((a) => a.getAttribute('href') ?? '');
+    };
+    const ships = site.guide.filter((p) => p.ship !== undefined).map((p) => p.path);
+    expect(kids('/guide/')).toEqual([]);
+    expect(kids('/guide/b/')).toEqual([]);
+    expect(kids('/guide/ships/')).toEqual(ships);
+    expect(kids(ships[0])).toEqual(ships);
+    const crumb = parse(guideMarkup(site.guide.find((p) => p.path === ships[0])!, site).html).querySelectorAll('.crumb a');
+    expect([...crumb].map((a) => a.getAttribute('href'))).toEqual(['/guide/', '/guide/ships/']);
   });
 
   it('a post: the list of every post, the open one lit; description from the first sentence when none is given', () => {

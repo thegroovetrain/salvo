@@ -3,6 +3,7 @@
 // of the website is one Markdown file under `client/content/`:
 //
 //   guide/<slug>.md         → /guide/<slug>/   (the one with `index: true` → /guide/)
+//   guide/ships.md          → /guide/ships/ (the Ships page, parent of the ships)
 //   guide/ships/<slug>.md   → /guide/ships/<slug>/
 //   news/<slug>.md          → /news/<slug>/    (`draft: true` → not built at all)
 //   pages/<slug>.md         → /<slug>/         (About, Contact, Privacy, Terms)
@@ -195,6 +196,9 @@ function loadGuide(root: string): GuidePage[] {
   ];
   const homes = pages.filter((p) => p.path === '/guide/');
   if (pages.length > 0 && homes.length !== 1) throw new Error('client/content/guide: exactly one guide page needs "index: true" (it is served at /guide/)');
+  if (pages.some((p) => p.ship !== undefined) && !pages.some((p) => p.path === SHIPS_PATH)) {
+    throw new Error('client/content/guide: ship pages need the Ships page, client/content/guide/ships.md (it is served at /guide/ships/)');
+  }
   return pages.sort((a, b) => a.order - b.order || a.rel.localeCompare(b.rel));
 }
 
@@ -217,4 +221,12 @@ export function contentPages(site: ContentSite = loadContent()): ContentPage[] {
 /** Whether a guide page is a ship page. */
 export function isShipPage(page: GuidePage): boolean {
   return page.ship !== undefined;
+}
+
+/** The Ships page's path: the parent of every ship page (Eric 2026-12-11). */
+export const SHIPS_PATH = '/guide/ships/';
+
+/** Whether a guide page is the Ships page. */
+export function isShipsPage(page: GuidePage): boolean {
+  return page.path === SHIPS_PATH;
 }

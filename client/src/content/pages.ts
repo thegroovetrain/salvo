@@ -11,7 +11,7 @@
 import { escapeHtml } from '../seo/escape.js';
 import { AD_LABEL, GUIDE, NEWS_LIST_LABEL } from '../site/copy.js';
 import { plainFrame } from '../site/pages.js';
-import { isShipPage, type ContentSite, type GuidePage, type NewsPost, type PlainPage } from './manifest.js';
+import { isShipPage, isShipsPage, type ContentSite, type GuidePage, type NewsPost, type PlainPage } from './manifest.js';
 import { firstSentence, renderBody, type RenderedBody, type TocEntry } from './render.js';
 
 /** A content page as served: its `<main>` content and its head words. */
@@ -44,30 +44,36 @@ function pageRow(page: GuidePage, open: GuidePage, toc: readonly TocEntry[], kid
   return `<li><a class="${cls}" href="${escapeHtml(page.path)}"${current(on)}>${escapeHtml(page.menu)}</a>${on ? sectionRows(toc) : ''}</li>`;
 }
 
-/** The "Ships" label and the ship pages under it (a label, not a link:
- *  amendment 51 (2)); it reads `color-ink` when one of its ships is open. */
-function shipsGroup(ships: readonly GuidePage[], open: GuidePage, toc: readonly TocEntry[]): string {
-  const up = ships.some((s) => s.path === open.path) ? ' data-up="true"' : '';
+/** The Ships page's row; the ship pages show under it only while the Ships
+ *  page or one of the ships is open (Eric 2026-12-11: "its always expanded in
+ *  the side menu. just weird"). With a ship open, the Ships row reads
+ *  `color-ink` (`data-up`). */
+function shipsGroup(home: GuidePage, ships: readonly GuidePage[], open: GuidePage, toc: readonly TocEntry[]): string {
+  const onShip = ships.some((s) => s.path === open.path);
+  if (!onShip && open.path !== home.path) return pageRow(home, open, toc, false);
+  const up = onShip ? ' data-up="true"' : '';
+  const sections = open.path === home.path ? sectionRows(toc) : '';
   const kids = ships.map((s) => pageRow(s, open, toc, true)).join('');
-  return `<li><span class="side-row side-label"${up}>${escapeHtml(GUIDE.ships)}</span><ul class="side-list">${kids}</ul></li>`;
+  return (
+    `<li><a class="side-row" href="${escapeHtml(home.path)}"${current(!onShip)}${up}>${escapeHtml(home.menu)}</a>` +
+    `${sections}<ul class="side-list">${kids}</ul></li>`
+  );
 }
 
-/** The side menu: every guide page in order; the ships under their label,
- *  where the first ship sorts. */
+/** The side menu: every guide page in order; the ships under the Ships page. */
 function sideMenu(site: ContentSite, open: GuidePage, toc: readonly TocEntry[]): string {
   const ships = site.guide.filter(isShipPage);
-  const rows: string[] = [];
-  for (const page of site.guide) {
-    if (!isShipPage(page)) rows.push(pageRow(page, open, toc, false));
-    else if (page === ships[0]) rows.push(shipsGroup(ships, open, toc));
-  }
+  const rows = site.guide
+    .filter((page) => !isShipPage(page))
+    .map((page) => (isShipsPage(page) ? shipsGroup(page, ships, open, toc) : pageRow(page, open, toc, false)));
   return `<nav class="guide-side" aria-label="${escapeHtml(GUIDE.sideLabel)}"><ul class="side-list">${rows.join('')}</ul></nav>`;
 }
 
-/** "Guide / {Page}" or "Guide / Ships / {Ship}" ("Ships" plain text). */
-function crumb(page: GuidePage): string {
+/** "Guide / {Page}" or "Guide / Ships / {Ship}" (each but the last a link). */
+function crumb(page: GuidePage, site: ContentSite): string {
   const home = `<a href="/guide/">${escapeHtml(GUIDE.crumb)}</a>`;
-  const mid = isShipPage(page) ? ` / ${escapeHtml(GUIDE.ships)}` : '';
+  const ships = site.guide.find(isShipsPage);
+  const mid = isShipPage(page) && ships !== undefined ? ` / <a href="${escapeHtml(ships.path)}">${escapeHtml(ships.menu)}</a>` : '';
   return `<p class="crumb">${home}${mid} / <span>${escapeHtml(page.title)}</span></p>`;
 }
 
@@ -79,7 +85,7 @@ function describe(own: string | undefined, body: RenderedBody): string {
 export function guideMarkup(page: GuidePage, site: ContentSite): ContentMarkup {
   const body = renderBody(page.body, page);
   const main =
-    `<article class="guide-main">${crumb(page)}<h1 class="h-page">${escapeHtml(page.title)}</h1>` +
+    `<article class="guide-main">${crumb(page, site)}<h1 class="h-page">${escapeHtml(page.title)}</h1>` +
     `<div class="prose guide-body">${body.html}</div></article>`;
   return {
     html: `<div class="guide">${sideMenu(site, page, body.toc)}${main}${adColumn()}</div>`,
