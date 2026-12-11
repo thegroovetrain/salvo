@@ -2,7 +2,7 @@
 title: 'Abandon match asks in a confirm / deny dialog'
 type: 'feature'
 created: '2026-12-11'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: '0503faf7'
 context:
   - '{project-root}/design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md'
@@ -78,3 +78,22 @@ The dialog sits in the settings layer, so `owns()` (keys aimed inside the layer)
 
 **Manual checks (if no CLI):**
 - Renders of the dialog in a match at 1366 × 768, 1920 × 1080 and 1366 × 480, shown to Eric before the PR.
+
+## Review Triage Log
+
+### 2026-12-11 — Step-4 review (Blind Hunter 15, Edge Case Hunter 5, Acceptance Auditor 2)
+
+No intent_gap, no bad_spec. Patched:
+- Enter on a focused button presses that button. It used to fire an armed Reset, so Enter on Abandon reset the settings instead of asking (blind 2, edge 1).
+- A held Enter / Space / Esc answers the dialog once, and a held Esc closes the window only once. Before, the dialog flickered open and shut, and a held Esc closed the whole window after denying (blind 9, edge 2–3).
+- While the dialog asks, everything behind it is `inert`. Controls behind the dim could still be reached by keyboard and screen readers (blind 7, edge 4).
+- The click guard admits only the dialog's own buttons (blind 8).
+- The dialog's focus ring always shows (blind 10).
+- Confirm re-checks `inMatch()`. If the match can no longer be abandoned, Confirm just closes the dialog (edge 5).
+- `DangerAction` is narrowed to `'reset'`, and `dangerLabel` never relabels Abandon. `settings.test.ts`'s old Abandon two-step tests are replaced (auditor 1–2, blind 11).
+- The misnamed test is renamed; tests added for Shift+Tab, inert, held keys, Enter on a focused Abandon, and Confirm after the match ended (blind 12–13).
+
+Rejected:
+- Layout risks (blind 3–6, 15). `.sw-win` declares three rows; its padding is `--window-pad` at every size; the dialog fits the 348 px window. `settingsSizes.mjs` measures the window under the dialog.
+- Dialog stays up after the match ends (blind 1). The match-end paths already close the window; Confirm now re-checks.
+- A description line and heading level for the dialog (blind 14). A description would be new copy; the window title is an `h2`, so the dialog's `h3` follows it.

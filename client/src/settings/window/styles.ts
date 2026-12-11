@@ -177,7 +177,9 @@ const CONFIRM = [
     'background:none;border:1px solid var(--edge-outline);border-radius:var(--radius-sm);color:var(--color-ink);' +
     'font:700 var(--text-lg) var(--font-sans);white-space:nowrap;cursor:pointer}',
   '.sw-outline:hover{background:var(--tint-hover)}',
-  `.sw-outline:focus-visible{${FOCUS}}`,
+  // In the dialog the ring always shows (opened by a mouse click, focus is on
+  // Cancel and Enter would press it).
+  `.sw-outline:focus-visible,.sw-confirm button:focus{${FOCUS}}`,
 ];
 
 /** The window's stylesheet. */

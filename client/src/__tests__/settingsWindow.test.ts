@@ -268,7 +268,7 @@ describe('the window — Reset settings (two-step, on the button) and Abandon ma
     expect(abandons).toBe(0);
   });
 
-  it('Abandon disarms an armed Reset; Enter from the game never abandons', () => {
+  it('Abandon disarms an armed Reset; the game\'s Enter (confirmArmed) never answers the dialog', () => {
     inMatch = true;
     win.open();
     const resetBase = reset().textContent;
@@ -278,6 +278,48 @@ describe('the window — Reset settings (two-step, on the button) and Abandon ma
     expect(win.confirmArmed()).toBe(false);
     expect(abandons).toBe(0);
     expect(win.visible).toBe(true);
+  });
+
+  it('Enter on a focused Abandon with Reset armed asks — it never resets', () => {
+    inMatch = true;
+    win.open();
+    store.set({ muted: true });
+    reset().click();
+    abandon().focus();
+    const e = key(abandon(), { key: 'Enter', code: 'Enter' });
+    expect(e.defaultPrevented).toBe(false); // the button presses itself
+    expect(store.current.muted).toBe(true);
+  });
+
+  it('a held key answers once: Enter / Esc repeats never flip the dialog or close the window', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    expect(key(askNo(), { key: 'Enter', code: 'Enter', repeat: true }).defaultPrevented).toBe(true);
+    key(askNo(), { key: 'Escape', code: 'Escape' });
+    key(abandon(), { key: 'Escape', code: 'Escape', repeat: true });
+    expect(win.visible).toBe(true);
+  });
+
+  it('while it asks, everything behind it is inert; after, live again', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    expect(reset().closest('[inert]')).not.toBeNull();
+    expect(tabEl(TAB_IDS[0]).closest('[inert]')).not.toBeNull();
+    expect(askYes().closest('[inert]')).toBeNull();
+    askNo().click();
+    expect(reset().closest('[inert]')).toBeNull();
+  });
+
+  it('a match that ended while it asked is not abandoned by Confirm', () => {
+    inMatch = true;
+    win.open();
+    abandon().click();
+    inMatch = false;
+    askYes().click();
+    expect(abandons).toBe(0);
+    expect(askDialog().closest('[hidden]')).not.toBeNull();
   });
 
   it('in the dialog Tab wraps between its two buttons, M still mutes, no key reaches the game', () => {
@@ -291,6 +333,8 @@ describe('the window — Reset settings (two-step, on the button) and Abandon ma
     const e = key(askYes(), { key: 'Tab', code: 'Tab' });
     expect(e.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(askNo());
+    expect(key(askNo(), { key: 'Tab', code: 'Tab', shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(askYes());
     key(askNo(), { key: 'm', code: 'KeyM' });
     key(askNo(), { key: 'w', code: 'KeyW' });
     window.removeEventListener('keydown', game);
@@ -375,11 +419,12 @@ describe('the window — keys and focus', () => {
     expect(mutes).toBe(1);
   });
 
-  it('Enter inside the window fires the armed action', () => {
+  it('Enter on a control that is not a button fires the armed Reset', () => {
     win.open();
     store.set({ muted: true });
     reset().click();
-    key(tabEl(TAB_IDS[0]), { key: 'Enter', code: 'Enter' });
+    const select = document.querySelector<HTMLSelectElement>('[role="tabpanel"]:not([hidden]) select')!;
+    key(select, { key: 'Enter', code: 'Enter' });
     expect(store.current.muted).toBe(DEFAULT_SETTINGS.muted);
   });
 

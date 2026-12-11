@@ -72,7 +72,7 @@ export const ABANDON_DIALOG = { question: 'Abandon match?', confirm: 'Abandon', 
 
 /** Pure: a danger button's label for the armed state (only Reset arms in
  *  place; Abandon asks in its dialog). */
-export function dangerLabel(action: 'abandon' | 'reset', armed: 'abandon' | 'reset' | null): string {
+export function dangerLabel(action: 'abandon' | 'reset', armed: 'reset' | null): string {
   const base = DANGER_WORDS[action];
-  return armed === action ? `${base}${CONFIRM_SUFFIX}` : base;
+  return action === 'reset' && armed === 'reset' ? `${base}${CONFIRM_SUFFIX}` : base;
 }

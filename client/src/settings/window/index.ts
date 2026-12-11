@@ -142,7 +142,8 @@ export class SettingsWindow {
     els.confirm.no.addEventListener('click', () => this.deny());
     // While it asks, a click anywhere but a button keeps focus where it is.
     els.layer.addEventListener('mousedown', (e) => {
-      if (this.asking && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
+      const onButton = e.target instanceof Element && e.target.closest('.sw-confirm button') !== null;
+      if (this.asking && !onButton) e.preventDefault();
     });
     this.els = els;
     return els;
@@ -204,10 +205,11 @@ export class SettingsWindow {
   /** Abandon match was pressed: ask in the dialog (an armed Reset disarms). */
   private ask(): void {
     const els = this.els;
-    if (els === null) return;
+    if (els === null || !this.deps.inMatch()) return;
     this.armed = null;
     this.paintFoot();
     this.asking = true;
+    setBehind(els, true);
     els.confirm.dim.hidden = false;
     els.confirm.no.focus();
   }
@@ -218,15 +220,22 @@ export class SettingsWindow {
     this.els?.abandon.focus();
   }
 
-  /** Confirm: leave the match through the way out. */
+  /** Confirm: leave the match through the way out — if it can still be left
+   *  (it may have ended while the question was up: then just stop asking). */
   private abandon(): void {
+    if (!this.deps.inMatch()) {
+      this.deny();
+      return;
+    }
     this.close();
     this.deps.onAbandon();
   }
 
   private hideAsk(): void {
     this.asking = false;
-    if (this.els !== null) this.els.confirm.dim.hidden = true;
+    if (this.els === null) return;
+    this.els.confirm.dim.hidden = true;
+    setBehind(this.els, false);
   }
 
   private key(e: KeyboardEvent): void {
@@ -249,12 +258,13 @@ export class SettingsWindow {
       this.askKey(e, els);
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      this.close();
+      if (!e.repeat) this.close(); // a held Esc never runs on past one close
     } else if (e.key === 'Tab') {
       trapTab(els.win, e);
     } else if (this.muteKey(e)) {
       return;
-    } else if (e.key === 'Enter' && this.armed !== null) {
+    } else if (e.key === 'Enter' && this.armed !== null && !(e.target instanceof HTMLButtonElement)) {
+      // A focused button presses itself (Enter on Abandon asks, never resets).
       e.preventDefault();
       this.confirmArmed();
     } else {
@@ -265,7 +275,9 @@ export class SettingsWindow {
   /** Keys while the dialog asks: Esc denies, Tab wraps inside it, M mutes;
    *  Enter / Space press the focused button natively. */
   private askKey(e: KeyboardEvent, els: WindowEls): void {
-    if (e.key === 'Escape') {
+    if (e.repeat && (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault(); // a held key answers once, never flips the dialog
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       this.deny();
     } else if (e.key === 'Tab') {
@@ -291,6 +303,15 @@ export class SettingsWindow {
     e.preventDefault();
     const i = TAB_IDS.indexOf(this.tab);
     this.select(TAB_IDS[(i + step + TAB_IDS.length) % TAB_IDS.length], true);
+  }
+}
+
+/** While the dialog asks, everything behind it is inert (no focus, no press,
+ *  hidden from assistive tech); the dim and its box stay live. */
+function setBehind(els: WindowEls, inert: boolean): void {
+  for (const child of els.win.children) {
+    if (child === els.confirm.dim || !(child instanceof HTMLElement)) continue;
+    child.toggleAttribute('inert', inert);
   }
 }
 
