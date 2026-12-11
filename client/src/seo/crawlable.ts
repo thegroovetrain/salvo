@@ -27,9 +27,9 @@ export interface CrawlableOptions {
 }
 
 /** The whole transform for one html entry, keyed by its absolute filename. */
-export function crawlableDocument(html: string, filename: string, _opts?: CrawlableOptions): string {
+export function crawlableDocument(html: string, filename: string, opts?: CrawlableOptions): string {
   const page = pageForHtmlPath(filename);
   if (page === undefined) return html;
   const key = page.key;
-  return isSiteDoc(key) ? siteDocument(html, { ...page, key }) : html;
+  return isSiteDoc(key) ? siteDocument(html, { ...page, key }, opts?.version) : html;
 }
