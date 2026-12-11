@@ -180,10 +180,15 @@ const ICONS = [
 ];
 
 const FOOTER = [
-  '.site-footer{flex:none;display:flex;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
+  // Three columns so the social icons sit at the true center whatever the
+  // widths of the links and the copyright line (no absolute positioning).
+  '.site-footer{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
     'background:var(--color-bar);border-top:1px solid var(--color-line-1)}',
   '.footer-list{display:flex;gap:calc(var(--space-xl) - var(--space-2xs))}',
-  '.footer-copy{margin:0 0 0 auto;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
+  '.footer-copy{margin:0;justify-self:end;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
+  '.footer-social{display:flex;align-items:center;gap:var(--space-lg)}',
+  '.footer-social-link{display:inline-flex;color:var(--color-ink-3)}',
+  '.footer-social-link:hover{color:var(--color-ink)}',
   '.footer-item{display:inline-flex;flex-direction:column;font-size:var(--text-sm);color:var(--color-ink-3);text-decoration:none}',
   // The bold width is reserved up front (AC 2: lighting a link moves nothing).
   '.footer-item::after{content:attr(data-label);font-weight:600;height:0;overflow:hidden;visibility:hidden}',

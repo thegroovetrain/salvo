@@ -17,7 +17,7 @@ import { injectHead } from '../seo/head.js';
 import type { SitePage, SitePageKey } from '../seo/site.js';
 import { howToPlayMarkup } from '../how-to-play/pageMarkup.js';
 import { privacyMarkup } from '../privacy/pageMarkup.js';
-import { siteFrame, type Lit } from './frame.js';
+import { siteFrame, type FooterBuild, type Lit } from './frame.js';
 import { frontContent, lobbyContent, notFoundContent, plainFrame } from './pages.js';
 import { heroPreload, siteStyle } from './styles.js';
 
@@ -65,9 +65,9 @@ function injectPlainHead(html: string, extra: readonly string[]): string {
  * `<main id="page">` is returned with its head only (a build step never
  * throws; the structure tests catch it).
  */
-export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }, version?: string): string {
+export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }, build?: FooterBuild): string {
   const doc = DOCS[page.key];
   const extras = headExtras(page.key);
   const withHead = page.indexed ? injectHead(html, page, extras) : injectPlainHead(html, extras);
-  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content(), version));
+  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content(), build));
 }

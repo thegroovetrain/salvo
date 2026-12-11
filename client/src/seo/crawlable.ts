@@ -18,9 +18,8 @@ import { pageForHtmlPath } from './site.js';
 import { isSiteDoc, siteDocument } from '../site/document.js';
 import type { CommunityLink } from '../ui/communityLinks.js';
 
-/** What the build passes in. Unused since the game document lost its home
- *  block (Story 13.5); kept only so the config's and the suites' three-argument
- *  calls stay valid until they drop it. */
+/** What the build passes in: the game version and the community links, both
+ *  written into every site page's footer (Eric 2026-12-11). */
 export interface CrawlableOptions {
   version: string;
   community: readonly CommunityLink[];
@@ -31,5 +30,5 @@ export function crawlableDocument(html: string, filename: string, opts?: Crawlab
   const page = pageForHtmlPath(filename);
   if (page === undefined) return html;
   const key = page.key;
-  return isSiteDoc(key) ? siteDocument(html, { ...page, key }, opts?.version) : html;
+  return isSiteDoc(key) ? siteDocument(html, { ...page, key }, opts) : html;
 }

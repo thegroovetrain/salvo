@@ -26,7 +26,8 @@
 import { faBars, faChevronRight, faGear, faServer, faUser, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
-import { faIconSvg } from '../seo/socialIcons.js';
+import { faIconSvg, socialIconSvg } from '../seo/socialIcons.js';
+import type { CommunityLink } from '../ui/communityLinks.js';
 import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
 import { hullSvg } from './hullArt.js';
 import {
@@ -205,9 +206,17 @@ function liveCount(): string {
   );
 }
 
-/** The footer: About · Contact · Privacy · Terms, then "© year holder · vX.Y.Z"
- *  (the game version, Eric 2026-12-11; written at build from the root package.json). */
-export function siteFooter(lit: Lit, version?: string): string {
+/** What the build writes into the footer: the game version (root package.json)
+ *  and the community links (`VITE_DISCORD_INVITE` / `VITE_SUBREDDIT`). */
+export interface FooterBuild {
+  version?: string;
+  community?: readonly CommunityLink[];
+}
+
+/** The footer: About · Contact · Privacy · Terms on the left, the Discord and
+ *  Reddit icons in the center (Eric 2026-12-11; none when the build sets none),
+ *  "© year holder · vX.Y.Z" on the right. */
+export function siteFooter(lit: Lit, build: FooterBuild = {}): string {
   const items = (Object.keys(FOOTER) as FooterKey[])
     // `data-label` feeds the invisible bold copy that reserves the lit (600) width,
     // so lighting a link never widens it or moves its neighbors (AC 2).
@@ -215,7 +224,17 @@ export function siteFooter(lit: Lit, version?: string): string {
     .join('');
   return (
     `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav>` +
-    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}${versionTag(version)}</p></footer>`
+    `<div class="footer-social">${(build.community ?? []).map(socialAnchor).join('')}</div>` +
+    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}${versionTag(build.version)}</p></footer>`
+  );
+}
+
+/** Off-site, icon-only: a new tab with no handle back; the service name is
+ *  the accessible name (as the old home's bottom bar had it). */
+function socialAnchor(link: CommunityLink): string {
+  return (
+    `<a class="footer-social-link" href="${escapeHtml(link.href)}" target="_blank" rel="noopener noreferrer" ` +
+    `aria-label="${escapeHtml(link.name)}">${socialIconSvg(link.service)}</a>`
   );
 }
 
@@ -225,6 +244,6 @@ function versionTag(version?: string): string {
 }
 
 /** The whole frame around a page's content: bar, the swap region, footer. */
-export function siteFrame(page: string, lit: Lit, content: string, version?: string): string {
-  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit, version)}`;
+export function siteFrame(page: string, lit: Lit, content: string, build?: FooterBuild): string {
+  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit, build)}`;
 }
