@@ -2,7 +2,7 @@
 title: 'Story 13.5 — The Play Flow'
 type: 'feature'
 created: '2026-12-10'
-status: 'in-review'
+status: 'done'
 baseline_revision: 'bcfc3551172270756b2295b1a7346527f24bdb29'
 review_loop_iteration: 0
 context:
@@ -170,6 +170,38 @@ Eric's matchmaking write-up is built onto the flow as it stands. The contract is
   - `[low]` `[patch]` Title stayed the site page's during a match (Fable) — game title (F2).
   - `[low]` `[patch]` Resumed match requeued as Casual (Codex; Fable: unreachable) — picks persisted with the resume token anyway (F2).
 
+### 2026-12-10 — Step-4 review (Blind Hunter 16 + Edge Case Hunter 17)
+- intent_gap: 0
+- bad_spec: 0
+- patch: 15 (F4 game side + analytics privacy; F5 site side)
+- defer: 1
+- reject: 5
+- addressed_findings:
+  - `[high]` `[patch]` Room ids and lobby codes reached GA in page paths — `/play/*`, `/lobby/*` masked (F4).
+  - `[high]` `[patch]` One door at a time; a leave cancels an in-flight join; the post-seat import window refuses new doors (F5).
+  - `[medium]` `[patch]` Session-busy mount failed silently — at-sea words (F4 MOUNT_ERROR + F5).
+  - `[medium]` `[patch]` Stale `builds.json` at the seat — re-read, unknown pv fails fast, commit-shaped builds only (F5).
+  - `[medium]` `[patch]` Duplicated tab re-attached the same ticket — BroadcastChannel claim (F5).
+  - `[medium]` `[patch]` Create orphaned a berth on a malformed first state; lobby chunk failure; teardown stopped at the first throw; stored queue shape (F5).
+  - `[medium]` `[patch]` A reload resumed on the wrong build; private flag saved after assemble; leave ack re-saved the token; a dead `/play/<id>` went to `/` not the last way out (F4).
+  - `[low]` `[patch]` Lobby numbers mirrored CONFIG by test — one shared `lobbyRules` module CONFIG reads (F5).
+  - `[low]` `[defer]` A reload between the seat and the mount loses the seat (deferred-work.md).
+  - `[reject]` Silent lobby controls (by design), preload regex, preload of the previous build, null flow, nginx bare `/play` (real directories 301).
+
+### 2026-12-11 — Queue-state gate (Fable + Codex, cross-model) on amendment 39
+- intent_gap: 3 (to Eric → amendment 39 i, j, k, m)
+- bad_spec: 0
+- patch: 4
+- defer: 0
+- reject: 0
+- addressed_findings:
+  - `[high]` `[patch]` A leave answered 409 locked was treated as left — the captain became a ghost in a match that went ahead (both models; X at the deadline, reattach, lost stream) — the leave reads its answer (R1), then moot under 39 j (a leave is never refused).
+  - `[medium]` `[patch]` Several tickets: last-event-wins state, double cue (Codex) — furthest state shown, cue latched per run (R2).
+  - `[medium]` `[patch]` A proxy 502 / wordless refusal printed "play request failed (502)" (Fable) — QUEUE_ERROR's words (R3).
+  - `[low]` `[patch]` The clock could step back a second (Fable) — the start only moves earlier (R4).
+  - `[intent_gap]` A locked wait had no exit; Vs AI lost its cancel; backfill-off ghost stranded the survivor (Fable) — Eric: the X until the game starts (39 i/j), one leave rule with bots filling when the queue fills with bots (39 k), a lone captain without bot fill back to matchmaking (39 m).
+  - Size check (smokes): "Searching for match..." cut beside the timer — Eric: timer to line 2 (39 l).
+
 ## Verification
 
 **Commands:**
@@ -184,3 +216,12 @@ Eric's matchmaking write-up is built onto the flow as it stands. The contract is
 - Screenshots of the dialog (both tabs), queued slot, lobby page (host + guest), picker, at the three window sizes; compared with the picked mocks.
 
 ## Record
+
+Cycle 264, 0.20.22, PROTOCOL_VERSION 121, epic-13 amendments 38–40 (38 dev-run rulings; 39 a–m the server-driven queue state machine and leave rules, Eric mid-run; 40 Front back to 720 px).
+
+- **Built:** the site's play slot + Play dialog (Casual · Solo / Vs AI · Solo, Private lobby tab), the lobby page `/lobby/CODE`, the lazy ship picker, the game mounted on the seat at `/play/<room id>` (stable `mount.js`, build chosen by protocol), the marble bag at the button, the queue state machine (Meta API → slot words, MM:SS · count on line 2, the X until the game starts, QUEUE_ERROR words), the match-found bell (bell-two), "Synchronizing game state... n/m" on the boarding line, no-shows filled with bots when the queue fills with bots, a lone captain without bot fill back to matchmaking.
+- **Gates:** Fable + Codex after implementation (14 patched); Blind + Edge Case hunters (15 patched, 1 deferred); Fable + Codex on the queue states (4 patched, 3 intent gaps → Eric 39 i–m).
+- **Stack (final):** stackSmoke (a)–(e), lobby, solo, liveness, reconnect, match, weapons, failure, door smokes and playCheck (Chromium + Firefox) pass; queueSmoke passed on retry after a load-driven host timeout; two over-strict smoke checks (the X during an in-flight leave; repeated allocate/refuse rounds) corrected — see the PR.
+- **Front cold load:** no Pixi/Colyseus/game chunk on `/`; main chunk ~54 kB (gzip ~19), up from 42.8 kB at baseline (queue states, analytics masking, tab claims).
+- **For Eric to settle at build:** draft words in `site/copy.ts` (PLAY_SLOT, PLAY_DIALOG, LOBBY_PAGE); GA4 enhanced-measurement history page views should be off; `analytics.home()` is no longer called.
+
