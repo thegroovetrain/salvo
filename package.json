@@ -1,6 +1,6 @@
 {
   "name": "hullcracker",
-  "version": "0.20.23",
+  "version": "0.20.24",
   "private": true,
   "workspaces": [
     "shared",
