@@ -108,7 +108,9 @@ const SPACE: Readonly<Record<string, string>> = {
   'size-play-h': '52px',
   'size-icon-bar': '44px',
   'size-icon-glyph': '22px',
-  'size-ad-w': '300px',
+  // 160 × 600 wide skyscraper on every reading page (Eric 2026-12-11, epic-13
+  // amendment 51 (6): "yeah fucking wide skyscraper size is best").
+  'size-ad-w': '160px',
   'size-ad-h': '600px',
   // Story 13.5: the Play dialog, the lobby page (tokens.md § Fixed sizes).
   'size-btn': '52px',

@@ -29,7 +29,7 @@ import {
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
 import { crawlableDocument } from '../seo/crawlable.js';
 import {
   AD_SCRIPT_SRC,
@@ -161,7 +161,7 @@ describe('the build-time head injection', () => {
   });
 
   it('reaches every served document \u2014 the website and the game alike (Eric 2026-12-10)', () => {
-    for (const page of SITE_PAGES) {
+    for (const page of sitePages()) {
       expect(isServedDocumentPath(`/repo${page.sourceSuffix}`), page.key).toBe(true);
       expect(isServedDocumentPath(`C:\\repo${page.sourceSuffix.replace(/\//g, '\\')}`), page.key).toBe(true);
       expect(isServedDocumentPath(page.sourceSuffix.replace(/^\/client\//, '')), page.key).toBe(true);
@@ -199,7 +199,7 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   const headOf = (html: string): string => html.slice(0, html.indexOf('</head>'));
 
   it('every one of them carries the consent defaults and the loader, in its head, when a client is set', () => {
-    for (const page of SITE_PAGES) {
+    for (const page of sitePages()) {
       const { html, injected } = built(page.sourceSuffix, CLIENT);
       expect(injected, page.key).toBe(true);
       const head = headOf(html);
@@ -215,11 +215,11 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
       return head.slice(head.indexOf(consentDefaultsScript()), head.indexOf(adsLoaderTag(CLIENT)) + adsLoaderTag(CLIENT).length);
     };
     const game = blockOf('/client/play/index.html');
-    for (const page of SITE_PAGES) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
+    for (const page of sitePages()) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
   });
 
   it('none of them carries anything of it when no client is set', () => {
-    for (const page of SITE_PAGES) {
+    for (const page of sitePages()) {
       const { html, injected } = built(page.sourceSuffix, '');
       expect(injected, page.key).toBe(false);
       expect(html, page.key).not.toContain(AD_SCRIPT_SRC);
@@ -228,7 +228,7 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   });
 
   it('adds no ad unit to any of them', () => {
-    for (const page of SITE_PAGES) {
+    for (const page of sitePages()) {
       expect(built(page.sourceSuffix, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
     }
   });

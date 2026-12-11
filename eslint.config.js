@@ -123,7 +123,7 @@ export default tseslint.config(
   {
     // THE WEBSITE NEVER REACHES THE GAME (Story 13.4, AC 9, T1). The site's
     // browser module (client/src/site/) and every builder that writes a site
-    // page at build time — the SEO layer, How to Play, Privacy, the glyph and
+    // page at build time — the SEO layer, the content pages, the glyph and
     // damage data they read, and config.ts (which the SEO layer reads) — may
     // not import Pixi, Colyseus or the game's own folders: the renderer
     // (render/), the stage (stage/), the app shell (app/), the game's mount
@@ -137,7 +137,10 @@ export default tseslint.config(
       'client/src/site/**/*.ts',
       'client/src/seo/**/*.ts',
       'client/src/how-to-play/**/*.ts',
-      'client/src/privacy/**/*.ts',
+      // The content pipeline (Story 13.7): Markdown pages, placeholders and
+      // the km words the guide prints, all build-time.
+      'client/src/content/**/*.ts',
+      'client/src/util/kmText.ts',
       'client/src/glyphs/**/*.ts',
       'client/src/util/shownDamage.ts',
       'client/src/util/radarFalloff.ts',

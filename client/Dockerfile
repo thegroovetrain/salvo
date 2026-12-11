@@ -56,7 +56,8 @@ ENV NODE_ENV=production
 # (/game/) carry `X-Robots-Tag: noindex`. Story 13.5 (R4): a match is
 # /play/<room id> and a lobby /lobby/<code>; any path under either that is not
 # a real file is answered with that one document (as render.new.yaml's
-# `routes` rewrites do), and /lobby/ is noindex too.
+# `routes` rewrites do), and /lobby/ is noindex too. Story 13.7: every
+# content page is a built file (dist/guide/…/index.html), so `try_files` finds it.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 8080;
@@ -81,6 +82,11 @@ server {
     }
     location = /404.html {
         internal;
+    }
+    # Story 13.7: the old How to Play pages moved to the guide (as
+    # render.new.yaml's redirect routes).
+    location ~ ^/(guide/)?how-to-play(/.*)?$ {
+        return 301 /guide/;
     }
 }
 EOF

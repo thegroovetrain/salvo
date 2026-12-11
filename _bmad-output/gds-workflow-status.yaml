@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 create-story 13-7 The Content Pages, ready-for-dev (no build cycle; epic-13 amendment 51; 13-7-the-content-pages.md)'
+last_updated: '2026-12-11 dev-story 13-7 The Content Pages built, review (cycle 271, 0.20.29, PV 124, epic-13 amendments 51-54; spec-13-7-the-content-pages.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

@@ -4,28 +4,27 @@
 // Nothing here pins copy, a token, a size or a ruled number.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES, type SitePageKey } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 import { anchorTarget, startSwap, swapTarget, type Swapper } from '../site/swap.js';
 import { runPage, stopPage, type Starters } from '../site/starters.js';
 import { analytics } from '../analytics/index.js';
 
 const OPTS = { version: '9.9.9', community: [] };
 
-function served(key: SitePageKey): string {
-  const page = SITE_PAGES.find((p) => p.key === key);
-  if (page === undefined) throw new Error(key);
-  const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
-  return crawlableDocument(readFileSync(abs, 'utf8'), abs, OPTS);
+/** The served document at `path` (a page in the site table). */
+function served(path: string): string {
+  const page = sitePages().find((p) => p.path === path);
+  if (page === undefined) throw new Error(path);
+  return crawlableDocument(pageSource(page), pageAbs(page), OPTS);
 }
 
 const PAGES = {
-  front: served('front'),
-  privacy: served('privacy'),
-  howToPlay: served('howToPlay'),
-  notFound: served('notFound'),
+  front: served('/'),
+  privacy: served('/privacy/'),
+  howToPlay: served('/guide/'),
+  notFound: served('/404.html'),
 };
 
 /** Load a served document into the live one (head and body). */

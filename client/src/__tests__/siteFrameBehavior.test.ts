@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { LivenessPayload, LivenessServer } from '@salvo/shared';
 import { DEFAULT_CLASS_ID, SHIP_CLASS_IDS } from '@salvo/shared';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
 import { LEAVE_GRACE_MS, menuEls, startBarScroll, startMenu } from '../site/menu.js';
 import { startSwap } from '../site/swap.js';
 import { updatesSection } from '../site/pages.js';
@@ -24,7 +24,7 @@ import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
 import { HOME_TAGLINES } from '../ui/taglines.js';
 
 function frontHtml(): string {
-  const page = SITE_PAGES.find((p) => p.key === 'front');
+  const page = sitePages().find((p) => p.key === 'front');
   if (page === undefined) throw new Error('front');
   const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
   return crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
@@ -114,7 +114,7 @@ describe('the menu', () => {
     return els;
   }
   const key = (el: Element, k: string): void => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-  const links = (list: HTMLElement): HTMLElement[] => [...list.children].map((li) => li.querySelector<HTMLElement>(':scope > a') as HTMLElement);
+  const links = (list: HTMLElement): HTMLElement[] => [...list.children].map((li) => li.querySelector<HTMLElement>(':scope > a, :scope > button') as HTMLElement);
   const rows = (els: Els): HTMLElement[] => links(els.panel.querySelector('ul') as HTMLElement);
   const isOpen = (el: HTMLElement): boolean => el.dataset.open === 'true';
   /** Open the panel from the keyboard: focus lands on its first row. */

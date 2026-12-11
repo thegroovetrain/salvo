@@ -17,6 +17,7 @@
 // in `window.dataLayer` where the assertions can read it, because the remote
 // script that would normally drain the queue never arrives.
 
+import { shellHtml } from '../content/shells.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -769,10 +770,11 @@ describe('EVERY source page carries no third-party script', () => {
     { rel: 'play/index.html', entry: 'src="/src/main.ts"' },
     { rel: 'index.html', entry: 'src="/src/site/main.ts"' },
     { rel: '404.html', entry: 'src="/src/site/main.ts"' },
-    { rel: 'privacy/index.html', entry: 'src="/src/site/main.ts"' },
-    { rel: 'how-to-play/index.html', entry: 'src="/src/site/main.ts"' },
+    // Every content page's generated shell (Story 13.7), one source for all.
+    { rel: 'content shell', entry: 'src="/src/site/main.ts"' },
   ] as const;
-  const pageHtml = (rel: string): string => readFileSync(join(process.cwd(), rel), 'utf8');
+  const pageHtml = (rel: string): string =>
+    rel === 'content shell' ? shellHtml('guide') : readFileSync(join(process.cwd(), rel), 'utf8');
 
   it('every page has exactly one script element, and it is its own module entry', () => {
     for (const { rel, entry } of PAGES) {

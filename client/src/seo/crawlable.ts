@@ -14,13 +14,13 @@
 // the separate `hc-adsense` plugin's. An unlisted document is returned
 // unchanged too. Adds no `<script>` and names no origin but `SITE_ORIGIN`.
 
+import { setCommunityLinks } from '../content/placeholders.js';
 import { pageForHtmlPath } from './site.js';
 import { isSiteDoc, siteDocument } from '../site/document.js';
 import type { CommunityLink } from '../ui/communityLinks.js';
 
-/** What the build passes in. Unused since the game document lost its home
- *  block (Story 13.5); kept only so the config's and the suites' three-argument
- *  calls stay valid until they drop it. */
+/** What the build passes in: the version for the footer, and the community
+ *  links the Contact page's `{{link …}}` draws (Story 13.7). */
 export interface CrawlableOptions {
   version: string;
   community: readonly CommunityLink[];
@@ -31,5 +31,8 @@ export function crawlableDocument(html: string, filename: string, opts?: Crawlab
   const page = pageForHtmlPath(filename);
   if (page === undefined) return html;
   const key = page.key;
+  // Handed over here, not from the config: the build loads this module in its
+  // own module runner, a different instance from the config's (Story 13.7).
+  setCommunityLinks(opts?.community ?? []);
   return isSiteDoc(key) ? siteDocument(html, { ...page, key }, opts?.version) : html;
 }

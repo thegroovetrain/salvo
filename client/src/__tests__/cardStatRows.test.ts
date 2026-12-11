@@ -15,7 +15,7 @@
 // each value is the fold's number in the face's printer.
 
 import { describe, expect, it } from 'vitest';
-import { HM_UNIT, hmText } from '../util/hmText.js';
+import { KM_UNIT, kmText } from '../util/kmText.js';
 import { CATALOG, CONFIG, DEFAULT_CLASS_ID, INDEX_IDS, LINE_IDS, SHIP_CLASS_IDS, effectiveStats, isStubLine, tierTargetOf, type CatalogLine } from '@salvo/shared';
 import { CARD_STAT_ROWS, cardHoverRows, cardStatRows, cardTierLabel, shipStatRows } from '../ui/boonCopy.js';
 import { hullPercent } from '../util/hullPercent.js';
@@ -25,9 +25,9 @@ import { hullPercent } from '../util/hullPercent.js';
 const TB = { cls: DEFAULT_CLASS_ID, cards: [] as string[] };
 
 /** RANGE's printer (Eric 2026-10-13): whole values whole, else one decimal. */
-/** A distance as a card prints it (Story 11.2): the one client printer, hm. */
-const rangeTxt = (u: number): string => hmText(u);
-const hm = (u: number): string => `${hmText(u)}${HM_UNIT}`;
+/** A distance as a card prints it (Story 11.2): the one client printer, km. */
+const rangeTxt = (u: number): string => kmText(u);
+const km = (u: number): string => `${kmText(u)}${KM_UNIT}`;
 /** A reload in the face's printer: seconds, one decimal, unit on both sides. */
 const secs = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
@@ -50,7 +50,7 @@ function rangePair(
   k: number,
 ): [string, string] {
   const at = (n: number): number => foldOf(line, n).equipment[w].rangeU;
-  return [rangeTxt(at(k)), hm(at(k + 1))];
+  return [rangeTxt(at(k)), km(at(k + 1))];
 }
 /** A DAMAGE row's place in a face: present, its values not pinned (they are
  *  Eric's balance dials, never a test's business). */
@@ -140,7 +140,7 @@ describe('cardStatRows — a WEAPON\'s first copy prints its whole table', () =>
   /** A torpedo's whole first-copy table, off its tier-I fold. */
   const torpTable = (id: 'heavyTorpedo' | 'lightTorpedo'): (string | null)[][] => {
     const t = foldOf(id, 1).equipment[id];
-    return [[null, secs(t.reloadMs)], [null, String(t.maxAmmo)], [null, String(t.speed)], [null, expect.any(String)], [null, `${t.homingTurnRate} rad/s`], [null, hm(t.runU)]];
+    return [[null, secs(t.reloadMs)], [null, String(t.maxAmmo)], [null, String(t.speed)], [null, expect.any(String)], [null, `${t.homingTurnRate} rad/s`], [null, km(t.runU)]];
   };
 
   it('prints HEAVY TORPEDO absolutely, in EQUIPMENT_STAT_FIELDS order', () => {
@@ -169,7 +169,7 @@ describe('cardStatRows — a WEAPON\'s first copy prints its whole table', () =>
       [null, secs(m.reloadMs)],
       [null, String(m.maxAmmo)],
       [null, expect.any(String)],
-      [null, hm(m.triggerRadius)],
+      [null, km(m.triggerRadius)],
       [null, `${m.homingTurnRate} rad/s`],
     ]);
   });
@@ -183,8 +183,8 @@ describe('cardStatRows — a WEAPON\'s first copy prints its whole table', () =>
     expect(pairs(cardStatRows(CATALOG.foulingMines, 0, TB))).toEqual([
       [null, String(m.maxAmmo)],
       [null, expect.any(String)],
-      [null, hm(m.blastRadius)],
-      [null, hm(m.triggerRadius)],
+      [null, km(m.blastRadius)],
+      [null, km(m.triggerRadius)],
       [null, `${Math.round(m.slowFactor * 100)}%`],
     ]);
   });
@@ -197,8 +197,8 @@ describe('cardStatRows — a WEAPON\'s first copy prints its whole table', () =>
       [null, secs(m.reloadMs)],
       [null, String(m.maxAmmo)],
       [null, expect.any(String)],
-      [null, hm(m.blastRadius)],
-      [null, hm(m.triggerRadius)],
+      [null, km(m.blastRadius)],
+      [null, km(m.triggerRadius)],
     ]);
   });
 
@@ -244,7 +244,7 @@ describe('cardStatRows — a WEAPON\'s first copy prints its whole table', () =>
   // RANGE row is absolute (no `before` on a first copy), LAST, whole units.
   it('prints RANGE last, absolute, once, on every gun fit face', () => {
     for (const id of ['broadside', 'starShells', 'phosphorShells'] as const) {
-      const fit = hm(foldOf(id, 1).equipment[id].rangeU);
+      const fit = km(foldOf(id, 1).equipment[id].rangeU);
       const rows = cardStatRows(CATALOG[id], 0, TB);
       expect(rows.at(-1)?.cur, id).toBeNull();
       expect(rows.at(-1)?.next, id).toBe(fit);
@@ -353,7 +353,7 @@ describe('cardStatRows — the three slot weapons Story 10.5 moved off the kit',
       for (const r of rows) expect(r.cur, `${id} ${r.label}`).toBeNull();
     }
     const radius = (id: 'dazzleShells' | 'foulingShell') =>
-      cardStatRows(CATALOG[id], 0, TB).map((r) => r.next).includes(hm(fold(id, 1).equipment[id].radius));
+      cardStatRows(CATALOG[id], 0, TB).map((r) => r.next).includes(km(fold(id, 1).equipment[id].radius));
     expect(radius('dazzleShells')).toBe(true);
     expect(radius('foulingShell')).toBe(true);
   });
@@ -367,7 +367,7 @@ describe('cardStatRows — the three slot weapons Story 10.5 moved off the kit',
       const after = fold(id, 2).equipment[id].radius;
       expect(after - before, id).toBe(step);
       const rows = cardStatRows(CATALOG[id], 1, { ...TB, cards: [id] });
-      expect(rows.some((r) => r.cur === hmText(before) && r.next === `${hmText(after)}${HM_UNIT}`), id).toBe(true);
+      expect(rows.some((r) => r.cur === kmText(before) && r.next === `${kmText(after)}${KM_UNIT}`), id).toBe(true);
     }
   });
 

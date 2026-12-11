@@ -27,20 +27,10 @@ import { faBars, faChevronRight, faGear, faServer, faUser, faXmark } from '@fort
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
-import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
 import { hullSvg } from './hullArt.js';
-import {
-  FOOTER,
-  GUIDE_TOPIC_NAMES,
-  MENU,
-  SHIPS,
-  SHIPS_TOPIC,
-  shipHref,
-  topicHref,
-  type FooterKey,
-  type MenuKey,
-  type SiteLink,
-} from './links.js';
+import { isShipPage, isShipsPage, loadContent, type GuidePage } from '../content/manifest.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
+import { FOOTER, MENU, SHIPS, type FooterKey, type MenuKey, type SiteLink } from './links.js';
 
 /** What a page lights: its menu section and/or its footer page. */
 export interface Lit {
@@ -62,16 +52,17 @@ function anchor(link: SiteLink, cls: string, lit = false, extra = ''): string {
   return `<a class="${cls}" href="${escapeHtml(link.href)}"${current(lit)}${extra}>${escapeHtml(link.label)}</a>`;
 }
 
-/** A row that opens a level beside it: a link with the right chevron. Its
+/** A row that opens a level beside it: the right chevron after its words.
+ *  Guide's is a link (to the guide's home); "Ships" is only a label
+ *  (amendment 51 (2)), a button that opens its level and goes nowhere. Its
  *  disclosure state (`aria-expanded`) is the page script's to write: served
  *  without one, since with scripting off the stylesheet opens the level and
  *  nothing would keep a served value true. */
-function opener(link: SiteLink, id: string, controls: string, lit: boolean, role = ''): string {
-  return (
-    `<a class="pop-item" id="${id}" href="${escapeHtml(link.href)}"${current(lit)}${role} aria-haspopup="menu" ` +
-    `aria-controls="${controls}"><span>${escapeHtml(link.label)}</span>` +
-    `${faIconSvg(faChevronRight, CHEVRON_PX)}</a>`
-  );
+function opener(link: SiteLink | string, id: string, controls: string, lit: boolean, role = ''): string {
+  const inner = `<span>${escapeHtml(typeof link === 'string' ? link : link.label)}</span>${faIconSvg(faChevronRight, CHEVRON_PX)}`;
+  const attrs = `id="${id}"${role} aria-haspopup="menu" aria-controls="${controls}"`;
+  if (typeof link === 'string') return `<button type="button" class="pop-item" ${attrs}>${inner}</button>`;
+  return `<a class="pop-item" ${attrs} href="${escapeHtml(link.href)}"${current(lit)}>${inner}</a>`;
 }
 
 /** A level beside its row: a zero-size anchor holding a floating list. `lift`
@@ -83,20 +74,27 @@ function sideLevel(id: string, label: string, items: string, lift: boolean): str
   );
 }
 
-/** The Guide's ten topics; "Ships" carries the four ships beside it. */
+/** One guide page in a dropdown level. */
+function guideItem(page: GuidePage): string {
+  return `<li role="none">${anchor({ label: page.menu, href: page.path }, 'pop-item', false, ' role="menuitem"')}</li>`;
+}
+
+/** The guide's pages (the Markdown files, in menu order); "Ships" sits where
+ *  its first ship sorts and opens the ship pages beside it. */
 function guideTopics(): string {
-  const item = (name: string): string => {
-    const link = { label: name, href: topicHref(name) };
-    if (name !== SHIPS_TOPIC) return `<li role="none">${anchor(link, 'pop-item', false, ' role="menuitem"')}</li>`;
-    const ships = SHIPS.map(
-      (s) => `<li role="none">${anchor({ label: s.name, href: shipHref(s) }, 'pop-item', false, ' role="menuitem"')}</li>`,
-    ).join('');
-    return (
-      `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
-      `${sideLevel('guide-ships-list', SHIPS_TOPIC, ships, true)}</li>`
-    );
-  };
-  return sideLevel('guide-topics', MENU.guide.label, GUIDE_TOPIC_NAMES.map(item).join(''), false);
+  const guide = loadContent().guide;
+  const ships = guide.filter(isShipPage);
+  const items = guide
+    .filter((page) => !isShipPage(page))
+    .map((page) => {
+      if (!isShipsPage(page)) return guideItem(page);
+      const link = { label: page.menu, href: page.path };
+      return (
+        `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
+        `${sideLevel('guide-ships-list', page.menu, ships.map(guideItem).join(''), true)}</li>`
+      );
+    });
+  return sideLevel('guide-topics', MENU.guide.label, items.join(''), false);
 }
 
 /** The menu button and its panel (main-menu.md): Home · Guide (+ its levels) ·

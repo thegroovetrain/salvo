@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { LinkSeat } from '@salvo/shared';
 import { PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
 import { QueueClient, type QueueNet } from '../site/play/queueClient.js';
 import { paintSlot, queueFace, slotEls, waitMmSs } from '../site/play/slot.js';
 import { startPlayFlow } from '../site/play/flow.js';
@@ -117,7 +117,7 @@ function fakeNet(): FakeNet {
 }
 
 function frontDocument(): void {
-  const page = SITE_PAGES.find((p) => p.key === 'front');
+  const page = sitePages().find((p) => p.key === 'front');
   if (page === undefined) throw new Error('front');
   const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
   const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });

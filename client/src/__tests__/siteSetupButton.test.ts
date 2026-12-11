@@ -6,12 +6,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
 import { startSetupButton } from '../site/setup.js';
 import { openPicker } from '../site/picker/index.js';
 
 function frontDocument(): void {
-  const page = SITE_PAGES.find((p) => p.key === 'front');
+  const page = sitePages().find((p) => p.key === 'front');
   if (page === undefined) throw new Error('front');
   const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
   const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
