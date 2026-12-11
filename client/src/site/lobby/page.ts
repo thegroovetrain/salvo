@@ -23,7 +23,7 @@
 // A LAZY CHUNK: `site/main.ts`'s lobby starter imports this file, so pages
 // other than the lobby page never carry the lobby view.
 
-import { LOBBY_REFUSAL } from '@salvo/shared';
+import { LOBBY_REFUSAL } from '@salvo/shared/metaApi';
 import { MetaError } from '../../net/meta.js';
 import { isWellFormedCode, makeDeadlineAnchor, normalizeCode } from '../../net/lobbyApi.js';
 import { savedJoinOptions } from '../../net/joinOptions.js';

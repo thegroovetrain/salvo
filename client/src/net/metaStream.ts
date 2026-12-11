@@ -13,7 +13,7 @@
 // Meta API copy answers; whatever happened meanwhile (a seat, most of all) is
 // waiting under their ticket. If it cannot get back in time, the wait is over.
 
-import { TICKET_HEADER, drainSse, type SseEvent } from '@salvo/shared';
+import { TICKET_HEADER, drainSse, type SseEvent } from '@salvo/shared/metaApi';
 import { metaFetch } from './meta.js';
 
 /**

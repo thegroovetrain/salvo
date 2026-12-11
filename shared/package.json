@@ -9,6 +9,10 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./metaApi": {
+      "import": "./dist/metaApi.js",
+      "types": "./dist/metaApi.d.ts"
     }
   },
   "scripts": {

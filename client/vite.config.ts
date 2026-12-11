@@ -206,7 +206,10 @@ function adsensePlugin(adsClient: string, emitAdsTxt: boolean) {
  *   - build: `runnerImport` (Vite's module runner) once. Not `import()`: esbuild
  *     bundles a literal dynamic import into the config just the same.
  */
-function crawlablePlugin(opts: CrawlableOptions, alias: Record<string, string>, emitFiles: boolean) {
+/** The `@salvo/shared` aliases, exact-match (see `alias` in the config). */
+type SharedAlias = { find: RegExp; replacement: string }[];
+
+function crawlablePlugin(opts: CrawlableOptions, alias: SharedAlias, emitFiles: boolean) {
   const MODULE = '/src/seo/crawlable.ts';
   let server: SsrServer | null = null;
   let built: Promise<CrawlableModule> | null = null;
@@ -450,7 +453,13 @@ export default defineConfig(({ command, mode }) => {
   // yields, passed explicitly: `communityLinks()`'s default reads
   // `import.meta.env`, which the config bundle does not have (Story 13.1).
   const crawlable: CrawlableOptions = { version: pkg.version, community: communityLinks(env) };
-  const alias = { '@salvo/shared': resolve(__dirname, '../shared/src/index.ts') };
+  // Exact matches (Story 13.5): `@salvo/shared/metaApi` lets the site's eager
+  // net files take their wire constants WITHOUT the barrel, which would drag
+  // the sim (catalog, stats, CONFIG) into Front's main chunk.
+  const alias: SharedAlias = [
+    { find: /^@salvo\/shared\/metaApi$/, replacement: resolve(__dirname, '../shared/src/metaApi.ts') },
+    { find: /^@salvo\/shared$/, replacement: resolve(__dirname, '../shared/src/index.ts') },
+  ];
   // `serve` (dev server and `vite preview`): everything at `/` — `/` is Front,
   // `/play/` the game. Only `vite build` is split (Story 13.4, R1).
   const target: Target = command === 'serve' ? 'all' : buildTarget();

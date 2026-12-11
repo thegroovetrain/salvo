@@ -20,7 +20,8 @@
 // The game no longer waits for a seat itself (Story 13.5): the site does, with
 // the helpers below, and hands the game the seat.
 
-import { QUEUE_EVENT, isQueueTicket, type LinkSeat, type QueueJoinResponse, type SseEvent } from '@salvo/shared';
+import type { LinkSeat } from '@salvo/shared';
+import { QUEUE_EVENT, isQueueTicket, type QueueJoinResponse, type SseEvent } from '@salvo/shared/metaApi';
 import { MetaError, isSeat, metaFetch, metaPost } from './meta.js';
 import { followStream } from './metaStream.js';
 

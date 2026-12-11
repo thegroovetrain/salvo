@@ -14,7 +14,7 @@
 // player cap) WITHOUT importing CONFIG, which the site bundle must not carry;
 // `siteLobbyRules.test.ts` holds each equal to its CONFIG source.
 
-import { LOBBY_EVENT, isLobbyTicket, type LobbyEnterResponse, type LobbyStateEvent, type SseEvent } from '@salvo/shared';
+import { LOBBY_EVENT, isLobbyTicket, type LobbyEnterResponse, type LobbyStateEvent, type SseEvent } from '@salvo/shared/metaApi';
 import { MetaError, metaFetch, metaPost } from './meta.js';
 import { followStream } from './metaStream.js';
 import { seatEventOf, type SeatWithBuild } from './queue.js';
