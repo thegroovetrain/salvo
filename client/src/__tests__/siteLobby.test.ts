@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LinkSeat } from '@salvo/shared';
+import { SHIP_CLASS_IDS, type LinkSeat } from '@salvo/shared';
 import { LOBBY_SEED_DEBOUNCE_MS } from '../config.js';
 import { LOBBY_RULES, LobbyEnded, type LobbyEntry, type LobbyStateLike } from '../net/lobbyApi.js';
 import { MetaError } from '../net/meta.js';
@@ -17,6 +17,7 @@ import { SITE_PAGES } from '../seo/site.js';
 import { codeFromPath, startLobbyPage, type LobbyPageFlow } from '../site/lobby/page.js';
 import { forgetSession, openSession, type LobbyNet } from '../site/lobby/session.js';
 import { SEED_DEBOUNCE_MS, inviteLink } from '../site/lobby/view.js';
+import { SETUP_SAVED } from '../site/setup.js';
 import { PLAY_DIALOG } from '../site/copy.js';
 import { cameFromSite, loadLobby, markLobbyFrom, saveLobby, takeInviteFailure } from '../site/play/storage.js';
 
@@ -42,6 +43,7 @@ function lobbyDocument(): HTMLElement {
 
 interface FakeLobbyNet extends LobbyNet {
   joins: string[];
+  joinOpts: Record<string, unknown>[];
   followed: string[];
   left: string[];
   sent: { path: string; body: Record<string, unknown> }[];
@@ -56,6 +58,7 @@ function fakeNet(): FakeLobbyNet {
   const streams = new Map<string, { onState: (s: LobbyStateLike) => void; resolve: (s: SeatWithBuild) => void; reject: (e: unknown) => void }>();
   const net: FakeLobbyNet = {
     joins: [],
+    joinOpts: [],
     followed: [],
     left: [],
     sent: [],
@@ -63,8 +66,9 @@ function fakeNet(): FakeLobbyNet {
     async create(): Promise<LobbyEntry> {
       return { ticket: `created-${++n}-aaaaaaaaaaaa`, you: 'me' };
     },
-    async join(code): Promise<LobbyEntry> {
+    async join(code, opts): Promise<LobbyEntry> {
       net.joins.push(code);
+      net.joinOpts.push(opts);
       if (net.refuseJoin !== null) throw net.refuseJoin;
       return { ticket: `joined-${++n}-aaaaaaaaaaaa`, you: 'me' };
     },
@@ -101,6 +105,7 @@ function fakeFlow(): LobbyPageFlow & { calls: string[] } {
   return {
     calls,
     setInLobby: (on) => calls.push(`inLobby:${on}`),
+    setLobbyForming: (on) => calls.push(`forming:${on}`),
     leaveQueue: () => calls.push('leaveQueue'),
     seat: (o) => {
       loading = true;
@@ -197,6 +202,49 @@ describe('the lobby page', () => {
     expect(byId('lobby-code').textContent).toBe('KRAKEN');
     expect(main.querySelector('.lobby-berth[data-slot="0"]')?.getAttribute('data-state')).toBe('waiting');
     expect(main.querySelector('.lobby-berth[data-slot="1"]')?.getAttribute('data-state')).toBe('empty');
+  });
+
+  it('the picker’s Confirm while the lobby is open re-joins the same berth with its ticket; forming tells the flow', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const flow = fakeFlow();
+    saveLobby({ code: 'KRAKEN', ticket: 'stored-ticket-aaaaaaaa' });
+    stops.push(startLobbyPage(main, flow, net));
+    await flush();
+    net.push('stored-ticket-aaaaaaaa', state());
+    expect(flow.calls).toContain('forming:false');
+    document.dispatchEvent(new Event(SETUP_SAVED));
+    await flush();
+    expect(net.joins).toEqual(['KRAKEN']);
+    expect(net.joinOpts[0].ticket).toBe('stored-ticket-aaaaaaaa');
+    expect(net.followed).toEqual(['stored-ticket-aaaaaaaa']); // the same berth: no new stream
+    net.push('stored-ticket-aaaaaaaa', state({ phase: 'started' }));
+    expect(flow.calls.at(-1)).toBe('forming:true');
+  });
+
+  it('each member’s berth shows their ship (and a new one when it changes); an empty berth none; "(Host)" beside the host’s name', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    saveLobby({ code: 'KRAKEN', ticket: 'stored-ticket-aaaaaaaa' });
+    stops.push(startLobbyPage(main, fakeFlow(), net));
+    await flush();
+    const [first, second] = SHIP_CLASS_IDS;
+    const players = (cls: string) => [
+      { id: 'me', name: 'SASHA', ready: false, slot: 0, cls: first },
+      { id: 'b', name: 'BO', ready: false, slot: 1, cls },
+    ];
+    net.push('stored-ticket-aaaaaaaa', state({ players: players(first) }));
+    const shipOf = (slot: number) => main.querySelector(`.lobby-berth[data-slot="${slot}"] .berth-ship`) as HTMLElement;
+    await vi.waitFor(() => expect(shipOf(1).querySelector('svg')?.getAttribute('data-hull')).toBe(first));
+    net.push('stored-ticket-aaaaaaaa', state({ players: players(second) }));
+    expect(shipOf(1).querySelector('svg')?.getAttribute('data-hull')).toBe(second);
+    expect(shipOf(2).querySelector('svg')).toBeNull();
+    const sizes = new Set([0, 1, 2].map((i) => `${shipOf(i).style.width}x${shipOf(i).style.height}`));
+    expect(sizes.size).toBe(1); // one box in every berth, filled or not
+    const host = main.querySelector('.lobby-berth[data-slot="0"] .berth-host') as HTMLElement;
+    expect(host.previousElementSibling?.classList.contains('berth-name')).toBe(true);
+    expect(host.textContent).not.toBe('');
+    expect((main.querySelector('.lobby-berth[data-slot="1"] .berth-host') as HTMLElement).textContent).toBe('');
   });
 
   it('a reload re-attaches the stored ticket for this code (same berth), no join', async () => {
