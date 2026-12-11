@@ -18,20 +18,19 @@ import {
 } from './copy.js';
 import { MENU } from './links.js';
 
-const HOW_TO_PLAY_PATH = '/how-to-play/';
+/** Front's "How to play →" link: the guide's home (Story 13.7). */
+const HOW_TO_PLAY_PATH = '/guide/';
 
 /** One News post as Front's latest-updates section lists it. */
 export interface UpdatePost {
   date: string;
-  version: string;
+  /** The build it shipped in, when the post names one. */
+  version?: string;
   title: string;
   firstLine: string;
   href: string;
 }
 
-/** The newest posts Front lists. There are no News posts yet (13.7 builds
- *  News); with none the section is left out (1.1-front.md agent default). */
-export const FRONT_POSTS: readonly UpdatePost[] = [];
 
 /**
  * The title screen (1.1-front.md § Title screen; Eric 2026-12-10, "1 · Title
@@ -67,7 +66,7 @@ export function updatesSection(posts: readonly UpdatePost[]): string {
   const items = posts
     .map(
       (p) =>
-        `<li><a href="${escapeHtml(p.href)}"><span class="up-meta">${escapeHtml(p.date)} · <b>${escapeHtml(p.version)}</b></span>` +
+        `<li><a href="${escapeHtml(p.href)}"><span class="up-meta">${escapeHtml(p.date)}${p.version === undefined ? '' : ` · <b>${escapeHtml(p.version)}</b>`}</span>` +
         `<span class="up-title">${escapeHtml(p.title)}</span><span class="up-body">${escapeHtml(p.firstLine)}</span></a></li>`,
     )
     .join('');
@@ -78,8 +77,10 @@ export function updatesSection(posts: readonly UpdatePost[]): string {
 }
 
 /** Front (1.1-front.md, the scrolling title screen): the title screen, then
- *  the game section and the latest updates in one centered column. */
-export function frontContent(posts: readonly UpdatePost[] = FRONT_POSTS): string {
+ *  the game section and the latest updates in one centered column. `posts`
+ *  are the newest published News posts (`content/served.ts` `frontPosts`);
+ *  with none the updates section is left out. */
+export function frontContent(posts: readonly UpdatePost[] = []): string {
   return `<div class="front">${titleScreen()}<div class="front-below">${gameSection()}${updatesSection(posts)}</div></div>`;
 }
 

@@ -12,6 +12,9 @@ import type { CrawlableOptions } from './src/seo/crawlable.js';
 import { isMetaUrl } from './src/net/metaUrlRule.js';
 import { isUnknownPage } from './src/seo/devNotFound.js';
 import { robotsTxt, sitemapXml } from './src/seo/robots.js';
+import { sitePages } from './src/seo/site.js';
+import { CONTENT_ROOT } from './src/content/manifest.js';
+import { writeShells } from './src/content/shells.js';
 import { communityLinks } from './src/ui/communityLinks.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -40,15 +43,32 @@ type PreviewServer = DevServer & { config: { root: string; build: { outDir: stri
  * two hand-written redirects are two chances for the third page to drift from
  * the second).
  *
- * `/privacy` -> `/privacy/`, the same 301 `express.static` issues in production.
+ * `/privacy` -> `/privacy/`, the same 301 the Portal issues in production.
  * The QUERY STRING IS CARRIED (review gate): dropping it made a dev redirect
  * diverge from prod for any link carrying `?utm_source=`, which is exactly the
  * kind of link these pages get shared with. Matches the bare path ONLY, so
  * `/privacyfoo` and every asset under `/privacy/` fall straight through.
  * `/play` is the game document's directory since Story 13.4; `/lobby` the
- * lobby page's since Story 13.5.
+ * lobby page's since Story 13.5. Since Story 13.7 every content page's bare
+ * path comes from the site table (the Markdown files), read per request.
  */
-const STATIC_PAGE_PATHS = ['/privacy', '/how-to-play', '/play', '/lobby'] as const;
+function staticPagePaths(): string[] {
+  const content = sitePages()
+    .filter((p) => p.key === 'content')
+    .map((p) => p.path.slice(0, -1));
+  return ['/play', '/lobby', ...content];
+}
+
+/**
+ * THE OLD HOW-TO-PLAY ADDRESSES (Story 13.7, AC 2): both 301 to the guide's
+ * home, as `render.new.yaml`'s Portal routes and the Compose nginx do.
+ */
+const MOVED_PAGES: Readonly<Record<string, string>> = {
+  '/how-to-play': '/guide/',
+  '/how-to-play/': '/guide/',
+  '/guide/how-to-play': '/guide/',
+  '/guide/how-to-play/': '/guide/',
+};
 
 /**
  * THE ONE-DOCUMENT DIRECTORIES (Story 13.5, R4): a match is `/play/<room id>`
@@ -93,13 +113,20 @@ type SsrServer = { ssrLoadModule: (url: string) => Promise<Record<string, unknow
 
 type CrawlableModule = typeof import('./src/seo/crawlable.js');
 
+/** Where a bare or moved page path 301s to, or undefined. */
+function redirectFor(path: string): string | undefined {
+  if (Object.hasOwn(MOVED_PAGES, path)) return MOVED_PAGES[path];
+  return staticPagePaths().includes(path) ? `${path}/` : undefined;
+}
+
 const staticPageRedirect: DevMiddleware = (req, res, next) => {
   const url = req.url ?? '';
   const q = url.indexOf('?');
   const path = q === -1 ? url : url.slice(0, q);
-  if (!(STATIC_PAGE_PATHS as readonly string[]).includes(path)) return next();
+  const to = redirectFor(path);
+  if (to === undefined) return next();
   res.statusCode = 301;
-  res.setHeader('Location', q === -1 ? `${path}/` : `${path}/${url.slice(q)}`);
+  res.setHeader('Location', q === -1 ? to : `${to}${url.slice(q)}`);
   res.end();
 };
 
@@ -238,6 +265,31 @@ function crawlablePlugin(opts: CrawlableOptions, alias: SharedAlias, emitFiles: 
 }
 
 /**
+ * THE CONTENT FILES IN DEV (Story 13.7): the dev server renders a page's
+ * Markdown on every request, so an edit shows on the next reload; this reloads
+ * the browser on any change under `client/content/`, and on a file added or
+ * removed rewrites the shells first (a new page needs its entry).
+ */
+function contentDevPlugin() {
+  return {
+    name: 'hc-content-dev',
+    apply: 'serve' as const,
+    configureServer(server: { watcher: { add: (p: string) => void; on: (ev: string, fn: (p: string) => void) => void }; ws: { send: (m: { type: 'full-reload' }) => void } }) {
+      server.watcher.add(CONTENT_ROOT);
+      const inContent = (file: string): boolean => file.startsWith(CONTENT_ROOT);
+      const reload = (rewrite: boolean) => (file: string): void => {
+        if (!inContent(file)) return;
+        if (rewrite) contentInputs();
+        server.ws.send({ type: 'full-reload' });
+      };
+      server.watcher.on('change', reload(false));
+      server.watcher.on('add', reload(true));
+      server.watcher.on('unlink', reload(true));
+    },
+  };
+}
+
+/**
  * THE BUILD STAMP (Story 13.3, AC 1(e)): every build emits `build.txt` holding
  * the commit it was built from — HC_BUILD when the builder passes it, else
  * Render's RENDER_GIT_COMMIT, else "dev". The same rule the Meta API and the
@@ -269,7 +321,7 @@ function buildCommit(): string {
 
 /**
  * WHICH OF THE TWO BUILDS (Story 13.4, spec R1). `HC_TARGET` unset or `site`:
- * the website (Front, 404, privacy, how-to-play) at `/`. `game`: the game
+ * the website (Front, 404, the lobby page and every Markdown page) at `/`. `game`: the game
  * client, versioned by commit under `/game/<commit>/`. `npm run build` runs
  * both, then `scripts/gameBuilds.mjs`. The dev server ignores it.
  */
@@ -352,10 +404,21 @@ type Target = 'site' | 'game' | 'all';
 const SITE_INPUTS = {
   main: resolve(__dirname, 'index.html'),
   404: resolve(__dirname, '404.html'),
-  privacy: resolve(__dirname, 'privacy/index.html'),
-  'how-to-play': resolve(__dirname, 'how-to-play/index.html'),
   lobby: resolve(__dirname, 'lobby/index.html'),
 };
+
+/**
+ * THE CONTENT PAGES' ENTRIES (Story 13.7): one generated shell per Markdown
+ * page (`src/content/shells.ts`), rewritten from the site table every time
+ * the config is loaded, keyed by its served path.
+ */
+function contentInputs(): Record<string, string> {
+  const paths = sitePages()
+    .filter((p) => p.key === 'content')
+    .map((p) => p.path);
+  const files = writeShells(__dirname, paths);
+  return Object.fromEntries(paths.map((p, i) => [`page${p.replace(/\//g, '-').replace(/-$/, '')}`, files[i]]));
+}
 /** The game build's entries: the game document (`/play/<room id>` after a
  *  reload), and THE MOUNT (Story 13.5, R1) — `src/game/mount.ts`, which the
  *  site imports in-page when a seat arrives, at the stable name
@@ -382,11 +445,13 @@ const GAME_ROLLUP = {
   },
 };
 
-const INPUTS: Record<Target, Record<string, string>> = {
-  site: SITE_INPUTS,
-  game: GAME_INPUTS,
-  all: { ...SITE_INPUTS, ...GAME_INPUTS },
-};
+/** The entries of a target. The site's include the content shells, which
+ *  this writes (the game build writes none). */
+function inputsFor(target: Target): Record<string, string> {
+  if (target === 'game') return GAME_INPUTS;
+  const site = { ...SITE_INPUTS, ...contentInputs() };
+  return target === 'site' ? site : { ...site, ...GAME_INPUTS };
+}
 
 /** The game build is served from `/game/<commit>/`, so a deploy never swaps a
  *  chunk out from under an open tab; everything else is at `/`. The perf
@@ -406,7 +471,7 @@ function baseFor(target: Target, commit: string, mode: string): string {
  * command line overrides both.)
  */
 function buildOptions(target: Target, commit: string) {
-  const rollupOptions = { input: INPUTS[target] };
+  const rollupOptions = { input: inputsFor(target) };
   if (target === 'game') return { rollupOptions: { ...rollupOptions, ...GAME_ROLLUP }, outDir: `dist/game/${commit}`, emptyOutDir: false };
   return { rollupOptions };
 }
@@ -552,6 +617,7 @@ export default defineConfig(({ command, mode }) => {
     },
     // The ad head rides every served document (`isServedDocumentPath`);
     // `ads.txt` comes out of the site build, at the dist root.
+    contentDevPlugin(),
     adsensePlugin(adsClient, target !== 'game'),
     crawlablePlugin(crawlable, alias, target !== 'game'),
     ...targetPlugins(target, commit),

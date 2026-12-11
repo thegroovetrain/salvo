@@ -136,6 +136,26 @@ export function tierTable(lineId: string, cls: ShipClassId = TABLE_HULL): StatTa
   return pivot(columns, perColumn);
 }
 
+/**
+ * Pure: the DAMAGE `tierTable`'s cells hold, per tier, as numbers (the same
+ * folds), and the hull those numbers are figured against — what the guide
+ * needs to print a hit as a share of a hull (Story 13.7, AC 4). Undefined for
+ * a line with no damage.
+ */
+export function tierDamage(lineId: string, cls: ShipClassId = TABLE_HULL): { damage: number[]; maxHp: number } | undefined {
+  const line = lineOf(lineId);
+  const target = tierTargetOf(line);
+  if (target === undefined) return undefined;
+  const spec = CONFIG.shipClasses[cls];
+  const damage: number[] = [];
+  for (const k of tierCopies(line)) {
+    const d = shownWeaponDamage({ ...effectiveStats(spec, Array(k).fill(lineId)), power: CONFIG.index.base }, target);
+    if (d === undefined) return undefined;
+    damage.push(d);
+  }
+  return { damage, maxHp: effectiveStats(spec).maxHp };
+}
+
 /** The BASE, +1 … +cap columns of a ladder's table, as copy counts. */
 function ladderCounts(line: CatalogLine): number[] {
   return Array.from({ length: line.cap + 1 }, (_, k) => k);
