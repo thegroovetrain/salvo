@@ -125,7 +125,7 @@ describe('boarding', () => {
     expect(record.seats.map((s) => s.captain.name)).toEqual(names);
   });
 
-  it('a member re-joining with their own ticket keeps their seat, ready mark and host and takes the new options', async () => {
+  it('a member re-joining with their own ticket keeps their seat, ready mark and host and takes the new options and callsign', async () => {
     const w = world();
     const copy = metaCopy(w);
     const { code, members } = await lobbyOf(w, copy, 3);
@@ -136,10 +136,11 @@ describe('boarding', () => {
     const refit = { ...captain('RENAMED'), cls: other };
     expect(await copy.lobbies.join(code, refit, guest.ticket)).toEqual({ ok: true, ticket: guest.ticket, you: guest.you });
     const after = recordOf(w, guest.ticket);
-    expect(after.policy).toEqual(before.policy);
+    const renamed = before.policy.captains.map((c) => (c.id === guest.you ? { ...c, name: 'RENAMED' } : c));
+    expect(after.policy).toEqual({ ...before.policy, captains: renamed });
     expect(after.seats.map((s) => s.ticket)).toEqual(before.seats.map((s) => s.ticket));
     const mine = after.seats.find((s) => s.ticket === guest.ticket);
-    expect(mine?.captain).toEqual({ ...refit, name: before.seats[1].captain.name });
+    expect(mine?.captain).toEqual(refit);
     expect(after.seats.filter((s) => s.ticket !== guest.ticket)).toEqual(before.seats.filter((s) => s.ticket !== guest.ticket));
   });
 
@@ -517,6 +518,11 @@ describe('the pushed state', () => {
     await pushed(onA, onB);
     for (const stream of [hostStream, guestStream]) {
       expect(lastState(stream).players.map((p) => p.cls)).toEqual([DEFAULT_CLASS_ID, other]);
+    }
+    await b.lobbies.join(code, { ...captain('NEW NAME'), cls: other }, members[1].ticket);
+    await pushed(onA, onB);
+    for (const stream of [hostStream, guestStream]) {
+      expect(lastState(stream).players[1].name).toBe('NEW NAME');
     }
     await Promise.all([onA.stop(), onB.stop()]);
   });

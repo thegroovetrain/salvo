@@ -229,7 +229,7 @@ export class LobbyService {
    * already names a seat in this open lobby is a RE-JOIN (Eric 2026-12-11,
    * epic-13 amendment 47: the ship changed in the picker while in the lobby):
    * that seat's stored join options are replaced in place and nothing else
-   * changes — same seat, ready mark, host, callsign, ticket and `you`.
+   * changes — same seat, ready mark, host, ticket and `you`.
    */
   async join(rawCode: unknown, captain: HostCaptain, held?: string): Promise<LobbyJoinResult> {
     const code = normalizeCode(rawCode);
@@ -272,13 +272,20 @@ export class LobbyService {
   }
 
   /** A member's re-join: their seat keeps everything but the new join options
-   *  (the callsign stays the roster's); the new roster (its ship) is pushed. One compare-and-set write against the
+   *  (callsign included, on the roster too); the new roster is pushed. One compare-and-set write against the
    *  version just read, as every other lobby change; false when another copy
    *  wrote in between (read again). */
   private async refit(lobby: StoredLobby, seat: LobbySeatRecord, captain: HostCaptain): Promise<boolean> {
     const { record, v } = lobby;
-    const refitted: LobbySeatRecord = { ...seat, captain: { ...captain, name: seat.captain.name } };
-    const next: LobbyRecord = { ...record, seats: record.seats.map((s) => (s.ticket === seat.ticket ? refitted : s)) };
+    // The callsign too (Eric 2026-12-11, "Yes, update the name too"): sanitized
+    // at the door as a fresh join's; a blank one keeps the name already shown.
+    const name = captain.name ?? seat.captain.name ?? '';
+    const refitted: LobbySeatRecord = { ...seat, captain: { ...captain, name } };
+    const next: LobbyRecord = {
+      ...record,
+      policy: { ...record.policy, captains: record.policy.captains.map((c) => (c.id === seat.id ? { ...c, name } : c)) },
+      seats: record.seats.map((s) => (s.ticket === seat.ticket ? refitted : s)),
+    };
     const wrote = await this.deps.store.write({ lobbyId: record.id, expectV: v, record: next, ttlMs: this.timing.recordTtlMs });
     if (wrote !== 'ok') return false;
     this.deps.log.info('lobby.refit', { lobbyId: record.id });
