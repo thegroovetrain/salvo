@@ -6,9 +6,9 @@
 // unconditionally safe to call fire-and-forget.
 //
 // THE RULE CALLERS MUST NOT BREAK: **never branch on consent state at a call
-// site.** `main.ts` and `home.ts` call `analytics.home()` / `.modePick()` /
-// `.matchStart()` / `.matchEnd()` / `.requeue()` at the ruled funnel moments and
-// stop thinking about it. Whether the event is sent or dropped is this module's
+// site.** Callers (the game under `game/`, the site pages) call
+// `analytics.home()` / `.modePick()` / `.matchStart()` / `.matchEnd()` /
+// `.requeue()` at the ruled funnel moments and stop thinking about it. Whether the event is sent or dropped is this module's
 // problem — a caller that asks "have they consented?" is a second copy of the
 // decision, and the second copy is the one that drifts.
 //
@@ -21,9 +21,11 @@
 // THE GAME SENDS FIVE FUNNEL EVENTS AND NOTHING ELSE (NFR19), PLUS `page_view`
 // ON SITE PAGES (Eric 2026-12-10: the website counts visits). No callsign, no
 // ship class, no kills, no placement, no room id, no match id, no gameplay
-// state, ever. The funnel's single parameter is `mode` on `mode_pick`;
-// `page_view` carries GA4's standard page parameters (location, path, title)
-// and nothing else. The game page (`/play/`) never sends `page_view`.
+// state, ever. The funnel's parameters are `mode` on `mode_pick` and `break`
+// on `requeue` (Story 13.5, R9); `page_view` carries GA4's standard page parameters (location, path, title)
+// and nothing else. Every hit's page (config, the `set` ahead of each event, the
+// page view) is `pageParams.ts`'s: `/play/<id>` and `/lobby/<code>` go as the
+// bare directory. The game page (`/play/`) never sends `page_view`.
 
 import {
   gpcDenied,
@@ -35,15 +37,23 @@ import {
   type ConsentChoice,
   type ConsentState,
 } from './consent.js';
+import { currentPageParams } from './pageParams.js';
 import { sendGaBeaconEvent, sendGaConsentUpdate, sendGaEvent, startGa } from './ga.js';
 
 export type { ConsentChoice, ConsentState } from './consent.js';
 export { CONSENT_KEY } from './consent.js';
 
-/** The mode a player picked on home. The ONLY parameter value that ever leaves
- *  this client, and it is a closed set of two literals by design — an open
- *  string here is how a callsign eventually ends up in an analytics property. */
+/** The mode a player picked on home. With `BreakMarble` below, the ONLY
+ *  parameter values that ever leave this client, and each is a closed set of
+ *  two literals by design — an open string here is how a callsign eventually
+ *  ends up in an analytics property. */
 export type FunnelMode = 'standard' | 'soloVsAi';
+
+/** `requeue`'s one parameter, `break` (Story 13.5, R9): the marble the
+ *  captain's way out drew (app/marbleBag.ts) — black is an ad break, white is
+ *  none. Spelled out here, not imported: this seam is reached by the site,
+ *  `app/` is not. */
+export type BreakMarble = 'black' | 'white';
 
 /**
  * The five funnel event names, in journey order. Exported so the test suite can
@@ -83,13 +93,10 @@ export const SITE_PAGE_VIEW = 'page_view';
 
 /** GA4's standard page parameters, read off the page as it is now. The
  *  fragment is left out of the location: it is no page of its own (and the
- *  dev key once travelled in it). */
+ *  dev key once travelled in it). A match's room id and a lobby's code never
+ *  leave (analytics/pageParams.ts). */
 function pageViewParams(): Record<string, string> {
-  return {
-    page_location: `${location.origin}${location.pathname}${location.search}`,
-    page_path: location.pathname,
-    page_title: document.title,
-  };
+  return { ...currentPageParams() };
 }
 
 /** One event on its way to the vendor. */
@@ -121,9 +128,10 @@ export interface Analytics {
   matchStart(): void;
   /** Funnel 4 — this player's own exit from play (R5), latched once per match. */
   matchEnd(): void;
-  /** Funnel 5 — RETURN TO PORT. Sent by beacon: a `location.reload()` follows
-   *  immediately and would kill a normal request. */
-  requeue(): void;
+  /** Funnel 5 — RETURN TO PORT / ABANDON MATCH. Carries the marble that exit
+   *  drew as `break`. Sent by beacon: a navigation follows and would kill a
+   *  normal request. */
+  requeue(brk: BreakMarble): void;
 
   /** SITE PAGES ONLY — one page view for the page now shown (its path and
    *  title as they stand), gated exactly as the funnel is. Called once per page
@@ -134,7 +142,7 @@ export interface Analytics {
 /** Hand one event to the vendor. The single site that knows a beacon event is
  *  sent differently. */
 function emit(ev: FunnelEvent): void {
-  if (ev.beacon) sendGaBeaconEvent(ev.name);
+  if (ev.beacon) sendGaBeaconEvent(ev.name, ev.params);
   else sendGaEvent(ev.name, ev.params);
 }
 
@@ -244,7 +252,7 @@ function createAnalytics(): Analytics {
     modePick: (mode) => guard(() => dispatch({ name: FUNNEL_EVENTS.modePick, params: { mode } })),
     matchStart: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchStart })),
     matchEnd: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchEnd })),
-    requeue: () => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, beacon: true })),
+    requeue: (brk) => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, params: { break: brk }, beacon: true })),
     pageView: () => guard(() => dispatch({ name: SITE_PAGE_VIEW, params: pageViewParams() })),
   };
 }

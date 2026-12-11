@@ -4,7 +4,7 @@
 // game server, not in a URL.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TICKET_HEADER } from '@salvo/shared';
-import { probeServer, resumeConnection } from '../net/connection.js';
+import { resumeConnection } from '../net/connection.js';
 import { DEV_KEY_STORAGE, __resetDevKey, adoptDevKey, devKey } from '../net/devKey.js';
 import { startLivenessStream } from '../net/liveness.js';
 import { metaFetch, metaPost, metaUrl } from '../net/meta.js';
@@ -199,16 +199,6 @@ describe('sending the key', () => {
     await metaPost('/play/solo', { pv: 1 });
     await readLiveStream(seen);
     expect(seen.map((c) => c.authorization)).toEqual([null, null]);
-  });
-
-  it('the server probe asks the Meta API and carries no key (an opaque ping cannot)', async () => {
-    landOn(`/#key=${KEY}`);
-    const seen = watchFetch();
-    expect(await probeServer()).toBe(true);
-    expect(seen).toHaveLength(1);
-    expect(new URL(seen[0].url).origin).toBe(new URL(metaUrl()).origin);
-    expect(seen[0].authorization).toBeNull();
-    expect(seen[0].url).not.toContain(KEY);
   });
 
   it('is NEVER sent to a game server: a resume goes there bare', async () => {

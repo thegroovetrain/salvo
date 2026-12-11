@@ -162,11 +162,13 @@ describe('forming a match', () => {
 
   it('asks the chosen server and returns one seat per captain, naming that server', async () => {
     const link = new FakeLink();
-    const gs = announcement({ id: 'gs1' });
+    const gs = announcement({ id: 'gs1', build: 'feed123' });
     link.addServer(gs, seatsEveryone(gs));
     const result = await former(link).form({ mode: 'standard', botFill: false, captains: [CAPTAIN, CAPTAIN] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.build).toBe('feed123'); // the seat event names this build (13.5 R2)
+    expect(result.pv).toBe(gs.pv); // and its protocol version, which picks the game build
     expect(result.seats).toHaveLength(2);
     expect(result.seats.every((s) => s?.publicAddress === gs.address)).toBe(true);
     // What crossed the link: addressed to that server, replying to this copy.

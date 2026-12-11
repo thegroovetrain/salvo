@@ -11,20 +11,15 @@ import { HOWTO_FOOTER_LEAD, HOWTO_FOOTER_LINK, HOWTO_FOOTER_TAIL, HOWTO_SECTIONS
 import { POLICY_SECTIONS, POLICY_TITLE, POLICY_UPDATED } from '../privacy/policyCopy.js';
 import { CLIENT_CONFIG } from '../config.js';
 import { cssHex } from '../util/color.js';
-import { HOWTO_HREF, copyrightLine, wordmarkText, versionLine } from '../ui/siteCopy.js';
 import { escapeHtml, unescapeHtml } from '../seo/escape.js';
 import { howToPlayMarkup } from '../how-to-play/pageMarkup.js';
 import { privacyMarkup } from '../privacy/pageMarkup.js';
 import { injectTheme, themeCss, themeVars } from '../ui/theme.js';
-import { prerenderHome } from '../seo/homeMarkup.js';
-import { prerenderStyle } from '../seo/prerenderStyle.js';
 import { headTags, injectHead, readDescription, readTitle } from '../seo/head.js';
 import { robotsTxt, sitemapXml } from '../seo/robots.js';
 import { SITE_ORIGIN, SITE_PAGES, canonicalUrl, indexedPages, pageForHtmlPath } from '../seo/site.js';
-import { crawlableDocument, injectBody } from '../seo/crawlable.js';
-import { PRERENDER_ID } from '../seo/homeMarkup.js';
+import { crawlableDocument } from '../seo/crawlable.js';
 
-const HOME_OPTS = { version: '9.9.9', community: [] };
 
 function parse(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
@@ -54,34 +49,6 @@ function headingLevels(root: ParentNode): number[] {
 function skipsNoLevel(levels: readonly number[]): boolean {
   return levels[0] === 1 && levels.every((l, i) => i === 0 || l <= levels[i - 1] + 1);
 }
-
-const HOME_BLOCK = prerenderHome(HOME_OPTS);
-
-describe('the home prerendered block', () => {
-  it('one block, one h1, a main and a nav of real links', () => {
-    const doc = parse(HOME_BLOCK);
-    const block = doc.getElementById(PRERENDER_ID);
-    expect(block).not.toBeNull();
-    expect(doc.querySelectorAll(`#${PRERENDER_ID}`)).toHaveLength(1);
-    expect(doc.querySelectorAll('h1')).toHaveLength(1);
-    expect(block?.querySelector('main h1')).not.toBeNull();
-    const nav = block?.querySelector('nav');
-    expect(nav).not.toBeNull();
-    const links = [...(nav?.querySelectorAll('a') ?? [])];
-    expect(links.length).toBeGreaterThan(0);
-    for (const a of links) expect(a.getAttribute('href') ?? '').not.toBe('');
-    expect(nav?.children.length).toBe(links.length);
-  });
-
-  it('headings never skip a level', () => {
-    expect(skipsNoLevel(headingLevels(parse(HOME_BLOCK)))).toBe(true);
-  });
-
-  it('carries no script and loads nothing', () => {
-    expect(HOME_BLOCK).not.toMatch(/<script\b/i);
-    expect(parse(HOME_BLOCK).querySelectorAll('[src], link, style, iframe, img')).toHaveLength(0);
-  });
-});
 
 // HOW TO PLAY AND PRIVACY: the served string IS the page text (Eric
 // 2026-11-24, one version of every page), built by the real page builders;
@@ -189,27 +156,6 @@ describe('privacy, served', () => {
   });
 });
 
-describe('home prerender', () => {
-  it('the h1 is the wordmark; the footer leads with the copyright, then the version line', () => {
-    const doc = parse(prerenderHome({ ...HOME_OPTS, year: 2001 }));
-    expect(doc.querySelector('h1')?.textContent).toBe(wordmarkText());
-    expect(texts(doc, 'main p')).toEqual([]);
-    expect(texts(doc, 'footer > p')).toEqual([copyrightLine(2001), versionLine(HOME_OPTS.version)]);
-  });
-
-  it('the nav holds the two static pages; the build env social links follow it, in order', () => {
-    const community = [
-      { service: 'discord' as const, name: 'Discord', href: 'https://discord.gg/abc' },
-      { service: 'reddit' as const, name: 'Reddit', href: 'https://www.reddit.com/r/abc/' },
-    ];
-    const doc = parse(prerenderHome({ version: '1', community }));
-    const hrefs = [...doc.querySelectorAll('nav a')].map((a) => a.getAttribute('href'));
-    expect(hrefs).toEqual([HOWTO_HREF, CLIENT_CONFIG.consent.policyHref]);
-    const social = [...doc.querySelectorAll('nav ~ * a')].map((a) => a.getAttribute('href'));
-    expect(social).toEqual(community.map((c) => c.href));
-  });
-});
-
 describe('escaping', () => {
   const NASTY = 'a<b>&"c\'';
 
@@ -275,14 +221,6 @@ describe('the head set', () => {
   });
 });
 
-describe('the body injection', () => {
-  it('lands after the real body tag, not a head comment that mentions one', () => {
-    const html = '<html><head><!-- into <body> --></head><body class="x"><div id="app"></div></body></html>';
-    const doc = parse(injectBody(html, '<p id="m"></p>'));
-    expect(doc.body.firstElementChild?.id).toBe('m');
-  });
-});
-
 describe('the page table', () => {
   it('maps each entry html, either separator, and nothing else', () => {
     for (const page of SITE_PAGES) {
@@ -311,17 +249,6 @@ describe('robots.txt and sitemap.xml', () => {
     expect(locs.sort()).toEqual(indexedPages().map(canonicalUrl).sort());
     for (const p of SITE_PAGES.filter((pg) => !pg.indexed)) expect(locs, p.key).not.toContain(canonicalUrl(p));
     expect(xml.getElementsByTagName('lastmod')).toHaveLength(0);
-  });
-});
-
-describe('the pre-JS style', () => {
-  it('names only token colors, and no script', () => {
-    const css = prerenderStyle();
-    const tokens = new Set(Object.values(CLIENT_CONFIG.colors).filter((v) => typeof v === 'number').map(cssHex));
-    const used = css.match(/#[0-9a-f]{6}\b/gi) ?? [];
-    expect(used.length).toBeGreaterThan(0);
-    for (const c of used) expect(tokens.has(c.toLowerCase()), c).toBe(true);
-    expect(css).not.toMatch(/<script\b/i);
   });
 });
 
@@ -374,17 +301,15 @@ describe('the hc-crawlable plugin is wired', () => {
 describe('the game document, transformed', () => {
   const FONT_ORIGINS = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
-  it('play/index.html: the home block first in body, one h1, and no added script or origin', () => {
+  it('play/index.html is served as written (no home since Story 13.5): its title, noindex, no canonical, no added script or origin', () => {
     const abs = join(process.cwd(), 'play/index.html');
     const source = readFileSync(abs, 'utf8');
-    const out = crawlableDocument(source, abs, HOME_OPTS);
+    const out = crawlableDocument(source, abs);
+    expect(out).toBe(source);
     const doc = parse(out);
-    expect(doc.querySelectorAll('h1')).toHaveLength(1);
-    expect(doc.body.firstElementChild?.id).toBe(PRERENDER_ID);
-    expect(doc.querySelectorAll(`#${PRERENDER_ID}`)).toHaveLength(1);
     expect(doc.querySelectorAll('title')).toHaveLength(1);
+    expect(doc.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex');
     expect(doc.querySelectorAll('link[rel="canonical"]')).toHaveLength(0);
-    expect(out.match(/<script\b/gi) ?? []).toHaveLength((source.match(/<script\b/gi) ?? []).length);
     for (const o of attributeOrigins(doc)) expect([...FONT_ORIGINS, SITE_ORIGIN], o).toContain(o);
   });
 });

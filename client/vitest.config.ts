@@ -19,7 +19,9 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      { find: '@salvo/shared', replacement: path.resolve(__dirname, '../shared/src/index.ts') },
+      { find: /^@salvo\/shared\/metaApi$/, replacement: path.resolve(__dirname, '../shared/src/metaApi.ts') },
+      { find: /^@salvo\/shared\/lobbyRules$/, replacement: path.resolve(__dirname, '../shared/src/lobbyRules.ts') },
+      { find: /^@salvo\/shared$/, replacement: path.resolve(__dirname, '../shared/src/index.ts') },
     ],
   },
 });

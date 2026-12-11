@@ -16,15 +16,16 @@
 //      `/metrics`, and a browser's preflight (which can carry no key) is still
 //      answered.
 //   2. OPEN WITH IT: solo is given a ticket and seated down its stream, the
-//      queue and a lobby take the captain and both streams open and push —
-//      through either copy.
-//   3. THE BROWSER (AC 19): the built Portal opened at `…/#key=<key>` strips
-//      the fragment from the address bar, keeps the key, and plays solo — the
+//      queue and a lobby take the captain and both streams open and push (the
+//      queue's first push a SEARCHING state) — through either copy.
+//   3. THE BROWSER (AC 19): the built Portal's site opened at `/#key=<key>`
+//      strips the fragment from the address bar (site/main.ts → net/devKey.ts),
+//      keeps the key, and plays Vs AI · Solo from the Play dialog — the
 //      Meta API call carries the key as a header and frames arrive from a game
 //      server. The key appears in NO URL the page requests and NO request to a
 //      game server, and no ticket appears in any URL (a stream's ticket rides
-//      its header). A browser WITHOUT the key is refused and reaches no game
-//      server.
+//      its header). A browser WITHOUT the key is refused (the words on the
+//      dialog's reserved line, the slot left idle) and reaches no game server.
 //   4. THE QUEUE JOIN LIMIT, ITS OWN BUCKET ACROSS BOTH COPIES — only when the
 //      stack was brought up with HC_QUEUE_JOIN_LIMIT > 0 (and this script is
 //      given the same value): that many joins from one address are admitted
@@ -38,11 +39,12 @@
 //      the next is refused on EITHER copy with the existing words; the queue
 //      door keeps its own count; a refusal uses up nothing, so one create is
 //      admitted again as soon as the oldest leaves the rolling window.
-import { PROTOCOL_VERSION, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
+import { PROTOCOL_VERSION, QUEUE_EVENT, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import {
   DEV_KEY, GAME, META, PORTAL, assert, bareFetch, follow, get, installDevKey, joinOptions, portalUrl, post, run, sleep, soloSeat, until,
 } from './stackLib.mjs';
+import { lineText, queueFor, setDeploy, waitMounted } from './siteLib.mjs';
 
 const COPIES = ['A', 'B'];
 const LIMIT = Number.parseInt(process.env.HC_SOLO_CREATE_LIMIT ?? '0', 10) || 0;
@@ -143,6 +145,7 @@ async function stepOpen() {
     const qs = await follow(copy === 'A' ? 'B' : 'A', '/queue/stream', queued.body.ticket);
     assert(qs.http === 200 && qs.type.includes('text/event-stream'), `the queue stream with the key answered ${qs.http} (${qs.type})`);
     await until(() => qs.events.length > 0, 5000, 'the queue stream pushing');
+    assert(qs.events[0].event === QUEUE_EVENT.state && qs.events[0].data.state === 'SEARCHING', `the queue stream's first push is ${JSON.stringify(qs.events[0])}, not a SEARCHING state (amendment 39)`);
     await post(copy, '/queue/leave', { ticket: queued.body.ticket });
     qs.close();
 
@@ -164,14 +167,18 @@ async function stepOpen() {
 
 // --- 3 ----------------------------------------------------------------------------
 
+/** Vs AI · Solo from the site (Story 13.5): the ship picker, PLAY, Let's go.
+ *  Resolves '' once queued, or the words the dialog shows for a refusal. */
 async function pressSolo(page) {
-  await page.waitForTimeout(2000);
-  await page.locator('input').first().fill('doorsmoke');
-  await page.locator('[title="Open the class-select layer"]').click();
-  await page.waitForTimeout(700);
-  await page.getByText('CONFIRM SELECTION').click();
-  await page.waitForTimeout(700);
-  await page.getByRole('button', { name: 'SOLO VS AI', exact: true }).click();
+  await setDeploy(page, 'doorsmoke');
+  try {
+    await queueFor(page, 'vsai');
+    return '';
+  } catch (err) {
+    const words = await lineText(page, 'queue-modal-error');
+    if (words === '') throw err;
+    return words;
+  }
 }
 
 function watchPage(page) {
@@ -212,16 +219,18 @@ async function stepBrowser() {
     // A tester's link: the key in the fragment.
     const keyed = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const seen = watchPage(keyed);
-    await keyed.goto(portalUrl('/play/'), { waitUntil: 'load', timeout: 60000 });
+    await keyed.goto(portalUrl('/'), { waitUntil: 'load', timeout: 60000 });
     await until(() => !keyed.url().includes('key='), 5000, 'the fragment being stripped from the address bar');
-    assert(keyed.url() === `${PORTAL}/play/`, 'the address bar is not the plain Portal address after the strip');
+    assert(keyed.url() === `${PORTAL}/`, `the address bar reads ${keyed.url().replace(DEV_KEY, '<key>')}, not the plain Portal address, after the strip`);
     const kept = await keyed.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k)));
     assert(kept.includes(DEV_KEY), 'the key was not kept in localStorage');
-    await pressSolo(keyed);
+    const keyedRefusal = await pressSolo(keyed);
+    assert(keyedRefusal === '', `the keyed browser's Let's go was refused: "${keyedRefusal}"`);
     creates.push(Date.now());
     await until(() => seen.play !== null, 20000, 'the browser asking the Meta API to play', 200);
     assert(seen.play === 200, `the keyed browser's POST /play/solo answered ${seen.play}`);
     assert(seen.playAuth === `Bearer ${DEV_KEY}`, 'the keyed browser did not send the key as an Authorization header');
+    const roomId = await waitMounted(keyed, 30000, 'the keyed browser mounting the game');
     await until(() => seen.frames >= 100, 30000, 'the keyed browser receiving frames from a game server', 200);
     assert(seen.leaks.length === 0, `the key leaked into ${[...new Set(seen.leaks)].join(', ')}`);
     assert(!keyed.url().includes('key='), 'the key is back in the address bar');
@@ -232,13 +241,15 @@ async function stepBrowser() {
     // The same Portal with no key: refused, and never near a game server.
     const plain = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const refused = watchPage(plain);
-    await plain.goto(`${PORTAL}/play/`, { waitUntil: 'load', timeout: 60000 });
-    await pressSolo(plain);
+    await plain.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
+    const words = await pressSolo(plain);
     await until(() => refused.play !== null, 20000, 'the keyless browser asking the Meta API to play', 200);
     assert(refused.play === 401, `the keyless browser's POST /play/solo answered ${refused.play}, not 401`);
+    assert(words !== '', 'the keyless browser\'s refusal shows no words under Let\'s go');
+    assert((await plain.locator('#play-slot').getAttribute('data-state')) === 'idle', 'the keyless browser\'s slot left idle');
     await plain.waitForTimeout(2500);
     assert(refused.socket === null, 'the keyless browser reached a game server');
-    return `opened at ${PORTAL}/play/#key=…: the fragment was stripped (address bar ${PORTAL}/play/), the key kept in localStorage, POST /play/solo 200 with the Authorization header, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401 and opened no game socket`;
+    return `the site opened at ${PORTAL}/#key=…: the fragment was stripped (address bar ${PORTAL}/), the key kept in localStorage; Vs AI · Solo: POST /play/solo 200 with the Authorization header, the game mounted at /play/${roomId}, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401, the dialog showed "${words}" under Let's go, the slot stayed idle and no game socket opened`;
   } finally {
     await browser.close();
   }

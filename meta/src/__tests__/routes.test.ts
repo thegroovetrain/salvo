@@ -149,7 +149,7 @@ describe('the dev-only routes', () => {
     const tickets = [await s.copy.queue.solo(captain('ONE')), await s.copy.queue.solo(captain('TWO'))];
     await s.copy.settle();
     expect(await lineOf()).toEqual({ metaId: 'meta-test', held: 2 });
-    expect(await s.copy.queue.leave(tickets[0])).toBe(true);
+    expect(await s.copy.queue.leave(tickets[0])).toBe('left');
     await s.copy.settle();
     expect(await lineOf()).toEqual({ metaId: 'meta-test', held: 1 });
   });

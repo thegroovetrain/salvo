@@ -3,7 +3,7 @@
 // `seo/crawlable.ts` for every site entry.
 //
 // The shell (`client/index.html`, `404.html`, `privacy/index.html`,
-// `how-to-play/index.html`) holds a head and `<main id="page" data-page="…">`
+// `how-to-play/index.html`, `lobby/index.html`) holds a head and `<main id="page" data-page="…">`
 // with nothing in it, plus the one site module. This writes:
 //   - into the head: the site stylesheet (tokens + rules, `site/styles.ts`),
 //     and for an indexed page its head set (canonical, Open Graph, Twitter —
@@ -18,7 +18,7 @@ import type { SitePage, SitePageKey } from '../seo/site.js';
 import { howToPlayMarkup } from '../how-to-play/pageMarkup.js';
 import { privacyMarkup } from '../privacy/pageMarkup.js';
 import { siteFrame, type Lit } from './frame.js';
-import { frontContent, notFoundContent, plainFrame } from './pages.js';
+import { frontContent, lobbyContent, notFoundContent, plainFrame } from './pages.js';
 import { heroPreload, siteStyle } from './styles.js';
 
 /** The site's page keys (the game document is not a site page). */
@@ -36,6 +36,7 @@ const DOCS: Readonly<Record<SiteDocKey, SiteDoc>> = {
   howToPlay: { page: 'how-to-play', lit: {}, content: () => plainFrame(howToPlayMarkup()) },
   privacy: { page: 'privacy', lit: { footer: 'privacy' }, content: () => plainFrame(privacyMarkup()) },
   notFound: { page: '404', lit: {}, content: notFoundContent },
+  lobby: { page: 'lobby', lit: {}, content: lobbyContent },
 };
 
 /** The shell's empty swap region. */

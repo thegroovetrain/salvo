@@ -79,13 +79,15 @@ describe('a site page cold load', () => {
     load('howToPlay');
     runInjectedHead();
     await bootSite();
-    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'event:page_view']);
+    // `set`: the safe page ahead of every hit (analytics/pageParams.ts).
+    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'set', 'event:page_view']);
   });
 
   it('without the ad head: analytics states the defaults itself, then counts the page', async () => {
     load('howToPlay');
     await bootSite();
-    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'event:page_view']);
+    // `set`: the safe page ahead of every hit (analytics/pageParams.ts).
+    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'set', 'event:page_view']);
   });
 
   it('a stored ANALYTICS denial is re-asserted at boot and the page is not counted', async () => {

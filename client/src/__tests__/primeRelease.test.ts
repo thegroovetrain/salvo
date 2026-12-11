@@ -24,6 +24,7 @@
 // what must fail here. The behavioural halves above stay honest on their own.
 
 import { describe, it, expect } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,10 +174,7 @@ describe('the press/release pair over a real click (mouse + keyboard)', () => {
 
 // --- layer 3: main.ts really wires it that way -------------------------------
 
-const MAIN_TS = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), '../main.ts'),
-  'utf8',
-);
+const MAIN_TS = gameSource();
 
 /** The body of a named top-level function in main.ts, for a scoped scan. */
 function bodyOf(name: string): string {

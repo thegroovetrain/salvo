@@ -126,8 +126,9 @@ export default tseslint.config(
     // page at build time — the SEO layer, How to Play, Privacy, the glyph and
     // damage data they read, and config.ts (which the SEO layer reads) — may
     // not import Pixi, Colyseus or the game's own folders: the renderer
-    // (render/), the stage (stage/), the app shell (app/), the network game
-    // client (net/connection*) or the game's entry (main.ts). NO
+    // (render/), the stage (stage/), the app shell (app/), the game's mount
+    // (game/, Story 13.5), the network game client (net/connection*) or the
+    // game's entry (main.ts). NO
     // `allowTypeImports`: a type-only import of a game module is still a
     // dependency on it, and the data a page needs lives outside those folders
     // (glyphs/, util/). The build's `hc-site-bundle-check` reads the emitted
@@ -149,13 +150,43 @@ export default tseslint.config(
       'client/src/analytics/ga.ts',
       'client/src/analytics/consent.ts',
       'client/src/analytics/consentMarker.ts',
+      'client/src/analytics/pageParams.ts',
       'client/src/net/liveness.ts',
       'client/src/net/meta.ts',
       'client/src/net/devKey.ts',
+      // The play flow (Story 13.5, spec R7): the queue and lobby clients the
+      // site holds, the join options, and the mount contract (types and
+      // constants only) the game loader hands the seat through.
+      'client/src/net/queue.ts',
+      'client/src/net/metaStream.ts',
+      'client/src/net/lobbyApi.ts',
+      'client/src/net/joinOptions.ts',
+      'client/src/play/mountContract.ts',
       'client/src/util/savedSetup.ts',
       'client/src/util/text.ts',
       // Front's random tagline: the game's approved pool (zero imports).
       'client/src/ui/taglines.ts',
+      // The ship picker's lazy chunk (Story 13.5; site/picker/**): the horn
+      // preview (the horn data and the offline synth that voices it, no game
+      // audio engine — engine.ts and tones.ts are reached for types only),
+      // the saved volume, and the hull kinematics its speed numbers read.
+      'client/src/audio/horns.ts',
+      'client/src/audio/engine.ts',
+      'client/src/audio/tones.ts',
+      'client/src/audio/synth/render.ts',
+      'client/src/audio/synth/master.ts',
+      'client/src/audio/synth/noise.ts',
+      'client/src/audio/synth/reverb.ts',
+      'client/src/audio/synth/recipe.ts',
+      'client/src/audio/synth/candidates/hornVoices.ts',
+      'client/src/audio/synth/candidates/brass.ts',
+      'client/src/audio/synth/candidates/parts.ts',
+      'client/src/audio/synth/candidates/types.ts',
+      'client/src/settings/store.ts',
+      'client/src/sim/hullKinematics.ts',
+      // The match-found bell's lazy chunk (Story 13.5, amendment 39 g′): the
+      // Bell horn's recipe on the same synth and settings as the horn preview.
+      'client/src/audio/matchFoundCue.ts',
     ],
     rules: {
       'no-restricted-imports': 'off',
@@ -168,8 +199,8 @@ export default tseslint.config(
               message: 'Site pages load no renderer and no game network client (Story 13.4, AC 9).',
             },
             {
-              group: ['**/render/**', '**/render', '**/stage/**', '**/stage', '**/app/**', '**/app', '**/net/connection*', '../main.js', '../../main.js', './main.js'],
-              message: 'Site pages never reach the game (render/, stage/, app/, net/connection*, main.ts). Move the pure data a page needs out of the game folder (Story 13.4, T1).',
+              group: ['**/render/**', '**/render', '**/stage/**', '**/stage', '**/app/**', '**/app', '**/game/**', '**/game', '**/net/connection*', '../main.js', '../../main.js', './main.js'],
+              message: 'Site pages never reach the game (render/, stage/, app/, game/, net/connection*, main.ts). Move the pure data a page needs out of the game folder (Story 13.4, T1).',
             },
           ],
         },

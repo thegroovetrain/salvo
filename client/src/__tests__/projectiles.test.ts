@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Container } from 'pixi.js';
@@ -288,7 +289,7 @@ describe('main.updateDazzle — the flash mark actually reaches all three mirror
   // (see foghorn.test.ts's note); this is the same SOURCE-SCAN technique. The
   // bug being pinned is a plumbing omission, not a logic error, so the wiring
   // itself is what has to be asserted.
-  const MAIN_TS = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+  const MAIN_TS = gameSource();
   const updateDazzle = MAIN_TS.slice(MAIN_TS.indexOf('function updateDazzle('));
   const body = updateDazzle.slice(0, updateDazzle.indexOf('\n}'));
 

@@ -16,6 +16,8 @@
 //                     one ask by its own store — held → asking, with a
 //                     deadline, in one atomic step, so only one copy ever asks
 //                     for it — until the room counted in (1) is spoken for.
+//                  3. the matches left behind it are told they WAIT, so their
+//                     store can show it (epic-13 amendment 39).
 //   the ask      OUTSIDE the lock (it waits on a game server). It ends one of
 //                three ways:
 //                  seats        the captains' outcomes are written; out of line
@@ -75,6 +77,10 @@ export interface LineSource {
   freeze(ref: string): Promise<FrozenMatch | 'asking' | 'gone'>;
   /** The ask found no room: asking → held, the same place in line. */
   release(ref: string): Promise<void>;
+  /** This step had no room for these matches, which are still in line. Called
+   *  every step that leaves them behind; a store that shows nothing for it
+   *  leaves it out. */
+  waiting?(refs: string[]): Promise<void>;
   /** The ask ended in seats or a real failure: write the outcomes. */
   settle(ref: string, match: FrozenMatch, result: FormResult): Promise<void>;
 }
@@ -194,7 +200,7 @@ export class MatchLine {
     this.note(room <= 0, members.length);
     const claimed: Claimed[] = [];
     try {
-      await this.walk(members, room, renew, claimed);
+      await this.tellWaiting(await this.walk(members, room, renew, claimed));
     } catch (err) {
       // What was frozen before the error IS asking now: it must be asked for
       // here, or nothing asks and its deadline fails it. The rest wait for
@@ -208,13 +214,14 @@ export class MatchLine {
    * Walk the line from the front, freezing matches into `claimed` until the
    * `room` is spoken for. Before each freeze the lock is renewed; a renewal
    * that fails means the lock was lost (another copy may be stepping), and
-   * the walk stops with what it has.
+   * the walk stops with what it has. Returns the matches there was no room
+   * for.
    */
-  private async walk(members: string[], room: number, renew: () => Promise<boolean>, claimed: Claimed[]): Promise<void> {
+  private async walk(members: string[], room: number, renew: () => Promise<boolean>, claimed: Claimed[]): Promise<string[]> {
     let left = room;
-    for (const member of members) {
-      if (left <= 0) return;
-      if (!(await renew())) return;
+    for (const [i, member] of members.entries()) {
+      if (left <= 0) return members.slice(i);
+      if (!(await renew())) return [];
       const taken = await this.claim(member);
       if (taken === 'gone') {
         await this.deps.port.remove(member);
@@ -223,6 +230,19 @@ export class MatchLine {
       // An ask already in flight is on its way to a room too.
       left -= 1;
       if (taken !== 'asking') claimed.push(taken);
+    }
+    return [];
+  }
+
+  /** Tell each store which of its matches this step left waiting for room. */
+  private async tellWaiting(members: string[]): Promise<void> {
+    const refs: Record<LineKind, string[]> = { q: [], l: [] };
+    for (const member of members) {
+      const parsed = parseLineMember(member);
+      if (parsed !== undefined) refs[parsed.kind].push(parsed.ref);
+    }
+    for (const kind of ['q', 'l'] as const) {
+      if (refs[kind].length > 0) await this.deps.sources[kind].waiting?.(refs[kind]);
     }
   }
 

@@ -73,6 +73,13 @@ export class ArenaState extends Schema {
   @type('float64') countdownEndT = 0;
   /** Winner's session id once finished; '' until then. */
   @type('string') winnerId = '';
+  /** THE BOARDING COUNT (Story 13.5, epic-13 amendment 39 (f) Q5): human
+   *  captains aboard / human captains the match was formed for. Counts only,
+   *  never identities (the roster mixes in bots and never says which).
+   *  Mirrored while matchPhase is 'waiting' and frozen after; expected 0 =
+   *  a non-boarding (dev/sandbox) room. */
+  @type('uint8') boardedCaptains = 0;
+  @type('uint8') expectedCaptains = 0;
 
   /**
    * THE BOUNTY (Story 4.6, Eric ruling 2026-08-10): the throne holder's

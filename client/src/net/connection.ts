@@ -1,23 +1,13 @@
-// Colyseus connection: the two-stage join (Story 6.1 — queue then arena), the
-// welcome handshake, and the deterministic map rebuild from welcome.mapSeed
-// (islands never travel on the wire). Frames are routed through a mutable sink
-// so roomBindings can attach after the welcome resolves without re-registering
-// message handlers.
+// Colyseus connection: boarding the arena on a seat, the welcome handshake,
+// the resume after a reload, and the deterministic map rebuild from
+// welcome.mapSeed (islands never travel on the wire). Frames are routed through
+// a mutable sink so roomBindings can attach after the welcome resolves without
+// re-registering message handlers.
 //
-// STAGE 1 is the standard QUEUE, which lives in the Meta API since Story 13.3
-// (net/queue.ts): every waiting captain pools there until the queue forms a
-// match and pushes each one their seat. STAGE 2 is the arena, entered by
-// consuming that seat on the game server it names. `connect()` does NOT resolve
-// until the ARENA welcome lands — startGame() hides the home and stops the
-// ambient scene the instant it resolves, so an early resolve would drop the
-// player onto a black canvas for the whole (minutes-long) queue wait.
-//
-// SOLO VS AI (Story 6.5) skips stage 1's pool entirely — there is no pool to
-// wait in when the match forms on its only joiner. Since Story 13.3 it asks the
-// META API for its seat (`POST /play/solo`), and since a ready match may wait
-// for a game server with room (epic-13 amendment 15 c) that seat comes down the
-// queue's own stream under a ticket — out of the player's sight, who sees
-// CONNECTING… throughout, as before (amendment 16). See `soloArena`.
+// THE GAME NO LONGER QUEUES (Story 13.5). The queue, the solo door and the
+// lobbies are the site's, talking to the Meta API; the game is handed a seat
+// (`arenaFromSeat`) and consumes it on the game server it names. `connect()`,
+// its two doors and the dev-only `?direct=1` join left with the game's home.
 //
 // A SEAT NAMES ITS GAME SERVER (Story 13.3). Every seat carries the server's
 // address, and the browser remembers it beside the resume token so a reload
@@ -27,14 +17,9 @@
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
-  DEFAULT_SHIFT,
   generateMap,
   MSG,
-  PROTOCOL_VERSION,
-  sanitizeHornId,
   type FrameMsg,
-  type ShiftId,
-  type HornId,
   type GameMap,
   type LinkSeat,
   type PingMsg,
@@ -48,12 +33,12 @@ import {
   saveResumeAddress,
   saveResumeToken,
 } from './resumeToken.js';
-import { gameEndpoint, isGameAddress, metaFetch } from './meta.js';
-import { QueueError, SEAT_DOOR, waitForSeat, type ConnectHooks } from './queue.js';
+import { gameEndpoint, isGameAddress } from './meta.js';
 
-// The queue's own error and hooks live with the queue (net/queue.ts); every
-// importer keeps finding them here.
-export { QueueError, type ConnectHooks };
+// The join options are built by the site-safe `net/joinOptions.ts` (Story 13.5,
+// R7): the site sends them at every door, and this re-export keeps the game's
+// importers finding them here.
+export { joinOptions } from './joinOptions.js';
 
 /**
  * Deadline for the ARENA welcome handshake ONLY.
@@ -67,39 +52,6 @@ export { QueueError, type ConnectHooks };
  * CANCEL, not a timeout.
  */
 const WELCOME_TIMEOUT_MS = 5000;
-
-/** localStorage key for the persisted foghorn variant — the same
- *  `hullcracker.*` family as the name/class/color keys. */
-export const HORN_PREF_KEY = 'hullcracker.horn';
-
-/**
- * The persisted foghorn variant (Story 4.5, amendment 52). Since Story 10.13
- * the catalog is Eric's ruling of 2026-11-11 (four selectable horns), and the
- * class bay's HORN row writes this key (`saveHornPref`); every join sends it.
- *
- * `sanitizeHornId` is fail-open, so a corrupt, stale, or absent key resolves to
- * the default horn rather than to an error; the server re-sanitizes the value
- * in `onJoin` regardless. The try/catch covers blocked/private-mode storage,
- * where `getItem` itself throws.
- */
-export function loadHornPref(): HornId {
-  try {
-    return sanitizeHornId(localStorage.getItem(HORN_PREF_KEY));
-  } catch {
-    return sanitizeHornId(undefined);
-  }
-}
-
-/** Persist the captain's horn (Story 10.13 — the class bay's HORN row). The id
- *  is sanitized on the way in as on the way out; blocked storage is a silent
- *  no-op (the pick then lives for this page only, through the open bay). */
-export function saveHornPref(id: HornId): void {
-  try {
-    localStorage.setItem(HORN_PREF_KEY, sanitizeHornId(id));
-  } catch {
-    // private mode / blocked storage
-  }
-}
 
 /**
  * How many same-Room auto-reconnect attempts the SDK makes before giving up.
@@ -161,38 +113,15 @@ export interface Connection {
 }
 
 /**
- * Client-only server health probe (Story 1.14) for the home's server icon — NOT a
- * new server endpoint (Eric ruling: probe the existing HTTP surface). Fires a
- * best-effort request at the Meta API's `/health` (Story 13.3, AC 18: the
- * program every door on the home leads to), through `metaFetch`, with a short
- * abort timeout. Resolves `true` if the origin answered at all (a CORS-
- * opaque `no-cors` response still resolves = reachable), `false` on any network
- * failure or timeout. Never throws — a rejected fetch is caught. Independent of
- * the actual matchmake attempt, which still governs CONNECTING / failure copy.
- */
-export async function probeServer(timeoutMs = 4000): Promise<boolean> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    await metaFetch('/health', { method: 'GET', mode: 'no-cors', signal: ctrl.signal });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * THE DEV DOOR'S GAME SERVER — the everyday Compose stack's own (compose.yml
  * publishes it on :2567). NOT a way into a match for a player: a browser
  * reaches a game server only through a seat the Meta API handed it, or by
  * resuming on the address that seat named. The same-host fallback and the
  * `VITE_WS_URL` override are deleted (Story 13.3, AC 18).
  *
- * The ONLY two things that read it:
- *   - `acquireArena`'s `?direct=1` join (DEV builds only);
- *   - the resume of a session that came in that way (it kept no address).
+ * The ONLY thing that reads it: the resume of a session whose seat address
+ * was not kept (none is made that way since Story 13.5 retired the dev-only
+ * `?direct=1` join; the fallback stays for a stored token from before it).
  * The server probe and the live counts ask the Meta API.
  */
 export function wsEndpoint(): string {
@@ -224,57 +153,6 @@ function waitForWelcome(room: Room): Promise<WelcomeMsg> {
   });
 }
 
-/** The join options. Sent at the QUEUE door (Story 6.1) — the Meta API's, since
- *  Story 13.3 — which runs both the `pv` gate and the sanitizers: a seated
- *  captain never passes a game server's own join gate.
- *
- *  `shift` is THE SEAT'S SHIFT (Story 10.4 — the pick that replaced the seat's
- *  gun): the captain's pick, frozen at queue and re-sanitized server-side
- *  exactly as `cls` is (`sanitizeShiftId`). Chosen on the class-select SPECIAL
- *  row, stored under `hullcracker.shift` (ui/home.ts) and threaded here through
- *  `startGame` → `connect(…, shift)`. Always SENT, never omitted. No `gun` and
- *  no color preference ride the join any more (R6: the hue wheel is gone). The
- *  consumable `kit` left the join with the kit (Story 10.5, 2026-11-05,
- *  epic-10 amendment 11). */
-export function joinOptions(
-  name?: string,
-  cls?: string,
-  shift: ShiftId = DEFAULT_SHIFT,
-): Record<string, unknown> {
-  // `pv` is the join-time protocol gate: the door rejects a missing or
-  // mismatched PROTOCOL_VERSION with a "version mismatch" refusal that
-  // startGame() surfaces on the menu status line. Reconnects bypass the door,
-  // so they are never re-gated.
-  const opts: {
-    pv: number;
-    name?: string;
-    cls?: string;
-    horn?: string;
-    shift: ShiftId;
-  } = { pv: PROTOCOL_VERSION, shift };
-  if (name) opts.name = name;
-  if (cls) opts.cls = cls;
-  // Story 4.5: the equipped foghorn variant, alongside cls. Always
-  // forwarded (loadHornPref never returns undefined) and re-sanitized server-
-  // side in onJoin exactly as `cls` is.
-  opts.horn = loadHornPref();
-  return opts;
-}
-
-/** Did `connect()` reject because the player pressed CANCEL? (Not a failure.) */
-export function isQueueCancelled(err: unknown): boolean {
-  return err instanceof QueueError && err.cancelled;
-}
-
-/** `?direct=1` in the URL — the dev-only queue bypass. See acquireArena. */
-function directArenaRequested(): boolean {
-  try {
-    return new URLSearchParams(window.location.search).get('direct') === '1';
-  } catch {
-    return false; // no window/location (tests, SSR) — never bypass
-  }
-}
-
 /**
  * Enter the arena on a seat the Meta API handed over (Story 13.3) — the solo
  * door's and the queue's alike. The seat names its game server, so the `Client`
@@ -286,66 +164,6 @@ async function boardSeat(seat: LinkSeat): Promise<Room> {
   const room = await client.consumeSeatReservation(seat as unknown as SeatReservation);
   saveResumeAddress(seat.publicAddress);
   return room;
-}
-
-/**
- * Get the ARENA room: normally by queueing for a seat, but on a dev build with
- * `?direct=1` by joining the arena straight.
- *
- * The escape exists because, with bot fill off (Story 10.11), the queue needs
- * CONFIG.match.minHumans captains before it forms anything, so a lone developer
- * would otherwise sit below the arm minimum forever with no ocean at all (with
- * bot fill on a lone captain waits out the hold instead) — the pre-6.1 solo ready room (sail around,
- * weapons safe) was the fastest way to evaluate feel and this keeps it. A room
- * entered this way is NOT the frozen start line: the server only boards rooms
- * the queue created (they carry expectedCaptains), so a direct join behaves
- * exactly as it did before Story 6.1.
- *
- * Two independent locks keep it out of production: `import.meta.env.DEV` strips
- * the branch from the bundle (NFR17), and the server refuses the direct door
- * unless HC_DEV_OPTIONS=1, which only `npm run dev` sets.
- */
-async function acquireArena(opts: Record<string, unknown>, hooks: ConnectHooks): Promise<Room> {
-  if (import.meta.env.DEV && directArenaRequested()) {
-    saveResumeAddress(undefined); // a direct join holds no seat: the dev door's address applies
-    return await new Client(wsEndpoint()).joinOrCreate('arena', opts);
-  }
-  // STAGE 1 — the queue, in the Meta API (net/queue.ts). A failure to JOIN it
-  // is a real "can't reach the server" failure and keeps the generic status
-  // copy; everything AFTER the join succeeds is a QueueError instead (see
-  // connectErrorStatus). The wait ends with the seat pushed down the stream —
-  // nothing is left open behind it.
-  const seat = await waitForSeat(SEAT_DOOR.queue, opts, hooks);
-  // STAGE 2 — the arena, entered through the seat.
-  return await boardSeat(seat);
-}
-
-/**
- * SOLO VS AI (Story 6.5) — the queue-free door, through the Meta API since
- * Story 13.3: "the same path with one captain".
- *
- * `POST /play/solo` carries the join options (`pv` included — the protocol gate
- * runs at the Meta API's door). It answers a ticket, and the seat — a fresh,
- * private, locked arena of one on a game server with room — comes down the
- * queue's stream under it, at once when a server has room and whenever one
- * does when none has (epic-13 amendment 15 c). The seat names the game server,
- * so the `Client` that consumes it is built for THAT address.
- *
- * It is handed NO queue hooks: no window opens and there is nothing to cancel
- * out of, which keeps a queue-wait readout structurally unreachable on this
- * path rather than merely unlikely. The player goes CONNECTING… → the ocean,
- * for as long as the wait takes (amendment 16). And a failure reads as a failed
- * solo always has — the plain connection line, never the queue's: a
- * QueueError from the wait is re-thrown as an ordinary Error.
- */
-async function soloArena(opts: Record<string, unknown>): Promise<Room> {
-  let seat: LinkSeat;
-  try {
-    seat = await waitForSeat(SEAT_DOOR.solo, opts, {});
-  } catch (err) {
-    throw err instanceof QueueError ? new Error(`solo: ${err.message}`) : err;
-  }
-  return await boardSeat(seat);
 }
 
 /**
@@ -484,26 +302,6 @@ async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): P
 }
 
 /**
- * `solo: true` (Story 6.5) takes the queue-free door — see `soloArena`.
- * Everything after the room is acquired is identical for both modes: the same
- * arena room, the same welcome handshake, the same reconnect policy.
- */
-export async function connect(
-  name?: string,
-  cls?: string,
-  hooks: ConnectHooks = {},
-  solo = false,
-  shift: ShiftId = DEFAULT_SHIFT,
-): Promise<Connection> {
-  const opts = joinOptions(name, cls, shift);
-  // Everything below this line is the pre-6.1 flow byte for byte: `room` is the
-  // ARENA room, so bindRoom/buildGame see exactly what they always did.
-  const room = solo ? await soloArena(opts) : await acquireArena(opts, hooks);
-  const { sink, early } = outfitArena(room);
-  return await settleArena(room, sink, early);
-}
-
-/**
  * THE REFRESH RESUME (Story 6.7): a fresh page load taking the stored token
  * back into the match it left.
  *
@@ -550,51 +348,6 @@ export async function resumeConnection(): Promise<Connection | null> {
   // microtask that the reconnect promise resolved into.
   const { sink, early } = outfitArena(room);
   return await settleArena(room, sink, early);
-}
-
-/**
- * The home notice for a resume that could not land (Story 6.7).
- *
- * The two-part `<STATE> — <REMEDY>` grammar every other denied/info line on this
- * surface already uses (`VERSION MISMATCH — PLEASE REFRESH THE PAGE`, `QUEUE
- * CLOSED — PLEASE TRY AGAIN`), and it goes out on the line EXPERIENCE.md already
- * names for exactly this: *"failed connection surfaces on the home status line,
- * never a dead screen"*. `info`, not `denied` — an expired grace is an ordinary
- * outcome, not a rejection.
- */
-export function resumeFailedStatus(): { text: string; tone: 'info' } {
-  return { text: 'COULD NOT REJOIN YOUR MATCH — BACK IN PORT', tone: 'info' };
-}
-
-/**
- * Map a failed joinOrCreate into a menu status line. The server's join-time
- * `pv` gate rejects a stale bundle with `ServerError(AUTH_FAILED, …)`, which the
- * SDK preserves as a MatchMakeError carrying that exact CODE (525). Discriminate
- * primarily on the code so a clean refresh prompt shows only for a real version
- * rejection; an unrelated failure whose text merely contains "version" (a ws
- * protocol error, a proxy page) must NOT tell the player to refresh futilely.
- * The exact-phrase fallback covers only errors that carry no code (e.g. a
- * welcome timeout is a plain Error). Every other failure keeps the dev-friendly
- * "is the server running" hint rather than leaking a raw socket error.
- *
- * Story 6.1 adds the queue branch FIRST: once the queue has been joined the
- * server is demonstrably reachable, so a drop or error while pooled must stop
- * reading as ":2567 is down". A CANCEL comes through the same door (it rejects
- * `connect()`), and it is not a failure at all — the caller paints it quiet.
- */
-export function connectErrorStatus(err: unknown): string {
-  if (err instanceof QueueError) {
-    // No cancelled branch: a CANCEL never reaches the status line any more
-    // (Eric ruling 2026-08-18), so a copy string for it would be a dead knob.
-    // The caller tests `isQueueCancelled` first and hands the line back to the
-    // server register instead.
-    return 'QUEUE CLOSED — PLEASE TRY AGAIN';
-  }
-  const code = (err as { code?: unknown } | null | undefined)?.code;
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  const isVersionGate = code === 525 || (code == null && /version mismatch/i.test(msg));
-  if (isVersionGate) return 'VERSION MISMATCH — PLEASE REFRESH THE PAGE';
-  return 'CONNECTION FAILED — IS THE SERVER RUNNING ON :2567?';
 }
 
 /**

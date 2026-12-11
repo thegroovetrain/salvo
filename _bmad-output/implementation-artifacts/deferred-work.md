@@ -3986,3 +3986,13 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - low - 2026-12-10
   summary: SITE LEFTOVERS: `ui/pageMarkup.ts` / `ui/page.ts` are used only by a test and a type now that How to Play and Privacy are site pages; the Front capture is only 1400 px wide (a 1920 capture would be sharper); the Guide's Ships side panel sits ~29 px low after the topic list is scrolled in a very short window; Front → PLAY counts one visitor twice for up to 30 s (two tab ids), as the old reload did.
   evidence: `client/src/ui/page.ts`, `client/public/site/`, `client/src/site/styles.ts` (`.pop-side`), `client/src/site/live.ts`.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-5-the-play-flow.md`
+  summary: A reload or tab close in the few seconds between a queue seat arriving and the game storing its resume token loses that seat silently (the queue ticket is already cleared; the captain lands un-queued while the server holds the unused seat until it expires).
+  evidence: Edge Case Hunter 2026-12-10 (`client/src/site/play/queueClient.ts` seat → `clearQueue`, `client/src/site/play/loader.ts` import window up to ~13 s); fix would persist the pending seat before the import and resume or leave it at boot.
+
+## 2026-12-11 — from Story 13.5 (the queue states)
+- **A lone captain sent back from a private lobby without bot fill lands on `/` without the Play dialog** (39 m): the requeue signal carries no lobby hand-off; the existing private countdown collapse behaves the same. Needs a site hand-off flag if Eric wants the dialog.
+- **A leave during ALLOCATING_SERVER is covered by Meta unit tests only**: the state lasts one host request; no smoke can hold it open (no dev hook to slow a host request).
+- **Stale free-room announcements**: under `HC_CAPACITY=2` a server that announced room refused the host request four times in a row (`link.host.refused full` → `form.noRoom`), so the slot cycled ALLOCATING ↔ WAITING before seating. Seating order held; the announcement after an aborted match looks stale. Pre-existing link behavior, newly visible through the states.
+- **The returned captain's real queue position is not kept** (39 m): the site shows the original wait time, but the Meta API treats the re-join as a new ticket.

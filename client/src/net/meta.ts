@@ -28,13 +28,19 @@ export function metaUrl(): string {
 }
 
 /** A play request the Meta API refused. `code` is set only for the version
- *  gate (see VERSION_GATE_CODE). */
+ *  gate (see VERSION_GATE_CODE). `status` is the HTTP status (0: not known);
+ *  `worded` is false when the answer carried no `error` of the Meta API's own
+ *  (a proxy's 502/504 page, an empty body) and the message is a stand-in. */
 export class MetaError extends Error {
   readonly code: number | undefined;
-  constructor(message: string, code?: number) {
+  readonly status: number;
+  readonly worded: boolean;
+  constructor(message: string, code?: number, status = 0, worded = true) {
     super(message);
     this.name = 'MetaError';
     this.code = code;
+    this.status = status;
+    this.worded = worded;
   }
 }
 
@@ -91,8 +97,10 @@ async function readJson(res: Response): Promise<unknown> {
 
 function refusalOf(body: unknown, status: number): MetaError {
   const refusal = body as Partial<PlayErrorResponse> | undefined;
-  const message = typeof refusal?.error === 'string' ? refusal.error : `play request failed (${status})`;
-  return new MetaError(message, refusal?.kind === 'version' ? VERSION_GATE_CODE : undefined);
+  const error = refusal?.error;
+  const worded = typeof error === 'string';
+  const message = worded ? error : `play request failed (${status})`;
+  return new MetaError(message, refusal?.kind === 'version' ? VERSION_GATE_CODE : undefined, status, worded);
 }
 
 /**

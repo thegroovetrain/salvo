@@ -12,8 +12,13 @@
 //      GA4 tag, inert without a measurement id), and the page shown is counted
 //      (one `page_view`; each swap counts its own — Eric 2026-12-10);
 //   3. the frame: the menu, Front's bar turning solid on scroll, the server
-//      tooltip, the setup button;
-//   4. the page swap, and the running page's own behavior (`starters.ts`).
+//      tooltip, the setup button (its ship picker is a lazy chunk);
+//   4. the page swap, and the running page's own behavior (`starters.ts`);
+//   5. the play flow (Story 13.5, `play/flow.ts`): PLAY's dialog, the queue
+//      across pages, the lobby page's berth, and the game loaded on a seat —
+//      which first lets go of everything this module started. The Play
+//      dialog, the lobby page and the ship picker are lazy chunks: a page
+//      load carries only the bar (orchestrator ruling 3, Story 13.5).
 //
 // BROWSER BUNDLE RULES: nothing here (or anything it imports) may reach Pixi,
 // Colyseus or the game (ESLint block + the `hc-site-bundle-check` build plugin),
@@ -23,16 +28,51 @@
 
 import { analytics } from '../analytics/index.js';
 import { adoptDevKey } from '../net/devKey.js';
+import { codeFromPath } from '../net/lobbyApi.js';
 import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
-import { paintSetupButton } from './setup.js';
-import { runPage, type Starters } from './starters.js';
-import { startSwap } from './swap.js';
+import { paintSetupButton, startSetupButton } from './setup.js';
+import { startPlayFlow, type PlayFlow } from './play/flow.js';
+import { runPage, stopPage, type StopPage, type Starters } from './starters.js';
+import { startSwap, type Swapper } from './swap.js';
+
+/** The play flow, once the bar is wired (the lobby page's starter needs it). */
+let play: PlayFlow | null = null;
+
+type LobbyPageModule = typeof import('./lobby/page.js');
+
+/** The lobby page's chunk (a seam for tests). */
+export const lobbyChunk = { load: (): Promise<LobbyPageModule> => import('./lobby/page.js') };
+
+/** The lobby page's starter: its chunk is imported here, then started (a
+ *  page left before the chunk arrives is never started). A chunk that cannot
+ *  load is handed off like a dead invite: the front page's dialog on Private
+ *  lobby with today's unreachable words. */
+function startLobby(main: HTMLElement): StopPage {
+  const flow = play;
+  if (flow === null) return () => undefined;
+  let stop: StopPage | null = null;
+  let left = false;
+  lobbyChunk
+    .load()
+    .then((m) => {
+      if (!left) stop = m.startLobbyPage(main, flow);
+    })
+    .catch((err: unknown) => {
+      console.error('[site] the lobby page could not be loaded', err);
+      if (!left) flow.lobbyPageFailed(codeFromPath(location.pathname));
+    });
+  return () => {
+    left = true;
+    stop?.();
+  };
+}
 
 /** Each page's own behavior, by `data-page`. Pages with none are absent. */
 export const STARTERS: Starters = {
   front: (main) => startFront(main),
+  lobby: startLobby,
 };
 
 /** The swap region: the one element whose content changes per page. */
@@ -45,20 +85,40 @@ export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }
 
+/** Run every stop, each in its own try: one that throws never keeps the rest
+ *  from running (the game must get a site that let go of everything). */
+export function runStops(stops: readonly (() => void)[]): void {
+  for (const stop of stops) {
+    try {
+      stop();
+    } catch (err) {
+      console.error('[site] a stop threw', err);
+    }
+  }
+}
+
+/** Go to a site page through the swap (a real navigation when it can't). */
+function navigateWith(swap: Swapper): (path: string, replace: boolean) => void {
+  return (path, replace) => void swap.go(new URL(path, location.href), !replace);
+}
+
 function boot(): void {
   adoptDevKey();
   analytics.boot();
+  const stops: (() => void)[] = [];
   const menu = menuEls();
-  if (menu !== null) startMenu(menu);
+  if (menu !== null) stops.push(startMenu(menu));
   const bar = document.querySelector<HTMLElement>('.site-bar');
   if (bar !== null) {
-    startBarScroll(bar);
-    startLiveCount(bar);
+    stops.push(startBarScroll(bar), startLiveCount(bar));
   }
   const tip = serverTipEls();
-  if (tip !== null) startServerTip(tip);
+  if (tip !== null) stops.push(startServerTip(tip));
   paintSetupButton();
-  startSwap({ starters: STARTERS });
+  stops.push(startSetupButton());
+  const swap = startSwap({ starters: STARTERS });
+  stops.push(() => swap.destroy(), stopPage);
+  play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => runStops(stops) });
   runPage(pageRegion(), STARTERS);
   analytics.pageView();
 }

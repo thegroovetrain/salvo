@@ -18,9 +18,12 @@ import { FakeStream, seat } from './fakeQueue.js';
 import {
   FAILED,
   NO_ROOM,
+  SEAT_BUILD,
+  SEAT_PV,
   ScriptedFormer,
   captain,
   metaCopy,
+  seated,
   stepLine,
   stepLobbies,
   until,
@@ -104,8 +107,8 @@ describe('a started lobby with no room', () => {
     streams.request();
     await streams.settled();
     expect(w.former.requests).toHaveLength(1);
-    expect(hostStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(0) }]);
-    expect(guestStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(hostStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV }]);
+    expect(guestStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
     expect(hostStream.closed && guestStream.closed).toBe(true);
     expect(w.line.order()).toEqual([]);
   });
@@ -161,7 +164,7 @@ describe('the frozen roster', () => {
     await copy.settle();
     const stream = new FakeStream();
     await copy.lobbyStreams().attach(members[1].ticket, stream);
-    expect(stream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(stream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
   });
 });
 
@@ -257,8 +260,8 @@ describe('forming and its outcomes', () => {
     await runOut(w, members);
     await stepLobbies(b);
     await pushed(onA, onB);
-    expect(hostStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(0) }]);
-    expect(guestStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(hostStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV }]);
+    expect(guestStream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
     expect(hostStream.closed && guestStream.closed).toBe(true);
     await Promise.all([onA.stop(), onB.stop()]);
   });
@@ -269,7 +272,7 @@ describe('forming and its outcomes', () => {
     const { members } = await startedLobby(w, a);
     const late = new FakeStream();
     await b.lobbyStreams().attach(members[1].ticket, late);
-    expect(late.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(late.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
     expect(late.closed).toBe(true);
     // ...until the seat's own life is over.
     w.clock.advance(LOBBY_TIMING.outcomeTtlMs);
@@ -308,10 +311,23 @@ describe('forming and its outcomes', () => {
     expect(await copy.lobbies.join(code, captain('LATE'))).toEqual({ ok: false, refusal: LOBBY_REFUSAL.none });
   });
 
+  it('every seat names the build and protocol version of the game server that seated it (13.5 R2)', async () => {
+    const w = world();
+    w.former.answer = (request) => ({ ...seated(request), build: 'feed123', pv: 7 });
+    const copy = metaCopy(w);
+    const { members } = await startedLobby(w, copy);
+    const streams = [new FakeStream(), new FakeStream()];
+    for (const [i, stream] of streams.entries()) await copy.lobbyStreams().attach(members[i].ticket, stream);
+    expect(streams.map((s) => s.named(LOBBY_EVENT.seat))).toEqual([
+      [{ seat: seat(0), build: 'feed123', pv: 7 }],
+      [{ seat: seat(1), build: 'feed123', pv: 7 }],
+    ]);
+  });
+
   it('one refused seat fails that captain alone', async () => {
     const w = world();
     w.former.answer = (request) => ({
-      ok: true, serverId: 'gs1', address: 'game-1.test:2567', roomId: 'room-1',
+      ok: true, serverId: 'gs1', address: 'game-1.test:2567', build: SEAT_BUILD, pv: SEAT_PV, roomId: 'room-1',
       seats: request.captains.map((_c, i) => (i === 0 ? null : seat(i))),
     });
     const copy = metaCopy(w);
@@ -320,7 +336,7 @@ describe('forming and its outcomes', () => {
     await copy.lobbyStreams().attach(members[0].ticket, refused);
     await copy.lobbyStreams().attach(members[1].ticket, seatedOne);
     expect(refused.named(LOBBY_EVENT.failed)).toHaveLength(1);
-    expect(seatedOne.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(seatedOne.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
   });
 
   it('a copy that dies mid-ask strands nobody: at the deadline another copy fails the lobby, and the streams say so', async () => {

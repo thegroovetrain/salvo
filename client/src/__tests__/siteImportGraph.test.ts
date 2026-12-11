@@ -2,7 +2,10 @@
 // Walks every import (static, re-export, side-effect and dynamic) from the
 // site's one browser module, `src/site/main.ts`, through the client's own
 // files, and fails if any file it reaches is the game (render/, stage/, app/,
-// net/connection*, main.ts) or imports Pixi or Colyseus. `@salvo/shared` is
+// game/, net/connection*, main.ts) or imports Pixi or Colyseus. Dynamic
+// imports with a literal specifier are followed, so the lazy chunks (the Play
+// dialog, the lobby page, the ship picker) are inside the fence too; the game
+// loader's `import(url)` names a URL, not a module, and is not followed. `@salvo/shared` is
 // allowed and not followed. The ESLint block in eslint.config.js must list
 // every client file this reaches (checked here too, so the fence cannot fall
 // behind the graph).
@@ -54,7 +57,7 @@ function walk(entry: string): Graph {
 /** A reached file the site may not contain. */
 function isGameFile(file: string): boolean {
   const rel = relative(SRC, file).split(sep).join('/');
-  return /^(render|stage|app)\//.test(rel) || rel.startsWith('net/connection') || rel === 'main.ts';
+  return /^(render|stage|app|game)\//.test(rel) || rel.startsWith('net/connection') || rel === 'main.ts';
 }
 
 const graph = walk(ENTRY);

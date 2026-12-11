@@ -14,18 +14,20 @@ import {
   NAME_MAX,
   PROTOCOL_VERSION,
   QUEUE_EVENT,
+  QUEUE_STATE,
   isQueueTicket,
   type PlayErrorResponse,
   type QueueJoinResponse,
   type QueueLeaveResponse,
   type QueueSeatEvent,
+  type QueueStateEvent,
 } from '@salvo/shared';
 import { MatchFormer } from '../formMatch.js';
 import { QUEUE_TIMING } from '../queueService.js';
 import { liveServers } from '../registry.js';
 import { announcement, memoryLog, seatsEveryone } from './fakeLink.js';
 import { FakeStream, seat } from './fakeQueue.js';
-import { FAILED, FILL_OFF, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
+import { FAILED, FILL_OFF, SEAT_BUILD, SEAT_PV, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
 import { askStream, bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
 
 const TICK_MS = 15;
@@ -90,11 +92,11 @@ describe('a solo’s stream', () => {
     await a.settle();
     const stream = new FakeStream();
     await metaCopy(w).queueStreams().attach(ticket, stream);
-    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0) } }]);
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV } }]);
     expect(stream.closed).toBe(true);
   });
 
-  it('with NO room: it stays open and silent — no `failed` — then seats when a server opens', async () => {
+  it('with NO room: it stays open, told once that it waits — no `failed` — then seats when a server opens', async () => {
     const w = world();
     w.servers = [];
     const a = metaCopy(w);
@@ -109,7 +111,7 @@ describe('a solo’s stream', () => {
       await held.settled();
       await stepQueue(a); // the queue's step, grace and all, runs throughout
     }
-    expect(stream.events).toEqual([]);
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.state, data: { state: QUEUE_STATE.waitingForServer, queuePosition: 1 } }]);
     expect(stream.closed).toBe(false);
     expect(w.former.requests).toHaveLength(0);
 
@@ -117,7 +119,7 @@ describe('a solo’s stream', () => {
     await stepLine(a);
     held.request(true);
     await held.settled();
-    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
+    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV }]);
     expect(stream.named(QUEUE_EVENT.failed)).toEqual([]);
     expect(stream.closed).toBe(true);
   });
@@ -143,10 +145,10 @@ describe('leaving a waiting solo', () => {
     const b = metaCopy(w);
     const ticket = await a.queue.solo(captain('ADA'));
     await a.settle();
-    expect(await b.queue.leave(ticket)).toBe(true);
+    expect(await b.queue.leave(ticket)).toBe('left');
     await b.settle();
     expect(await queueState(w, ticket)).toBe('gone');
-    expect(await b.queue.leave(ticket)).toBe(false);
+    expect(await b.queue.leave(ticket)).toBe('gone');
 
     w.servers = [announcement()];
     for (const copy of [a, b]) await stepLine(copy);
@@ -211,7 +213,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     expect(got.publicAddress).toBe('game-1.test:2567');
     expect(got.sessionId).toBeTruthy();
     await stream.ended;
-    expect(stream.names().filter((n) => n !== QUEUE_EVENT.status)).toEqual([QUEUE_EVENT.seat]);
+    expect(stream.names().filter((n) => n !== QUEUE_EVENT.state)).toEqual([QUEUE_EVENT.seat]);
     // What the game server was asked for: one captain, bot-filled, in the solo mode.
     expect(w.link.pushed).toHaveLength(1);
     expect(w.link.pushed[0].request).toMatchObject({ mode: 'soloVsAi', expectedCaptains: 1, botFill: true });
@@ -224,13 +226,14 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     const ticket = await soloVia(s.a);
     const stream = await readStream(s.b.base, '/queue/stream', ticket);
     await new Promise((r) => setTimeout(r, TICK_MS * 8)); // many steps of both copies' lines
-    expect(stream.names()).toEqual([]);
+    expect(stream.events.map((e) => JSON.parse(e.data) as QueueStateEvent)).toEqual([{ state: QUEUE_STATE.waitingForServer, queuePosition: 1 }]);
     expect(w.link.pushed).toHaveLength(0);
 
     liveServer(w);
     await stream.next(QUEUE_EVENT.seat);
     await stream.ended;
-    expect(stream.names()).toEqual([QUEUE_EVENT.seat]);
+    const said = stream.events.map((e) => (e.event === QUEUE_EVENT.state ? (JSON.parse(e.data) as QueueStateEvent).state : e.event));
+    expect(said).toEqual([QUEUE_STATE.waitingForServer, QUEUE_STATE.allocating, QUEUE_EVENT.seat]);
     expect(w.link.pushed).toHaveLength(1);
   });
 

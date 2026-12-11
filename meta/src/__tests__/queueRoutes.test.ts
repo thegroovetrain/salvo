@@ -10,6 +10,7 @@ import {
   FORM_FAILED_ERROR,
   PROTOCOL_VERSION,
   QUEUE_EVENT,
+  QUEUE_STATE,
   TICKET_HEADER,
   isQueueTicket,
   protocolVersionError,
@@ -17,8 +18,7 @@ import {
   type QueueJoinResponse,
   type QueueLeaveResponse,
   type QueueSeatEvent,
-  type QueueStatusMsg,
-  type SseEvent,
+  type QueueStateEvent,
 } from '@salvo/shared';
 import { announcement } from './fakeLink.js';
 import { seat } from './fakeQueue.js';
@@ -51,18 +51,20 @@ function streamVia(copy: HttpCopy, ticket: string): Promise<Reading> {
   return readStream(copy.base, '/queue/stream', ticket);
 }
 
-function statusOf(e: SseEvent): QueueStatusMsg {
-  return JSON.parse(e.data) as QueueStatusMsg;
+const S = QUEUE_STATE;
+
+function states(stream: Reading): QueueStateEvent[] {
+  return stream.events.filter((e) => e.event === QUEUE_EVENT.state).map((e) => JSON.parse(e.data) as QueueStateEvent);
 }
 
-function statuses(stream: Reading): QueueStatusMsg[] {
-  return stream.events.filter((e) => e.event === QUEUE_EVENT.status).map(statusOf);
+/** The stream as a list of words: each `state` event's state, any other
+ *  event's own name. */
+function heard(stream: Reading): string[] {
+  return stream.events.map((e) => (e.event === QUEUE_EVENT.state ? (JSON.parse(e.data) as QueueStateEvent).state : e.event));
 }
 
-/** The statuses that carry no countdown — with the bot fill on (one captain
- *  arms the pool), only a READY match's. */
-function readyTold(stream: Reading): QueueStatusMsg[] {
-  return statuses(stream).filter((x) => x.startsInMs === null);
+function told(stream: Reading, state: string): boolean {
+  return heard(stream).includes(state);
 }
 
 describe('POST /queue/join', () => {
@@ -123,6 +125,60 @@ describe('POST /queue/leave', () => {
     expect((await second.json()) as QueueLeaveResponse).toEqual({ left: false });
   });
 
+  it('NEVER REFUSED (39 j): 200 while a game server is being asked for, from the other copy — the leaver hears `gone` and no seat; the match goes ahead for the rest', async () => {
+    const s = await stack();
+    s.w.former.hold = true; // the ask stays out
+    const stays = await joinVia(s.a, 'STAYS');
+    const goes = await joinVia(s.a, 'GOES');
+    const staying = await streamVia(s.b, stays);
+    const going = await streamVia(s.a, goes);
+    await pass(s.w, HOLD_MS, TICK_MS);
+    await waitFor(() => told(staying, S.allocating) && told(going, S.allocating), 'ALLOCATING_SERVER');
+
+    const res = await post(s.b.base, '/queue/leave', { ticket: goes });
+    expect(res.status).toBe(200);
+    expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
+    await going.next(QUEUE_EVENT.gone);
+    await going.ended;
+    expect(told(staying, QUEUE_EVENT.gone)).toBe(false);
+
+    s.w.former.release();
+    const { seat: got } = JSON.parse((await staying.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
+    expect(got).toEqual(seat(0));
+    expect(told(going, QUEUE_EVENT.seat)).toBe(false);
+    expect(s.w.former.requests).toHaveLength(1);
+  });
+
+  it('WAITING FOR A SERVER (39 i): a leave is 200 from the other copy; the leaver hears `gone`, the rest hear SEARCHING again and are matched anew', async () => {
+    const s = await stack();
+    s.w.servers = []; // the found match waits for room
+    const stays = await joinVia(s.a, 'STAYS');
+    const goes = await joinVia(s.b, 'GOES');
+    const staying = await streamVia(s.b, stays);
+    const going = await streamVia(s.a, goes);
+    await pass(s.w, HOLD_MS, TICK_MS);
+    await waitFor(() => told(staying, S.waitingForServer) && told(going, S.waitingForServer), 'WAITING_FOR_SERVER');
+
+    const res = await post(s.b.base, '/queue/leave', { ticket: goes }); // not the copy holding their stream
+    expect(res.status).toBe(200);
+    expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
+    await going.next(QUEUE_EVENT.gone);
+    await going.ended;
+    await waitFor(() => heard(staying).at(-1) === S.searching, 'SEARCHING again');
+    const again = states(staying).at(-1);
+    expect(again).toMatchObject({ state: S.searching, humanCount: 1 });
+    expect(again !== undefined && 'elapsedSeconds' in again && again.elapsedSeconds * 1000).toBeGreaterThanOrEqual(HOLD_MS);
+    expect(s.w.former.requests).toHaveLength(0);
+
+    s.w.servers = [announcement()];
+    await pass(s.w, HOLD_MS, TICK_MS);
+    const { seat: got } = JSON.parse((await staying.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
+    expect(got).toEqual(seat(0));
+    expect(s.w.former.requests).toHaveLength(1);
+    expect(s.w.former.requests[0].captains.map((c) => c.name)).toEqual(['STAYS']);
+    expect(heard(staying).filter((word) => word === S.matchFound)).toHaveLength(2);
+  });
+
   it('refuses anything that is not a ticket', async () => {
     const s = await stack();
     for (const body of [{}, { ticket: 7 }, { ticket: 'short' }, { ticket: 'has spaces and/slashes..........' }]) {
@@ -172,15 +228,14 @@ describe('GET /queue/stream', () => {
     expect(allowed).toContain(TICKET_HEADER.toLowerCase());
   });
 
-  it('pushes the status at once, and the new count when a join lands on the OTHER copy', async () => {
+  it('pushes SEARCHING at once, and the new count when a join lands on the OTHER copy', async () => {
     const s = await stack();
     const stream = await streamVia(s.b, await joinVia(s.a, 'ALPHA'));
-    const first = statusOf(await stream.next(QUEUE_EVENT.status));
-    expect(first.n).toBe(1);
-    expect(typeof first.startsInMs).toBe('number');
+    const first = JSON.parse((await stream.next(QUEUE_EVENT.state)).data) as QueueStateEvent;
+    expect(first).toEqual({ state: S.searching, elapsedSeconds: 0, humanCount: 1, maxPlayers: s.a.copy.queue.cfg.cap });
 
     await joinVia(s.a, 'BRAVO'); // POSTed to the OTHER copy
-    await waitFor(() => statuses(stream).some((x) => x.n === 2), 'the new count');
+    await waitFor(() => states(stream).some((x) => 'humanCount' in x && x.humanCount === 2), 'the new count');
   });
 
   it('join on A / stream on B, and the reverse: one match, each captain their own seat', async () => {
@@ -189,57 +244,89 @@ describe('GET /queue/stream', () => {
     const onB = await joinVia(s.b, 'BRAVO');
     const streamA = await streamVia(s.b, onA);
     const streamB = await streamVia(s.a, onB);
-    await Promise.all([streamA.next(QUEUE_EVENT.status), streamB.next(QUEUE_EVENT.status)]);
+    await Promise.all([streamA.next(QUEUE_EVENT.state), streamB.next(QUEUE_EVENT.state)]);
 
     await pass(s.w, HOLD_MS, TICK_MS);
     const seats = await Promise.all([streamA, streamB].map(async (r) => (JSON.parse((await r.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent).seat));
     expect(s.w.former.requests).toHaveLength(1);
     expect(s.w.former.requests[0].captains.map((c) => c.name)).toEqual(['ALPHA', 'BRAVO']);
     expect(seats.map((x) => x.sessionId)).toEqual(['s0', 's1']);
+    // Whichever copy held the stream, each captain heard the whole wait, in order.
+    for (const stream of [streamA, streamB]) {
+      expect(heard(stream).filter((word, i, all) => word !== all[i - 1])).toEqual([
+        S.searching, S.finalizing, S.matchFound, S.allocating, QUEUE_EVENT.seat,
+      ]);
+      expect(told(stream, QUEUE_EVENT.status)).toBe(false);
+    }
     // The stream ends itself once the seat is delivered.
     await Promise.all([streamA.ended, streamB.ended]);
     expect(s.a.queueStreams.size + s.b.queueStreams.size).toBe(0);
   });
 
-  it('no room on any server: the stream is told its count once more, countdown cleared, and stays open; a server opens and the seat follows', async () => {
+  it('no room on any server: the stream is told WAITING_FOR_SERVER once and stays open; a server opens and the seat follows', async () => {
     const s = await stack();
     s.w.servers = [];
     const stream = await streamVia(s.b, await joinVia(s.a, 'ALPHA'));
-    await stream.next(QUEUE_EVENT.status);
+    await stream.next(QUEUE_EVENT.state);
     await pass(s.w, HOLD_MS, TICK_MS);
-    await waitFor(() => readyTold(stream).length > 0, 'the ready status');
+    await waitFor(() => told(stream, S.waitingForServer), 'WAITING_FOR_SERVER');
     await pass(s.w, HOLD_MS, TICK_MS); // as long again, waiting for room
-    expect(readyTold(stream)).toEqual([{ ...statuses(stream)[0], startsInMs: null }]);
-    expect(stream.names().every((name) => name === QUEUE_EVENT.status)).toBe(true);
+    expect(heard(stream)).toEqual([S.searching, S.finalizing, S.matchFound, S.waitingForServer]);
+    expect(states(stream).at(-1)).toEqual({ state: S.waitingForServer, queuePosition: 1 });
     expect(s.w.former.requests).toHaveLength(0);
 
     s.w.servers = [announcement()];
     const { seat: got } = JSON.parse((await stream.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
     expect(got).toEqual(seat(0));
     await stream.ended;
+    expect(heard(stream).slice(4)).toEqual([S.allocating, QUEUE_EVENT.seat]);
   });
 
-  it('a captain can CANCEL while their match waits for room, from either copy', async () => {
+  it('WAITING FOR A SERVER (39 i): a captain whose stream stays closed past the grace is out — their ticket names nobody — and the rest search again', async () => {
+    const s = await stack();
+    s.w.servers = [];
+    const stays = await joinVia(s.a, 'STAYS');
+    const drops = await joinVia(s.a, 'DROPS');
+    const staying = await streamVia(s.a, stays);
+    const dropping = await streamVia(s.b, drops);
+    await pass(s.w, HOLD_MS, TICK_MS);
+    await waitFor(() => told(staying, S.waitingForServer) && told(dropping, S.waitingForServer), 'WAITING_FOR_SERVER');
+    dropping.abort();
+    await waitFor(() => s.b.queueStreams.size === 0, 'the copy to notice the closed stream');
+    await pass(s.w, 12_000, TICK_MS); // past the presence grace, short of a new hold
+    await waitFor(() => heard(staying).at(-1) === S.searching, 'SEARCHING again');
+    expect(s.w.queueStore.pool).toEqual([stays]);
+
+    const back = await askStream(s.a.base, '/queue/stream', drops);
+    expect(back.status).toBe(404);
+    expect(((await back.json()) as PlayErrorResponse).kind).toBe('gone');
+  });
+
+  it('a captain whose stream drops while waiting and comes back inside the grace — to either copy — keeps their place, then the seat', async () => {
     const s = await stack();
     s.w.servers = [];
     const ticket = await joinVia(s.a, 'ALPHA');
-    const stream = await streamVia(s.b, ticket);
+    const first = await streamVia(s.b, ticket);
     await pass(s.w, HOLD_MS, TICK_MS);
-    await waitFor(() => readyTold(stream).length > 0, 'the ready status');
-    const res = await post(s.a.base, '/queue/leave', { ticket });
-    expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
-    await stream.next(QUEUE_EVENT.gone);
-    await stream.ended;
+    await waitFor(() => told(first, S.waitingForServer), 'WAITING_FOR_SERVER');
+    first.abort();
+    await waitFor(() => s.b.queueStreams.size === 0, 'the copy to notice the closed stream');
+    s.w.clock.advance(4000); // inside the presence grace
+    expect(s.w.queueStore.batchOf(ticket)).toBeDefined();
+
+    const back = await streamVia(s.a, ticket);
+    await back.next(QUEUE_EVENT.state);
+    expect(states(back)).toEqual([{ state: S.waitingForServer, queuePosition: 1 }]);
     s.w.servers = [announcement()];
-    await new Promise((r) => setTimeout(r, TICK_MS * 6));
-    expect(s.w.former.requests).toHaveLength(0); // never hosted
+    await back.next(QUEUE_EVENT.seat);
+    expect(heard(back)).toEqual([S.waitingForServer, S.allocating, QUEUE_EVENT.seat]);
   });
 
   it('a real failure reaches every captain as `failed`', async () => {
     const s = await stack();
     s.w.former.answer = () => FAILED;
     const stream = await streamVia(s.b, await joinVia(s.a, 'ALPHA'));
-    await stream.next(QUEUE_EVENT.status);
+    await stream.next(QUEUE_EVENT.state);
     await pass(s.w, HOLD_MS, TICK_MS);
     expect(JSON.parse((await stream.next(QUEUE_EVENT.failed)).data)).toEqual({ error: FORM_FAILED_ERROR });
     await stream.ended;
@@ -249,7 +336,7 @@ describe('GET /queue/stream', () => {
     const s = await stack();
     const ticket = await joinVia(s.a, 'ALPHA');
     const first = await streamVia(s.a, ticket);
-    await first.next(QUEUE_EVENT.status);
+    await first.next(QUEUE_EVENT.state);
     await pass(s.w, HOLD_MS - 3000, TICK_MS);
     first.abort(); // the connection drops, three seconds before the hold ends
     await waitFor(() => s.a.queueStreams.size === 0, 'the copy to notice the closed stream');
@@ -268,7 +355,7 @@ describe('GET /queue/stream', () => {
     const s = await stack();
     const ticket = await joinVia(s.a, 'ALPHA');
     const stream = await streamVia(s.b, ticket);
-    await stream.next(QUEUE_EVENT.status);
+    await stream.next(QUEUE_EVENT.state);
     await post(s.a.base, '/queue/leave', { ticket });
     await stream.next(QUEUE_EVENT.gone);
     await stream.ended;
@@ -278,7 +365,7 @@ describe('GET /queue/stream', () => {
     const s = await stack();
     const ticket = await joinVia(s.a, 'ALPHA');
     const stream = await streamVia(s.b, ticket);
-    await stream.next(QUEUE_EVENT.status);
+    await stream.next(QUEUE_EVENT.state);
     stream.abort();
     await waitFor(() => s.b.queueStreams.size === 0, 'the copy to notice the closed stream');
     await new Promise((r) => setTimeout(r, TICK_MS * 2)); // the last "seen" lands

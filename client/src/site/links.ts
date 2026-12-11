@@ -87,7 +87,3 @@ export const FOOTER = {
 } as const satisfies Record<string, SiteLink>;
 
 export type FooterKey = keyof typeof FOOTER;
-
-/** Where PLAY and the setup button go until 13.5 (ruling 3): today's game
- *  client, with its home menu, queue, lobby and ship select unchanged. */
-export const PLAY_HREF = '/play/';
