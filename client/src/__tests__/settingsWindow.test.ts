@@ -446,3 +446,33 @@ describe('the window in a match — through the real keyboard chokepoint', () =>
     }
   });
 });
+
+describe('the saved settings — a blob from the build before 13.6 loads unchanged', () => {
+  it('every field round-trips, and a write through the window keeps the rest', () => {
+    // Every field off its default (each kind: enum, number, boolean, color).
+    const saved: Settings = { ...DEFAULT_SETTINGS };
+    const put = saved as unknown as Record<string, unknown>;
+    for (const m of allRows()) {
+      if (m.kind === 'switch') put[m.field] = !DEFAULT_SETTINGS[m.field];
+      if (m.kind === 'slider') put[m.field] = m.spec.min;
+      if (m.kind === 'color') saved.aimColor = '#123456';
+      if (m.kind === 'choice') {
+        const values = m.options(1920).map((o) => o.value);
+        const v = values.find((x) => x !== String(DEFAULT_SETTINGS[m.field]))!;
+        put[m.field] = typeof DEFAULT_SETTINGS[m.field] === 'number' ? Number(v) : v;
+      }
+    }
+    localStorage.setItem(CLIENT_CONFIG.settings.storeKey, JSON.stringify(saved));
+    localStorage.setItem('hullcracker.consent', 'denied');
+    store = new SettingsStore();
+    expect(store.current).toEqual(saved);
+    win.destroy();
+    win = make();
+    win.open();
+    const sw = allRows().find((r) => r.kind === 'switch')!;
+    rowEl(sw).querySelector<HTMLElement>('[role="switch"]')!.click();
+    const after = JSON.parse(localStorage.getItem(CLIENT_CONFIG.settings.storeKey) ?? '{}');
+    expect(after).toEqual({ ...saved, [sw.field]: !saved[sw.field] });
+    expect(localStorage.getItem('hullcracker.consent')).toBe('denied');
+  });
+});
