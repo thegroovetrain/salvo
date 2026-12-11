@@ -1,0 +1,277 @@
+// THE SETTINGS WINDOW (Story 13.6; settings-window.md). ONE component, opened
+// from the top bar's gear on every site page (`site/settingsGear.ts`, a lazy
+// chunk) and by Esc in a live match (`game/mount.ts`). The same window in both
+// places; only the layer differs (site: the page dimmed under the bar; match:
+// the running game left visible, amendment 47 (b)).
+//
+// Every value is read from and written to `settings/store.ts` at once (no Save
+// button); the window owns only which tab is open and which danger action is
+// armed. It never pauses the game.
+//
+// KEYS. Focus lives inside the window (the open tab on open), so the game's
+// keyboard chokepoint — which leaves every key native while a button or select
+// has focus — never sees a key aimed at it. The window's own capture-phase
+// listener takes every keydown whose target is inside it and stops it there,
+// so no sim key reaches the game: Esc closes, Tab wraps, Up/Down move between
+// tabs, M mutes through `onMuteKey` (the game's own mute, present only in a
+// match), Enter fires the armed danger action. Everything else keeps its
+// native meaning (a dropdown's arrows, a slider's arrows, a button's Space).
+// A key with focus outside the window (the player clicked the empty layer) is
+// the game's: its focused-overlay rule holds sim keys off and routes Esc /
+// Enter / M as before.
+
+import type { Settings, SettingsStore } from '../store.js';
+import type { ConsentDeps, RowContext } from './controls.js';
+import { dangerLabel } from './copy.js';
+import { nextArmed, TAB_IDS, type DangerAction, type TabId } from './model.js';
+import { ensureSettingsStyles } from './styles.js';
+import { buildWindow, type Place, type WindowEls } from './view.js';
+
+export type { ConsentDeps } from './controls.js';
+
+/** Everything the window needs from its host (late-bound thunks). */
+export interface SettingsWindowDeps {
+  store: SettingsStore;
+  /** True while the player is in a LIVE match: shows Abandon match. */
+  inMatch: () => boolean;
+  /** A confirmed Abandon match. */
+  onAbandon: () => void;
+  /** The viewport width (the 125% UI-scale gate). */
+  viewportWidth: () => number;
+  /** The analytics row's consent callbacks. */
+  consent?: ConsentDeps;
+  /** M pressed inside the window: the game's mute (match only). */
+  onMuteKey?: () => void;
+  /** Where focus returns on close (site: the gear). None: focus is let go. */
+  returnFocus?: HTMLElement | null;
+  /** Called after every close (site: forget the open window). */
+  onClose?: () => void;
+}
+
+const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),select:not([disabled])';
+
+export class SettingsWindow {
+  private els: WindowEls | null = null;
+  private shown = false;
+  private armed: DangerAction | null = null;
+  private tab: TabId = 'display';
+  private unsubscribe: (() => void) | null = null;
+  private readonly onKey = (e: KeyboardEvent): void => this.key(e);
+  private readonly onResize = (): void => this.paintRows();
+
+  constructor(
+    private readonly deps: SettingsWindowDeps,
+    private readonly place: Place,
+  ) {}
+
+  get visible(): boolean {
+    return this.shown;
+  }
+
+  open(): void {
+    if (this.shown) return;
+    this.shown = true;
+    this.armed = null;
+    const els = this.ensure();
+    ensureSettingsStyles();
+    document.body.appendChild(els.layer);
+    this.unsubscribe = this.deps.store.subscribe(() => this.paintRows());
+    window.addEventListener('resize', this.onResize);
+    document.addEventListener('keydown', this.onKey, true);
+    this.select('display', true); // opens on Display, remembers nothing (amendment 47 (a))
+    this.paintRows();
+    this.paintFoot();
+  }
+
+  close(): void {
+    if (!this.shown) return;
+    this.shown = false;
+    this.armed = null;
+    const els = this.els;
+    const hadFocus = els !== null && els.layer.contains(document.activeElement);
+    els?.layer.remove();
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('keydown', this.onKey, true);
+    this.restoreFocus(hadFocus);
+    this.deps.onClose?.();
+  }
+
+  toggle(): void {
+    if (this.shown) this.close();
+    else this.open();
+  }
+
+  /** Enter from the game's chokepoint (focus outside the window): fire the
+   *  armed danger action, if any. True when it consumed the key. */
+  confirmArmed(): boolean {
+    if (this.armed === null) return false;
+    this.press(this.armed);
+    return true;
+  }
+
+  destroy(): void {
+    this.close();
+    this.els = null;
+  }
+
+  private ensure(): WindowEls {
+    if (this.els !== null) return this.els;
+    const ctx: RowContext = {
+      read: () => this.deps.store.current,
+      write: (patch) => this.write(patch),
+      viewportWidth: () => this.deps.viewportWidth(),
+      consent: this.deps.consent,
+    };
+    const els = buildWindow(this.place, ctx);
+    els.close.addEventListener('click', () => this.close());
+    for (const [id, t] of els.tabs) t.addEventListener('click', () => this.select(id, false));
+    els.reset.addEventListener('click', () => this.press('reset'));
+    els.abandon.addEventListener('click', () => this.press('abandon'));
+    this.els = els;
+    return els;
+  }
+
+  private restoreFocus(hadFocus: boolean): void {
+    const to = this.deps.returnFocus;
+    if (to?.isConnected === true) to.focus();
+    else if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+
+  /** Show one tab's pane. */
+  private select(id: TabId, focus: boolean): void {
+    this.tab = id;
+    const els = this.els;
+    if (els === null) return;
+    for (const [tid, t] of els.tabs) {
+      const on = tid === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      els.panes.get(tid)!.hidden = !on;
+    }
+    if (focus) els.tabs.get(id)?.focus();
+  }
+
+  private paintRows(): void {
+    if (!this.shown || this.els === null) return;
+    for (const r of this.els.rows) r.paint();
+  }
+
+  private paintFoot(): void {
+    const els = this.els;
+    if (els === null) return;
+    els.reset.textContent = dangerLabel('reset', this.armed);
+    els.abandon.textContent = dangerLabel('abandon', this.armed);
+    // Live match only; on a site page its spot stays, empty (the spec).
+    els.abandon.hidden = !this.deps.inMatch();
+  }
+
+  /** A control changed: write it through, and disarm (attention moved). */
+  private write(patch: Partial<Settings>): void {
+    if (this.armed !== null) {
+      this.armed = null;
+      this.paintFoot();
+    }
+    this.deps.store.set(patch);
+  }
+
+  /** A danger button was pressed: arm it, or fire it if it was armed. */
+  private press(action: DangerAction): void {
+    const next = nextArmed(this.armed, action);
+    this.armed = next.armed;
+    this.paintFoot();
+    if (!next.fire) return;
+    if (action === 'reset') {
+      this.deps.store.reset();
+      this.paintRows(); // reset repaints even when nothing changed
+      return;
+    }
+    this.close();
+    this.deps.onAbandon();
+  }
+
+  private key(e: KeyboardEvent): void {
+    const els = this.els;
+    if (els === null || !this.owns(e.target, els)) return;
+    e.stopPropagation(); // the game never sees a key aimed at the window
+    this.windowKey(e, els);
+  }
+
+  /** Is this key the window's? On a site page every key is (nothing else
+   *  listens while it is open); in a match only a key aimed inside it — a key
+   *  with focus on the empty layer is the game's (see the header). */
+  private owns(target: EventTarget | null, els: WindowEls): boolean {
+    if (this.place === 'site') return true;
+    return target instanceof Node && els.layer.contains(target);
+  }
+
+  private windowKey(e: KeyboardEvent, els: WindowEls): void {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.close();
+    } else if (e.key === 'Tab') {
+      trapTab(els.win, e);
+    } else if (e.code === 'KeyM' && this.deps.onMuteKey !== undefined && !e.repeat) {
+      e.preventDefault();
+      this.deps.onMuteKey();
+    } else if (e.key === 'Enter' && this.armed !== null) {
+      e.preventDefault();
+      this.confirmArmed();
+    } else {
+      this.tabKey(e);
+    }
+  }
+
+  /** Up / Down on a tab move between tabs. */
+  private tabKey(e: KeyboardEvent): void {
+    if (!(e.target instanceof HTMLElement) || e.target.getAttribute('role') !== 'tab') return;
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const i = TAB_IDS.indexOf(this.tab);
+    this.select(TAB_IDS[(i + step + TAB_IDS.length) % TAB_IDS.length], true);
+  }
+}
+
+/** Tab and Shift+Tab wrap inside the window. */
+function trapTab(win: HTMLElement, e: KeyboardEvent): void {
+  const items = [...win.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (x) => x.tabIndex >= 0 && x.closest('[hidden]') === null,
+  );
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!(active instanceof Node) || !win.contains(active)) {
+    e.preventDefault();
+    first.focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+let current: SettingsWindow | null = null;
+
+/** The site's opener: one window at a time (a second gear press while it is
+ *  open returns the open one). */
+export function openSettingsWindow(deps: SettingsWindowDeps): SettingsWindow {
+  if (current?.visible === true) return current;
+  const w = new SettingsWindow(
+    {
+      ...deps,
+      onClose: () => {
+        if (current === w) current = null;
+        deps.onClose?.();
+      },
+    },
+    'site',
+  );
+  current = w;
+  w.open();
+  return w;
+}

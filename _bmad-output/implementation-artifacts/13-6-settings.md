@@ -1,6 +1,9 @@
+---
+baseline_commit: 1915d976
+---
 # Story 13.6: Settings
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.6 (ACs of 2026-12-07), design delivery DD-003 and test scenario TS-003, the settings-window spec, epic-13 amendments 3, 11, 20, 38 (e) and 47. Eric's rulings taken at this create-story are amendment 47; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
 

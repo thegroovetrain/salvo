@@ -191,6 +191,9 @@ export default tseslint.config(
       // The match-found bell's lazy chunk (Story 13.5, amendment 39 g′): the
       // Bell horn's recipe on the same synth and settings as the horn preview.
       'client/src/audio/matchFoundCue.ts',
+      // The settings window's lazy chunk (Story 13.6): the gear opens the
+      // game's own settings window, one component for site and match.
+      'client/src/settings/window/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': 'off',

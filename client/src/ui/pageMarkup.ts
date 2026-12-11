@@ -15,7 +15,7 @@
 // the game or the net layer: a title, an optional sub-line, a stack of
 // caller-built blocks, and one way back.
 //
-// THE BED IS THE SETTINGS OVERLAY'S, NOT A NEW ONE (ui/settings.ts:190-215):
+// THE BED WAS THE OLD SETTINGS OVERLAY'S (before Story 13.6), NOT A NEW ONE:
 // {colors.panel} bed, 1px {colors.hairline} outline, {rounded.lg}, and
 // `box-sizing:border-box` beside its own `overflow-y:auto` — amendment 47, the
 // container-fit law: under the default content-box the padding and border sit
