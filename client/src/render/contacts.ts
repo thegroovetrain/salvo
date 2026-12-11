@@ -16,7 +16,7 @@
 // softening them here would apply the same feather twice.
 //
 // Story 10.4 (Eric's ruling R6): each contact draws in its RELATION color
-// (render/relationColor.ts — resolved through the `relationOf` callback threaded
+// (hullArt/relationColor.ts — resolved through the `relationOf` callback threaded
 // into render(); a contact is every ship but our own, so in play that is the
 // enemy red). The contact's turrets point along the latest frame's `Contact.tu` (ContactStore
 // `turretAnglesOf`); none on the wire holds them at rest. Its deck torpedo
@@ -44,7 +44,7 @@ import { CLIENT_CONFIG } from '../config.js';
 import type { ContactStore } from '../net/snapshots.js';
 import type { Point } from './camera.js';
 import { ShipView } from './ships.js';
-import { relationStroke, relationStyle, type Relation } from './relationColor.js';
+import { relationStroke, relationStyle, type Relation } from '../hullArt/relationColor.js';
 import { NameplateLayer, latchPlate, type PlateLook } from './nameplates.js';
 import { bracketHalfPx } from './brackets.js';
 import { Fader } from './fade.js';
@@ -54,7 +54,7 @@ import { plateInSight, type RainEye } from './rainSight.js';
  *  against `ServerClock.frameNow()`, never `serverNow()` (see `render`). */
 export const CONTACT_STALE_MS = CONFIG.tick.interpDelayMs + 300;
 
-/** A contact id's relation to the viewer (render/relationColor.ts `relationOf`
+/** A contact id's relation to the viewer (hullArt/relationColor.ts `relationOf`
  *  bound to the own id). */
 export type RelationFor = (id: string) => Relation;
 

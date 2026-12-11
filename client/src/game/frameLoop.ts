@@ -5,7 +5,7 @@
 import { type ContactBody, hullEnvelope } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
 import { applyCamera, type Stage } from '../render/stage.js';
-import { relationStroke } from '../render/relationColor.js';
+import { relationStroke } from '../hullArt/relationColor.js';
 import type { PlateFrame } from '../render/contacts.js';
 import { renderChartMarks } from '../render/chartMarks.js';
 import { type ScreenPoint, worldAim, worldAimDist } from '../input/mouse.js';

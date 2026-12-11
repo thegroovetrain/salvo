@@ -3,7 +3,7 @@
 // check after a resume.
 
 import { CONFIG, type ResultsMsg } from '@salvo/shared';
-import { relationStroke } from '../render/relationColor.js';
+import { relationStroke } from '../hullArt/relationColor.js';
 import { founderDue, isSinkingNow } from '../sim/sinkingWindow.js';
 import { OPEN_LATCHES } from '../sim/abilityLatch.js';
 import { showBanner } from '../util/banner.js';

@@ -6,7 +6,7 @@
  * TYPES AND CONSTANTS ONLY. Both sides import this file; it must never import a
  * value from anything but itself, so the site fence stays clean.
  */
-import type { LinkSeat } from '@salvo/shared';
+import type { LinkSeat, QueueKind } from '@salvo/shared';
 
 /** What the site hands the game. `seat`: a fresh seat from the queue, a solo
  *  create or a lobby; `resume`: the `/play/<id>` page after a reload. */
@@ -19,7 +19,8 @@ export type MountGame = (opts: MountOptions) => Promise<void>;
 
 /** One queue the captain joined from the Play dialog (R6: a list, Solo today). */
 export interface QueuePick {
-  kind: 'casual' | 'vsai';
+  /** The queue's kind — what `POST /queue/join` is sent (QUEUE_KIND). */
+  kind: QueueKind;
   size: 'solo';
 }
 

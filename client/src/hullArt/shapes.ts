@@ -17,7 +17,7 @@
 // pixel at every game zoom.
 
 import { CONFIG, U_PER_M, hullSilhouette, turretMounts, turretStation, type ShipClassId, type Vec2 } from '@salvo/shared';
-import { CLIENT_CONFIG } from '../../config.js';
+import { CLIENT_CONFIG } from '../config.js';
 import { FEATURES, HOUSES, type Feature, type FracPoint } from './data.js';
 
 /** A skin fill slot (CLIENT_CONFIG.skins.* keys; `tier1..3` index `tier[]`). */

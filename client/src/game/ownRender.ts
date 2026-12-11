@@ -11,7 +11,7 @@ import {
   type WeaponAmmo,
 } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
-import { relationStroke } from '../render/relationColor.js';
+import { relationStroke } from '../hullArt/relationColor.js';
 import { ownSettle } from '../render/sinkSettle.js';
 import type { BroadsideArcs, MainBatteryView } from '../render/firing.js';
 import { computeAimPreview, type PreviewShip, previewTint } from '../render/aimPreview.js';

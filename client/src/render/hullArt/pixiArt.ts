@@ -1,5 +1,5 @@
 // THE CANVAS HULL ART (Story 10.4 wave 2c) — the pure shape lists
-// (render/hullArt/shapes.ts) painted into Pixi `GraphicsContext`s, built ONCE
+// (hullArt/shapes.ts) painted into Pixi `GraphicsContext`s, built ONCE
 // per (hull, line color) and SHARED by every ShipView that wears them: a
 // Pixi 8 Graphics constructed over a context it does not own draws that
 // geometry without copying it, and `Graphics.destroy()` leaves a borrowed
@@ -13,8 +13,8 @@
 import { GraphicsContext } from 'pixi.js';
 import type { ShipClassId } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../../config.js';
-import { skinFill } from './palette.js';
-import { hullArt, launcherArt, turretArt, type LineKey, type Prim } from './shapes.js';
+import { skinFill } from '../../hullArt/palette.js';
+import { hullArt, launcherArt, turretArt, type LineKey, type Prim } from '../../hullArt/shapes.js';
 
 const A = CLIENT_CONFIG.ship.art;
 

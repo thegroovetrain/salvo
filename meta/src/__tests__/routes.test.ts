@@ -1,9 +1,9 @@
 // The Meta API's routes over the in-memory link (Story 13.3): CORS and the
 // dev-only routes — where the operator's numbers live (epic-13 amendment 14 a:
-// no public `/metrics`). No Redis, no game server. (Solo vs AI's route is
+// no public `/metrics`). No Redis, no game server. (Solo vs AI's join is
 // solo.test.ts.)
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROTOCOL_VERSION, type GameServerAnnouncement } from '@salvo/shared';
+import { PROTOCOL_VERSION, QUEUE_KIND, type GameServerAnnouncement } from '@salvo/shared';
 import { corsHeaders } from '../cors.js';
 import { serverTotals, type ServerTotals } from '../devRoutes.js';
 import { MatchFormer } from '../formMatch.js';
@@ -49,24 +49,24 @@ describe('CORS — exact origins only', () => {
 
   it("answers the Portal's preflight and names it on the real answer", async () => {
     const s = await stack(liveWorld());
-    const pre = await fetch(`${s.base}/play/solo`, {
+    const pre = await fetch(`${s.base}/queue/join`, {
       method: 'OPTIONS',
       headers: { Origin: PORTAL, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
     });
     expect(pre.status).toBe(204);
     expect(pre.headers.get('access-control-allow-origin')).toBe(PORTAL);
     expect(pre.headers.get('access-control-allow-headers')?.toLowerCase()).toContain('content-type');
-    const res = await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION });
+    const res = await post(s.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.vsai });
     expect(res.headers.get('access-control-allow-origin')).toBe(PORTAL);
   });
 
   it('gives a foreign origin no allow header — on the preflight, the answer, or a refusal', async () => {
     const s = await stack(liveWorld());
     const foreign = { Origin: 'http://evil.test' };
-    const pre = await fetch(`${s.base}/play/solo`, { method: 'OPTIONS', headers: { ...foreign, 'Access-Control-Request-Method': 'POST' } });
+    const pre = await fetch(`${s.base}/queue/join`, { method: 'OPTIONS', headers: { ...foreign, 'Access-Control-Request-Method': 'POST' } });
     expect(pre.headers.get('access-control-allow-origin')).toBeNull();
-    expect((await post(s.base, '/play/solo', { pv: PROTOCOL_VERSION }, foreign)).headers.get('access-control-allow-origin')).toBeNull();
-    expect((await post(s.base, '/play/solo', { pv: -1 }, foreign)).headers.get('access-control-allow-origin')).toBeNull();
+    expect((await post(s.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.vsai }, foreign)).headers.get('access-control-allow-origin')).toBeNull();
+    expect((await post(s.base, '/queue/join', { pv: -1, kind: QUEUE_KIND.vsai }, foreign)).headers.get('access-control-allow-origin')).toBeNull();
     expect((await fetch(`${s.base}/health`, { headers: foreign })).headers.get('access-control-allow-origin')).toBeNull();
   });
 });

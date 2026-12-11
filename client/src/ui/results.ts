@@ -311,7 +311,7 @@ export interface ResultsOwn {
   name: string;
   /** Own ship class — rendered through CLASS_DISPLAY_NAMES. */
   cls: ShipClassId;
-  /** RAW own-relation color (Story 10.4 — render/relationColor.ts); lifted
+  /** RAW own-relation color (Story 10.4 — hullArt/relationColor.ts); lifted
    *  through `textSafe()` here exactly as the kill feed and the chrome bar lift
    *  it. */
   hue: number;

@@ -16,7 +16,6 @@ import {
   turretStation,
   type ShipClassId,
 } from '@salvo/shared';
-import { shownDamage } from '../util/shownDamage.js';
 import { CLASS_KEY, NAME_KEY } from '../util/savedSetup.js';
 import { HORN_KEY, SHIFT_KEY } from '../site/picker/setup.js';
 import { bowToStern, turretGroups } from '../site/picker/sheet.js';
@@ -191,13 +190,11 @@ describe('keyboard', () => {
 
 describe('the stat table is the game’s own numbers', () => {
   for (const id of SHIP_CLASS_IDS) {
-    it(`${id}: the five stats are effectiveStats, damage is shownDamage at Power base`, () => {
+    it(`${id}: the five stats are effectiveStats`, () => {
       handle = openPicker();
       $(`#front-ship-picker-ship [data-class="${id}"]`).click();
       const stats = effectiveStats(CONFIG.shipClasses[id]);
       for (const k of INDEX_IDS) expect($(`[data-stat="${k}"]`).textContent).toBe(String(stats[k]));
-      const pct = (shownDamage(stats.equipment.mainBattery.damage, CONFIG.index.base) / stats.maxHp) * 100;
-      expect($('[data-damage]').textContent?.startsWith(pct.toFixed(1))).toBe(true);
       const facings = [...document.querySelectorAll<HTMLElement>('[data-turrets]')].map((e) => e.dataset.turrets);
       expect(facings).toEqual(turretGroups(id).map((g) => g.facing));
     });

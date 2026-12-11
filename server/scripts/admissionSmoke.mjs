@@ -189,7 +189,7 @@ async function startLobby(copy, name) {
 }
 
 async function joinQueue(copy, name) {
-  const res = await post(copy, '/queue/join', joinOptions(name));
+  const res = await post(copy, '/queue/join', { ...joinOptions(name), kind: 'casual' });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not join the queue via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
   const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s queue stream answered ${stream.http}`);

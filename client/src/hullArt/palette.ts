@@ -2,10 +2,10 @@
 // epic-10 amendments 7(k) and 7(m): every FILL is the hull's skin (only the
 // Default skin ships in 10.4 — R6), every LINE is the one line color the
 // caller hands in (since Story 12.3 the dark-gray `hullLine` —
-// render/relationColor.ts `hullLineColor`). Pure; the colors themselves live in CLIENT_CONFIG.skins.
+// hullArt/relationColor.ts `hullLineColor`). Pure; the colors themselves live in CLIENT_CONFIG.skins.
 
 import type { ShipClassId } from '@salvo/shared';
-import { CLIENT_CONFIG } from '../../config.js';
+import { CLIENT_CONFIG } from '../config.js';
 import type { FillKey } from './shapes.js';
 
 const SK = CLIENT_CONFIG.skins;

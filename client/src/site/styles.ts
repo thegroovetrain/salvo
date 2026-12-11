@@ -129,10 +129,9 @@ function setupAndPlay(): string[] {
       'padding:0 calc(var(--space-sm) + var(--space-3xs));background:var(--tint-ghost);border:1px solid var(--edge-outline);' +
       'border-radius:var(--radius-sm);color:var(--color-ink);text-decoration:none;overflow:hidden}',
     '.setup:hover,.setup:focus-visible{border-color:var(--color-ink)}',
-    '.setup-hull{flex:none;display:block;width:56px;height:16px;color:var(--color-phosphor)}',
-    '.setup-hull .hull{display:none;width:100%;height:100%}',
+    '.setup-hull{flex:none;display:flex;align-items:center;justify-content:center;width:56px;height:16px}',
+    '.setup-hull .hull{display:none;flex:none}',
     ...hullRules,
-    '.hull .turrets{fill:var(--color-line-1)}',
     '.setup-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}',
     '.setup-callsign{min-height:1.2em;font:500 var(--text-md)/1.2 var(--font-mono);text-transform:uppercase;' +
       'white-space:nowrap;overflow:hidden;text-overflow:clip}',

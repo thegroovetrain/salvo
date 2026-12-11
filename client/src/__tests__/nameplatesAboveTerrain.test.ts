@@ -49,7 +49,7 @@ import { resolve } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { Container } from 'pixi.js';
 import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, initialTurrets, type OwnShip } from '@salvo/shared';
-import type { Relation } from '../render/relationColor.js';
+import type { Relation } from '../hullArt/relationColor.js';
 import { CLIENT_CONFIG } from '../config.js';
 import type { Camera } from '../render/camera.js';
 import { hullSightSoftness } from '../render/fog.js';

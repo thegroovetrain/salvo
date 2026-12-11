@@ -304,8 +304,8 @@ async function corsHolds(label, url) {
 }
 
 async function stepD() {
-  await corsHolds('Meta API A', `${META.A}/play/solo`);
-  await corsHolds('Meta API B', `${META.B}/play/solo`);
+  await corsHolds('Meta API A', `${META.A}/queue/join`);
+  await corsHolds('Meta API B', `${META.B}/queue/join`);
   // The game servers' own HTTP (the resume route) keeps the same rule.
   await corsHolds('game-1', `http://${GAME[1]}/matchmake/reconnect/none`);
   await corsHolds('game-2', `http://${GAME[2]}/matchmake/reconnect/none`);
@@ -338,7 +338,7 @@ async function playInBrowser() {
       if (url.pathname === '/liveness') seen.livenessPolls++;
     });
     page.on('response', (res) => {
-      if (res.url() === `${META.A}/play/solo`) seen.playStatus = res.status();
+      if (res.url() === `${META.A}/queue/join` && res.request().method() === 'POST') seen.playStatus = res.status();
     });
     page.on('websocket', (ws) => {
       const address = Object.values(GAME).find((a) => ws.url().startsWith(`ws://${a}/`));
@@ -358,7 +358,7 @@ async function playInBrowser() {
     assertFaces(faces, 'the Vs AI slot');
     seen.slotTrail = slotTrail;
     await until(() => seen.playStatus !== null, 20000, 'the browser asking the Meta API to play', 200);
-    assert(seen.playStatus === 200, `POST /play/solo answered ${seen.playStatus}`);
+    assert(seen.playStatus === 200, `POST /queue/join (kind vsai) answered ${seen.playStatus}`);
     // A few seconds of the match's own traffic: frames arrive at 20 a second.
     await until(() => seen.frames >= 100, 30000, 'the browser receiving frames from a game server', 200);
     seen.roomId = roomId;

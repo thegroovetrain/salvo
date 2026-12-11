@@ -32,16 +32,14 @@
 //            without being left; the running queue's tickets answer asks.
 
 import type { LinkSeat } from '@salvo/shared';
-import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
+import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueKind, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
 import type { QueuePick } from '../../play/mountContract.js';
 import {
   QueueEnded,
-  SEAT_DOOR,
   followQueueTicket,
   joinQueueTicket,
   leaveQueueTicket,
   type LeaveAnswer,
-  type SeatDoor,
   type SeatWithBuild,
 } from '../../net/queue.js';
 import { clearQueue, loadQueue, saveQueue, type StoredQueue } from './storage.js';
@@ -49,11 +47,6 @@ import { LAZY_CLAIMS } from './claims.js';
 import type { Claims } from './tabClaim.js';
 
 export type { LeaveAnswer } from '../../net/queue.js';
-
-/** The door a queue knocks on: Vs AI is Solo vs AI's ready-match door. */
-export function doorOf(pick: QueuePick): SeatDoor {
-  return pick.kind === 'vsai' ? SEAT_DOOR.solo : SEAT_DOOR.queue;
-}
 
 export interface QueueSeat {
   seat: LinkSeat;
@@ -64,7 +57,8 @@ export interface QueueSeat {
 
 /** The network the queue uses; injected in tests. */
 export interface QueueNet {
-  join(door: SeatDoor, opts: Record<string, unknown>): Promise<string>;
+  /** Join the pick's queue (`kind` rides the one join); resolves the ticket. */
+  join(kind: QueueKind, opts: Record<string, unknown>): Promise<string>;
   follow(ticket: string, signal: AbortSignal, onState: (s: QueueStateEvent) => void): Promise<SeatWithBuild>;
   /** Leave a ticket; whether it was sent (no answer: taken as left). */
   leave(ticket: string): Promise<LeaveAnswer> | void;
@@ -246,7 +240,7 @@ export class QueueClient {
   /** One ticket per pick into `tickets`, stopping early once cancelled. */
   private async joinEach(picks: readonly QueuePick[], opts: Record<string, unknown>, tickets: string[]): Promise<void> {
     for (const pick of picks) {
-      tickets.push(await this.net.join(doorOf(pick), opts));
+      tickets.push(await this.net.join(pick.kind, opts));
       if (this.cancelled) return;
     }
   }

@@ -1,7 +1,7 @@
 // THE QUEUE ROUTES (Story 13.3, AC 8 / AC 18; epic-13 amendment 13).
 //
-//   POST /queue/join     body: today's queue join options, `pv` included
-//                        → { ticket }
+//   POST /queue/join     body: today's join options, `pv` included, and
+//                        `kind` ('casual' | 'vsai', QUEUE_KIND) → { ticket }
 //   POST /queue/leave    body: { ticket } → { left }; never refused (epic-13
 //                        amendment 39 j)
 //   GET  /queue/stream   header TICKET_HEADER: the ticket (never the URL)
@@ -18,17 +18,25 @@
 // captain over their options; only a stale bundle (`pv`) and an address over
 // the join limit are turned away.
 //
-// THE JOIN LIMIT (epic-13 amendment 14 b): `POST /queue/join` is metered per
-// address in its OWN bucket (createThrottle.ts), asked AFTER the protocol gate
-// so a refused request spends nothing. The stream and the leave are not
-// metered. A Solo vs AI ticket (play.ts) waits on this same stream and leaves
-// by this same leave.
+// ONE JOIN, THE KIND WITH THE REQUEST (Eric 2026-12-11). The body's `kind`
+// says which wait: 'casual' pools the captain; 'vsai' puts a Solo vs AI — a
+// ready match of one — in the line for a game server with room. A missing or
+// unknown kind is a bad request (there is no default). Both tickets wait on
+// this same stream and leave by this same leave.
+//
+// THE LIMITS (createThrottle.ts), asked AFTER the protocol gate and the kind so
+// a refused request spends nothing: a casual join is metered in the join's OWN
+// bucket (epic-13 amendment 14 b); a Vs AI join starts a match, so it spends
+// the match-start bucket it shares with `POST /lobby/create`. The stream and
+// the leave are not metered.
 
 import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
 import {
   FORM_FAILED_ERROR,
+  QUEUE_KIND,
   TICKET_HEADER,
+  isQueueKind,
   isQueueTicket,
   type HostCaptain,
   type PlayErrorKind,
@@ -37,13 +45,16 @@ import {
   type QueueLeaveResponse,
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
-import { captainFrom, enterBody } from './play.js';
+import { admitCreate, captainFrom, enterBody } from './play.js';
 import type { LeaveResult, TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
 
 /** The slice of QueueService the routes use. */
 export interface QueueDoor {
+  /** Pool a casual captain; resolves their ticket. */
   join(captain: HostCaptain): Promise<string>;
+  /** Put a Solo vs AI for this captain in line; resolves their ticket. */
+  solo(captain: HostCaptain): Promise<string>;
   leave(ticket: string): Promise<LeaveResult>;
 }
 
@@ -58,9 +69,12 @@ export interface QueueRouteDeps {
   streams: QueueStreamHolder;
   /** THE DOOR (AC 7) — runs before every queue route, the stream included. */
   door: RequestHandler;
-  /** THE JOIN LIMIT — asked after the protocol gate; true = this join may go
-   *  ahead. */
+  /** THE JOIN LIMIT — a casual join's; asked after the protocol gate and the
+   *  kind; true = this join may go ahead. */
   admitJoin: CreateGate;
+  /** THE PER-IP CREATE THROTTLE — a Vs AI join's (it starts a match), the
+   *  bucket `POST /lobby/create` shares. */
+  admitCreate: CreateGate;
 }
 
 /** What a request about a ticket that names nobody is told. Never shown: the
@@ -100,18 +114,36 @@ export function guarded(handler: Handler): Handler {
   };
 }
 
-function joinHandler(queue: QueueDoor, admitJoin: CreateGate): Handler {
+function joinHandler(deps: QueueRouteDeps): Handler {
   return async (req, res) => {
-    // The protocol gate runs FIRST, as it does on every door; then the join's
-    // own limit. Its refusal has the throttle's shape (429, `throttled`) and
-    // the sentence every failed queue join already shows — the create
-    // throttle's own sentence speaks of matches STARTED, which a join is not.
+    // The protocol gate runs FIRST, as it does on every door; then the kind.
     const body = enterBody(req.body, res, NOT_A_REQUEST);
     if (body === undefined) return;
-    if (!(await admitJoin(req))) return refuse(res, 429, 'throttled', FORM_FAILED_ERROR);
-    const joined: QueueJoinResponse = { ticket: await queue.join(captainFrom(body)) };
+    if (!isQueueKind(body.kind)) return refuse(res, 400, 'bad-request', NOT_A_REQUEST);
+    const ticket = body.kind === QUEUE_KIND.vsai ? await vsaiTicket(req, res, deps) : await casualTicket(req, res, deps);
+    if (ticket === undefined) return;
+    const joined: QueueJoinResponse = { ticket };
     res.json(joined);
   };
+}
+
+/** A Vs AI join: a match start — the create throttle, its own refusal — then
+ *  the solo in line. Undefined once refused. */
+async function vsaiTicket(req: Request, res: Response, deps: QueueRouteDeps): Promise<string | undefined> {
+  const body = await admitCreate(req, res, deps.admitCreate, NOT_A_REQUEST);
+  return body === undefined ? undefined : deps.queue.solo(captainFrom(body));
+}
+
+/** A casual join: the join's own limit — its refusal has the throttle's shape
+ *  (429, `throttled`) and the sentence every failed queue join already shows
+ *  (the create throttle's own sentence speaks of matches STARTED, which a join
+ *  is not) — then the pool. Undefined once refused. */
+async function casualTicket(req: Request, res: Response, deps: QueueRouteDeps): Promise<string | undefined> {
+  if (!(await deps.admitJoin(req))) {
+    refuse(res, 429, 'throttled', FORM_FAILED_ERROR);
+    return undefined;
+  }
+  return deps.queue.join(captainFrom(req.body as Bag));
 }
 
 function leaveHandler(queue: QueueDoor): Handler {
@@ -140,7 +172,7 @@ export function queueRouter(deps: QueueRouteDeps): Router {
   router.use(deps.door);
   // A queue request is a handful of short strings.
   router.use(express.json({ limit: '4kb' }));
-  router.post('/join', guarded(joinHandler(deps.queue, deps.admitJoin)));
+  router.post('/join', guarded(joinHandler(deps)));
   router.post('/leave', guarded(leaveHandler(deps.queue)));
   router.get('/stream', guarded(streamHandler(deps.streams)));
   return router;

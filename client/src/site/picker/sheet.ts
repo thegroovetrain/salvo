@@ -9,9 +9,9 @@
 //     order the groups first appear; inside a group, one "n × guns" per gun
 //     count in the order it first appears ("2 × 2"; mixed "1 × 3, 1 × 2");
 //   - Damage: the main battery's per-shell damage through `shownDamage` at
-//     POWER = `CONFIG.index.base` (the game's own gate curve, Power 100 against
-//     an Armor 100 hull; main guns have no tier Power), as a percent of the
-//     ship's `maxHp`, one decimal.
+//     THIS SHIP's POWER (the game's own gate curve, the ship's Power against
+//     an Armor 100 hull; main guns have no tier Power — Eric 2026-12-11,
+//     amendment 46), as a percent of the ship's `maxHp`, one decimal.
 
 import {
   CONFIG,
@@ -101,10 +101,12 @@ export function turretGroups(id: ShipClassId): TurretGroup[] {
   return [...guns].map(([facing, g]) => ({ facing, label: PLACEMENT_LABELS[facing], guns: g, counts: countsText(g) }));
 }
 
-/** Damage per main-battery shell, % of the hull, at Power 100 vs Armor 100. */
+/** Damage per main-battery shell, % of the hull, at THIS SHIP's Power vs
+ *  Armor 100 (Eric 2026-12-11, epic-13 amendment 46: a ship's turrets are
+ *  rated at its own Power; only pickup weapons are rated at Power 100). */
 export function damagePercent(id: ShipClassId): number {
   const stats = effectiveStats(CONFIG.shipClasses[id]);
-  return (shownDamage(stats.equipment.mainBattery.damage, CONFIG.index.base) / stats.maxHp) * 100;
+  return (shownDamage(stats.equipment.mainBattery.damage, stats.power) / stats.maxHp) * 100;
 }
 
 /** The most placement groups any ship has: the table is laid out for it. */

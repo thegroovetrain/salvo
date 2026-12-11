@@ -21,7 +21,7 @@
 //      later poll. The captain leaves; the pool reads 0 and the deadline null.
 //   3. A LOBBY'S CAPTAINS ARE ONLINE — one captain aboard an open lobby raises
 //      playersOnline on both copies and touches neither liveGames nor a mode.
-//   4. A SOLO MATCH — one human through `POST /play/solo` appears, on both
+//   4. A SOLO MATCH — one human through `POST /queue/join` (kind vsai) appears, on both
 //      copies, as ONE live game with ONE player in modes.soloVsAi. The
 //      humans-only rule at its sharpest: a full roster of AI captains is
 //      afloat in that match and none may reach a player-facing count.
@@ -116,7 +116,7 @@ async function proveIdle() {
 }
 
 async function queueUp(joinCopy, name) {
-  const res = await post(joinCopy, '/queue/join', joinOptions(name));
+  const res = await post(joinCopy, '/queue/join', { ...joinOptions(name), kind: 'casual' });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `join via ${joinCopy} failed: ${res.status} ${JSON.stringify(res.body)}`);
   const stream = await follow(joinCopy === 'A' ? 'B' : 'A', '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `the queue stream answered ${stream.http}`);

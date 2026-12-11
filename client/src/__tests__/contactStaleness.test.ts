@@ -14,7 +14,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { DEFAULT_CLASS_ID, baseSmokeStats, type Contact } from '@salvo/shared';
-import type { Relation } from '../render/relationColor.js';
+import type { Relation } from '../hullArt/relationColor.js';
 
 vi.mock('pixi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pixi.js')>();

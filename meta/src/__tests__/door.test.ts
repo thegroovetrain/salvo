@@ -4,7 +4,7 @@
 // server: two apps share one set of fakes exactly as two copies share one
 // Redis.
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROTOCOL_VERSION, type PlayErrorResponse } from '@salvo/shared';
+import { PROTOCOL_VERSION, QUEUE_KIND, type PlayErrorResponse } from '@salvo/shared';
 import { COUNTER_KEYS } from '../countersPort.js';
 import { resolveSoloCreateLimit, throttleAddress, forwardedEntryCount } from '../createThrottle.js';
 import { bearerOf, keyMatches } from '../door.js';
@@ -39,6 +39,9 @@ async function bootCopy(w: World, o: CopyOptions = {}): Promise<Copy> {
 const made = (w: World): number => w.queueStore.taken.length;
 
 const options = (name = 'ADA') => ({ pv: PROTOCOL_VERSION, name, cls: 'bismarck', horn: 'standard' });
+/** One join for both queues (Eric 2026-12-11): the kind rides the request. */
+const vsai = (name = 'ADA') => ({ ...options(name), kind: QUEUE_KIND.vsai });
+const casual = (name = 'ADA') => ({ ...options(name), kind: QUEUE_KIND.casual });
 const bearer = (key: string) => ({ Authorization: `Bearer ${key}` });
 
 async function kindOf(res: Response): Promise<string> {
@@ -50,8 +53,8 @@ async function kindOf(res: Response): Promise<string> {
  *  its own route (a 404, a 400, a 200) — never by the door. */
 const TICKET = 'x'.repeat(32);
 const GATED: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [
-  ['POST', '/play/solo', options()],
-  ['POST', '/queue/join', options()],
+  ['POST', '/queue/join', vsai()],
+  ['POST', '/queue/join', casual()],
   ['POST', '/queue/leave', { ticket: TICKET }],
   ['GET', '/queue/stream'],
   ['POST', '/lobby/create', options()],
@@ -102,9 +105,9 @@ describe('the door, with a dev key set', () => {
   it('refuses a wrong key, a key in the wrong scheme and a key in the URL', async () => {
     const copy = await bootCopy(shared(), { devKey: KEY });
     for (const headers of [bearer(`${KEY}x`), bearer(''), { Authorization: KEY }, { Authorization: `Basic ${KEY}` }]) {
-      expect((await post(copy.base, '/play/solo', options(), headers)).status).toBe(401);
+      expect((await post(copy.base, '/queue/join', vsai(), headers)).status).toBe(401);
     }
-    expect((await post(copy.base, `/play/solo?key=${KEY}`, options())).status).toBe(401);
+    expect((await post(copy.base, `/queue/join?key=${KEY}`, vsai())).status).toBe(401);
     expect((await askStream(copy.base, `/queue/stream?key=${KEY}`, TICKET)).status).toBe(401);
   });
 
@@ -120,8 +123,8 @@ describe('the door, with a dev key set', () => {
   it('a refused request reaches nothing behind the door', async () => {
     const s = shared();
     const copy = await bootCopy(s, { devKey: KEY, limit: 3 });
-    await post(copy.base, '/play/solo', options());
-    await post(copy.base, '/queue/join', options());
+    await post(copy.base, '/queue/join', vsai());
+    await post(copy.base, '/queue/join', casual());
     await post(copy.base, '/lobby/create', options());
     expect(made(s)).toBe(0);
     expect(s.counters.admits).toBe(0);
@@ -148,7 +151,7 @@ describe('the door, with a dev key set', () => {
 
   it('a 401 still carries the CORS verdict, so the Portal’s page can read it', async () => {
     const copy = await bootCopy(shared(), { devKey: KEY });
-    const res = await post(copy.base, '/play/solo', options(), { Origin: PORTAL });
+    const res = await post(copy.base, '/queue/join', vsai(), { Origin: PORTAL });
     expect(res.status).toBe(401);
     expect(res.headers.get('access-control-allow-origin')).toBe(PORTAL);
   });
@@ -162,7 +165,7 @@ describe('the door, with no dev key', () => {
       expect(bare.status, request[1]).not.toBe(401);
       await bare.body?.cancel();
     }
-    expect((await post(copy.base, '/play/solo', options(), bearer('anything'))).status).toBe(200);
+    expect((await post(copy.base, '/queue/join', vsai(), bearer('anything'))).status).toBe(200);
   });
 });
 
@@ -193,7 +196,7 @@ describe('the create throttle — parsing and the address', () => {
 
 describe('the create throttle', () => {
   const LIMIT = 3;
-  const solo = (copy: Copy, headers: Record<string, string> = {}) => post(copy.base, '/play/solo', options(), headers);
+  const solo = (copy: Copy, headers: Record<string, string> = {}) => post(copy.base, '/queue/join', vsai(), headers);
 
   it('admits the limit from one address, then refuses — counted ONCE across two copies', async () => {
     const s = shared();
@@ -226,7 +229,7 @@ describe('the create throttle', () => {
     const copy = await bootCopy(s, { limit: 1 });
     expect((await solo(copy)).status).toBe(200);
     expect((await solo(copy)).status).toBe(429);
-    for (let i = 0; i < 4; i++) expect((await post(copy.base, '/queue/join', options())).status).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await post(copy.base, '/queue/join', casual())).status).toBe(200);
     expect((await post(copy.base, '/lobby/join', { ...options(), code: 'ABCDEF' })).status).toBe(404);
     expect((await post(copy.base, '/lobby/ready', { ticket: TICKET, ready: true })).status).toBe(404);
     expect((await askStream(copy.base, '/queue/stream', TICKET)).status).toBe(404);
@@ -237,7 +240,7 @@ describe('the create throttle', () => {
     const s = shared();
     const copy = await bootCopy(s, { limit: 1 });
     for (let i = 0; i < 5; i++) {
-      const stale = await post(copy.base, '/play/solo', { ...options(), pv: PROTOCOL_VERSION + 1 });
+      const stale = await post(copy.base, '/queue/join', { ...vsai(), pv: PROTOCOL_VERSION + 1 });
       expect(stale.status).toBe(409);
     }
     expect((await post(copy.base, '/lobby/create', { name: 'NO-PV' })).status).toBe(409);
@@ -256,8 +259,8 @@ describe('the create throttle', () => {
     const s = shared();
     const copy = await bootCopy(s, { limit: LIMIT });
     s.counters.down = true;
-    for (const path of ['/play/solo', '/lobby/create']) {
-      const res = await post(copy.base, path, options());
+    for (const [path, body] of [['/queue/join', vsai()], ['/lobby/create', options()]] as const) {
+      const res = await post(copy.base, path, body);
       expect(res.status, path).toBe(503);
       expect(await kindOf(res), path).toBe('unavailable');
     }
@@ -278,7 +281,7 @@ describe('the create throttle', () => {
 
 describe('the create throttle — whose address', () => {
   const forwarded = (value: string) => ({ 'X-Forwarded-For': value });
-  const solo = (copy: Copy, headers: Record<string, string> = {}) => post(copy.base, '/play/solo', options(), headers);
+  const solo = (copy: Copy, headers: Record<string, string> = {}) => post(copy.base, '/queue/join', vsai(), headers);
 
   it('with no trusted proxy the header is ignored: a client cannot pick its bucket', async () => {
     const s = shared();

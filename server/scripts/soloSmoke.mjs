@@ -6,7 +6,7 @@
 //   node server/scripts/soloSmoke.mjs
 //   npm run stack:test:down
 //
-// PHASE A — THE DOOR A REAL PLAYER USES: `POST /play/solo` on the Meta API
+// PHASE A — THE DOOR A REAL PLAYER USES: `POST /queue/join` (kind vsai) on the Meta API
 // answers a ticket, the seat is pushed down that ticket's stream (epic-13
 // amendment 15), then a socket straight to the game server the seat names.
 //   A1. THE VERSION GATE RUNS FIRST, on both copies: a stale `pv` is refused
@@ -52,12 +52,12 @@ const MATCH_OVERRIDE = { countdownMs: 500, resultsMs: 2000 };
 
 async function proveVersionGate() {
   for (const copy of ['A', 'B']) {
-    const stale = await post(copy, '/play/solo', { ...joinOptions('STALE'), pv: PROTOCOL_VERSION + 1 });
+    const stale = await post(copy, '/queue/join', { ...joinOptions('STALE'), kind: 'vsai', pv: PROTOCOL_VERSION + 1 });
     assert(stale.status >= 400 && stale.status < 500, `copy ${copy}: a stale client was answered ${stale.status}`);
     assert(stale.body?.kind === 'version', `copy ${copy}: a stale client's refusal is kind "${stale.body?.kind}", not a version refusal`);
     assert(typeof stale.body.error === 'string' && stale.body.error.length > 0, `copy ${copy}: the version refusal carries no words`);
     assert(stale.body.seat === undefined && stale.body.ticket === undefined, `copy ${copy}: a stale client was given a ticket`);
-    const junk = await post(copy, '/play/solo', ['not', 'a', 'request']);
+    const junk = await post(copy, '/queue/join', ['not', 'a', 'request']);
     assert(junk.status >= 400 && junk.status < 500 && junk.body?.ticket === undefined, `copy ${copy}: a non-request was answered ${junk.status}`);
   }
   return 'a stale pv is a version refusal and a non-request is refused, on both copies; neither is given a ticket';

@@ -155,7 +155,7 @@ describe('sending the key', () => {
   it('rides every Meta API call as an Authorization header — never in the URL or the body', async () => {
     landOn(`/#key=${KEY}`);
     const seen = watchFetch();
-    await metaPost('/play/solo', { pv: 1, name: 'ADA' });
+    await metaPost('/queue/join', { pv: 1, kind: 'vsai', name: 'ADA' });
     await metaFetch('/queue/leave', { method: 'POST', body: '{}', keepalive: true });
     await readLiveStream(seen);
     expect(seen).toHaveLength(3);
@@ -196,7 +196,7 @@ describe('sending the key', () => {
 
   it('with no key, nothing is added: the local stack’s requests are exactly as before', async () => {
     const seen = watchFetch();
-    await metaPost('/play/solo', { pv: 1 });
+    await metaPost('/queue/join', { pv: 1, kind: 'vsai' });
     await readLiveStream(seen);
     expect(seen.map((c) => c.authorization)).toEqual([null, null]);
   });

@@ -15,7 +15,7 @@
 //      `/liveness` — the only two public endpoints — stay open, there is no
 //      `/metrics`, and a browser's preflight (which can carry no key) is still
 //      answered.
-//   2. OPEN WITH IT: solo is given a ticket and seated down its stream, the
+//   2. OPEN WITH IT: a Vs AI join (kind vsai) is given a ticket and seated down its stream, the
 //      queue and a lobby take the captain and both streams open and push (the
 //      queue's first push a SEARCHING state) — through either copy.
 //   3. THE BROWSER (AC 19): the built Portal's site opened at `/#key=<key>`
@@ -31,13 +31,14 @@
 //      given the same value): that many joins from one address are admitted
 //      however they are spread over the copies; the next is refused on EITHER
 //      copy; a stale client is still told about its version; and a match
-//      start (solo, a lobby create) is still admitted — it keeps its own count.
+//      start (a Vs AI join, a lobby create) is still admitted — it keeps its own count.
 //   5. THE CREATE THROTTLE, ONE BUCKET ACROSS BOTH COPIES — only when the
 //      stack was brought up with HC_SOLO_CREATE_LIMIT > 0 (and this script is
 //      given the same value): that many creates from one address are admitted
-//      however they are spread over the copies and over solo / lobby create;
-//      the next is refused on EITHER copy with the existing words; the queue
-//      door keeps its own count; a refusal uses up nothing, so one create is
+//      however they are spread over the copies and over Vs AI joins (kind
+//      vsai) / lobby create;
+//      the next is refused on EITHER copy with the existing words; a casual
+//      join keeps its own count; a refusal uses up nothing, so one create is
 //      admitted again as soon as the oldest leaves the rolling window.
 import { PROTOCOL_VERSION, QUEUE_EVENT, SOLO_CREATE_THROTTLE_ERROR, TICKET_HEADER } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
@@ -77,8 +78,8 @@ async function bare(copy, method, pathAndQuery, { headers = {}, body } = {}) {
 }
 
 const GUARDED = [
-  ['POST', '/play/solo', joinOptions('NOKEY')],
-  ['POST', '/queue/join', joinOptions('NOKEY')],
+  ['POST', '/queue/join', { ...joinOptions('NOKEY'), kind: 'vsai' }],
+  ['POST', '/queue/join', { ...joinOptions('NOKEY'), kind: 'casual' }],
   ['POST', '/queue/leave', { ticket: TICKET }],
   ['GET', '/queue/stream'],
   ['POST', '/lobby/create', joinOptions('NOKEY')],
@@ -120,7 +121,7 @@ async function stepShut() {
     }
     const metrics = await bare(copy, 'GET', '/metrics');
     assert(metrics.status === 404, `GET /metrics on copy ${copy} answered ${metrics.status} — there is no such endpoint`);
-    const preflight = await bare(copy, 'OPTIONS', '/play/solo', {
+    const preflight = await bare(copy, 'OPTIONS', '/queue/join', {
       headers: { Origin: PORTAL, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization, content-type' },
     });
     assert(preflight.status < 300, `a preflight on copy ${copy} answered ${preflight.status}`);
@@ -139,7 +140,7 @@ async function stepOpen() {
     const soloAt = (await soloSeat(copy, 'KEYED')).publicAddress;
     assert(GAME.includes(soloAt), `copy ${copy}: solo with the key was seated on "${soloAt}"`);
 
-    const queued = await post(copy, '/queue/join', joinOptions('KEYED'));
+    const queued = await post(copy, '/queue/join', { ...joinOptions('KEYED'), kind: 'casual' });
     joins.push(Date.now());
     assert(queued.status === 200 && typeof queued.body?.ticket === 'string', `copy ${copy}: queue join with the key answered ${queued.status}`);
     const qs = await follow(copy === 'A' ? 'B' : 'A', '/queue/stream', queued.body.ticket);
@@ -191,10 +192,10 @@ function watchPage(page) {
     const auth = req.headers().authorization ?? '';
     if (isGame(url) && auth.includes(DEV_KEY)) seen.leaks.push('a request to a game server');
     if ((req.postData() ?? '').includes(DEV_KEY)) seen.leaks.push('a request body');
-    if (url === `${META.A}/play/solo` && req.method() === 'POST') seen.playAuth = auth;
+    if (url === `${META.A}/queue/join` && req.method() === 'POST') seen.playAuth = auth;
   });
   page.on('response', (res) => {
-    if (res.url() === `${META.A}/play/solo` && res.request().method() === 'POST') seen.play = res.status();
+    if (res.url() === `${META.A}/queue/join` && res.request().method() === 'POST') seen.play = res.status();
   });
   page.on('websocket', (ws) => {
     if (ws.url().includes(DEV_KEY)) seen.leaks.push('a socket URL');
@@ -228,7 +229,7 @@ async function stepBrowser() {
     assert(keyedRefusal === '', `the keyed browser's Let's go was refused: "${keyedRefusal}"`);
     creates.push(Date.now());
     await until(() => seen.play !== null, 20000, 'the browser asking the Meta API to play', 200);
-    assert(seen.play === 200, `the keyed browser's POST /play/solo answered ${seen.play}`);
+    assert(seen.play === 200, `the keyed browser's POST /queue/join (kind vsai) answered ${seen.play}`);
     assert(seen.playAuth === `Bearer ${DEV_KEY}`, 'the keyed browser did not send the key as an Authorization header');
     const roomId = await waitMounted(keyed, 30000, 'the keyed browser mounting the game');
     await until(() => seen.frames >= 100, 30000, 'the keyed browser receiving frames from a game server', 200);
@@ -244,12 +245,12 @@ async function stepBrowser() {
     await plain.goto(`${PORTAL}/`, { waitUntil: 'load', timeout: 60000 });
     const words = await pressSolo(plain);
     await until(() => refused.play !== null, 20000, 'the keyless browser asking the Meta API to play', 200);
-    assert(refused.play === 401, `the keyless browser's POST /play/solo answered ${refused.play}, not 401`);
+    assert(refused.play === 401, `the keyless browser's POST /queue/join (kind vsai) answered ${refused.play}, not 401`);
     assert(words !== '', 'the keyless browser\'s refusal shows no words under Let\'s go');
     assert((await plain.locator('#play-slot').getAttribute('data-state')) === 'idle', 'the keyless browser\'s slot left idle');
     await plain.waitForTimeout(2500);
     assert(refused.socket === null, 'the keyless browser reached a game server');
-    return `the site opened at ${PORTAL}/#key=…: the fragment was stripped (address bar ${PORTAL}/), the key kept in localStorage; Vs AI · Solo: POST /play/solo 200 with the Authorization header, the game mounted at /play/${roomId}, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401, the dialog showed "${words}" under Let's go, the slot stayed idle and no game socket opened`;
+    return `the site opened at ${PORTAL}/#key=…: the fragment was stripped (address bar ${PORTAL}/), the key kept in localStorage; Vs AI · Solo: POST /queue/join (kind vsai) 200 with the Authorization header, the game mounted at /play/${roomId}, ${frames} frames from ${seen.socket}; the key in no request URL, body, socket URL or anything sent to a game server; a browser without the key got 401, the dialog showed "${words}" under Let's go, the slot stayed idle and no game socket opened`;
   } finally {
     await browser.close();
   }
@@ -260,7 +261,7 @@ async function stepBrowser() {
 /** One create through `copy`, alternating the two metered doors; what it made
  *  is let go at once (a solo nobody collects is cancelled or simply expires). */
 async function create(copy, n) {
-  const res = n % 2 === 0 ? await post(copy, '/play/solo', joinOptions(`T${n}`)) : await post(copy, '/lobby/create', joinOptions(`T${n}`));
+  const res = n % 2 === 0 ? await post(copy, '/queue/join', { ...joinOptions(`T${n}`), kind: 'vsai' }) : await post(copy, '/lobby/create', joinOptions(`T${n}`));
   if (res.status === 200) await post(copy, n % 2 === 0 ? '/queue/leave' : '/lobby/leave', { ticket: res.body.ticket });
   return res;
 }
@@ -274,17 +275,17 @@ async function stepJoinLimit() {
   await sleep(Math.max(0, Math.max(0, ...joins, ...creates) + WINDOW_MS + 1500 - Date.now()));
   for (let n = 0; n < JOIN_LIMIT; n++) {
     const copy = COPIES[n % 2];
-    const res = await post(copy, '/queue/join', joinOptions(`J${n}`));
+    const res = await post(copy, '/queue/join', { ...joinOptions(`J${n}`), kind: 'casual' });
     assert(res.status === 200 && typeof res.body?.ticket === 'string', `join ${n + 1} of ${JOIN_LIMIT} (copy ${copy}) answered ${res.status} ${JSON.stringify(res.body)} — is the stack's HC_QUEUE_JOIN_LIMIT really ${JOIN_LIMIT}?`);
     // Leaving gives nothing back: the limit counts joins, not captains waiting.
     await post(copy, '/queue/leave', { ticket: res.body.ticket });
   }
   for (const copy of COPIES) {
-    const over = await post(copy, '/queue/join', joinOptions('OVER'));
+    const over = await post(copy, '/queue/join', { ...joinOptions('OVER'), kind: 'casual' });
     assert(over.status === 429 && over.body?.kind === 'throttled', `join ${JOIN_LIMIT + 1} on copy ${copy} answered ${over.status} ${JSON.stringify(over.body)}, not a throttle refusal`);
     assert(typeof over.body.error === 'string' && over.body.error.length > 0 && over.body.ticket === undefined, `copy ${copy}: the join refusal is ${JSON.stringify(over.body)}`);
   }
-  const stale = await post('A', '/queue/join', { ...joinOptions('STALE'), pv: PROTOCOL_VERSION + 1 });
+  const stale = await post('A', '/queue/join', { ...joinOptions('STALE'), kind: 'casual', pv: PROTOCOL_VERSION + 1 });
   assert(stale.body?.kind === 'version', `a stale client over the join limit was told "${stale.body?.kind}"`);
   // A match start keeps its own count: both metered doors still admit.
   const started = [];
@@ -318,14 +319,14 @@ async function stepThrottle() {
     await sleep(3000);
   }
   for (const copy of COPIES) {
-    assertThrottled(await post(copy, '/play/solo', joinOptions('OVER')), `solo ${LIMIT + 1} on copy ${copy}`);
+    assertThrottled(await post(copy, '/queue/join', { ...joinOptions('OVER'), kind: 'vsai' }), `solo ${LIMIT + 1} on copy ${copy}`);
     assertThrottled(await post(copy, '/lobby/create', joinOptions('OVER')), `lobby create ${LIMIT + 1} on copy ${copy}`);
   }
   // A stale client is told about its version, not about the throttle.
-  const stale = await post('A', '/play/solo', { ...joinOptions('STALE'), pv: PROTOCOL_VERSION + 1 });
+  const stale = await post('A', '/queue/join', { ...joinOptions('STALE'), kind: 'vsai', pv: PROTOCOL_VERSION + 1 });
   assert(stale.body?.kind === 'version', `a stale client over the limit was told "${stale.body?.kind}"`);
   // The queue door keeps its own count, and a join by code is not metered.
-  const queued = await post('B', '/queue/join', joinOptions('QUEUED'));
+  const queued = await post('B', '/queue/join', { ...joinOptions('QUEUED'), kind: 'casual' });
   assert(queued.status === 200, `the queue door answered ${queued.status} while creates are throttled`);
   await post('B', '/queue/leave', { ticket: queued.body.ticket });
   const byCode = await post('A', '/lobby/join', { ...joinOptions('JOINER'), code: 'ZZZZZZ' });
@@ -335,7 +336,7 @@ async function stepThrottle() {
   await sleep(Math.max(0, at[0] + WINDOW_MS + 500 - Date.now()));
   const freed = await create('B', 0);
   assert(freed.status === 200, `a create after the oldest left the window answered ${freed.status} — a refusal was counted`);
-  assertThrottled(await post('A', '/play/solo', joinOptions('OVER')), 'the create after that');
+  assertThrottled(await post('A', '/queue/join', { ...joinOptions('OVER'), kind: 'vsai' }), 'the create after that');
   return `${LIMIT} creates spread over both copies and both doors admitted; the next refused 429 on BOTH copies, solo and lobby create alike: "${SOLO_CREATE_THROTTLE_ERROR}"; the version gate still answers first; the queue door (its own count) and a join by code still open; one create admitted again once the oldest left the ${WINDOW_MS / 1000} s window, then refused again`;
 }
 

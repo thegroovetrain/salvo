@@ -2,7 +2,8 @@
 // Meta API say to each other. Types and pure helpers only.
 //
 // THE QUEUE (AC 8; epic-13 amendment 13 — pushed, not polled):
-//   POST /queue/join    body: the join options, `pv` included → QueueJoinResponse
+//   POST /queue/join    body: QueueJoinRequest — the join options, `pv`
+//                       included, and the queue's `kind`  → QueueJoinResponse
 //   POST /queue/leave   body: QueueLeaveRequest                → QueueLeaveResponse
 //   GET  /queue/stream  a server-sent-events stream (QUEUE_EVENT), read with
 //                       `fetch` so headers can ride the request: the ticket in
@@ -10,11 +11,10 @@
 //                       Authorization
 // Every refusal is a PlayErrorResponse.
 //
-// SOLO VS AI waits the same way, out of the player's sight (epic-13 amendments
-// 15 c and 16) — it is a ready match of one, and a ready match waits for a game
-// server with room:
-//   POST /play/solo     body: the join options, `pv` included → QueueJoinResponse
-// and then the queue's own stream and leave, with the ticket it was given.
+// ONE JOIN, THE KIND WITH THE REQUEST (Eric 2026-12-11): `kind` 'casual' pools
+// the captain; 'vsai' is a Solo vs AI — a ready match of one that waits, out of
+// the player's sight, for a game server with room (epic-13 amendments 15 c and
+// 16). Both then follow the queue's own stream and leave with their ticket.
 //
 // THE PRIVATE LOBBY (AC 9) — the same shape: plain POSTs and one pushed stream
 // per member.
@@ -66,8 +66,29 @@ export interface PlayErrorResponse {
 
 // --- the queue -----------------------------------------------------------------
 
-/** `POST /queue/join` (the captain is pooled) and `POST /play/solo` (their
- *  match is ready and waits for a server). The ticket is unguessable and is the
+/** The queue kinds `POST /queue/join` takes — the client's `QueuePick.kind`.
+ *    casual  the standard queue: pooled, waiting for players (HC_QUEUE_JOIN_LIMIT)
+ *    vsai    Solo vs AI: the match is ready at once and waits only for a game
+ *            server (a match start: HC_SOLO_CREATE_LIMIT) */
+export const QUEUE_KIND = Object.freeze({ casual: 'casual', vsai: 'vsai' } as const);
+
+export type QueueKind = (typeof QUEUE_KIND)[keyof typeof QUEUE_KIND];
+
+/** True for a queue kind `POST /queue/join` takes. */
+export function isQueueKind(v: unknown): v is QueueKind {
+  return v === QUEUE_KIND.casual || v === QUEUE_KIND.vsai;
+}
+
+/** `POST /queue/join`'s body: the join options (`pv` included) and the
+ *  queue's kind. A missing or unknown `kind` is a `bad-request` — there is no
+ *  default. */
+export interface QueueJoinRequest extends Record<string, unknown> {
+  pv: number;
+  kind: QueueKind;
+}
+
+/** `POST /queue/join` — for either kind (the captain is pooled, or their match
+ *  is ready and waits for a server). The ticket is unguessable and is the
  *  captain's whole identity to the queue — it names them on the stream and on
  *  leave. */
 export interface QueueJoinResponse {

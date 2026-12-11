@@ -15,10 +15,10 @@ import {
   launcherStation,
   type Contact,
 } from '@salvo/shared';
-import { launcherArt } from '../render/hullArt/shapes.js';
+import { launcherArt } from '../hullArt/shapes.js';
 import { launcherContext } from '../render/hullArt/pixiArt.js';
 import { ShipView } from '../render/ships.js';
-import { hullLineColor, relationStyle } from '../render/relationColor.js';
+import { hullLineColor, relationStyle } from '../hullArt/relationColor.js';
 import { ContactStore } from '../net/snapshots.js';
 
 describe('launcherArt — tubes for the own hull, one housing for an observed one', () => {

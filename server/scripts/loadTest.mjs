@@ -15,7 +15,7 @@
 //
 // Exactly a browser's: every captain asks the META API for a seat —
 // `POST /queue/join` then the pushed `GET /queue/stream` (the seat arrives as
-// the stream's `seat` event), or `POST /play/solo` (a ticket, then the same
+// the stream's `seat` event), or `POST /queue/join` with kind 'vsai' (a ticket, then the same
 // stream) — and then connects straight to the GAME SERVER the seat names. A
 // match that is ready while every game server is full or closed WAITS for
 // room (amendment 15), so a spike past the stack's capacity shows up here as
@@ -255,16 +255,16 @@ function onQueueEvent(ctx, event, data) {
 
 /** One QUEUE captain: the door every standard-match player walks through. */
 async function joinQueue(cfg, ctx) {
-  const res = await metaPost(cfg, '/queue/join', joinOptions(ctx));
+  const res = await metaPost(cfg, '/queue/join', { ...joinOptions(ctx), kind: 'casual' });
   ctx.ticket = res.ticket;
   await followQueue(cfg, ctx);
   return ctx;
 }
 
-/** One SOLO VS AI captain: `POST /play/solo` answers a ticket; the seat is
+/** One SOLO VS AI captain: `POST /queue/join` (kind vsai) answers a ticket; the seat is
  *  pushed down that ticket's stream, as soon as a game server has room. */
 async function createSolo(cfg, ctx) {
-  const res = await metaPost(cfg, '/play/solo', joinOptions(ctx));
+  const res = await metaPost(cfg, '/queue/join', { ...joinOptions(ctx), kind: 'vsai' });
   ctx.ticket = res.ticket;
   await followQueue(cfg, ctx);
   const start = nowMs();

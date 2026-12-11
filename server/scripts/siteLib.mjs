@@ -339,11 +339,9 @@ export async function fakeQueue(page) {
     route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body });
   };
   await page.route('**/queue/join', join);
-  await page.route('**/play/solo', join);
   await page.route('**/queue/stream', stream);
   fake.stop = async () => {
     await page.unroute('**/queue/join', join);
-    await page.unroute('**/play/solo', join);
     await page.unroute('**/queue/stream', stream);
   };
   return fake;

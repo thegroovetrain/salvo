@@ -1,75 +1,51 @@
 // THE SHIP PICKER'S PICTURES (Story 13.5; Ship stat block § Anatomy 1–2, the
 // locked ship-picker-v2 mock). Pure string builders, so the picker draws with
-// no renderer: the hull is the game's traced outline (`hullSilhouette`) with a
-// turret at each `turretStation`, its barrels toward the mount's rest bearing
-// (`turretRest`); the five-point shape plots the `effectiveStats` rows the
+// no renderer: the hull is the game's own ship art (Eric 2026-12-11: "the
+// actual ship graphic used in the game"), the same SVG the game's chrome uses;
+// the five-point shape plots the `effectiveStats` rows the
 // table prints (sheet.ts) over the dashed average ship (`CONFIG.index.base`).
 //
-// No color here: every fill names a class the picker's stylesheet colors with
-// a site token (styles.ts), so the shape and hull follow tokens.md.
+// The shape's fills name classes the picker's stylesheet colors with site
+// tokens (styles.ts); the hull carries the game's own skin colors.
 
-import {
-  CONFIG,
-  SHIP_CLASS_IDS,
-  hullSilhouette,
-  turretMounts,
-  turretRest,
-  turretStation,
-  type ShipClassId,
-} from '@salvo/shared';
+import { CONFIG, SHIP_CLASS_IDS, type ShipClassId } from '@salvo/shared';
+import { CLIENT_CONFIG } from '../../config.js';
+import { artBox, hullArtSvg, sharedBoxPxPerU } from '../../hullArt/svgArt.js';
 import type { StatRow } from './sheet.js';
 
-/** Turret radius as a fraction of the beam (the mock's 0.17; the site's
- *  setup-button silhouettes use the same). */
-const TURRET_R = 0.17;
-/** Barrel length, spacing and width as fractions of the turret radius (the mock's). */
-const BARREL_LEN = 2.3;
-const BARREL_GAP = 0.55;
-const BARREL_W = 0.22;
-/** The turret top's radius as a fraction of the turret radius (the mock's). */
-const TURRET_TOP = 0.62;
-
-const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();
-
-/** The one frame every hull is drawn in, so the four keep their true sizes. */
-function hullFrame(): string {
-  const maxL = Math.max(...SHIP_CLASS_IDS.map((id) => CONFIG.shipClasses[id].hull.length));
-  const maxB = Math.max(...SHIP_CLASS_IDS.map((id) => CONFIG.shipClasses[id].hull.beam));
-  return [-maxL / 2 - 2, -maxB / 2 - 1, maxL + 4, maxB + 2].map(fmt).join(' ');
+/** The game's default camera scale, in CSS px per world unit: the camera's
+ *  `baseZoom` (render/camera.ts `setViewport`: the viewport's short axis over
+ *  `CLIENT_CONFIG.zoom.defaultSpanU`; the Pixi stage is CSS px, `resizeTo`
+ *  window), so the picker shows each ship at the size it has in a match. */
+export function gamePxPerU(viewW: number, viewH: number): number {
+  return Math.min(viewW, viewH) / CLIENT_CONFIG.zoom.defaultSpanU;
 }
 
-/** One turret: barrels toward its rest bearing, the base, the top. */
-function turretSvg(id: ShipClassId, i: number): string {
-  const mount = turretMounts(id)[i];
-  const c = turretStation(id, i);
-  const r = CONFIG.shipClasses[id].hull.beam * TURRET_R;
-  const dir = Math.cos(turretRest(mount)) >= 0 ? 1 : -1;
-  let barrels = '';
-  for (let g = 0; g < mount.guns; g++) {
-    const y = fmt((g - (mount.guns - 1) / 2) * r * BARREL_GAP);
-    barrels +=
-      `<line class="pk-barrel" x1="${fmt(c.x)}" y1="${y}" x2="${fmt(c.x + dir * r * BARREL_LEN)}" y2="${y}" ` +
-      `stroke-width="${fmt(r * BARREL_W)}" stroke-linecap="round"></line>`;
+/** The px box that holds EVERY hull's drawing at `pxPerU` (the longest and the
+ *  widest, plus `hullArtSvg`'s half-line pad each side), so every box of a kind
+ *  is the same size. */
+export function hullBox(pxPerU: number): { w: number; h: number } {
+  const pad = 2 * CLIENT_CONFIG.ship.art.svgHullPx;
+  let w = 0;
+  let h = 0;
+  for (const id of SHIP_CLASS_IDS) {
+    const b = artBox(id);
+    w = Math.max(w, (b.maxX - b.minX) * pxPerU + pad);
+    h = Math.max(h, (b.maxY - b.minY) * pxPerU + pad);
   }
-  return (
-    barrels +
-    `<circle class="pk-turret-base" cx="${fmt(c.x)}" cy="0" r="${fmt(r)}"></circle>` +
-    `<circle class="pk-turret-top" cx="${fmt(c.x)}" cy="0" r="${fmt(r * TURRET_TOP)}"></circle>`
-  );
+  return { w: Math.ceil(w), h: Math.ceil(h) };
 }
 
-/** A hull from above, bow to the right, as an inline decorative `<svg>`;
- *  `guns` adds turrets and barrels (the big drawing), else the outline only
- *  (the list rows). */
-export function hullSvg(id: ShipClassId, guns: boolean): string {
-  const pts = hullSilhouette(id)
-    .map((p) => `${fmt(p.x)},${fmt(-p.y)}`)
-    .join(' ');
-  const turrets = guns ? turretMounts(id).map((_, i) => turretSvg(id, i)).join('') : '';
-  return (
-    `<svg class="pk-hull-svg" data-hull="${id}" viewBox="${hullFrame()}" preserveAspectRatio="xMidYMid meet" ` +
-    `aria-hidden="true" focusable="false"><polygon class="pk-hull" points="${pts}"></polygon>${turrets}</svg>`
-  );
+/** The detail panel's scale: ONE fit shared by the four ships into its
+ *  `w` × `h` px box, so each ship is large and they keep their relative sizes. */
+export function panelPxPerU(w: number, h: number): number {
+  return sharedBoxPxPerU(SHIP_CLASS_IDS, w, h);
+}
+
+/** A hull from above, bow to the right: the game's own ship art (hullArt/svgArt.ts,
+ *  the hull's Default skin, own-ship relation) at `pxPerU` (`gamePxPerU` in the list, `panelPxPerU` in the panel). */
+export function hullSvg(id: ShipClassId, pxPerU: number): string {
+  return hullArtSvg(id, 'own', { pxPerU });
 }
 
 /** The shape's radius (viewBox units) at the outer ring. */

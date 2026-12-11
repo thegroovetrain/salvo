@@ -30,6 +30,7 @@ export const SIZES = {
   /** `size-icon-close`. */
   closeSize: 40,
   /** The big hull's height and the shape's width (the locked mock's). */
+  hullW: 640,
   hullH: 96,
   shapeW: 350,
   /** The stat table's width and its one row height (the mock's 260). */
@@ -84,27 +85,23 @@ const FIELDS = [
 const MAIN = [
   `.pk-main{display:grid;grid-template-columns:${SIZES.listW}px minmax(0,1fr);gap:var(--space-lg);min-height:0}`,
   '.pk-list{display:grid;gap:var(--space-xs);align-content:start;min-height:0;overflow-y:auto;margin:0;padding:0}',
-  '.pk-row{box-sizing:border-box;display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center;' +
+  '.pk-row{box-sizing:border-box;display:grid;align-items:center;' +
     'gap:var(--space-sm);padding:0 var(--space-sm);background:var(--color-field);border:1px solid var(--color-line-3);' +
     'border-radius:var(--radius-sm);color:var(--color-ink-2);font:700 var(--text-lg)/1.2 var(--font-sans);' +
     'text-align:left;cursor:pointer}',
   '.pk-row[aria-selected="true"]{border-color:var(--color-phosphor);background:var(--tint-picked);color:var(--color-ink)}',
-  '.pk-plan{display:block;height:22px;color:var(--color-ink-4)}',
-  '.pk-row[aria-selected="true"] .pk-plan{color:var(--color-phosphor)}',
-  '.pk-hull-svg{display:block;width:100%;height:100%}',
+  '.pk-plan{display:flex;align-items:center;justify-content:center}',
+  '.pk-plan svg,.pk-big svg{display:block;flex:none}',
   '.pk-data{box-sizing:border-box;min-height:0;overflow-y:auto;display:grid;align-content:start;gap:var(--space-xs);' +
     'padding:var(--space-md) var(--space-lg);background:var(--color-page);border:1px solid var(--color-line-2);' +
     'border-radius:var(--radius-md)}',
   '.pk-ship-name{margin:0;font-size:var(--text-2xl);font-weight:800;line-height:1.1;letter-spacing:-0.01em}',
-  '.pk-big{color:var(--color-phosphor)}',
+  '.pk-big{display:flex;align-items:center;justify-content:center}',
   `.pk-stats{display:grid;grid-template-columns:${SIZES.shapeW}px minmax(0,1fr);gap:var(--space-xl);align-items:center}`,
   '.pk-shape-svg{display:block;width:100%;height:auto;overflow:visible}',
 ];
 
 const ART = [
-  '.pk-hull,.pk-turret-top{fill:currentColor}',
-  '.pk-turret-base{fill:var(--color-page)}',
-  '.pk-barrel{stroke:var(--color-page)}',
   '.pk-ring{fill:none;stroke:var(--color-line-2);stroke-width:1}',
   '.pk-ring-avg{fill:none;stroke:var(--color-line-3);stroke-width:1.5;stroke-dasharray:4 4}',
   '.pk-shape{fill:var(--tint-shape);stroke:var(--color-phosphor);stroke-width:2.5}',

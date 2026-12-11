@@ -43,7 +43,7 @@ Story: `_bmad-output/planning-artifacts/epics.md` § "Story 13.5: The Play Flow"
 | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |---|---|---|---|
 | Queue | PLAY → Matchmaking, Casual, Solo → Let's go | dialog closes; slot = `Searching` + m:ss / `Casual Solo` / X; setup button disabled | join refused/down → dialog stays open, today's words on the reserved line under Let's go (38 a) |
-| Vs AI | Vs AI · Solo → Let's go | `POST /play/solo`, slot shows the same queued display until the seat | as above (throttle words verbatim) |
+| Vs AI | Vs AI · Solo → Let's go | `POST /queue/join` kind vsai (amendment 45), slot shows the same queued display until the seat | as above (throttle words verbatim) |
 | Leave queue | X | every queue left at once, no confirm; slot back to PLAY; setup enabled | leave failure ignored (ticket lapses in 10 s grace) |
 | Move pages | queued, click guide/news links or reload | queue keeps running, timer keeps counting (elapsed from stored start) | stream gone/unknown ticket → slot back to PLAY |
 | Seat | match forms | game build named by the seat loads, URL `/play/<roomId>`, game replaces page full-window, no site bar | build missing on Portal → current build from `/game/builds.json`; mount failure → front page |

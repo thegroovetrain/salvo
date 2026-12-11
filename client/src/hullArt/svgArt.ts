@@ -1,5 +1,5 @@
 // THE DOM HULL ART (Story 10.4 wave 2c) — the SAME shape lists the canvas
-// paints (render/hullArt/shapes.ts), emitted as one inline `<svg>` string for
+// paints (hullArt/shapes.ts), emitted as one inline `<svg>` string for
 // chrome (the ship cards, the home class chip). Turrets sit at their rest
 // bearings. Bow RIGHT (the hull's local +x → SVG +x, local +y starboard → SVG
 // down — exactly the canvas at heading 0).
@@ -18,9 +18,9 @@
 // keep their TRUE relative sizes.
 
 import { turretMounts, turretRest, turretStation, type ShipClassId, type Vec2 } from '@salvo/shared';
-import { CLIENT_CONFIG } from '../../config.js';
-import { cssHex } from '../../util/color.js';
-import { hullLineColor, relationStroke, type Relation } from '../relationColor.js';
+import { CLIENT_CONFIG } from '../config.js';
+import { cssHex } from '../util/color.js';
+import { hullLineColor, relationStroke, type Relation } from './relationColor.js';
 import { skinFill } from './palette.js';
 import { hullArt, turretArt, turretDrawOrder, type LineKey, type Prim } from './shapes.js';
 
@@ -146,4 +146,10 @@ export function sharedFitPxPerU(ids: readonly ShipClassId[], w: number, h: numbe
     k = Math.min(k, w / (b.maxX - b.minX), h / (b.maxY - b.minY));
   }
   return k;
+}
+
+/** Pure: `sharedFitPxPerU` for a `w` × `h` px box that must hold the WHOLE
+ *  `hullArtSvg` output, its half-line pad on each side included. */
+export function sharedBoxPxPerU(ids: readonly ShipClassId[], w: number, h: number, hullPx: number = A.svgHullPx): number {
+  return sharedFitPxPerU(ids, w - 2 * hullPx, h - 2 * hullPx);
 }

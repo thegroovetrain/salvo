@@ -4,13 +4,13 @@
 // ticket's matchmaking state as it changes (epic-13 amendment 39: `state`
 // events, `QueueStateEvent`) and, when a match forms, the captain's seat.
 // SOLO VS AI waits the same way behind the screen (amendment 15 c): it is a
-// ready match of one, and a ready match waits for a game server with room. The
-// two differ only in the door they knock on — `SEAT_DOOR`.
+// ready match of one, and a ready match waits for a game server with room. Both
+// knock on the ONE join; the queue's kind rides the request (Eric 2026-12-11).
 //
-//   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
-//   GET  /queue/stream            → server-sent events: state / seat / failed / gone
-//                                   (the ticket rides a header, never the URL)
-//   POST /queue/leave             → CANCEL — never refused (amendment 39 j)
+//   POST /queue/join  { …options, kind } → a ticket: who this captain is to the wait
+//   GET  /queue/stream                  → server-sent events: state / seat / failed / gone
+//                                         (the ticket rides a header, never the URL)
+//   POST /queue/leave                   → CANCEL — never refused (amendment 39 j)
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and the stream loop (net/metaStream.ts)
@@ -26,22 +26,17 @@ import {
   QUEUE_EVENT,
   QUEUE_STATE,
   isQueueTicket,
+  type QueueJoinRequest,
   type QueueJoinResponse,
+  type QueueKind,
   type QueueStateEvent,
   type SseEvent,
 } from '@salvo/shared/metaApi';
 import { isSeat, metaFetch, metaPost } from './meta.js';
 import { META_STREAM, StreamOver, followStream } from './metaStream.js';
 
-/** The route that hands out the ticket a captain waits on. */
-export const SEAT_DOOR = {
-  /** The standard queue: pooled, waiting for players. */
-  queue: '/queue/join',
-  /** Solo vs AI: the match is ready at once and waits only for a server. */
-  solo: '/play/solo',
-} as const;
-
-export type SeatDoor = (typeof SEAT_DOOR)[keyof typeof SEAT_DOOR];
+/** The one route that hands out the ticket a captain waits on, for every kind. */
+export const QUEUE_JOIN_PATH = '/queue/join';
 
 type Bag = Record<string, unknown>;
 
@@ -108,12 +103,13 @@ export function seatEventOf(data: string): SeatWithBuild | null {
   };
 }
 
-/** Knock on `door` with the join options; resolves the ticket. Throws a
+/** Join the `kind` queue with the join options; resolves the ticket. Throws a
  *  `MetaError` (net/meta.ts) on a refusal (its message is the response's `error`, verbatim),
  *  whatever `fetch` throws when the Meta API cannot be reached, and a plain
  *  `Error` when the answer carries no ticket (the matchmaking failed). */
-export async function joinQueueTicket(door: SeatDoor, opts: Record<string, unknown>): Promise<string> {
-  const ticket = ((await metaPost(door, opts)) as Partial<QueueJoinResponse> | undefined)?.ticket;
+export async function joinQueueTicket(kind: QueueKind, opts: Record<string, unknown>): Promise<string> {
+  const body = { ...opts, kind } as QueueJoinRequest;
+  const ticket = ((await metaPost(QUEUE_JOIN_PATH, body)) as Partial<QueueJoinResponse> | undefined)?.ticket;
   if (!isQueueTicket(ticket)) throw new Error('the queue returned no ticket');
   return ticket;
 }

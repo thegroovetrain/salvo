@@ -17,7 +17,7 @@
 //
 //   1. THE SERVERS GO AWAY: both are stopped; within their announcements' life
 //      both Meta API copies list none. `/liveness` still answers.
-//   2. SOLO WAITS: `POST /play/solo` still answers a ticket on both copies; the
+//   2. SOLO WAITS: `POST /queue/join` (kind vsai) still answers a ticket on both copies; the
 //      stream stays open and reads WAITING_FOR_SERVER (a solo is shown no
 //      count; amendment 39).
 //   3. A STARTED LOBBY WAITS: a host (copy A) and a guest (copy B) ready up; at
@@ -140,7 +140,7 @@ async function stepSoloWaits() {
   }
   const told = trailOf(solos[0]).join(' → ');
   canceller = solos.pop();
-  return `POST /play/solo answered a ticket on both copies with no game server; both streams stay open and read [${told}] (no count); both copies read 2 in line`;
+  return `POST /queue/join (kind vsai) answered a ticket on both copies with no game server; both streams stay open and read [${told}] (no count); both copies read 2 in line`;
 }
 
 async function enterLobby(copy, name, code) {
@@ -167,7 +167,7 @@ async function stepLobbyWaits() {
 }
 
 async function enterQueue(copy, name) {
-  const res = await post(copy, '/queue/join', joinOptions(name));
+  const res = await post(copy, '/queue/join', { ...joinOptions(name), kind: 'casual' });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `${name} could not join the queue via ${copy}: ${res.status} ${JSON.stringify(res.body)}`);
   const stream = await follow(OTHER[copy], '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `${name}'s queue stream answered ${stream.http}`);
@@ -274,7 +274,7 @@ const QUEUE_HOLD_MS = 15_000;
 const PRESENCE_GRACE_MS = 10_000;
 
 async function stepNoGhost() {
-  const res = await post('A', '/queue/join', joinOptions('GHOST'));
+  const res = await post('A', '/queue/join', { ...joinOptions('GHOST'), kind: 'casual' });
   const joinedAt = Date.now();
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `the queue join answered ${res.status}`);
   const { ticket } = res.body;
