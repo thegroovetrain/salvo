@@ -6,7 +6,7 @@ status: 'review'
 cycle: 271
 version: '0.20.29'
 protocol_version: 124 (unchanged — no wire change; km is display only)
-amendments: 'epic-13 51 (create-story), 52–53 (this build)'
+amendments: 'epic-13 51 (create-story), 52–54 (this build)'
 story: '13-7-the-content-pages.md'
 branch: '13-7-content-pages'
 ---
@@ -45,5 +45,5 @@ Every content page is a Markdown file Eric edits under `client/content/`: the gu
 ## Open
 
 - Privacy vs AdSense gaps, draft words: `deferred-work.md` (cycle 271).
-- Ships page added after review (amendment 53).
+- Ships page added after review (amendment 53); Contact's Discord/Reddit links via `{{link …}}` (amendment 54).
 - Render: whether `/how-to-play/*` also redirects the bare `/how-to-play` — check on the dev deploy.

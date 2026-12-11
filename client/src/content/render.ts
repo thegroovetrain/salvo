@@ -7,8 +7,8 @@
 //     a heading that skips a level.
 //   - The placeholders (`placeholders.ts`): `::: entry <lineId>` … `:::`,
 //     `:::: upgrades <heading words>` … `::::` (four colons: it holds entries,
-//     whose `:::` would otherwise close it), `{{ship <classId>}}` on its own
-//     line, `{{km <name>}}`, `[[KEY]]`.
+//     whose `:::` would otherwise close it), `{{ship <classId>}}` and
+//     `{{link discord|reddit}}` on a line of their own, `{{km <name>}}`, `[[KEY]]`.
 //   - Raw HTML is never let through (`html: false`); an HTML comment
 //     `<!-- … -->` is a note to the editor and is dropped before rendering.
 //   - Any unknown placeholder, card line, ship or distance name stops the
@@ -28,6 +28,8 @@ import {
   keyCap,
   kmPlaceholder,
   shipBlock,
+  communityBlock,
+  isCommunityService,
   upgradesOpen,
   UPGRADES_CLOSE,
 } from './placeholders.js';
@@ -87,11 +89,12 @@ function checkPlaceholder(src: SourceRef, n: number, line: string, inner: string
   if (extra.length > 0 || arg === '') failAt(src, n, `"{{${inner}}}" takes one word after its name`);
   if (name === 'km') {
     if (!isDistanceName(arg)) failAt(src, n, `unknown distance "${arg}" (known: ${distanceNames().join(', ')})`);
-  } else if (name === 'ship') {
-    if (!isShipId(arg)) failAt(src, n, `unknown ship "${arg}"`);
-    if (line.trim() !== `{{${inner}}}`) failAt(src, n, '{{ship …}} goes on a line of its own');
+  } else if (Object.hasOwn(BLOCKS, name)) {
+    const block = BLOCKS[name as BlockName];
+    if (!block.known(arg)) failAt(src, n, `unknown ${block.what} "${arg}"`);
+    if (line.trim() !== `{{${inner}}}`) failAt(src, n, `{{${name} …}} goes on a line of its own`);
   } else {
-    failAt(src, n, `unknown placeholder "{{${inner}}}" (known: {{ship …}}, {{km …}})`);
+    failAt(src, n, `unknown placeholder "{{${inner}}}" (known: {{ship …}}, {{link …}}, {{km …}})`);
   }
 }
 
@@ -124,14 +127,25 @@ export function checkPlaceholders(body: string, src: SourceRef): void {
 
 // --- markdown-it -----------------------------------------------------------
 
-/** `{{ship id}}` on its own line: a block. */
-function shipRule(state: StateBlock, startLine: number, _endLine: number, silent: boolean): boolean {
+/** The placeholders that are a block on a line of their own: what each draws
+ *  and how its word is checked. `{{link discord}}` / `{{link reddit}}` draw the
+ *  community link the build's settings give (nothing when unset: Eric ruling
+ *  R3), for the Contact page (Eric 2026-12-11: "Where are the links to discord
+ *  and reddit?"). */
+const BLOCKS = {
+  ship: { what: 'ship', known: isShipId, draw: (arg: string) => (isShipId(arg) ? shipBlock(arg) : '') },
+  link: { what: 'community link (known: discord, reddit)', known: isCommunityService, draw: communityBlock },
+} as const;
+type BlockName = keyof typeof BLOCKS;
+
+/** `{{ship id}}` / `{{link service}}` on its own line: a block. */
+function blockRule(state: StateBlock, startLine: number, _endLine: number, silent: boolean): boolean {
   const line = state.src.slice(state.bMarks[startLine] + state.tShift[startLine], state.eMarks[startLine]).trim();
-  const m = /^\{\{\s*ship\s+(\S+)\s*\}\}$/.exec(line);
+  const m = /^\{\{\s*(ship|link)\s+(\S+)\s*\}\}$/.exec(line);
   if (m === null) return false;
   if (silent) return true;
-  const t = state.push('ship_block', '', 0);
-  t.info = m[1];
+  const t = state.push('hc_block', m[1], 0);
+  t.info = m[2];
   t.map = [startLine, startLine + 1];
   t.block = true;
   state.line = startLine + 1;
@@ -188,10 +202,10 @@ function leadRule(state: StateCore): void {
 
 function makeMd() {
   const md = new MarkdownIt('default', { html: false, linkify: false, typographer: false });
-  md.block.ruler.before('paragraph', 'ship', shipRule, { alt: ['paragraph'] });
+  md.block.ruler.before('paragraph', 'hc_block', blockRule, { alt: ['paragraph'] });
   md.inline.ruler.before('link', 'kbd', kbdRule);
   md.inline.ruler.before('emphasis', 'km', kmRule);
-  md.renderer.rules.ship_block = (tokens, idx) => (isShipId(tokens[idx].info) ? shipBlock(tokens[idx].info) : '');
+  md.renderer.rules.hc_block = (tokens, idx) => BLOCKS[tokens[idx].tag as BlockName].draw(tokens[idx].info);
   md.renderer.rules.kbd = (tokens, idx) => keyCap(tokens[idx].content);
   md.renderer.rules.km = (tokens, idx) => kmPlaceholder(tokens[idx].content);
   md.use(container, 'entry', {

@@ -310,3 +310,4 @@ Claude Opus 5.5 (claude-opus-5-5); T4 (km call sites) by an Opus subagent, audit
 - 2026-12-11 — story created (gds-create-story), epic-13 amendment 51.
 - 2026-12-11 — built (gds-dev-story), cycle 271, 0.20.29, epic-13 amendment 52; status review.
 - 2026-12-11 — Ships became a page at /guide/ships/ that folds the ships in the side menu (Eric, amendment 53); `client/content/guide/ships.md` new.
+- 2026-12-11 — Contact prints the Discord and Reddit links from the build settings via `{{link …}}` (Eric's question, amendment 54).

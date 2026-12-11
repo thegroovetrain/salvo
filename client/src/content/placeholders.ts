@@ -13,6 +13,7 @@
 //
 // Pure (strings in, HTML out), Node-safe, build time only.
 
+import type { CommunityLink, CommunityService } from '../ui/communityLinks.js';
 import { CATALOG, CONFIG, DEFAULT_CLASS_ID, SHIP_CLASS_IDS, effectiveStats, tierTargetOf, type ShipClassId } from '@salvo/shared';
 import { equipmentGlyphSvgMarkup } from '../glyphs/equipmentGlyphs.js';
 import { escapeHtml } from '../seo/escape.js';
@@ -190,4 +191,28 @@ export function shipBlock(id: ShipClassId): string {
     `<div class="ship-block" data-class="${id}"><div class="ship-hull">${hullSvg(id, panelPxPerU(HULL_W, HULL_H))}</div>` +
     `<div class="ship-stats"><div class="ship-shape">${shapeSvg(sheet.name, sheet.stats)}</div>${statTableHtml(sheet, SHIP_TABLE)}</div></div>`
   );
+}
+
+/** The community links the build's settings give (`ui/communityLinks.ts`:
+ *  `VITE_DISCORD_INVITE`, `VITE_SUBREDDIT`); the Vite config sets them once.
+ *  None by default, so tests and an unconfigured build draw no link. */
+let community: readonly CommunityLink[] = [];
+
+/** Set the community links `{{link …}}` draws (the Vite config, at load). */
+export function setCommunityLinks(links: readonly CommunityLink[]): void {
+  community = links;
+}
+
+/** Whether `{{link <service>}}` names a known service. */
+export function isCommunityService(id: string): id is CommunityService {
+  return id === 'discord' || id === 'reddit';
+}
+
+/** `{{link service}}`: the link as its own address ("discord.gg/…"), or
+ *  nothing when the build has no setting for it (Eric ruling R3). */
+export function communityBlock(service: string): string {
+  const link = community.find((l) => l.service === service);
+  if (link === undefined) return '';
+  const shown = link.href.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  return `<p class="community-link"><a href="${escapeHtml(link.href)}" rel="noopener">${escapeHtml(shown)}</a></p>`;
 }

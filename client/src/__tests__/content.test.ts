@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loadContent, contentPages } from '../content/manifest.js';
 import { renderBody } from '../content/render.js';
-import { entryTable, distanceNames } from '../content/placeholders.js';
+import { entryTable, distanceNames, setCommunityLinks } from '../content/placeholders.js';
 import { guideMarkup, postMarkup } from '../content/pages.js';
 import { servedContent, frontPosts } from '../content/served.js';
 import { tierTable } from '../how-to-play/weaponTables.js';
@@ -104,7 +104,7 @@ describe('the renderer', () => {
   });
 
   it('an unknown placeholder, card line, ship or distance stops the build at file:line', () => {
-    for (const body of ['{{nope}}\n', '::: entry noSuchLine\n:::\n', '{{ship noSuchShip}}\n', 'a {{km noSuchDistance}} b\n', 'a {{km sight\n']) {
+    for (const body of ['{{nope}}\n', '::: entry noSuchLine\n:::\n', '{{ship noSuchShip}}\n', '{{link myspace}}\n', 'a {{km noSuchDistance}} b\n', 'a {{km sight\n']) {
       expect(() => render(`ok\n\n${body}`), body).toThrow(/x\.md:7/);
     }
   });
@@ -146,6 +146,18 @@ describe('the renderer', () => {
     expect(doc.querySelector('.ship-block .ship-hull svg')).not.toBeNull();
     expect(doc.querySelector('.ship-block .ship-stats svg')).not.toBeNull();
     expect(doc.querySelector('.ship-block .ship-stats table')).not.toBeNull();
+  });
+
+  it('{{link service}} draws the build’s community link, and nothing when the build has none', () => {
+    const href = 'https://discord.gg/abc';
+    setCommunityLinks([{ service: 'discord', name: 'Discord', href }]);
+    try {
+      const doc = parse(render('{{link discord}}\n\n{{link reddit}}\n').html);
+      expect([...doc.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([href]);
+    } finally {
+      setCommunityLinks([]);
+    }
+    expect(parse(render('{{link discord}}\n').html).querySelectorAll('a')).toHaveLength(0);
   });
 
   it('a tabled line has an entry table', () => {
