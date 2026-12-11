@@ -81,7 +81,7 @@ describe('the window — structure', () => {
     for (const t of tabs()) expect(document.getElementById(t.getAttribute('aria-controls') ?? '')).not.toBeNull();
   });
 
-  it('opens on the first tab and remembers nothing (amendment 47 (a))', () => {
+  it('opens on the first tab and remembers nothing (amendment 48 (a))', () => {
     win.open();
     tabEl('sound').click();
     expect(shownPanes()[0].id).toBe('settings-pane-sound');

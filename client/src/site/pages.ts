@@ -110,11 +110,13 @@ export function notFoundContent(): string {
 /** The Copy invite link glyph (links.md `link-copy`). */
 const LINK_GLYPH_PX = 16;
 
-/** One berth: the dot, the callsign (or the empty mark), the "Host" slot. */
+/** One berth: the dot, the callsign (or the empty mark), the "(Host)" slot
+ *  right after it, the ship's box on the right (amendment 47). */
 function berth(slot: number): string {
   return (
     `<li class="lobby-berth" data-slot="${slot}" data-state="empty"><span class="berth-dot" aria-hidden="true"></span>` +
-    `<span class="berth-name">${escapeHtml(LOBBY_PAGE.emptyBerth)}</span><span class="berth-host"></span></li>`
+    `<span class="berth-name">${escapeHtml(LOBBY_PAGE.emptyBerth)}</span><span class="berth-host"></span>` +
+    `<span class="berth-ship" aria-hidden="true"></span></li>`
   );
 }
 

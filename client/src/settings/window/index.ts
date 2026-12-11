@@ -2,7 +2,7 @@
 // from the top bar's gear on every site page (`site/settingsGear.ts`, a lazy
 // chunk) and by Esc in a live match (`game/mount.ts`). The same window in both
 // places; only the layer differs (site: the page dimmed under the bar; match:
-// the running game left visible, amendment 47 (b)).
+// the running game left visible, amendment 48 (b)).
 //
 // Every value is read from and written to `settings/store.ts` at once (no Save
 // button); the window owns only which tab is open and which danger action is
@@ -78,7 +78,7 @@ export class SettingsWindow {
     this.unsubscribe = this.deps.store.subscribe(() => this.paintRows());
     window.addEventListener('resize', this.onResize);
     document.addEventListener('keydown', this.onKey, true);
-    this.select('display', true); // opens on Display, remembers nothing (amendment 47 (a))
+    this.select('display', true); // opens on Display, remembers nothing (amendment 48 (a))
     this.paintRows();
     this.paintFoot();
   }

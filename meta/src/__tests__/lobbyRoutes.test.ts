@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CONFIG,
+  DEFAULT_CLASS_ID,
   FORM_FAILED_ERROR,
   LOBBY_EVENT,
   LOBBY_REFUSAL,
@@ -113,7 +114,7 @@ describe('POST /lobby/create', () => {
     const state = await stream.state(() => true, 'the first state');
     expect(state.you).toBe(you);
     expect(state.hostId).toBe(you);
-    expect(state.players).toEqual([{ id: you, name: 'ERIC', ready: false, slot: 0 }]);
+    expect(state.players).toEqual([{ id: you, name: 'ERIC', ready: false, slot: 0, cls: DEFAULT_CLASS_ID }]);
     expect(state.code).toMatch(new RegExp(`^[A-Z]{${CONFIG.lobby.codeLength}}$`));
     // Nothing a browser sent set the lobby's options.
     expect(state.botFill).toBe(false);
@@ -153,6 +154,18 @@ describe('POST /lobby/join', () => {
       expect(state.hostId).toBe(host.you);
     }
     expect((await guestStream.state(() => true, 'a state')).you).toBe(guest.you);
+  });
+
+  it('a member’s own ticket beside the code re-joins in place: same ticket and id, the new options on their seat', async () => {
+    const s = await stack();
+    const { code } = await hosted(s);
+    const guest = await joinVia(s.b, code, 'GUEST');
+    const res = await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, code, name: 'GUEST', horn: 'bell', ticket: guest.ticket });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(guest);
+    const record = s.w.lobbyStore.recordOf(s.w.lobbyStore.lobbyOf(guest.ticket) ?? '');
+    expect(record?.seats).toHaveLength(2);
+    expect(record?.seats[1].captain.horn).toBe('bell');
   });
 
   it('refuses with the join window’s own words: no such lobby, full, started', async () => {

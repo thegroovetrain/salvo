@@ -5,7 +5,7 @@ baseline_commit: 1915d976
 
 Status: in-progress
 
-<!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.6 (ACs of 2026-12-07), design delivery DD-003 and test scenario TS-003, the settings-window spec, epic-13 amendments 3, 11, 20, 38 (e) and 47. Eric's rulings taken at this create-story are amendment 47; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
+<!-- Created 2026-12-11 by gds-create-story. Source: epics.md Story 13.6 (ACs of 2026-12-07), design delivery DD-003 and test scenario TS-003, the settings-window spec, epic-13 amendments 3, 11, 20, 38 (e) and 48. Eric's rulings taken at this create-story are amendment 48; the rest of this file is the agent's plan and is NOT Eric's approval (amendment 12 (d)). -->
 
 ## Story
 
@@ -15,14 +15,14 @@ So that it is not a garbled mess, wherever I open it.
 
 **Eric (2026-11-24):** *"Redesign of settings page so its not a garbled mess."*
 
-## Eric's rulings for this story (epic-13 amendment 47, 2026-12-11, AskUserQuestion at create-story)
+## Eric's rulings for this story (epic-13 amendment 48, 2026-12-11, AskUserQuestion at create-story)
 
 1. **The three open DD-003 design defaults are confirmed as written ("Confirm all three").** Design-log rows 30, 52 and 59: the window opens on the Display tab and remembers nothing; the selected side tab has a 3px `color-phosphor` bar on its left and a `tint-row` fill; a control box's edge turns `color-ink-3` on hover. Rows 6 and 50 were ruled at 13.4 (amendment 20) and row 48 (switch 44 × 24) at 13.5 (amendment 38 (e)), so DD-003 has no unruled default left.
 2. **In a match the game stays visible ("Keep the game visible").** The window opens over the running game with NO dim, as today. On site pages the page behind is dimmed (`dim`, black 72%, from the top bar down) per the modal-window spec. This is the one look difference between the two places; the window itself (size, tabs, rows, controls, footer) is identical.
 
 ## Acceptance Criteria
 
-From `epics.md` Story 13.6 (2026-12-07), with amendment 47 folded in.
+From `epics.md` Story 13.6 (2026-12-07), with amendment 48 folded in.
 
 1. **One window, two ways in.** The top bar's gear (`#settings-button`, `site/frame.ts`) opens the settings window over the current page on every site page (Front, How to Play, Privacy, 404, lobby); Esc opens the same window in a live match (today's `escapeAction`). One component, compiled into both the site and the game build; never two copies; no site settings page.
 2. **Layout A.** Header "Settings" + the close X; a 200-px side tab list, Display · Sound · Controls · Privacy (`tabs-side`, 48-tall tabs, the selected one `color-ink` with the 3px phosphor bar + `tint-row`, ruling 1); one pane; a fixed footer with Reset settings bottom left and the Abandon match spot bottom right. The window is `window-w` 900 wide, its body a fixed 600 px on every tab, the same in both places. Opens on Display every time (ruling 1).
@@ -143,4 +143,4 @@ From `epics.md` Story 13.6 (2026-12-07), with amendment 47 folded in.
 
 ## Change Log
 
-- 2026-12-11: story created (gds-create-story); Eric's rulings recorded as epic-13 amendment 47.
+- 2026-12-11: story created (gds-create-story); Eric's rulings recorded as epic-13 amendment 47 (renumbered 48 at the build: cycle 267 took 47).

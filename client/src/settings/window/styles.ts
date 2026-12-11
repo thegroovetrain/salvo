@@ -47,7 +47,7 @@ const LAYER = [
   '.sw-layer[data-place="site"]{padding-top:calc(var(--bar-h) + var(--window-gap));' +
     'background:linear-gradient(to bottom, transparent var(--bar-h), var(--dim) var(--bar-h));' +
     '--sw-cap:calc(100vh - var(--bar-h) - 2 * var(--window-gap))}',
-  // Match: over the running game, no dim (amendment 47 (b)); the layer still
+  // Match: over the running game, no dim (amendment 48 (b)); the layer still
   // takes the pointer so a click never reaches the canvas.
   '.sw-layer[data-place="match"]{padding-top:var(--window-gap);background:transparent;' +
     '--sw-cap:calc(100vh - 2 * var(--window-gap))}',

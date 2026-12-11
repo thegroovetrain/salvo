@@ -167,5 +167,9 @@ export const LOBBY_RULES_CSS = [
   '.lobby-berth[data-state="empty"]{background:none;border-style:dashed;color:var(--color-ink-4)}',
   '.lobby-berth[data-state="empty"] .berth-dot{background:none;border:1px solid var(--color-line-3)}',
   '.berth-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
-  '.berth-host{flex:none;margin-left:auto;font:600 var(--text-xs) var(--font-sans);letter-spacing:0;color:var(--color-ink-3)}',
+  // "(Host)" right after the callsign, in its text style; the ship's box on the
+  // right, one size in every berth (amendment 47).
+  '.berth-host{flex:none;white-space:nowrap}',
+  '.berth-ship{flex:none;margin-left:auto;display:flex;align-items:center;justify-content:center}',
+  '.berth-ship svg{display:block}',
 ];

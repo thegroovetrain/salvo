@@ -25,7 +25,9 @@
 //              39 j) — for a queue ticket only (a lobby seat loading has none);
 //              disabled it is hidden in its box, so the slot never resizes
 // The setup button (`#setup-button`) is disabled at the same size whenever the
-// slot is not idle (Eric 2026-12-06; row 5).
+// slot is not idle (Eric 2026-12-06; row 5) — except in a lobby that has not
+// started forming its match (Eric 2026-12-11, epic-13 amendment 47): there a
+// Confirm still reaches the seat (the lobby page re-joins with the new ship).
 
 import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
 import { PLAY_SLOT, QUEUE_WORDS } from '../copy.js';
@@ -129,12 +131,19 @@ function paintLineTwo(els: SlotEls, face: QueueFace | null): void {
   els.sep.textContent = timed && count !== '' ? PLAY_SLOT.separator : '';
 }
 
+/** Whether the setup button opens the picker: idle, or in a lobby whose match
+ *  has not started forming (amendment 47). */
+export function setupOpen(state: SlotState, lobbyForming: boolean): boolean {
+  return state === 'idle' || (state === 'lobby' && !lobbyForming);
+}
+
 /** Paint a state (and, queued or starting, its queue face) onto the slot and
- *  the setup button. The timer's ticking is `startTimer`'s. */
-export function paintSlot(els: SlotEls, state: SlotState, face: QueueFace | null = null): void {
+ *  the setup button. `lobbyForming`: the lobby's match has started forming.
+ *  The timer's ticking is `startTimer`'s. */
+export function paintSlot(els: SlotEls, state: SlotState, face: QueueFace | null = null, lobbyForming = false): void {
   els.slot.dataset.state = state;
   setDisabled(els.play, state === 'lobby' || state === 'starting');
-  setDisabled(els.setup, state !== 'idle');
+  setDisabled(els.setup, !setupOpen(state, lobbyForming));
   paintFace(els, state === 'queued' || state === 'starting' ? face : null);
 }
 

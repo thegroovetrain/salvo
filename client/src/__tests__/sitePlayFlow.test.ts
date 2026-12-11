@@ -397,7 +397,7 @@ describe('the queue client, when a join or a stream goes wrong', () => {
 describe('the play slot', () => {
   beforeEach(frontDocument);
 
-  it('shows one face per state in the same slot, and disables the setup button while queued or in a lobby', () => {
+  it('shows one face per state in the same slot; the setup button is disabled while queued, starting or in a forming lobby, open in an open lobby', () => {
     const els = slotEls();
     if (els === null) throw new Error('no slot');
     const setup = document.getElementById('setup-button') as HTMLElement;
@@ -407,6 +407,10 @@ describe('the play slot', () => {
     paintSlot(els, 'lobby');
     expect(els.slot.dataset.queueState).toBeUndefined();
     expect(els.play.getAttribute('aria-disabled')).toBe('true');
+    expect(setup.hasAttribute('aria-disabled')).toBe(false);
+    paintSlot(els, 'lobby', null, true);
+    expect(setup.getAttribute('aria-disabled')).toBe('true');
+    paintSlot(els, 'starting', queueFace(QUEUE_STATE.connecting));
     expect(setup.getAttribute('aria-disabled')).toBe('true');
     paintSlot(els, 'idle');
     expect(els.play.hasAttribute('aria-disabled')).toBe(false);
