@@ -224,7 +224,7 @@ import {
 } from './ui/home.js';
 import { servedHome } from './ui/homeStatic.js';
 import { adoptDevKey } from './net/devKey.js';
-import { startLivenessPoll, type LivenessPoll } from './net/liveness.js';
+import { startLivenessStream, type LivenessStream } from './net/liveness.js';
 import { AmbientScene } from './render/ambient.js';
 import { injectTheme } from './ui/theme.js';
 import { epochLatchReset, heldAtStartLine, matchUx, secondsUntil, spectateBannerText, type MatchUx } from './ui/phase.js';
@@ -5748,8 +5748,9 @@ let shellRef: Shell | null = null;
 let homeRef: HomeHandle | null = null;
 
 /**
- * The home's `/liveness` poll, live ONLY while the home screen is up and the
- * player has not committed to a deploy (Story 6.6).
+ * The home's live stream (`/liveness/stream` — pushed, never polled since
+ * epic-13 amendment 37; the name `livenessPoll` is historical), live ONLY while
+ * the home screen is up and the player has not committed to a deploy (Story 6.6).
  *
  * It stops the moment a deploy starts — no polling during a match, and none
  * while pooled either: from the join onward the live queue status push
@@ -5757,7 +5758,7 @@ let homeRef: HomeHandle | null = null;
  * on the button behind it would just contradict it. A failed or cancelled
  * connect puts the player back in front of a live home, so it restarts there.
  */
-let livenessPoll: LivenessPoll | null = null;
+let livenessPoll: LivenessStream | null = null;
 
 /** Tear down the poll itself (and abort whatever it has in the air). Used on
  *  its own only where a NEW poll is about to repaint the same surfaces. */
@@ -5788,7 +5789,7 @@ function stopLivenessPoll(): void {
  */
 function startHomeLiveness(home: HomeHandle, countMe = true): void {
   stopLivenessPoll();
-  livenessPoll = startLivenessPoll((payload) => home.setLiveness(payload), { countMe });
+  livenessPoll = startLivenessStream((payload) => home.setLiveness(payload), { countMe });
 }
 
 /**

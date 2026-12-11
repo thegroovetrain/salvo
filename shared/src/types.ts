@@ -159,6 +159,12 @@ export interface LivenessPayload {
    * `maintenance` waits for a drain story and is never sent before one.
    */
   servers: LivenessServer[];
+  /**
+   * The Meta API's own name for the server tooltip's first row (epic-13
+   * amendment 36 (b)): HC_SERVER_NAME, else Render's RENDER_SERVICE_NAME.
+   * Absent when the Meta API has neither; the row then reads its fallback.
+   */
+  apiName?: string;
 }
 
 /** One game server as the public liveness payload shows it. */

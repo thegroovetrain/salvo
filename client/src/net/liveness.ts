@@ -1,6 +1,10 @@
-// The home screen's LIVENESS POLL (Story 6.6) — the client half of the public
-// `GET /liveness` route. It answers the only question the port could not answer
-// before: is anyone here, and is a Standard match about to start?
+// The LIVE DATA (Story 6.6; pushed since epic-13 amendment 37) — the client half
+// of the Meta API's `GET /liveness/stream`. It answers the only question the
+// port could not answer before: is anyone here, and is a Standard match about
+// to start? The page holds ONE server-sent-events stream; the Meta API pushes a
+// payload when it changes. NOTHING HERE POLLS: the only repeated requests are
+// reconnects after a dropped stream (Eric: "i don't want the page making
+// repeated requests").
 //
 // IT ASKS THE META API (Story 13.3, AC 18) — the one program that sees the
 // queue, the lobbies and every game server — through `metaFetch`, like every
@@ -9,12 +13,12 @@
 // THIS IS A REAL FETCH, NOT THE `probeServer` NO-CORS PING. `probeServer`
 // (net/connection.ts) deliberately uses `mode:'no-cors'` because it only needs
 // to know whether the Meta API answered AT ALL — an opaque response is enough
-// for a health light and reads no body. This one needs the JSON, so it is a
+// for a health light and reads no body. This one reads the stream, so it is a
 // normal CORS request, which the Meta API allows from the Portal's origin.
 //
-// EVERYTHING HERE FAILS SAFE. A network error, a non-2xx, a timeout, a body
-// that is not JSON, or a payload whose shape does not hold ALL resolve to
-// `null` — "unavailable" — and nothing in this module ever throws into the home
+// EVERYTHING HERE FAILS SAFE. A network error, a non-2xx, a stall, a dropped
+// stream, or an event whose payload does not hold ALL resolve to `null` —
+// "unavailable" — and nothing in this module ever throws into the home
 // screen. The home renders no liveness block in that case (the mode buttons
 // carry nothing at all since 2026-08-19 — epic-6 amendment 50), and the deploy
 // doors stay fully usable: the port must never be blocked, delayed or
@@ -42,33 +46,26 @@
 // contradicts this module's ratified all-or-nothing guard, and deleting the block
 // is a wire decision — both need a ruling. See deferred-work.md.
 //
-// THE POLL IS ALSO A HEARTBEAT. Since Eric's 2026-08-18 widening of
-// `playersOnline` to include home-screen viewers, every read carries this tab's
-// ephemeral presence id as `?c=` — see `presenceId` below.
+// THE OPEN STREAM IS THE TAB'S PRESENCE. Since Eric's 2026-08-18 widening of
+// `playersOnline` to include home-screen viewers, the stream carries this tab's
+// ephemeral presence id as `?c=`, and the Meta API keeps it counted while the
+// stream is open — see `presenceId` below.
 
-import type { LivenessPayload, LivenessServer } from '@salvo/shared';
+import { LIVENESS_EVENT, LIVENESS_HEARTBEAT_MS, LIVENESS_STREAM_PATH, LIVENESS_UNAVAILABLE_EVENT, drainSse, type LivenessPayload, type LivenessServer } from '@salvo/shared';
 import { isGameAddress, metaFetch } from './meta.js';
-
-/** Poll cadence. Slow on purpose: the countdown ticks LOCALLY between polls, so
- *  a faster poll would buy nothing and cost a driver query per visitor. */
-const DEFAULT_POLL_MS = 10_000;
-
-/** Abort bound. Matches `probeServer`'s 4s — an unanswered port must not leave
- *  a request (and its `AbortController`) alive across the whole home session. */
-const DEFAULT_TIMEOUT_MS = 4000;
 
 // --- the presence id (Eric ruling 2026-08-18) ---------------------------------
 
 /**
- * THIS TAB'S EPHEMERAL PRESENCE ID — the `c` query parameter on every
- * `/liveness` read.
+ * THIS TAB'S EPHEMERAL PRESENCE ID — the `c` query parameter on the live
+ * stream.
  *
  * `playersOnline` now counts home-screen viewers, and a player standing in port
- * holds no room and no socket, so the driver cannot see them. THE POLL IS THE
- * HEARTBEAT: each read records this id into the server's presence set (see
- * meta/src/liveness.ts), the count is the live size of that set, and a closed
- * tab drops out on the TTL by itself. No extra request exists, and there is
- * nothing to unsubscribe.
+ * holds no room and no socket, so the driver cannot see them. THE OPEN STREAM
+ * IS THE PRESENCE: while it is open the Meta API keeps this id in its presence
+ * set (meta/src/liveStreams.ts), the count is the live size of that set, and a
+ * closed tab drops out on the TTL by itself. No extra request exists, and there
+ * is nothing to unsubscribe.
  *
  * IT IS ANONYMOUS BY CONSTRUCTION AND MUST STAY THAT WAY. It is a fresh random
  * value per tab, held in memory only: NOT the callsign, NOT the colour
@@ -117,7 +114,7 @@ export function presenceId(): string {
   return presenceIdCache;
 }
 
-/** The route's PATH on the Meta API (`metaFetch` supplies the origin).
+/** The stream's PATH on the Meta API (`metaFetch` supplies the origin).
  *
  *  It carries the tab's presence id as `c` — see `presenceId`. Encoded even
  *  though every generator above is URL-safe: the encoding is what keeps that
@@ -129,7 +126,7 @@ export function livenessPath(countMe = true): string {
   // socket, so also beaconing as a home-screen viewer would count one person
   // twice and read `2` to somebody sitting alone in the pool. The route serves
   // a `c`-less request normally and simply records nobody.
-  return countMe ? `/liveness?c=${encodeURIComponent(presenceId())}` : '/liveness';
+  return countMe ? `${LIVENESS_STREAM_PATH}?c=${encodeURIComponent(presenceId())}` : LIVENESS_STREAM_PATH;
 }
 
 // --- the shape guard (pure, tested) ------------------------------------------
@@ -185,6 +182,24 @@ function isServers(v: unknown): boolean {
   return Array.isArray(v) && v.every(isServerRow);
 }
 
+/** The longest `apiName` taken — the Meta API's registry caps a game server's
+ *  name the same way. */
+const API_NAME_MAX = 128;
+
+function isApiName(v: unknown): v is string {
+  return typeof v === 'string' && v.trim() !== '' && v.length <= API_NAME_MAX;
+}
+
+/** The optional `apiName` (epic-13 amendment 36 (b)) is a label, not a count:
+ *  a malformed one is DROPPED and the rest of the payload stands (the API row
+ *  then reads its fallback), never a failed read. */
+function withApiName(p: LivenessPayload): LivenessPayload {
+  if (p.apiName === undefined || isApiName(p.apiName)) return p;
+  const rest = { ...p };
+  delete rest.apiName;
+  return rest;
+}
+
 /**
  * STRICT shape guard: a payload is either wholly trustworthy or it is
  * `null` (unavailable). There is no partial render — a home screen showing
@@ -197,7 +212,7 @@ export function parseLiveness(raw: unknown): LivenessPayload | null {
   const p = raw as { playersOnline?: unknown; liveGames?: unknown; serverNow?: unknown; queue?: unknown; modes?: unknown; servers?: unknown };
   if (!finite(p.playersOnline) || !finite(p.liveGames) || !finite(p.serverNow)) return null;
   if (!isQueue(p.queue) || !isModes(p.modes) || !isServers(p.servers)) return null;
-  return raw as LivenessPayload;
+  return withApiName(raw as LivenessPayload);
 }
 
 // --- clock skew (pure, tested) -----------------------------------------------
@@ -220,123 +235,168 @@ export function localizeDeadline(p: LivenessPayload, receivedAtMs: number): Live
   return { ...p, queue: { ...q, deadlineAt: q.deadlineAt - skewOffsetMs(p, receivedAtMs) } };
 }
 
-// --- the fetch + poll --------------------------------------------------------
+// --- the stream (epic-13 amendment 37: pushed, never polled) -------------------
 
 /**
- * One best-effort read of `/liveness`. Resolves the RAW (server-clock) payload
- * or `null` for every failure mode — including an abort. Never rejects.
- *
- * `cancel` is the CALLER's abort signal, distinct from the internal timeout: a
- * poll that is torn down (the player pressed SOLO, the home went away) must be
- * able to drop the request it is already waiting on, not merely decline to
- * schedule the next one. See `startLivenessPoll.stop`.
- *
- * `cache: 'no-store'` for the same reason the server sends the header: every
- * figure here is live population, and `queue.deadlineAt` is an ABSOLUTE epoch,
- * so a response replayed out of the HTTP cache would freeze the register and
- * pin the countdown. Belt to the server's braces — an intermediary that ignores
- * one may still honour the other.
+ * THE STREAM'S CLOCKS, in ms. Transport only. A dropped stream is re-opened
+ * after a delay starting at `retryFirst` and doubling with each failure up to
+ * `retryMax`, every wait drawn at random from [0, delay] (full jitter, so a
+ * Meta API restart is not met by every tab at once). The delay goes back to
+ * `retryFirst` only once a connection delivered a payload: a stream that
+ * answers 200 and then ends or stalls without one is a failure like any other.
+ * An open stream never re-asks — the Meta API pushes a change (or
+ * `unavailable`, which keeps the stream), and its heartbeat keeps the line
+ * from looking stalled.
  */
-export async function fetchLiveness(
-  timeoutMs = DEFAULT_TIMEOUT_MS,
-  cancel?: AbortSignal,
-  countMe = true,
-): Promise<LivenessPayload | null> {
-  if (cancel?.aborted) return null;
-  const ctrl = new AbortController();
-  const abort = (): void => ctrl.abort();
-  cancel?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, timeoutMs);
-  try {
-    const res = await metaFetch(livenessPath(countMe), {
-      method: 'GET',
-      cache: 'no-store',
-      signal: ctrl.signal,
-    });
-    if (!res.ok) return null;
-    return parseLiveness(await res.json());
-  } catch {
-    return null; // network error, abort, or a body that is not JSON
-  } finally {
-    clearTimeout(timer);
-    cancel?.removeEventListener('abort', abort);
-  }
-}
+export const LIVENESS_STREAM = {
+  /** The stream must answer (its headers) this soon. */
+  connectTimeout: 5000,
+  /** An open stream that goes this long without a byte is treated as dropped:
+   *  three of the Meta API's heartbeats. */
+  stallTimeout: LIVENESS_HEARTBEAT_MS * 3,
+  retryFirst: 1000,
+  retryMax: 30_000,
+} as const;
 
-export interface LivenessPoll {
-  /** Stop polling, ABORT any in-flight request, and suppress its response.
+export interface LivenessStream {
+  /** Close the stream, stop reconnecting, and publish nothing more.
    *  Idempotent. */
   stop(): void;
 }
 
-export interface LivenessPollOpts {
-  intervalMs?: number;
-  timeoutMs?: number;
+export interface LivenessStreamOpts {
   /**
-   * Whether this poll BEACONS (claims a home-screen place in `playersOnline`) or
-   * merely READS. Default true — a poll started from the port is a viewer. The
-   * pooled wait passes false: the queue socket already counts that player, so
-   * beaconing too would count them twice (Eric ruling 2026-08-18).
+   * Whether this stream is this tab's home-screen PRESENCE (`?c=`) or merely
+   * READS. Default true. The pooled wait passes false: the queue already counts
+   * that player, so being present here too would count them twice (Eric ruling
+   * 2026-08-18).
    */
   countMe?: boolean;
-  /** Injected in tests — resolves the RAW (server-clock) payload, or null. */
-  fetchOnce?: () => Promise<LivenessPayload | null>;
   /** Injected in tests — the client clock the skew correction is taken against. */
   now?: () => number;
 }
 
-/**
- * Poll `/liveness` on a SELF-CHAINED timer (each cycle schedules the next only
- * after the previous has settled), so a slow or hanging server can never stack
- * requests the way a bare `setInterval` would.
- *
- * The first read fires immediately — the home screen is already on the player's
- * eyes and a 10s blank would read as "broken" rather than "loading".
- */
-export function startLivenessPoll(
-  onLiveness: (payload: LivenessPayload | null) => void,
-  opts: LivenessPollOpts = {},
-): LivenessPoll {
-  const intervalMs = opts.intervalMs ?? DEFAULT_POLL_MS;
-  // ONE controller for the whole poll: `stop()` aborts whatever is in the air.
-  // Without it a player who enters the port, deploys, is bounced back, and
-  // repeats on a slow server accumulates abandoned requests, each living to its
-  // own 4s timeout — the socket is held, and the response is parsed and thrown
-  // away. Suppressing the callback (below) was never the same as cancelling.
-  const cancel = new AbortController();
-  const countMe = opts.countMe ?? true;
-  const fetchOnce = opts.fetchOnce
-    ?? ((): Promise<LivenessPayload | null> => fetchLiveness(opts.timeoutMs, cancel.signal, countMe));
-  const now = opts.now ?? ((): number => Date.now());
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let stopped = false;
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
 
-  const cycle = async (): Promise<void> => {
-    let raw: LivenessPayload | null = null;
-    try {
-      raw = await fetchOnce();
-    } catch {
-      raw = null; // an injected fetcher that rejects is still just "unavailable"
-    }
-    if (stopped) return; // the home went away mid-flight; paint nothing
+/** One event's payload: parsed and shape-checked, else null (unavailable). */
+function eventPayload(data: string): LivenessPayload | null {
+  try {
+    return parseLiveness(JSON.parse(data));
+  } catch {
+    return null;
+  }
+}
+
+/** Publish one event off the stream: a payload (null when malformed), or
+ *  null for `unavailable` — the stream stays open either way. Returns whether
+ *  it was a good payload. */
+function onEvent(event: { event: string; data: string }, publish: (p: LivenessPayload | null) => void): boolean {
+  if (event.event === LIVENESS_UNAVAILABLE_EVENT) publish(null);
+  if (event.event !== LIVENESS_EVENT) return false;
+  const payload = eventPayload(event.data);
+  publish(payload);
+  return payload !== null;
+}
+
+/** Read events off an open stream, publishing each payload, until it ends. */
+async function readStream(body: ReadableStream<Uint8Array>, signal: AbortSignal, publish: (p: LivenessPayload | null) => void, alive: () => void): Promise<void> {
+  const reader = body.getReader();
+  // An abort (stop, a stall) ends the read even where the body ignores it.
+  signal.addEventListener('abort', () => void reader.cancel().catch(() => undefined), { once: true });
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    alive();
+    const drained = drainSse(buffer + decoder.decode(value, { stream: true }));
+    buffer = drained.rest;
+    for (const event of drained.events) onEvent(event, publish);
+  }
+}
+
+/** Open the stream once and follow it until it drops (or `stop`). Returns
+ *  whether it delivered a payload, so only a stream that worked resets the
+ *  backoff. */
+async function streamOnce(path: string, cancel: AbortSignal, publishRaw: (p: LivenessPayload | null) => void): Promise<boolean> {
+  let delivered = false;
+  const publish = (p: LivenessPayload | null): void => {
+    if (p !== null) delivered = true;
+    publishRaw(p);
+  };
+  const ctrl = new AbortController();
+  const abort = (): void => ctrl.abort();
+  cancel.addEventListener('abort', abort);
+  let watchdog = setTimeout(abort, LIVENESS_STREAM.connectTimeout);
+  const alive = (): void => {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(abort, LIVENESS_STREAM.stallTimeout);
+  };
+  try {
+    const res = await metaFetch(path, { cache: 'no-store', signal: ctrl.signal });
+    if (!res.ok || res.body === null) return false;
+    alive();
+    await readStream(res.body, ctrl.signal, publish, alive);
+  } catch {
+    // network error, abort, stall: the stream dropped
+  } finally {
+    clearTimeout(watchdog);
+    cancel.removeEventListener('abort', abort);
+    ctrl.abort(); // whatever is left of the response is not wanted
+  }
+  return delivered;
+}
+
+/** One reconnect wait: jittered within [delay/2, delay], so tabs never reconnect in step and the wait never collapses toward zero. */
+function jittered(delay: number): number {
+  return delay / 2 + Math.random() * (delay / 2);
+}
+
+/**
+ * Follow the Meta API's live stream (`GET /liveness/stream`) for as long as the
+ * caller wants it. Each pushed payload is published (its deadline localized to
+ * this client's clock); an `unavailable` event, a dropped stream or one that
+ * cannot be opened is published as `null` (unavailable) — a dropped one is
+ * re-opened with jittered backoff. Those
+ * reconnects are the ONLY repeated requests: an open stream asks nothing.
+ * Read with `fetch` (not `EventSource`) so the dev key rides a header.
+ */
+export function startLivenessStream(
+  onLiveness: (payload: LivenessPayload | null) => void,
+  opts: LivenessStreamOpts = {},
+): LivenessStream {
+  const cancel = new AbortController();
+  const path = livenessPath(opts.countMe ?? true);
+  const now = opts.now ?? ((): number => Date.now());
+  const publish = (raw: LivenessPayload | null): void => {
+    if (cancel.signal.aborted) return; // stopped: paint nothing
     try {
       onLiveness(raw === null ? null : localizeDeadline(raw, now()));
     } catch {
-      // a throwing consumer must not kill the poll (or reject this promise)
+      // a throwing consumer must not kill the stream
     }
-    timer = setTimeout(() => void cycle(), intervalMs);
   };
-  void cycle();
-
+  void (async () => {
+    let delay: number = LIVENESS_STREAM.retryFirst;
+    while (!cancel.signal.aborted) {
+      if (await streamOnce(path, cancel.signal, publish)) delay = LIVENESS_STREAM.retryFirst;
+      publish(null);
+      await sleep(jittered(delay), cancel.signal);
+      delay = Math.min(delay * 2, LIVENESS_STREAM.retryMax);
+    }
+  })();
   return {
     stop(): void {
-      stopped = true;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      // Safe after the request has already settled (abort on a done fetch is a
-      // no-op) and safe to repeat — and the abort surfaces in `fetchLiveness`'s
-      // catch, so it resolves to "unavailable" exactly like an outage, which
-      // `stopped` then suppresses rather than painting.
       cancel.abort();
     },
   };

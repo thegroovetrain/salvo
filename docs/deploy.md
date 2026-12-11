@@ -55,7 +55,8 @@ A game server decides for itself whether it takes a NEW match (epic-13 amendment
 | Game server | `POST /dev/tick` (forces the tick figure the gate reads) | only with `HC_DEV_OPTIONS=1` |
 | Game server | `/playground`, `/monitor` | only when `NODE_ENV` is not `production` (the images set it) |
 | Meta API | `GET /health` → `{ ok, version, build }` | public |
-| Meta API | `GET /liveness` — the home screen's counts (`?c=<tab id>` counts a home viewer for 30 s) | public |
+| Meta API | `GET /liveness/stream` — the live counts and server list, pushed as server-sent events when they change; one per page, the site's only live read (`?c=<tab id>` keeps that tab counted as a home viewer while the stream is open) | public |
+| Meta API | `GET /liveness` — the same payload once, for smokes and operators (`?c=<tab id>` counts a home viewer for 30 s); no browser polls it | public |
 | Meta API | `/play/solo`, `/queue/*`, `/lobby/*` | behind the door (below) |
 | Meta API | `/dev/servers` (every server's whole announcement and the totals), `/dev/host`, `/dev/line`, `/dev/queue`, `/dev/lobbies` | only with `HC_DEV_OPTIONS=1`, and behind the door |
 
@@ -81,6 +82,7 @@ There is no `/metrics` on either program (amendment 14 (a)). The ops numbers are
 | `HC_PORTAL_ORIGIN` | no | unset = no browser origin allowed | comma-separated exact origins allowed by CORS. Set it, or the Portal cannot call the API. |
 | `HC_QUEUE_BOT_FILL` | no | unset = off | seconds one queued captain waits before AI captains fill the match; `0` = off (two humans, no bots). Solo vs AI and lobbies do not read it. |
 | `HC_REGION` | no | `us` | the region it forms matches in; it only picks game servers announcing the same region. |
+| `HC_SERVER_NAME` | no | Render's `RENDER_SERVICE_NAME`, else none (the row reads `API`) | the Meta API's name on the first row of the site's server list, sent as `apiName` in `/liveness`. Render sets `RENDER_SERVICE_NAME` on every service by itself. |
 | `HC_SOLO_CREATE_LIMIT` | no | `6` | match starts per address per minute; `0` = off; unreadable = the default. |
 | `HC_QUEUE_JOIN_LIMIT` | no | `20` | queue joins per address per minute; `0` = off; unreadable = the default. |
 | `HC_PROXY_HOPS` | no | `0` | trusted proxies in front of it, `0`–`8`. |

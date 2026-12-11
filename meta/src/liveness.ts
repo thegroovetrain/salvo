@@ -40,12 +40,27 @@
 
 import type { Request, Response, Router } from 'express';
 import express from 'express';
-import type { GameServerAnnouncement, LivenessPayload, LivenessServer } from '@salvo/shared';
+import { LIVENESS_STREAM_PATH, type GameServerAnnouncement, type LivenessPayload, type LivenessServer } from '@salvo/shared';
 import { COUNTER_KEYS, type CountersPort } from './countersPort.js';
+import { openSse, type SseStream } from './sse.js';
 
 /** How long one read of the queue, the lobbies and the registry is reused.
  *  Many pollers, one read. */
 export const LIVENESS_CACHE_MS = 2000;
+
+/** How long one read may take before it counts as FAILED (a hung Redis must
+ *  not hold a read — or the live streams waiting on it — open forever). */
+export const LIVENESS_READ_TIMEOUT_MS = 4000;
+
+/** `work`, or a rejection once `ms` passed without it settling. Its timer is
+ *  cleared either way. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the read took longer than ${ms} ms`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** The queue block the payload carries — the queue's own live counts. */
 export type QueueBlock = NonNullable<LivenessPayload['queue']>;
@@ -229,15 +244,16 @@ export function viewerIdOf(query: unknown): string | null {
 }
 
 /**
- * Record this request's viewer (when it carries a valid id) and return the size
- * of the live home-screen set — across every copy, because the set is Redis's.
+ * Record these viewers (a poll's valid id, or every counted open stream's) and
+ * return the size of the live home-screen set — across every copy, because the
+ * set is Redis's.
  *
  * A failure degrades to 0 rather than throwing: the other counts are the more
  * load-bearing half of the payload and must survive losing this one term.
  */
-export async function homeViewers(counters: CountersPort, viewer: string | null): Promise<number> {
+export async function homeViewers(counters: CountersPort, seen: readonly string[]): Promise<number> {
   try {
-    return await counters.viewers(COUNTER_KEYS.homeViewers, viewer, PRESENCE_TTL_MS);
+    return await counters.viewers(COUNTER_KEYS.homeViewers, seen, PRESENCE_TTL_MS);
   } catch {
     return 0;
   }
@@ -251,8 +267,12 @@ export interface LiveCountsDeps {
   queue: () => Promise<QueueBlock>;
   lobbies: () => Promise<number>;
   counters: CountersPort;
+  /** This Meta API's own name (settings `name`), sent as `apiName` when set. */
+  apiName?: string;
   /** EPOCH ms — `serverNow` is a wall clock a client subtracts from its own. */
   now?: () => number;
+  /** Test seam; default LIVENESS_READ_TIMEOUT_MS. */
+  readTimeoutMs?: number;
 }
 
 interface CacheEntry {
@@ -293,17 +313,25 @@ export class LiveCounts {
     return age >= 0 && age < LIVENESS_CACHE_MS ? this.cache.sources : null;
   }
 
-  /** One real read. The clock is read AFTER it settles, so the cache's age is
-   *  measured from when the counts were TRUE. A failed read is never cached. */
+  /** One real read, failed once it outlasts the read timeout. The clock is
+   *  read when the read STARTS: stamped after it finished, a read that took
+   *  any time at all would still be "fresh" one cache window after it began,
+   *  and a reader on that window (the live streams' tick) would get every
+   *  other tick from the cache. A failed read is never cached. */
   private async refresh(): Promise<CacheEntry> {
-    const [servers, queue, lobbyCaptains] = await Promise.all([
+    const at = this.now();
+    const [servers, queue, lobbyCaptains] = await this.timed(Promise.all([
       this.deps.servers(),
       this.deps.queue(),
       this.deps.lobbies(),
-    ]);
-    const entry: CacheEntry = { at: this.now(), sources: { servers, queue, lobbyCaptains } };
+    ]));
+    const entry: CacheEntry = { at, sources: { servers, queue, lobbyCaptains } };
     this.cache = entry;
     return entry;
+  }
+
+  private timed<T>(work: Promise<T>): Promise<T> {
+    return withTimeout(work, this.deps.readTimeoutMs ?? LIVENESS_READ_TIMEOUT_MS);
   }
 
   private async sources(): Promise<LivenessSources> {
@@ -318,9 +346,26 @@ export class LiveCounts {
   /** The public payload. `serverNow` is stamped on EVERY response, cached
    *  sources or not: a stale stamp would be phantom clock skew. */
   async payload(viewer: string | null = null): Promise<LivenessPayload> {
+    return this.payloadFor(viewer === null ? [] : [viewer]);
+  }
+
+  /** The public payload, recording every viewer in `seen` first (the live
+   *  streams' tick: one write for all of this copy's open streams). */
+  async payloadFor(seen: readonly string[]): Promise<LivenessPayload> {
     const sources = await this.sources();
-    const viewers = await homeViewers(this.deps.counters, viewer);
-    return foldLiveness(sources, this.now(), viewers);
+    const viewers = await this.timed(homeViewers(this.deps.counters, seen)).catch(() => 0);
+    const payload = foldLiveness(sources, this.now(), viewers);
+    return this.deps.apiName === undefined ? payload : { ...payload, apiName: this.deps.apiName };
+  }
+
+  /** Take `viewer` off the home screen at once (its counted live stream
+   *  closed). A failure is swallowed: the entry then ages out on its expiry. */
+  async leave(viewer: string): Promise<void> {
+    try {
+      await this.timed(this.deps.counters.forget(COUNTER_KEYS.homeViewers, viewer));
+    } catch {
+      // ages out on PRESENCE_TTL_MS instead
+    }
   }
 }
 
@@ -328,6 +373,13 @@ export class LiveCounts {
 
 export interface LiveRouteDeps {
   live: LiveCounts;
+  /** This copy's open live streams (liveStreams.ts); absent = no stream route. */
+  streams?: LiveStreamHolder;
+}
+
+/** What the stream route needs of the live streams. */
+export interface LiveStreamHolder {
+  attach(stream: SseStream, viewer: string | null): Promise<void>;
 }
 
 /** OPEN (never behind the dev key) and never cached by anyone in between:
@@ -346,6 +398,16 @@ export function liveRouter(deps: LiveRouteDeps): Router {
       res.status(503).json({ error: 'the live counts could not be read' });
     }
   });
+
+  // THE PUSHED LIVE DATA (epic-13 amendment 37): the open stream is the tab's
+  // presence (`?c=`, the same rule as above); the copy re-reads on its own
+  // timer and pushes only a change. Open like `/liveness`.
+  const streams = deps.streams;
+  if (streams !== undefined) {
+    router.get(LIVENESS_STREAM_PATH, async (req: Request, res: Response) => {
+      await streams.attach(openSse(res), viewerIdOf(req.query));
+    });
+  }
 
   return router;
 }

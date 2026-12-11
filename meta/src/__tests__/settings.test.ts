@@ -90,6 +90,13 @@ describe('parseSettings — optional settings', () => {
     expect(ok(BASE).region.length).toBeGreaterThan(0);
     expect(ok({ ...BASE, HC_REGION: 'eu' }).region).toBe('eu');
   });
+
+  it('names itself HC_SERVER_NAME, else RENDER_SERVICE_NAME, else nothing', () => {
+    expect(ok({ ...BASE, HC_SERVER_NAME: 'own', RENDER_SERVICE_NAME: 'render' }).name).toBe('own');
+    expect(ok({ ...BASE, HC_SERVER_NAME: '  ', RENDER_SERVICE_NAME: 'render' }).name).toBe('render');
+    expect(ok(BASE).name).toBeUndefined();
+    expect(ok({ ...BASE, HC_SERVER_NAME: '', RENDER_SERVICE_NAME: ' ' }).name).toBeUndefined();
+  });
 });
 
 describe('parseSettings — the door', () => {

@@ -4,34 +4,33 @@
 //   - open while hovered or focused, or pinned by a click (Enter / Space): a
 //     click pins it, a click on a pinned tip closes it; Esc closes it (focus
 //     stays); a click outside unpins; `aria-expanded` / `aria-controls`;
-//   - while open, the API row (the Meta API itself, amendment 36: Online when
-//     the `/liveness` answer it shows was read, Down when the read failed),
-//     then one row per game server from `/liveness` (the bar's last answer
-//     when it is under ten seconds old, else one read that claims no presence:
-//     only Front counts a viewer, spec R8): name · status · ping;
+//   - while open, the API row (the Meta API itself, amendment 36: Online while
+//     the live stream's latest payload stands, Down when the stream dropped;
+//     named by the Meta API's own `apiName`, the last known one while Down,
+//     else the plain fallback — amendment 36 (b)),
+//     then one row per game server from that payload: name · status · ping.
+//     The tooltip makes NO read of its own: it draws the latest pushed
+//     payload (live.ts), and re-draws when a new one is pushed (amendment 37);
 //   - the ping: the round trip of the server's public `/health` (the Meta
 //     API's own `/health` for the API row), median of three, "—" when any try
-//     fails or takes over two seconds; re-measured every five seconds while
-//     open, never while closed.
-//   - every read goes through the one latest read (live.ts): the bar's poll
-//     and this tooltip's own read, newest wins; each accepted read re-draws
-//     the open rows and tints the icon (serverHealth.ts) together, so they
-//     never disagree. A re-draw keeps each row's last ping; pings keep their
-//     own five-second cycle.
+//     fails or takes over two seconds; measured ONCE per opening (a row that
+//     appears while open is measured when it appears), never on a timer
+//     (amendment 37), never while closed.
+//   - each accepted payload re-draws the open rows and tints the icon
+//     (serverHealth.ts) together, so they never disagree. A re-draw keeps each
+//     row's ping.
 // The tooltip has a fixed width and the ping column a reserved one, so nothing
 // resizes as pings arrive.
 
 import type { LivenessPayload, LivenessServer } from '@salvo/shared';
-import { fetchLiveness } from '../net/liveness.js';
 import { metaUrl } from '../net/meta.js';
-import { API_ROW_NAME, PING_UNKNOWN, SERVER_STATUS, SERVER_UNREADABLE } from './copy.js';
-import { acceptLiveness, freshLiveness, livenessTicket, onLiveness } from './live.js';
+import { PING_UNKNOWN, SERVER_STATUS, SERVER_UNREADABLE } from './copy.js';
+import { apiRowName, latestLiveness, onLiveness } from './live.js';
 import { listen } from './listen.js';
 import { paintServerHealth } from './serverHealth.js';
 
 const PING_TRIES = 3;
 const PING_LIMIT_MS = 2000;
-const PING_EVERY_MS = 5000;
 
 /** The game server's public health URL, by the page's own scheme (an https
  *  page can only fetch https). */
@@ -120,7 +119,7 @@ function statusRow(name: string, status: LivenessServer['status'], url: string |
  *  the read failed), then one per game server, or the one "cannot be read"
  *  row when none is listed. Returns each row's ping cell with what it times. */
 export function renderServerRows(rows: HTMLElement, payload: LivenessPayload | null, apiHealth: string | null): PingCell[] {
-  const api = statusRow(API_ROW_NAME, payload === null ? 'down' : 'online', apiHealth);
+  const api = statusRow(apiRowName(payload), payload === null ? 'down' : 'online', apiHealth);
   const servers = payload?.servers ?? [];
   if (servers.length === 0) {
     const row = document.createElement('div');
@@ -142,8 +141,6 @@ export interface ServerTipEls {
 }
 
 export interface ServerTipDeps {
-  /** One read of `/liveness`. Injected in tests. */
-  readLiveness?: (cancel: AbortSignal) => Promise<LivenessPayload | null>;
   ping?: PingDeps;
   /** The Meta API's health URL (the API row's ping); null = "—". Defaults to
    *  the build's Meta API. */
@@ -196,72 +193,64 @@ function listenOpenSources(els: ServerTipEls, setOpen: (open: boolean) => void):
   ]);
 }
 
-/** The rows on screen and their pings: `render` draws an accepted read
- *  keeping each row's last ping; `round` pings every row's health URL, then
- *  again every five seconds until the signal aborts; `stop` clears the timer
- *  and forgets the pings (a new opening starts from "—"). */
+/** The rows on screen and their pings: `open` starts an opening (draws the
+ *  latest payload and pings every row once); `render` draws an accepted
+ *  payload keeping each row's ping, and pings only a row not yet measured this
+ *  opening; `close` forgets the pings (a new opening starts from "—"). */
 interface TipRows {
+  open(signal: AbortSignal): void;
   render(payload: LivenessPayload | null): void;
-  round(signal: AbortSignal): Promise<void>;
-  stop(): void;
+  close(): void;
 }
 
 function tipRows(els: ServerTipEls, ping: PingDeps, apiHealth: string | null): TipRows {
   let cells: PingCell[] = [];
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let session: AbortSignal | null = null;
+  /** url → its ping this opening (absent while it is being measured). */
   const pings = new Map<string, number | null>();
+  const asked = new Set<string>();
   const paintPing = (url: string): void => {
     for (const c of cells) if (c.url === url) c.cell.textContent = pingText(pings.get(url) ?? null);
   };
-  const round = async (signal: AbortSignal): Promise<void> => {
-    const urls = [...new Set(cells.map((c) => c.url).filter((u): u is string => u !== null))];
-    await Promise.all(
-      urls.map(async (url) => {
-        const ms = await measurePing(url, ping, signal);
-        if (signal.aborted) return;
-        pings.set(url, ms);
-        paintPing(url);
-      }),
-    );
-    if (!signal.aborted) timer = setTimeout(() => void round(signal), PING_EVERY_MS);
+  const measure = (url: string, signal: AbortSignal): void => {
+    asked.add(url);
+    void measurePing(url, ping, signal).then((ms) => {
+      if (signal.aborted) return;
+      pings.set(url, ms);
+      paintPing(url);
+    });
+  };
+  const measureNew = (): void => {
+    const signal = session;
+    if (signal === null) return;
+    for (const c of cells) if (c.url !== null && !asked.has(c.url)) measure(c.url, signal);
+  };
+  const render = (payload: LivenessPayload | null): void => {
+    paintServerHealth(els.button, payload);
+    cells = renderServerRows(els.rows, payload, apiHealth);
+    for (const url of pings.keys()) paintPing(url);
+    measureNew();
   };
   return {
-    render(payload) {
-      paintServerHealth(els.button, payload);
-      cells = renderServerRows(els.rows, payload, apiHealth);
-      for (const url of pings.keys()) paintPing(url);
+    open(signal) {
+      session = signal;
+      render(latestLiveness());
     },
-    round,
-    stop() {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
+    render,
+    close() {
+      session = null;
       pings.clear();
+      asked.clear();
     },
   };
 }
 
 /** Wire the tooltip. Returns its teardown. */
 export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () => void {
-  const read = deps.readLiveness ?? ((c: AbortSignal) => fetchLiveness(undefined, c, false));
   const ping: PingDeps = deps.ping ?? { fetchImpl: (...a) => fetch(...a), now: () => performance.now() };
   const rows = tipRows(els, ping, deps.apiHealth !== undefined ? deps.apiHealth : metaHealthUrl());
   let open = false;
   let session: AbortController | null = null;
-
-  /** On opening: draw the fresh read, else read once through the one latest
-   *  read (live.ts) — a newer read that lands first wins, and draws itself. */
-  const fill = async (signal: AbortSignal): Promise<void> => {
-    const fresh = freshLiveness();
-    if (fresh !== null) {
-      rows.render(fresh);
-    } else {
-      const ticket = livenessTicket();
-      const payload = await read(signal);
-      if (signal.aborted) return;
-      acceptLiveness(ticket, payload);
-    }
-    await rows.round(signal);
-  };
 
   const unhear = onLiveness((payload) => {
     if (open) rows.render(payload);
@@ -273,9 +262,9 @@ export function startServerTip(els: ServerTipEls, deps: ServerTipDeps = {}): () 
     els.slot.dataset.open = String(next);
     els.button.setAttribute('aria-expanded', String(next));
     session?.abort();
-    rows.stop();
+    rows.close();
     session = next ? new AbortController() : null;
-    if (session !== null) void fill(session.signal);
+    if (session !== null) rows.open(session.signal);
   };
 
   els.button.setAttribute('aria-controls', els.tip.id);

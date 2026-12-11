@@ -40,11 +40,16 @@ export class FakeCounters implements CountersPort {
     return true;
   }
 
-  async viewers(key: string, viewer: string | null, ttlMs: number): Promise<number> {
+  async viewers(key: string, seen: readonly string[], ttlMs: number): Promise<number> {
     this.check();
     this.viewerReads++;
-    if (viewer !== null) (this.sets.get(key) ?? this.sets.set(key, new Map()).get(key)!).set(viewer, this.clock.now);
+    for (const viewer of seen) (this.sets.get(key) ?? this.sets.set(key, new Map()).get(key)!).set(viewer, this.clock.now);
     return this.trimmed(key, this.clock.now - ttlMs).size;
+  }
+
+  async forget(key: string, member: string): Promise<void> {
+    this.check();
+    this.sets.get(key)?.delete(member);
   }
 
   /** How many members a key holds right now (a test's look inside). */

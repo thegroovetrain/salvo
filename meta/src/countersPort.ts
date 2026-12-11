@@ -18,7 +18,8 @@ export const COUNTER_KEYS = {
   createThrottle: (address: string): string => `hc:throttle:create:${address}`,
   /** ZSET, one per address: member = one admitted queue join, score = when. */
   joinThrottle: (address: string): string => `hc:throttle:join:${address}`,
-  /** ZSET tab id → when it last polled: the home-screen viewers. */
+  /** ZSET tab id → when it was last seen (a poll, or its open live stream):
+   *  the home-screen viewers. */
   homeViewers: 'hc:liveness:home',
 } as const;
 
@@ -31,9 +32,16 @@ export interface CountersPort {
   admit(key: string, limit: number, windowMs: number, member: string): Promise<boolean>;
 
   /**
-   * Record `viewer` (when there is one) as seen now, forget everyone not seen
-   * for `ttlMs`, and return how many are left — the viewer just recorded
-   * included.
+   * Record every viewer in `seen` (none is fine) as seen now, forget everyone
+   * not seen for `ttlMs`, and return how many are left — the viewers just
+   * recorded included.
    */
-  viewers(key: string, viewer: string | null, ttlMs: number): Promise<number>;
+  viewers(key: string, seen: readonly string[], ttlMs: number): Promise<number>;
+
+  /**
+   * Forget `member` under `key` at once (a counted live stream that closed:
+   * its tab is no longer on the home screen, and may be about to count
+   * elsewhere — the queue). Forgetting one that is not there is fine.
+   */
+  forget(key: string, member: string): Promise<void>;
 }

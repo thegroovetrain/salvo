@@ -127,6 +127,22 @@ export function isQueueTicket(v: unknown): v is string {
  *   failed  QueueFailedEvent — the match could not be formed; the stream ends
  *   gone    the ticket is no longer in the queue; the stream ends
  */
+/**
+ * THE LIVE DATA, PUSHED (epic-13 amendment 37: never polled). One open stream
+ * per page, no ticket; `?c=<tab id>` makes the open stream that tab's
+ * home-screen presence. Each `liveness` event is a whole LivenessPayload: one on
+ * connect, then one whenever it changed. An `unavailable` event (no data) says
+ * the Meta API could not read the counts; the stream STAYS OPEN and the next
+ * good read is pushed as a `liveness` event again. `GET /liveness` stays for
+ * smokes and operators; no browser calls it on a timer.
+ */
+export const LIVENESS_STREAM_PATH = '/liveness/stream';
+export const LIVENESS_EVENT = 'liveness';
+export const LIVENESS_UNAVAILABLE_EVENT = 'unavailable';
+/** How often the Meta API writes a heartbeat comment down an open live stream;
+ *  a browser treats a stream silent for several of these as dropped. */
+export const LIVENESS_HEARTBEAT_MS = 15_000;
+
 export const QUEUE_EVENT = {
   status: 'status',
   seat: 'seat',

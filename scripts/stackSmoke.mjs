@@ -23,7 +23,9 @@
 //       does each game server).
 //   (e) A client built at commit X, served from the Portal's origin, plays
 //       Solo vs AI in a real (headless, MUTED) Chromium on a game server whose
-//       /health reports build X.
+//       /health reports build X. The page holds the live stream
+//       (`/liveness/stream`) and never polls `GET /liveness` (epic-13
+//       amendment 37).
 //
 // It reaches the stack only the way a browser or an operator could: HTTP to
 // the Meta APIs (their dev-only `/dev/*` routes, on under HC_DEV_OPTIONS=1),
@@ -41,7 +43,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
-import { LINK_TIMING, PROTOCOL_VERSION } from '@salvo/shared';
+import { LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey, portalUrl } from '../server/scripts/stackLib.mjs';
 
@@ -325,7 +327,13 @@ async function playInBrowser() {
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    const seen = { playStatus: null, socket: null, frames: 0 };
+    const seen = { playStatus: null, socket: null, frames: 0, liveStreams: 0, livenessPolls: 0 };
+    page.on('request', (req) => {
+      const url = new URL(req.url());
+      if (!Object.values(META).includes(url.origin)) return;
+      if (url.pathname === LIVENESS_STREAM_PATH) seen.liveStreams++;
+      if (url.pathname === '/liveness') seen.livenessPolls++;
+    });
     page.on('response', (res) => {
       if (res.url() === `${META.A}/play/solo`) seen.playStatus = res.status();
     });
@@ -354,13 +362,15 @@ async function stepE() {
   assert(want !== '', 'the Portal carries no build stamp');
   assert(stamp === want, `the Portal was built at "${stamp}", expected "${want}"`);
   const seen = await playInBrowser();
+  assert(seen.liveStreams >= 1, 'the page never opened the live stream');
+  assert(seen.livenessPolls === 0, `the page polled GET /liveness ${seen.livenessPolls} times`);
   const health = (await json(`http://${seen.socket}/health`)).body;
   assert(health.build === want, `the game server at ${seen.socket} reports build "${health.build}", the client is "${want}"`);
   for (const meta of Object.values(META)) {
     const m = (await json(`${meta}/health`)).body;
     assert(m.build === want, `the Meta API at ${meta} reports build "${m.build}", the client is "${want}"`);
   }
-  return `the Portal's client (build ${want}) played Solo vs AI in Chromium on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames)`;
+  return `the Portal's client (build ${want}) played Solo vs AI in Chromium on ${seen.socket}, whose /health reports build ${health.build} (${seen.frames} frames); the page opened the live stream ${seen.liveStreams}x and polled /liveness 0x`;
 }
 
 // --- run -------------------------------------------------------------------------
