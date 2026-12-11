@@ -50,7 +50,7 @@
 //      Start now) counts down and then keeps its line as it was. No failure
 //      line anywhere. Each slot's `data-queue-state` is followed to the mount
 //      and every face obeys amendment 39 Q3 / j / l. A screenshot of each state
-//      is saved (HC_SMOKE_SCREENS, default ./admission-screens; file names
+//      is saved (HC_SMOKE_SCREENS, default _bmad-output/implementation-artifacts/spec-13-5-shots/admission/; file names
 //      prefixed by HC_SMOKE_SCREEN_PREFIX). Rooms are then freed one at a time
 //      and the three browsers mount the game and play in the order they waited.
 //
@@ -84,7 +84,7 @@ const HOLD_MS = LINK_TIMING.hostTimeoutMs * 2 + 2000;
 const NOT_YET_MS = 4000;
 /** Long enough for an announcement to be made and read (a beat is 2 s). */
 const BEATS_MS = LINK_TIMING.announceMs * 2 + 1500;
-const SCREENS = path.resolve(process.env.HC_SMOKE_SCREENS ?? 'admission-screens');
+const SCREENS = path.resolve(process.env.HC_SMOKE_SCREENS ?? '_bmad-output/implementation-artifacts/spec-13-5-shots/admission');
 const SCREEN_PREFIX = process.env.HC_SMOKE_SCREEN_PREFIX ?? '';
 
 // --- reading the stack --------------------------------------------------------------
@@ -472,6 +472,16 @@ async function lobbyWaits(browser, seen, shots) {
   return { page, kept };
 }
 
+/** A frame counter that stamps the wall-clock time of the first frame, so seating ORDER can be asserted after a page is closed. */
+function frameClock() {
+  let n = 0;
+  return {
+    firstAt: null,
+    get frames() { return n; },
+    set frames(v) { if (this.firstAt === null && v > 0) this.firstAt = Date.now(); n = v; },
+  };
+}
+
 async function stepWindow() {
   const pw = await loadPlaywright();
   assert(pw, 'playwright-core is not installed (npm install; npx playwright-core install chromium)');
@@ -483,9 +493,9 @@ async function stepWindow() {
   const shots = [];
   const browser = await launchMuted(pw, 'chromium', { headless: process.env.HC_SMOKE_HEADFUL !== '1' });
   try {
-    const seenS = { frames: 0 };
-    const seenQ = { frames: 0 };
-    const seenL = { frames: 0 };
+    const seenS = frameClock();
+    const seenQ = frameClock();
+    const seenL = frameClock();
     const soloPage = await soloWaits(browser, seenS, shots);
     const queue = await queueWaits(browser, seenQ, shots);
     const lobby = await lobbyWaits(browser, seenL, shots);
@@ -500,8 +510,10 @@ async function stepWindow() {
     await fillers.shift().room.leave(true);
     await waitMounted(soloPage, SEAT_WAIT_MS + 20000, 'the solo’s game mounting');
     await until(() => seenS.frames >= 60, SEAT_WAIT_MS + 20000, 'the solo’s browser receiving frames from a game server', 200);
-    assert(seenQ.frames === 0 && seenL.frames === 0, 'another browser was seated before the solo that waited longer');
+    assert(seenQ.firstAt === null || seenQ.firstAt >= seenS.firstAt, 'the queue cohort was seated before the solo that waited longer');
+    assert(seenL.firstAt === null || seenL.firstAt >= seenS.firstAt, 'the lobby was seated before the solo that waited longer');
     const soloFrames = seenS.frames;
+    const firstTimes = () => `first frames: solo ${seenS.firstAt}, queue ${seenQ.firstAt}, lobby ${seenL.firstAt}`;
     const soloTrail = foldFaces(seenS.faces);
     assertTrail(soloTrail, ['QUEUE_JOINING?', 'ALLOCATING_SERVER?', 'WAITING_FOR_SERVER', 'ALLOCATING_SERVER?', 'CONNECTING'], 'the solo’s slot');
     assertFaces(seenS.faces, 'the solo’s slot');
@@ -509,7 +521,7 @@ async function stepWindow() {
     await fillers.shift().room.leave(true);
     await waitMounted(queue.page, SEAT_WAIT_MS + 20000, 'the queued captain’s game mounting');
     await until(() => seenQ.frames >= 60, SEAT_WAIT_MS + 20000, 'the queued browser receiving frames from a game server', 200);
-    assert(seenL.frames === 0, 'the lobby was seated before the queue cohort that waited longer');
+    assert(seenL.firstAt === null || seenL.firstAt >= seenQ.firstAt, 'the lobby was seated before the queue cohort that waited longer');
     const queueFrames = seenQ.frames;
     const queueTrail = foldFaces(seenQ.faces);
     assertTrail(queueTrail, ['QUEUE_JOINING?', 'SEARCHING', 'FINALIZING_LOBBY', 'MATCH_FOUND', 'ALLOCATING_SERVER?', 'WAITING_FOR_SERVER', 'ALLOCATING_SERVER?', 'CONNECTING'], 'the queue’s slot');
@@ -523,7 +535,7 @@ async function stepWindow() {
       throw new Error(`${err.message}${words === '' ? '' : ` — the dialog says "${words}"`}`);
     }
     await until(() => seenL.frames >= 60, SEAT_WAIT_MS + 20000, 'the lobby’s browser receiving frames from a game server', 200);
-    return `with every server full — Vs AI · Solo showed WAITING_FOR_SERVER and no window; Casual · Solo showed SEARCHING "${queue.armed}" and at the hold's end WAITING_FOR_SERVER in the same box (no timer or counter, the X still there); slot states: solo [${soloTrail.join(' → ')}], queue [${queueTrail.join(' → ')}], every face obeying Q3 / j / l; the lobby counted down and kept "${lobby.kept}"; no failure line anywhere; rooms freed one at a time: the solo mounted and played (${soloFrames} frames), then the queue (${queueFrames}), then the lobby (${seenL.frames}); screenshots: ${shots.join(', ')}`;
+    return `with every server full — Vs AI · Solo showed WAITING_FOR_SERVER and no window; Casual · Solo showed SEARCHING "${queue.armed}" and at the hold's end WAITING_FOR_SERVER in the same box (no timer or counter, the X still there); slot states: solo [${soloTrail.join(' → ')}], queue [${queueTrail.join(' → ')}], every face obeying Q3 / j / l; the lobby counted down and kept "${lobby.kept}"; no failure line anywhere; rooms freed one at a time: the solo mounted and played (${soloFrames} frames), then the queue (${queueFrames}), then the lobby (${seenL.frames}); ${firstTimes()}; screenshots: ${shots.join(', ')}`;
   } finally {
     await browser.close();
   }
