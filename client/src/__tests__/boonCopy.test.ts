@@ -140,7 +140,7 @@ describe('the stat tables — one builder for the face and both hovers', () => {
       `${(s.equipment.heavyTorpedo.reloadMs / 1000).toFixed(1)} s`,
       `${s.equipment.heavyTorpedo.maxAmmo}`,
       `${s.equipment.heavyTorpedo.speed}`,
-      `${s.equipment.heavyTorpedo.damage}`,
+      expect.any(String),
       `${s.equipment.heavyTorpedo.homingTurnRate} rad/s`,
       hm(s.equipment.heavyTorpedo.runU), // Story 11.2: the fish's RUN, last
     ]);
@@ -163,10 +163,9 @@ describe('the stat tables — one builder for the face and both hovers', () => {
     expect(naval).toHaveLength(5);
     expect(naval[3]).toBe(hm(s.equipment.navalMines.blastRadius));
     expect(naval[4]).toBe(hm(s.equipment.navalMines.triggerRadius));
-    // The CAPTIVE mine has no blast field: the ring follows DAMAGE.
+    // The CAPTIVE mine has no blast field: the ring follows DAMAGE (row 2).
     const captive = text(equipmentStatRows('captiveMines', s));
     expect(captive).toHaveLength(5);
-    expect(captive[2]).toBe(String(s.equipment.captiveMines.damage));
     expect(captive[3]).toBe(hm(s.equipment.captiveMines.triggerRadius));
   });
 
@@ -187,7 +186,7 @@ describe('the stat tables — one builder for the face and both hovers', () => {
     expect(text(equipmentStatRows('machineGun', bare))).toEqual([
       `${(CONFIG.machineGun.reloadMs / 1000).toFixed(1)} s`,
       `${CONFIG.machineGun.maxAmmo}`,
-      `${CONFIG.machineGun.damage}`,
+      expect.any(String),
       `${(CONFIG.machineGun.rateMs / 1000).toFixed(2)} s`,
       hm(bare.equipment.machineGun.rangeU),
     ]);

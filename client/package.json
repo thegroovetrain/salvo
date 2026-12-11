@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build && node scripts/readabilityCapture.mjs --verify-bundle",
-    "build:perf": "tsc && vite build --mode perf --outDir dist-perf",
+    "build": "tsc && HC_TARGET=site vite build && HC_TARGET=game vite build && node scripts/gameBuilds.mjs && node scripts/readabilityCapture.mjs --verify-bundle",
+    "build:perf": "tsc && HC_TARGET=game vite build --mode perf --outDir dist-perf --emptyOutDir",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

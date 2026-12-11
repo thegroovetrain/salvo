@@ -3,13 +3,13 @@
 // hull id: every pickable class renders its battleship art.
 //
 // Story 10.4 (Eric's ruling R6): the personal hue wheel is gone. Every captain
-// hull — own AND contact — carries its RELATION style (render/relationColor.ts:
+// hull — own AND contact — carries its RELATION style (hullArt/relationColor.ts:
 // own cyan, everyone else red). Story 12.3 (Eric 2026-11-18): the hull ART's
 // lines no longer read it — every line is the one dark-gray `hullLine`
 // (`hullLineColor`); the relation stroke stays on the corner brackets
 // (`bracketSource`) and the names. The style is per-view and swappable (setColors).
 //
-// THE BATTLESHIP ART (Story 10.4 wave 2c — render/hullArt/*): a captain hull
+// THE BATTLESHIP ART (Story 10.4 wave 2c — hullArt/* + render/hullArt/pixiArt.ts): a captain hull
 // is three layers in the view's container — the DECK Graphics (skin fill,
 // superstructure tiers, tower rings, funnels, secondaries, casemates, rails,
 // cranes, barbette rings), one Graphics per main turret of its shared
@@ -55,14 +55,14 @@ import {
 import { CLIENT_CONFIG } from '../config.js';
 import { motionIntensity, settings } from '../settings/store.js';
 import type { WorldFlashGate } from './effects.js';
-import { hullLineColor, type ShipStyle } from './relationColor.js';
+import { hullLineColor, type ShipStyle } from '../hullArt/relationColor.js';
 import { deckContext, outlineContext, turretContext } from './hullArt/pixiArt.js';
-import { turretDrawOrder } from './hullArt/shapes.js';
+import { turretDrawOrder } from '../hullArt/shapes.js';
 import { LauncherMounts } from './launcherViews.js';
 import { HullRainVis, meanVisibility, type RainEye } from './rainSight.js';
 import { HullDissolve } from './hullDissolve.js';
 
-export type { ShipStyle } from './relationColor.js';
+export type { ShipStyle } from '../hullArt/relationColor.js';
 
 const C = CLIENT_CONFIG.colors;
 const FB = CLIENT_CONFIG.flashBudget;

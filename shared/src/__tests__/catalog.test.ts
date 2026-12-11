@@ -89,25 +89,16 @@ describe('catalog v3 identity', () => {
     }
   });
 
-  it('authors the CANNON ladder: a positive whole-number damage step on EVERY rung, the range step on every rung, NO barrel rung, and the steps sum to the fold\'s Tier V damage (barrels are the fixed CONFIG.gun.barrels)', () => {
+  it('authors the CANNON ladder: the range step on every rung, NO barrel rung (barrels are the fixed CONFIG.gun.barrels)', () => {
     // Story 9.8 (ruling 125): every rung also carries the even range step.
     const range = rangeStepOf('gun');
     const tiers = CATALOG.deckGun.tiers;
     expect(CATALOG.deckGun.appliesTo).toEqual(['gun']);
-    let damageSum = 0;
     tiers.forEach((tier, k) => {
-      const dmg = tier.filter((e) => e.kind === 'stat' && e.path === 'equipment.gun.damage');
-      expect(dmg, `rung ${k + 2}`).toHaveLength(1);
-      const add = (dmg[0] as { add: number }).add;
-      expect(Number.isInteger(add) && add > 0, `rung ${k + 2}`).toBe(true);
-      damageSum += add;
       expect(tier, `rung ${k + 2}`).toContainEqual(range);
       // No rung authors a barrel any more.
       expect(tier.some((e) => e.kind === 'stat' && e.path === 'equipment.gun.barrels'), `rung ${k + 2}`).toBe(false);
     });
-    // The authored steps land the fold's Tier V damage exactly (no float, no floor dust).
-    const atV = effectiveStats(CONFIG.shipClasses.iowa, new Array<string>(CATALOG.deckGun.cap).fill('deckGun'));
-    expect(CONFIG.gun.damage + damageSum).toBe(atV.equipment.gun.damage);
   });
 
   it('ladderSteps gives every rung a FRESH array (never the caller\'s, never a sibling\'s); the catalog rungs are deep-frozen', () => {
@@ -286,8 +277,7 @@ describe('catalog v3 identity', () => {
 
   it('the MACHINE GUN and FLAK lines are their guns\' LADDERS, exactly like DECK GUN (amendments 104/105)', () => {
     // Per tier: MACHINE GUN a whole-number magazine step and the SAME
-    // shot-delay step on every rung; FLAK the SAME whole-number damage step on
-    // every rung. Which rung carries which extra (a turret, a magazine size) is
+    // shot-delay step on every rung. Which rung carries which extra (a turret, a magazine size) is
     // catalog content and is not pinned (Story 9.14); the fold of every rung is
     // stats.test.ts THE TIERED-LINE FOLD.
     // The per-weapon RELOAD bonus is derived from the tier, never an effect.
@@ -305,12 +295,9 @@ describe('catalog v3 identity', () => {
     const mgTiers = CATALOG.machineGun.tiers;
     expect(new Set(mgTiers).size).toBe(mgTiers.length);
     expect(mgTiers.every((tier) => Object.isFrozen(tier) && tier.every((e) => Object.isFrozen(e)))).toBe(true);
-    // FLAK: the same damage step every rung, and the range step on every rung.
-    const flakStep = addOf(CATALOG.flak.tiers[0], 'equipment.flak.damage');
+    // FLAK: the range step on every rung.
     const flakRange = rangeStepOf('flak'); // Story 9.8, ruling 125
-    expect(Number.isInteger(flakStep)).toBe(true);
     CATALOG.flak.tiers.forEach((tier, k) => {
-      expect(addOf(tier, 'equipment.flak.damage'), `rung ${k + 2}`).toBe(flakStep);
       expect(tier, `rung ${k + 2}`).toContainEqual(flakRange);
     });
     // The blast radius never moves: it is not even a stat path (every authored

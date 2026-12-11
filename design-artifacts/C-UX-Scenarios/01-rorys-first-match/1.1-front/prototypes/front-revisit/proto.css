@@ -1,0 +1,162 @@
+/* Front revisit mocks (2026-12-10). The base rules are the built site shell's
+   own (client/src/site/styles.ts + tokens.ts, branch dev-13-4-the-site-shell);
+   the option rules at the bottom are the things being tried. */
+:root{color-scheme:dark;
+--color-bg:#0b0d10;--color-page:#06080a;--color-bar:#000;--color-surface-1:#0b0f13;--color-surface-2:#0d1013;
+--color-line-1:#1a1f25;--color-line-2:#232a31;--color-line-3:#3a434d;--color-edge-window:#333a42;
+--color-ink:#fff;--color-ink-2:#C9CED6;--color-ink-3:#A4ABB6;--color-ink-4:#5d6670;
+--color-phosphor:#00FF88;--color-phosphor-hover:#7FFFC4;--color-on-phosphor:#00140a;
+--tint-row:rgba(255,255,255,.04);--tint-hover:rgba(255,255,255,.08);--tint-ghost:rgba(255,255,255,.10);
+--edge-outline:rgba(255,255,255,.30);--rule-separator:rgba(255,255,255,.20);--color-amber:#FFB800;
+--gradient-capture:linear-gradient(90deg,rgba(0,0,0,.93) 0%,rgba(0,0,0,.78) 36%,rgba(0,0,0,.12) 72%);
+--bar-fade-front:linear-gradient(180deg,rgba(0,0,0,.88),rgba(0,0,0,0));--footer-front:rgba(0,0,0,.65);
+--text-xs:14px;--text-sm:15px;--text-md:16px;--text-lg:18px;--text-xl:20px;--text-2xl:24px;--title-post:40px;--title-page:48px;--text-hero:76px;
+--font-sans:Geist,system-ui,sans-serif;--font-mono:'Geist Mono',ui-monospace,monospace;
+--space-3xs:2px;--space-2xs:4px;--space-xs:8px;--space-sm:12px;--space-md:16px;--space-lg:24px;--space-xl:32px;--space-2xl:48px;--space-3xl:64px;
+--page-margin:56px;--bar-h:84px;--footer-h:56px;--radius-sm:4px;--radius-md:8px;
+--size-setup-w:240px;--size-setup-h:52px;--size-play-w:300px;--size-play-h:52px;--size-icon-bar:44px;--size-icon-glyph:22px;--size-ad-w:300px;--size-ad-h:600px}
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--color-bg)}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--color-page);color:var(--color-ink);font:400 var(--text-md)/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+ul{list-style:none;margin:0;padding:0}
+main{flex:1 0 auto;display:flex;flex-direction:column}
+
+/* --- the built bar --- */
+.site-bar{position:sticky;top:0;z-index:10;flex:none;display:flex;align-items:center;gap:calc(var(--space-xl) + var(--space-2xs));height:var(--bar-h);padding:0 var(--page-margin);background:var(--color-bar);border-bottom:1px solid var(--color-line-1)}
+.wordmark{flex:none;font-size:var(--text-2xl);font-weight:800;letter-spacing:.01em;color:var(--color-ink);text-decoration:none;white-space:nowrap}
+.wordmark-tld{color:var(--color-phosphor)}
+.menu{align-self:stretch;flex:none}
+.menu-list{display:flex;gap:var(--space-xl);height:100%}
+.menu-list>li{display:flex;align-items:center;gap:var(--space-3xs)}
+.menu-item{font-size:var(--text-lg);font-weight:600;color:var(--color-ink-2);text-decoration:none;white-space:nowrap}
+.menu-item:hover,.menu-item[aria-current="page"]{color:var(--color-ink)}
+.chev{display:grid;place-items:center;width:16px;height:24px;color:var(--color-ink-2)}
+.bar-right{flex:none;display:flex;align-items:center;gap:var(--space-sm);margin-left:auto}
+.bar-sep{flex:none;width:1px;height:28px;background:var(--rule-separator)}
+.setup{flex:none;display:flex;align-items:center;gap:var(--space-sm);width:var(--size-setup-w);height:var(--size-setup-h);padding:0 calc(var(--space-sm) + var(--space-3xs));background:var(--tint-ghost);border:1px solid var(--edge-outline);border-radius:var(--radius-sm);color:var(--color-ink);text-decoration:none;overflow:hidden}
+.setup:hover{border-color:var(--color-ink)}
+.setup-hull{flex:none;display:block;width:56px;height:16px;color:var(--color-phosphor)}
+.setup-hull .hull{display:block;width:100%;height:100%}
+.hull .turrets{fill:var(--color-line-1)}
+.setup-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.setup-callsign{min-height:1.2em;font:500 var(--text-md)/1.2 var(--font-mono);text-transform:uppercase;white-space:nowrap;overflow:hidden}
+.setup-ship{font-size:var(--text-xs);font-weight:600;color:var(--color-ink-2);white-space:nowrap;overflow:hidden}
+.play{flex:none;display:grid;place-items:center;width:var(--size-play-w);height:var(--size-play-h);background:var(--color-phosphor);color:var(--color-on-phosphor);border-radius:var(--radius-sm);font-size:var(--text-xl);font-weight:800;letter-spacing:.06em;text-decoration:none}
+.play:hover{background:var(--color-phosphor-hover)}
+.icon-slot{flex:none;display:grid;place-items:center;width:var(--size-icon-bar);height:var(--size-icon-bar);padding:0;border:0;border-radius:var(--radius-sm);background:none;cursor:pointer}
+.icon-slot:hover{background:var(--tint-hover)}
+.icon-slot svg{display:block;height:var(--size-icon-glyph);width:var(--size-icon-glyph)}
+.icon-server,.icon-settings{color:var(--color-phosphor)}
+.icon-account{color:var(--color-amber)}
+.site-footer{flex:none;display:flex;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);background:var(--color-bar);border-top:1px solid var(--color-line-1)}
+.footer-list{display:flex;gap:calc(var(--space-xl) - var(--space-2xs))}
+.footer-item{font-size:var(--text-sm);color:var(--color-ink-3);text-decoration:none}
+.footer-item:hover{color:var(--color-ink)}
+
+/* --- Front as built (Layout A, one screen) --- */
+body[data-front="a"]{background-color:var(--color-bar);background-image:var(--gradient-capture),url(hero.jpg);background-size:cover;background-position:center right;background-repeat:no-repeat}
+body[data-page="front"] .site-bar{background:var(--bar-fade-front);border-bottom-color:transparent}
+body[data-front="a"] .site-footer{background:var(--footer-front);border-top-color:transparent}
+.front{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 var(--page-margin)}
+.hero{display:flex;flex-direction:column;gap:var(--space-lg);max-width:760px}
+.h-hero{margin:0;font-size:var(--text-hero);font-weight:800;letter-spacing:-.03em;line-height:1}
+.lead{margin:0;font-size:var(--text-xl);line-height:1.45;color:var(--color-ink-2)}
+.live{margin:0;font-size:var(--text-lg);color:var(--color-ink-2);white-space:nowrap}
+.live-n{font-family:var(--font-mono);font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-phosphor)}
+
+/* --- the plain frame (reading pages) --- */
+.plain{flex:1;display:grid;grid-template-columns:720px var(--size-ad-w);column-gap:80px;justify-content:center;align-items:start;padding:var(--page-margin) var(--page-margin) var(--space-3xl)}
+.plain-text{min-width:0}
+.ad-gutter{width:var(--size-ad-w);height:var(--size-ad-h);border:1px dashed var(--color-line-2)}
+.h-page{margin:0;font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+.plain-text h2{margin:28px 0 var(--space-xs);font-size:var(--text-2xl);font-weight:700;letter-spacing:-.02em;line-height:1.1}
+.plain-text p{margin:0 0 14px;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}
+.plain-text .h-page+p{margin-top:var(--space-lg)}
+
+/* ================= TOP BAR OPTIONS ================= */
+
+/* E · Play dock: ship + PLAY leave the top bar for a bar pinned at the bottom,
+   which also carries the footer links. */
+body[data-bar="dock"]{--bar-h:64px}
+.dock{position:sticky;bottom:0;z-index:10;flex:none;display:flex;align-items:center;gap:var(--space-sm);height:76px;padding:0 var(--page-margin);background:var(--color-bar);border-top:1px solid var(--color-line-1)}
+.dock .footer-list{margin-right:auto}
+body[data-front="a"] .dock{background:linear-gradient(0deg,rgba(0,0,0,.88),rgba(0,0,0,0));border-top-color:transparent}
+
+/* F · Two-line left: the wordmark sits over the menu; the right group is
+   centered on both lines. */
+body[data-bar="stack"]{--bar-h:104px}
+body[data-bar="stack"] .bar-left{flex:none;display:flex;flex-direction:column;justify-content:center;gap:10px}
+body[data-bar="stack"] .menu{align-self:auto}
+body[data-bar="stack"] .menu-list{height:auto}
+
+/* G · Menu button (PICKED, Eric 2026-12-10): a bare hamburger icon, like the
+   icons at the right, left of the wordmark. The panel and its Guide levels use
+   the built dropdown's look. */
+body[data-bar="menu"] .bar-left{flex:none;display:flex;align-items:center;gap:var(--space-sm)}
+.icon-menu{color:var(--color-phosphor)}
+.menu-wrap{flex:none;display:flex;flex-direction:column;height:var(--size-icon-bar)}
+.menu-anchor{height:0;width:0}
+.menu-cascade{display:none;width:max-content;align-items:flex-start;gap:var(--space-2xs);margin-top:var(--space-xs)}
+.menu-wrap[data-open="true"] .menu-cascade{display:flex}
+.pop-panel{background:var(--color-surface-2);border:1px solid var(--color-edge-window);border-radius:var(--radius-md);padding:var(--space-xs) 0;min-width:200px}
+.pop-item{display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);height:40px;padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap}
+.pop-item:hover,.pop-item[data-on],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}
+
+/* H · Side rail: the menu runs down the left edge with the footer links at its
+   foot; the top bar keeps only the right group. */
+body[data-bar="rail"]{display:grid;grid-template-columns:224px minmax(0,1fr);grid-template-rows:auto 1fr}
+.rail{grid-row:1 / -1;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:0 var(--space-lg);background:var(--color-bar);border-right:1px solid var(--color-line-1)}
+body[data-page="front"] .rail{background:none;border-right-color:transparent}
+.rail .wordmark{display:flex;align-items:center;height:var(--bar-h);font-size:var(--text-xl)}
+.rail .menu-list{flex-direction:column;gap:0;height:auto}
+.rail .menu-list>li{height:44px;justify-content:space-between}
+.rail .footer-list{margin-top:auto;flex-direction:column;gap:var(--space-xs);padding-bottom:var(--space-lg)}
+body[data-bar="rail"] .plain{column-gap:40px;padding-left:40px;padding-right:40px;grid-template-columns:minmax(0,720px) var(--size-ad-w)}
+
+/* ================= FRONT OPTIONS (pages that scroll) ================= */
+body[data-scroll] .site-bar{transition:background-color .2s}
+body[data-scroll][data-scrolled] .site-bar{background:var(--color-bar);border-bottom-color:var(--color-line-1)}
+.screen1{flex:none;display:flex;flex-direction:column;justify-content:center;margin-top:calc(-1 * var(--bar-h));padding:var(--bar-h) var(--page-margin) 0;background-color:var(--color-bar);background-size:cover;background-position:center right;background-repeat:no-repeat}
+.tagline{margin:0;min-height:1.2em;font:500 var(--text-lg)/1.2 var(--font-mono);letter-spacing:.44em;text-transform:uppercase;color:var(--color-phosphor);white-space:nowrap}
+.below{padding:var(--space-3xl) var(--page-margin) 96px}
+.sec-h{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}
+.game h2{margin:0 0 var(--space-lg);font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+.game p{margin:0 0 14px;max-width:720px;font-size:var(--text-xl);line-height:1.6;color:var(--color-ink-2)}
+.updates li{padding:var(--space-md) 0;border-top:1px solid var(--color-line-1)}
+.updates li:first-child{border-top:0;padding-top:0}
+.updates a{display:block;color:inherit;text-decoration:none}
+.up-meta{display:block;font:500 var(--text-xs)/1.4 var(--font-mono);color:var(--color-ink-3)}
+.up-meta b{font-weight:500;color:var(--color-phosphor)}
+.up-title{display:block;margin-top:var(--space-2xs);font-size:var(--text-xl);font-weight:700;color:var(--color-ink)}
+.up-body{display:block;margin-top:var(--space-2xs);font-size:var(--text-md);color:var(--color-ink-2)}
+.updates a:hover .up-title{text-decoration:underline;text-underline-offset:3px}
+.all-news{display:inline-block;margin-top:var(--space-md);font-size:var(--text-lg);font-weight:600;color:var(--color-ink);text-decoration:underline;text-underline-offset:3px}
+
+/* 1 · Title screen: today's home wordmark and tagline, centered, a whole screen;
+   the sections follow one under the other. */
+body[data-front="title"] .screen1{min-height:calc(100vh - 96px);align-items:center;gap:var(--space-lg);background-image:linear-gradient(180deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,.62) 70%,var(--color-page) 100%),url(hero.jpg)}
+.mark-center{margin:0;font-family:var(--font-sans);font-weight:700;letter-spacing:.14em;text-indent:.14em;line-height:1;white-space:nowrap;font-size:clamp(28px,6.6vw,104px)}
+.mark-center span{color:var(--color-phosphor-hover)}
+body[data-front="title"] .tagline{text-indent:.44em}
+body[data-front="title"] .live{margin-top:var(--space-lg)}
+body[data-front="title"] .below{display:flex;flex-direction:column;gap:96px;align-items:center}
+body[data-front="title"] .below>section{width:720px}
+
+/* 2 · Title left, sections side by side: Night deck type, left-aligned; the
+   first screen stops short so the sections show under it. */
+.mark-left{margin:0;font-weight:800;letter-spacing:-.03em;line-height:.95;white-space:nowrap;font-size:clamp(56px,8.4vw,132px)}
+.mark-left span{color:var(--color-phosphor)}
+body[data-front="left"] .screen1,body[data-front="side"] .screen1{background-image:linear-gradient(180deg,rgba(0,0,0,0) 70%,var(--color-page) 100%),var(--gradient-capture),url(hero.jpg)}
+body[data-front="left"] .screen1{min-height:calc(100vh - 150px);gap:var(--space-lg)}
+body[data-front="left"] .tagline,body[data-front="side"] .tagline{font-size:var(--text-xl);letter-spacing:.3em}
+body[data-front="left"] .below{display:grid;grid-template-columns:minmax(0,1fr) 440px;column-gap:80px;padding-top:var(--space-2xl)}
+
+/* 3 · Updates on the first screen: the title at the left, the latest updates in
+   a panel at the right; the game section is the scroll. */
+body[data-front="side"] .screen1{min-height:100vh;flex-direction:row;align-items:center;justify-content:space-between;gap:var(--space-2xl)}
+body[data-front="side"] .title-block{display:flex;flex-direction:column;gap:var(--space-lg);min-width:0}
+body[data-front="side"] .mark-left{font-size:clamp(48px,6.2vw,104px)}
+.panel{flex:none;width:400px;padding:var(--space-lg);background:rgba(0,0,0,.62);border:1px solid var(--color-line-2);border-radius:var(--radius-md)}
+.panel .up-title{font-size:var(--text-lg)}
+body[data-bar="dock"][data-front="left"] .screen1{min-height:calc(100vh - 226px)}

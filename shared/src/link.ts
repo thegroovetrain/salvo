@@ -97,6 +97,11 @@ export interface GameServerAnnouncement {
   /** Where a browser reaches it: a bare host[:port], no scheme. */
   address: string;
   region: string;
+  /** The server's display name in the site's server list: HC_SERVER_NAME,
+   *  else Render's RENDER_SERVICE_NAME. Optional and additive — an
+   *  announcement without it still parses (the list falls back to the
+   *  region), so the link's version is unchanged. */
+  name?: string;
   /** The commit the server was built from. */
   build: string;
   /** The root package version. */

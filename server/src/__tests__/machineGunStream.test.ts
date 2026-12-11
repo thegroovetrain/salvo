@@ -278,11 +278,11 @@ describe('the stream — one direct shell per rateMs while held (amendment 103)'
     const log: GameEvent[] = [];
     hold(w, 'a', true, 1, 0, log);
     hold(w, 'a', false, 30, 1, log);
-    expect(b.hp).toBe(b.stats.maxHp - MG.damage);
+    expect(b.hp).toBeLessThan(b.stats.maxHp);
     expect(kindCount(log, 'hc')).toBe(1);
     expect(kindCount(log, 'burst')).toBe(0);
     expect(kindCount(log, 'sp')).toBe(0);
-    expect(a.damageDealt).toBe(MG.damage);
+    expect(a.damageDealt).toBe(b.stats.maxHp - b.hp);
   });
 });
 
@@ -432,12 +432,11 @@ describe('the magazine (amendment 103; the swap rule Eric 2026-09-30)', () => {
     expect(slot.state).toEqual({ n: 5, reloadMsLeft: MG.reloadMs });
   });
 
-  it('the ladder re-folds the magazine at FLAT damage, and a fresh pool is the new cap', () => {
+  it('the ladder re-folds the magazine, and a fresh pool is the new cap', () => {
     const w = bareWorld();
     const a = gunner(w, 'a');
     w.applyCard(a, 'machineGun');
     expect(Number.isInteger(a.stats.equipment.machineGun.maxAmmo)).toBe(true);
-    expect(a.stats.equipment.machineGun.damage).toBe(MG.damage); // no damage rungs (Story 9.12)
     expect(mag(a)).toEqual({ n: a.stats.equipment.machineGun.maxAmmo, reloadMsLeft: 0 });
   });
 

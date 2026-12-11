@@ -3,6 +3,32 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  123 — 2026-12-11 ONE JOIN, THE KIND WITH THE REQUEST (Eric, epic-13 amendment 45). `POST
+ *  /play/solo` is gone: Vs AI and Casual both knock on `POST /queue/join`,
+ *  whose body gains `kind: 'casual' | 'vsai'` (QueueJoinRequest, QUEUE_KIND);
+ *  a missing or unknown kind is a 400 `bad-request`. Each kind keeps its own
+ *  limit and everything after the join. No arena wire or CONFIG change.
+ *  Perception exception count stays SIX.
+ *  122 — 2026-12-11 WARSPITE RELOAD 130 (epic-13 amendment 43). The CONFIG
+ *  hull index the client folds for prediction changes: Warspite RELOAD
+ *  100 → 130, ENGINES 80 → 95 (steerage 5.5 → 6.5, amendment 44). No
+ *  wire-type change. Perception exception count stays SIX.
+ *  121 — 2026-12-10 THE SEAT NAMES ITS BUILD (Story 13.5, R2). The queue and
+ *  lobby streams' `seat` event becomes `{ seat, build, pv }` (QueueSeatEvent):
+ *  `build` is the chosen game server's announced commit ('' when unknown) and
+ *  `pv` its announced PROTOCOL_VERSION (0 when unknown); the site loads the
+ *  game build whose protocol equals `pv` (`/game/<commit>/mount.js`) — by
+ *  protocol, not commit. No arena wire or CONFIG
+ *  change. Perception exception count stays SIX.
+ *  120 — 2026-12-10 THE API ROW'S NAME (epic-13 amendment 36 (b)). The Meta
+ *  API's public `GET /liveness` gains optional `apiName` (HC_SERVER_NAME, else
+ *  RENDER_SERVICE_NAME) for the server tooltip's first row; and (amendment 37)
+ *  the payload is PUSHED on `GET /liveness/stream` (LIVENESS_EVENT), never
+ *  polled. No arena wire or CONFIG change. Perception exception count stays SIX.
+ *  119 —2026-12-09 PER-SERVER LIVENESS (Story 13.4, AC 6). The Meta API's
+ *  public `GET /liveness` gains `servers` (LivenessServer: name · status ·
+ *  address — no ops figure) for the site's server tooltip. No arena wire or
+ *  CONFIG change. Perception exception count stays SIX.
  *  118 — 2026-12-08 THREE SERVICES (Story 13.3, AC 20; epic-13 amendment 12).
  *  The queue and the private lobby leave the Colyseus wire: they are the Meta
  *  API's HTTP routes now (metaApi.ts). Gone from MSG: `queueStatus` ('q'),
@@ -1195,7 +1221,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 118;
+export const PROTOCOL_VERSION = 123;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`
@@ -1285,3 +1311,4 @@ export * from './sim/drops.js';
 // shapes (Story 13.3)
 export * from './link.js';
 export * from './metaApi.js';
+export * from './lobbyRules.js';

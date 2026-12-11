@@ -2,7 +2,8 @@
 // Meta API say to each other. Types and pure helpers only.
 //
 // THE QUEUE (AC 8; epic-13 amendment 13 — pushed, not polled):
-//   POST /queue/join    body: the join options, `pv` included → QueueJoinResponse
+//   POST /queue/join    body: QueueJoinRequest — the join options, `pv`
+//                       included, and the queue's `kind`  → QueueJoinResponse
 //   POST /queue/leave   body: QueueLeaveRequest                → QueueLeaveResponse
 //   GET  /queue/stream  a server-sent-events stream (QUEUE_EVENT), read with
 //                       `fetch` so headers can ride the request: the ticket in
@@ -10,11 +11,10 @@
 //                       Authorization
 // Every refusal is a PlayErrorResponse.
 //
-// SOLO VS AI waits the same way, out of the player's sight (epic-13 amendments
-// 15 c and 16) — it is a ready match of one, and a ready match waits for a game
-// server with room:
-//   POST /play/solo     body: the join options, `pv` included → QueueJoinResponse
-// and then the queue's own stream and leave, with the ticket it was given.
+// ONE JOIN, THE KIND WITH THE REQUEST (Eric 2026-12-11): `kind` 'casual' pools
+// the captain; 'vsai' is a Solo vs AI — a ready match of one that waits, out of
+// the player's sight, for a game server with room (epic-13 amendments 15 c and
+// 16). Both then follow the queue's own stream and leave with their ticket.
 //
 // THE PRIVATE LOBBY (AC 9) — the same shape: plain POSTs and one pushed stream
 // per member.
@@ -29,25 +29,6 @@
 //                        TICKET_HEADER, as on the queue's stream
 
 import type { LinkSeat } from './link.js';
-
-/**
- * The queue's live status (Story 6.1 — a Colyseus message until Story 13.3,
- * the `status` event on `GET /queue/stream` since).
- *
- * `startsInMs` is null until the pool ARMS at `min` captains; once armed it is a
- * hard deadline that later joins never extend. A pool below `min` therefore shows
- * a truthful "waiting for captains" state rather than a countdown that cannot fire.
- *
- * A captain whose match is READY (being made, or waiting for a game server with
- * room — epic-13 amendment 15 c) is told their cohort's count once more with
- * `startsInMs: null`: the hold is over, so no countdown is left to show.
- */
-export interface QueueStatusMsg {
-  n: number; // captains currently pooled
-  min: number; // captains required to arm: 1 with the queue's bot fill on, else CONFIG.match.minHumans (Story 10.11)
-  cap: number; // captains that trigger an immediate form (CONFIG.map.playerCap)
-  startsInMs: number | null; // ms until the match forms; null while unarmed
-}
 
 /**
  * Private lobby lifecycle (cycle 167). 'started' — the match formed; the code
@@ -85,8 +66,29 @@ export interface PlayErrorResponse {
 
 // --- the queue -----------------------------------------------------------------
 
-/** `POST /queue/join` (the captain is pooled) and `POST /play/solo` (their
- *  match is ready and waits for a server). The ticket is unguessable and is the
+/** The queue kinds `POST /queue/join` takes — the client's `QueuePick.kind`.
+ *    casual  the standard queue: pooled, waiting for players (HC_QUEUE_JOIN_LIMIT)
+ *    vsai    Solo vs AI: the match is ready at once and waits only for a game
+ *            server (a match start: HC_SOLO_CREATE_LIMIT) */
+export const QUEUE_KIND = Object.freeze({ casual: 'casual', vsai: 'vsai' } as const);
+
+export type QueueKind = (typeof QUEUE_KIND)[keyof typeof QUEUE_KIND];
+
+/** True for a queue kind `POST /queue/join` takes. */
+export function isQueueKind(v: unknown): v is QueueKind {
+  return v === QUEUE_KIND.casual || v === QUEUE_KIND.vsai;
+}
+
+/** `POST /queue/join`'s body: the join options (`pv` included) and the
+ *  queue's kind. A missing or unknown `kind` is a `bad-request` — there is no
+ *  default. */
+export interface QueueJoinRequest extends Record<string, unknown> {
+  pv: number;
+  kind: QueueKind;
+}
+
+/** `POST /queue/join` — for either kind (the captain is pooled, or their match
+ *  is ready and waits for a server). The ticket is unguessable and is the
  *  captain's whole identity to the queue — it names them on the stream and on
  *  leave. */
 export interface QueueJoinResponse {
@@ -97,8 +99,12 @@ export interface QueueLeaveRequest {
   ticket: string;
 }
 
-/** `POST /queue/leave`. `left` is false when the ticket was no longer pooled
- *  (already seated, already gone) — leaving twice is not an error. */
+/** `POST /queue/leave` — never refused (epic-13 amendment 39 j). `left` is
+ *  false when there was nothing to leave (already seated, already gone) —
+ *  leaving twice is not an error. Leaving a match that is found or waiting for
+ *  a server sends its other captains back to the pool (39 i); leaving one a
+ *  game server is being asked for lets it go ahead without the leaver, who
+ *  gets no seat. */
 export interface QueueLeaveResponse {
   left: boolean;
 }
@@ -120,15 +126,34 @@ export function isQueueTicket(v: unknown): v is string {
 
 /**
  * The events on `GET /queue/stream`.
- *   status  QueueStatusMsg — the pool's count and countdown, pushed when it
- *           changes and once a second while the timer counts; once more,
- *           countdown cleared, when the captain's match is ready
+ *   state   QueueStateEvent — the ticket's matchmaking state (epic-13
+ *           amendment 39), pushed when it changes; never on a timer
  *   seat    QueueSeatEvent — the match formed; the stream then ends
  *   failed  QueueFailedEvent — the match could not be formed; the stream ends
  *   gone    the ticket is no longer in the queue; the stream ends
  */
+/**
+ * THE LIVE DATA, PUSHED (epic-13 amendment 37: never polled). One open stream
+ * per page, no ticket; `?c=<tab id>` makes the open stream that tab's
+ * home-screen presence. Each `liveness` event is a whole LivenessPayload: one on
+ * connect, then one whenever it changed. An `unavailable` event (no data) says
+ * the Meta API could not read the counts; the stream STAYS OPEN and the next
+ * good read is pushed as a `liveness` event again. `GET /liveness` stays for
+ * smokes and operators; no browser calls it on a timer.
+ */
+export const LIVENESS_STREAM_PATH = '/liveness/stream';
+export const LIVENESS_EVENT = 'liveness';
+export const LIVENESS_UNAVAILABLE_EVENT = 'unavailable';
+/** How often the Meta API writes a heartbeat comment down an open live stream;
+ *  a browser treats a stream silent for several of these as dropped. */
+export const LIVENESS_HEARTBEAT_MS = 15_000;
+
 export const QUEUE_EVENT = {
+  /** RETIRED (epic-13 amendment 39, Q1): never sent — `state` took its place.
+   *  The name stays only so the checks can assert nothing sends it. */
   status: 'status',
+  /** QueueStateEvent — the ticket's matchmaking state (epic-13 amendment 39). */
+  state: 'state',
   seat: 'seat',
   failed: 'failed',
   gone: 'gone',
@@ -136,10 +161,15 @@ export const QUEUE_EVENT = {
 
 export type QueueEventName = (typeof QUEUE_EVENT)[keyof typeof QUEUE_EVENT];
 
-export type QueueStatusEvent = QueueStatusMsg;
-
+/** The match formed (Story 13.5, R2): the seat, and the chosen game server's
+ *  announced commit (`build`) and protocol version (`pv`). The site picks the
+ *  game build whose PROTOCOL_VERSION equals `pv` — by protocol, not commit, as a
+ *  client-only deploy leaves game servers announcing an older commit. `build`
+ *  is '' and `pv` 0 when the Meta API could not name them. */
 export interface QueueSeatEvent {
   seat: LinkSeat;
+  build: string;
+  pv: number;
 }
 
 export interface QueueFailedEvent {
@@ -308,3 +338,51 @@ export function drainSse(buffer: string): { events: SseEvent[]; rest: string } {
   }
   return { events, rest };
 }
+
+/**
+ * THE QUEUE STATE MACHINE (Story 13.5, epic-13 amendment 39). The Meta API
+ * pushes a ticket's state on its queue stream (`QUEUE_EVENT.state`); the
+ * client is a dumb renderer of it. `QUEUE_JOINING` is the client's own state
+ * while the join request is in flight (no stream exists yet); `CONNECTING` is
+ * the `seat` event; `SYNCHRONIZING` is shown by the game while boarding.
+ * `EXPANDING_SEARCH` is in the enum but never sent until a real widening
+ * exists (amendment 39 d). A captain can cancel in every state until the game
+ * starts (amendment 39 j): out of `MATCH_FOUND` or `WAITING_FOR_SERVER` the
+ * match's other captains go back to `SEARCHING` (39 i); out of
+ * `ALLOCATING_SERVER` or `CONNECTING` the match goes ahead without them.
+ */
+export const QUEUE_STATE = {
+  joining: 'QUEUE_JOINING',
+  searching: 'SEARCHING',
+  expanding: 'EXPANDING_SEARCH',
+  finalizing: 'FINALIZING_LOBBY',
+  matchFound: 'MATCH_FOUND',
+  waitingForServer: 'WAITING_FOR_SERVER',
+  allocating: 'ALLOCATING_SERVER',
+  connecting: 'CONNECTING',
+  synchronizing: 'SYNCHRONIZING',
+  error: 'QUEUE_ERROR',
+} as const;
+export type QueueState = (typeof QUEUE_STATE)[keyof typeof QUEUE_STATE];
+
+/** The states a captain may cancel in — the play slot shows its X (amendment
+ *  39 j): every state before the game starts, `CONNECTING` (the seat is in,
+ *  the game still loading) included. */
+export const QUEUE_CANCELLABLE: readonly QueueState[] = [
+  QUEUE_STATE.joining,
+  QUEUE_STATE.searching,
+  QUEUE_STATE.expanding,
+  QUEUE_STATE.finalizing,
+  QUEUE_STATE.matchFound,
+  QUEUE_STATE.waitingForServer,
+  QUEUE_STATE.allocating,
+  QUEUE_STATE.connecting,
+];
+
+/** One `state` event on the queue stream. */
+export type QueueStateEvent =
+  | { state: 'SEARCHING' | 'EXPANDING_SEARCH'; elapsedSeconds: number; humanCount: number; maxPlayers: number }
+  | { state: 'FINALIZING_LOBBY' }
+  | { state: 'MATCH_FOUND'; matchId: string }
+  | { state: 'WAITING_FOR_SERVER'; queuePosition?: number }
+  | { state: 'ALLOCATING_SERVER' };

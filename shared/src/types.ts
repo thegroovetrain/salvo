@@ -71,8 +71,8 @@ export interface RequeueMsg {
  * and is therefore multi-process safe. `matchMaker.stats.local` is process-local
  * and must never back this payload (architecture rule D8).
  *
- * NOT a PROTOCOL_VERSION concern: this is an additive HTTP shape and the arena
- * wire contract does not move. `PROTOCOL_VERSION` stays 40.
+ * A PROTOCOL_VERSION concern since Story 13.4: the client reads this payload,
+ * so a change to its shape bumps the version (CLAUDE.md).
  */
 export interface LivenessPayload {
   /**
@@ -138,6 +138,40 @@ export interface LivenessPayload {
   };
   /** Server clock at build time, so the client can correct its own skew. */
   serverNow: number;
+  /**
+   * The site's server tooltip (Story 13.4, AC 6): one row per game server, so a
+   * visitor can see where they would play and time their own ping to it. A
+   * PUBLIC payload, so a row carries a label, a state and the address a seat
+   * already hands every browser — and nothing ops-related (load, tick,
+   * capacity, build, id, matches, players: epic-13 amendment 14 (a)). Those
+   * stay in the logs and behind the key-gated `/dev/servers`.
+   *
+   * One row per LOGICAL server: rows are keyed by `address`, so an old and a
+   * new instance of one server (both announcing during a deploy) are one row
+   * (epic-13 amendment 36). `name` is the server's own name (HC_SERVER_NAME,
+   * else Render's RENDER_SERVICE_NAME), else its region upper-cased; numbered
+   * only when two different servers share it (a safety net). `address` is a bare host[:port], no scheme: the page's
+   * own scheme decides it, exactly as for the game socket.
+   *
+   * `online` = a fresh announcement. `down` is in the type for a known server
+   * gone quiet, but the registry forgets an expired announcement whole, so
+   * today no `down` row is sent — a missing server is simply absent.
+   * `maintenance` waits for a drain story and is never sent before one.
+   */
+  servers: LivenessServer[];
+  /**
+   * The Meta API's own name for the server tooltip's first row (epic-13
+   * amendment 36 (b)): HC_SERVER_NAME, else Render's RENDER_SERVICE_NAME.
+   * Absent when the Meta API has neither; the row then reads its fallback.
+   */
+  apiName?: string;
+}
+
+/** One game server as the public liveness payload shows it. */
+export interface LivenessServer {
+  name: string;
+  status: 'online' | 'maintenance' | 'down';
+  address: string;
 }
 
 /**

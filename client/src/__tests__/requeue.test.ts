@@ -1,5 +1,5 @@
 // THE AUTO-REQUEUE CHAIN (app/requeue.ts, Story 6.3, epic-6 amendment 18):
-// leave() raced against a timeout → enterPort. The returnToPort suite's shape,
+// leave() raced against a timeout → handBack. The returnToPort suite's shape,
 // against the one thing this chain must guarantee instead of a reload — the
 // survivor of a collapsed cohort always reaches port and joins exactly one
 // queue.
@@ -14,11 +14,10 @@
 //     frozen start line with no menu and no reload behind them.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  collapseAutoQueues,
-  collapseLanding,
   makeRequeue,
   REQUEUE_LEAVE_TIMEOUT_MS,
   type RequeueDeps,
@@ -31,6 +30,7 @@ import {
   savePrivateMatch,
   saveResumeToken,
 } from '../net/resumeToken.js';
+import { FRONT_PATH, adoptResumeContext, collapseHandBack, matchContext, wayOutDestination } from '../game/matchContext.js';
 
 /** A promise that never settles — a dead socket's leave(). */
 function never<T>(): Promise<T> {
@@ -53,8 +53,8 @@ function harness(over: Partial<RequeueDeps> = {}): Harness {
         calls.push('leave');
         return Promise.resolve();
       },
-      enterPort: () => {
-        calls.push('enterPort');
+      handBack: () => {
+        calls.push('handBack');
         h.ports += 1;
       },
       onStart: () => calls.push('start'),
@@ -64,7 +64,7 @@ function harness(over: Partial<RequeueDeps> = {}): Harness {
   return h;
 }
 
-describe('makeRequeue — the chain always settles to exactly one enterPort', () => {
+describe('makeRequeue — the chain always settles to exactly one handBack', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -72,21 +72,21 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     const h = harness();
     makeRequeue(h.deps)();
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
   // NOT the return-to-port chain: a collapsed lobby is not a finished match, so
   // there is no ad break in front of the leave. If one is ever added, this is
   // the test that says it was a decision.
-  it('requests no ad break — neither the chain nor its main.ts wiring calls one', () => {
+  it('requests no ad break — neither the chain nor its game wiring calls one, and neither draws a marble', () => {
     const chain = readFileSync(join(process.cwd(), 'src', 'app', 'requeue.ts'), 'utf8');
-    const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const main = gameSource();
     const start = main.indexOf('function makeGameRequeue(');
     expect(start).toBeGreaterThan(-1);
     const wiring = main.slice(start, main.indexOf('\n}\n', start));
-    expect(chain).not.toMatch(/AdBreak/);
-    expect(wiring).not.toMatch(/AdBreak/);
+    expect(chain).not.toMatch(/AdBreak|[mM]arble\(/);
+    expect(wiring).not.toMatch(/AdBreak|[mM]arble|drawBreak/);
   });
 
   it('leave() rejects: swallowed, and we still reach port', async () => {
@@ -98,7 +98,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     });
     makeRequeue(h.deps)();
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
@@ -111,7 +111,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     });
     makeRequeue(h.deps)();
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
@@ -130,7 +130,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     await vi.advanceTimersByTimeAsync(REQUEUE_LEAVE_TIMEOUT_MS - 1);
     expect(h.ports).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
@@ -154,7 +154,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     await vi.advanceTimersByTimeAsync(0);
     go(); // and a late one, after the chain completed
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
@@ -184,7 +184,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
   // escape with the latch stuck on and no chain behind it — a survivor left on
   // a frozen start line with the loop already stopped, which is worse than the
   // pre-6.3 behaviour this replaced.
-  it('onStart throws: the chain still runs to exactly one enterPort', async () => {
+  it('onStart throws: the chain still runs to exactly one handBack', async () => {
     const h = harness({
       onStart: () => {
         h.calls.push('start');
@@ -194,7 +194,7 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     const go = makeRequeue(h.deps);
     expect(() => go()).not.toThrow();
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['start', 'leave', 'enterPort']);
+    expect(h.calls).toEqual(['start', 'leave', 'handBack']);
     expect(h.ports).toBe(1);
   });
 
@@ -202,73 +202,14 @@ describe('makeRequeue — the chain always settles to exactly one enterPort', ()
     const h = harness({ onStart: undefined });
     makeRequeue(h.deps)();
     await vi.advanceTimersByTimeAsync(0);
-    expect(h.calls).toEqual(['leave', 'enterPort']);
+    expect(h.calls).toEqual(['leave', 'handBack']);
   });
 });
 
-// PRIVATE LOBBIES (cycle 167): a private arena's collapse sends the same `rq`,
-// but its captains go HOME and are NOT re-queued into the Standard queue among
-// strangers. main.ts cannot be imported (it builds the Pixi stage), so the
-// wiring is pinned as SOURCE, the idiom home.test.ts / sessionLock.test.ts use.
-describe('a PRIVATE arena collapse goes home without re-queueing', () => {
-  const mainSrc = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
-  const bodyOf = (src: string, signature: string): string => {
-    const start = src.indexOf(signature);
-    expect(start).toBeGreaterThan(-1);
-    return src.slice(start, src.indexOf('\n}\n', start));
-  };
-
-  it('collapseAutoQueues: standard re-queues, private does not', () => {
-    expect(collapseAutoQueues(false)).toBe(true);
-    expect(collapseAutoQueues(true)).toBe(false);
-  });
-
-  it("the requeue chain's terminal step asks collapseLanding(privateSession, releaseSessionLock)", () => {
-    const body = bodyOf(mainSrc(), 'function makeGameRequeue(');
-    expect(body).toMatch(/enterPort: \(\) => void requeueToPort\(collapseLanding\(privateSession, releaseSessionLock\)\)/);
-    // ...and requeueToPort hands that answer to enterPort's autoQueue flag.
-    expect(bodyOf(mainSrc(), 'async function requeueToPort(')).toMatch(/enterPort\(shell, autoQueue\)/);
-  });
-
-  it('only the private launch marks the session private; every queue/solo deploy clears it', () => {
-    const deps = bodyOf(mainSrc(), 'function privateDeps(');
-    expect(deps).toMatch(/markPrivateSession\(true\);\s*launchFromPort\(/);
-    expect(bodyOf(mainSrc(), 'async function startGame(')).toMatch(/markPrivateSession\(false\);/);
-  });
-
-  it('the private doors never persist a mode (no saveMode on the lobby path)', () => {
-    expect(bodyOf(mainSrc(), 'function privateDeps(')).not.toMatch(/saveMode|lastDeploy/);
-  });
-});
-
-// REVIEW C2: a private collapse lands at home WITHOUT a queue join, so nothing
-// re-uses the single-session lock — it must be handed back, as every other
-// way home does, or a second tab is refused by an idle home screen.
-describe('collapseLanding releases the session lock when it does not re-queue', () => {
-  it('private: no auto-queue, the lock is released exactly once', () => {
-    const release = vi.fn();
-    expect(collapseLanding(true, release)).toBe(false);
-    expect(release).toHaveBeenCalledTimes(1);
-  });
-
-  it('standard: auto-queues and KEEPS the lock for the re-entered startGame', () => {
-    const release = vi.fn();
-    expect(collapseLanding(false, release)).toBe(true);
-    expect(release).not.toHaveBeenCalled();
-  });
-});
-
-// REVIEW C1: the private flag must survive a refresh, or a reload during a
-// private arena's boarding followed by a collapse drops the captain into the
-// Standard queue.
+// REVIEW C1 (cycle 167), restated for Story 13.5 (R11): the private flag must
+// survive a refresh, or a reload during a private arena's boarding followed by
+// a collapse hands the captain to the Standard queue among strangers.
 describe('the private flag survives a refresh beside the resume token', () => {
-  const mainSrc = (): string => readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
-  const bodyOf = (src: string, signature: string): string => {
-    const start = src.indexOf(signature);
-    expect(start).toBeGreaterThan(-1);
-    return src.slice(start, src.indexOf('\n}\n', start));
-  };
-
   beforeEach(() => sessionStorage.clear());
   afterEach(() => sessionStorage.clear());
 
@@ -286,20 +227,15 @@ describe('the private flag survives a refresh beside the resume token', () => {
     expect(loadPrivateMatch()).toBe(false);
   });
 
-  it('resume with the flag set: the collapse goes home without auto-queueing', () => {
-    savePrivateMatch(true); // written at the private launch, before the reload
-    const release = vi.fn();
-    expect(collapseLanding(loadPrivateMatch(), release)).toBe(false);
-    expect(release).toHaveBeenCalledTimes(1);
+  it('resume with the flag set: the collapse hands nothing back and lands on the front page', () => {
+    savePrivateMatch(true); // written at the private mount, before the reload
+    adoptResumeContext();
+    expect(collapseHandBack(matchContext)).toBeNull();
+    expect(wayOutDestination(matchContext)).toBe(FRONT_PATH);
   });
 
-  it('tryResumeMatch restores privateSession from storage before rejoining', () => {
-    const body = bodyOf(mainSrc(), 'async function tryResumeMatch(');
-    expect(body).toMatch(/privateSession = loadPrivateMatch\(\);/);
-    expect(body.indexOf('loadPrivateMatch()')).toBeLessThan(body.indexOf('resumeConnection()'));
-  });
-
-  it('markPrivateSession writes the flag through to storage', () => {
-    expect(bodyOf(mainSrc(), 'function markPrivateSession(')).toMatch(/savePrivateMatch\(on\)/);
+  it('resume without it: the collapse hands a queue back', () => {
+    adoptResumeContext();
+    expect(collapseHandBack(matchContext)).not.toBeNull();
   });
 });

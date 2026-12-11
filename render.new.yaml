@@ -17,12 +17,35 @@ projects:
                 - "**/__tests__/**"
             buildCommand: npm install --include=dev && npm run build -w shared && npm run build -w client
             staticPublishPath: ./client/dist
+            headers:
+              - path: /play/*
+                name: X-Robots-Tag
+                value: noindex
+              - path: /game/*
+                name: X-Robots-Tag
+                value: noindex
+              - path: /lobby/*
+                name: X-Robots-Tag
+                value: noindex
+            # Story 13.5 (R4): a match is /play/<room id> and a lobby /lobby/<code>;
+            # both are one document each. Render applies a rewrite only where no
+            # file matches, so /play/index.html, /lobby/index.html and every
+            # built asset are served as they are.
+            routes:
+              - type: rewrite
+                source: /play/*
+                destination: /play/index.html
+              - type: rewrite
+                source: /lobby/*
+                destination: /lobby/index.html
             envVars:
               - key: VITE_META_URL
                 fromService:
                   type: web
                   name: hullcracker-meta
                   envVarKey: RENDER_EXTERNAL_URL
+              - key: HC_PREVIOUS_BUILDS_FROM
+                value: https://hullcracker.io
               - key: VITE_GA_MEASUREMENT_ID
                 value: G-LLCR4XRZGG
               - key: VITE_ADSENSE_CLIENT

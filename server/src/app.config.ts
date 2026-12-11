@@ -17,10 +17,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import config from '@colyseus/tools';
-import type { Application, Request, RequestHandler, Response } from 'express';
+import type { Application, RequestHandler } from 'express';
 import { ArenaRoom } from './rooms/ArenaRoom.js';
 import { createAccountWriter, setAccountWriter, setGameVersion } from './game/accountWriter.js';
 import { installCors } from './cors.js';
+import { mountHealth } from './health.js';
 import { mountDevRoutes } from './devTick.js';
 import { ARENA_ROOM } from './linkHost.js';
 import { loadServerSettings } from './serverSettings.js';
@@ -87,9 +88,7 @@ export default config({
   },
 
   initializeExpress: (app: Application) => {
-    app.get('/health', (_req: Request, res: Response) => {
-      res.json({ ok: true, version: pkg.version, region: settings.region, build: settings.build });
-    });
+    mountHealth(app, { version: pkg.version, region: settings.region, build: settings.build });
     if (devTools !== undefined) {
       app.use('/playground', devTools.playground());
       app.use('/monitor', devTools.monitor());

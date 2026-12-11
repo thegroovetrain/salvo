@@ -1,28 +1,23 @@
-// THE HOW-TO-PLAY PAGE, AS ITS ONE BUILD STRING (Story 7.3; Story 13.1).
+// THE HOW-TO-PLAY PAGE, AS ITS ONE BUILD STRING (Story 7.3; Story 13.1;
+// Story 13.4: re-hosted in the website's plain frame).
 //
-// The whole page — copy, keycaps, every derived stat table and every glyph —
-// built ONCE by the shared page chrome (`ui/pageMarkup.ts`). The `hc-crawlable`
-// Vite plugin writes it into `dist/how-to-play/index.html` at build time, so
-// the served HTML IS the page; `main.ts` only attaches behavior to it.
+// The page's text column — title, copy, keycaps, every derived stat table and
+// every glyph — built ONCE, at build time: `seo/crawlable.ts` writes it into
+// `dist/how-to-play/index.html` inside the site frame (`site/document.ts`), so
+// the served HTML IS the page. No script builds or restyles it.
 //
-// Pure and Node-safe (the Vite config imports it): copy, the stat-table data
-// (`weaponTables.ts`, derived from `effectiveStats`, the sim's one stat
-// function, so the page can never disagree with the refit card) and the glyph
-// path data (`render/equipmentIcons.ts`). No DOM.
+// Story 13.4 moved it off the game's page chrome onto the site's: plain
+// semantic elements (h1, section > h2, p, h3, table, kbd) styled by the site
+// stylesheet (`site/styles.ts`, the plain frame's text rules). THE TEXT IS
+// UNCHANGED; the old "BACK TO PORT" link and its ESC binding retired with the
+// chrome (the top bar replaces them). The Guide replaces this page in 13.7.
+//
+// Pure and Node-safe: copy, the stat-table data (`weaponTables.ts`, derived
+// from `effectiveStats`, the sim's one stat function, so the page can never
+// disagree with the refit card) and the glyph data (`glyphs/equipmentGlyphs.ts`).
 //
 // KEYS RENDER AS KEYCAPS, NOT AS TEXT (Eric ruling 2026-08-19).
 
-import {
-  element,
-  keyTable,
-  pageLink,
-  pageMarkup,
-  pageParagraph,
-  pageParagraphHtml,
-  pageSection,
-  statTable,
-} from '../ui/pageMarkup.js';
-import { registerCss } from '../ui/theme.js';
 import { escapeHtml } from '../seo/escape.js';
 import {
   HOWTO_FOOTER_LEAD,
@@ -35,10 +30,8 @@ import {
 } from './copy.js';
 import { abilityTable, shipUpgradeTable, tierTable, type StatTable } from './weaponTables.js';
 import { CLIENT_CONFIG } from '../config.js';
-import { equipmentGlyphSvgMarkup } from '../render/equipmentIcons.js';
-
-/** The page root's DOM id — how `attachPage` finds the served page. */
-export const HOWTO_PAGE_ID = 'how-to-play-page';
+import { equipmentGlyphSvgMarkup } from '../glyphs/equipmentGlyphs.js';
+import type { KeyBinding } from '../ui/pageMarkup.js';
 
 /** An entry's derived table, or null (`'none'`: a one-off card has no table). */
 function entryTable(entry: HowToEntry): StatTable | null {
@@ -63,48 +56,59 @@ export function entryGlyphId(entry: HowToEntry): string | null {
   return entry.lineId;
 }
 
-const GLYPH_CSS = 'display:inline-block;flex:none;color:var(--hc-phosphor)';
+const p = (text: string): string => `<p>${escapeHtml(text)}</p>`;
 
-/** An entry's name — the uppercase mono system register — with its glyph (the
- *  retired hotbar's icon size, phosphor via currentColor) before it. */
+/** An entry's name with its glyph (phosphor via `currentColor`) before it. */
 function entryName(entry: HowToEntry): string {
   const id = entryGlyphId(entry);
-  const svg = id === null ? null : equipmentGlyphSvgMarkup(id, CLIENT_CONFIG.page.glyph, escapeHtml(GLYPH_CSS));
-  return element(
-    'h3',
-    `${registerCss('hudMicro')};color:var(--hc-phosphor);margin:8px 0 0;display:flex;align-items:center;gap:8px`,
-    (svg ?? '') + escapeHtml(entry.name),
-  );
+  const svg = id === null ? null : equipmentGlyphSvgMarkup(id, CLIENT_CONFIG.page.glyph);
+  return `<h3 class="entry">${svg ?? ''}${escapeHtml(entry.name)}</h3>`;
+}
+
+/** The controls table: one row per binding, its keycaps then what they do. */
+function keyTable(rows: readonly KeyBinding[]): string {
+  const tr = (row: KeyBinding): string =>
+    `<tr><td class="keys-caps">${row.keys.map((k) => `<kbd>${escapeHtml(k)}</kbd>`).join('')}</td>` +
+    `<td>${escapeHtml(row.action)}</td></tr>`;
+  return `<table class="keys"><tbody>${rows.map(tr).join('')}</tbody></table>`;
+}
+
+/** A stat table: a header row of column labels (skipped when every label is
+ *  blank), then the row label and one value per column. */
+function statTable(table: StatTable): string {
+  const th = (text: string, scope: 'row' | 'col'): string =>
+    text === '' ? '<th></th>' : `<th scope="${scope}">${escapeHtml(text)}</th>`;
+  const head = table.columns.some((c) => c.length > 0)
+    ? `<thead><tr><th></th>${table.columns.map((c) => th(c, 'col')).join('')}</tr></thead>`
+    : '';
+  const rows = table.rows
+    .map((r) => `<tr>${th(r.label, 'row')}${r.values.map((v) => `<td>${escapeHtml(v)}</td>`).join('')}</tr>`)
+    .join('');
+  return `<div class="table-wrap"><table class="stats">${head}<tbody>${rows}</tbody></table></div>`;
 }
 
 /** One entry → its name line, its description, then its stat table. */
-function entryBlocks(entry: HowToEntry): string[] {
-  const blocks = [entryName(entry), pageParagraph(entry.description)];
+function entryBlocks(entry: HowToEntry): string {
   const table = entryTable(entry);
-  if (table !== null) blocks.push(statTable(table));
-  return blocks;
+  return entryName(entry) + p(entry.description) + (table === null ? '' : statTable(table));
 }
 
-/** One copy section → one page block: prose, keycaps, entries, closing prose. */
+/** One copy section → one block: prose, keycaps, entries, closing prose. */
 function sectionBlock(section: HowToSection): string {
-  const children = (section.paragraphs ?? []).map(pageParagraph);
-  if (section.keys !== undefined) children.push(keyTable(section.keys));
-  for (const entry of section.entries ?? []) children.push(...entryBlocks(entry));
-  children.push(...(section.tail ?? []).map(pageParagraph));
-  return pageSection(section.heading, ...children);
+  const parts = [`<h2>${escapeHtml(section.heading)}</h2>`, ...(section.paragraphs ?? []).map(p)];
+  if (section.keys !== undefined) parts.push(keyTable(section.keys));
+  for (const entry of section.entries ?? []) parts.push(entryBlocks(entry));
+  parts.push(...(section.tail ?? []).map(p));
+  return `<section>${parts.join('')}</section>`;
 }
 
 /** The closing line, the one place this page links onward. */
 function footerBlock(): string {
-  const link = pageLink(HOWTO_FOOTER_LINK, CLIENT_CONFIG.consent.policyHref);
-  return pageParagraphHtml(escapeHtml(HOWTO_FOOTER_LEAD) + link + escapeHtml(HOWTO_FOOTER_TAIL));
+  const link = `<a href="${escapeHtml(CLIENT_CONFIG.consent.policyHref)}">${escapeHtml(HOWTO_FOOTER_LINK)}</a>`;
+  return `<p>${escapeHtml(HOWTO_FOOTER_LEAD)}${link}${escapeHtml(HOWTO_FOOTER_TAIL)}</p>`;
 }
 
-/** The whole How-to-Play page, as served. */
+/** The How-to-Play page's text column, as served: its H1, then every section. */
 export function howToPlayMarkup(): string {
-  return pageMarkup({
-    id: HOWTO_PAGE_ID,
-    title: HOWTO_TITLE,
-    body: [...HOWTO_SECTIONS.map(sectionBlock), footerBlock()],
-  });
+  return `<h1 class="h-page">${escapeHtml(HOWTO_TITLE)}</h1>${HOWTO_SECTIONS.map(sectionBlock).join('')}${footerBlock()}`;
 }

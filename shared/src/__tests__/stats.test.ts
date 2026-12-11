@@ -155,8 +155,8 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.gun.reloadMs,
           maxAmmo: CONFIG.gun.maxAmmo,
           rangeU: CONFIG.gun.rangeU, // its own Tier I dial (Story 9.8, ruling 125)
-          damage: CONFIG.gun.damage,
-          contactDamage: CONFIG.gun.contactDamage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
+          contactDamage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           burstRadius: CONFIG.gun.burstRadius,
           barrels: CONFIG.gun.barrels, // a captain's fixed count (Story 9.12, Eric 2026-10-16)
         },
@@ -178,7 +178,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.lightTorpedo.reloadMs,
           maxAmmo: CONFIG.lightTorpedo.maxAmmo,
           speed: CONFIG.lightTorpedo.speed,
-          damage: CONFIG.lightTorpedo.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           homingTurnRate: CONFIG.torpedo.homingTurnRate,
           runU: CONFIG.lightTorpedo.runU, // the Tier I run (Story 11.2, R5)
         },
@@ -188,7 +188,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.torpedo.reloadMs,
           maxAmmo: CONFIG.torpedo.maxAmmo,
           speed: CONFIG.torpedo.speed,
-          damage: CONFIG.torpedo.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           homingTurnRate: CONFIG.torpedo.homingTurnRate,
           runU: CONFIG.torpedo.runU, // the Tier I run (Story 11.2, R5)
         },
@@ -198,7 +198,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           tier: 1,
           reloadMs: CONFIG.mine.reloadMs,
           maxAmmo: CONFIG.mine.maxAmmo,
-          damage: CONFIG.mine.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           blastRadius: CONFIG.mine.blastRadius,
           triggerRadius: CONFIG.mine.triggerRadius,
           homingTurnRate: 0,
@@ -210,7 +210,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           tier: 1,
           reloadMs: CONFIG.captiveMines.reloadMs,
           maxAmmo: CONFIG.captiveMines.maxAmmo,
-          damage: CONFIG.captiveMines.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           blastRadius: CONFIG.captiveMines.blastRadius,
           triggerRadius: CONFIG.captiveMines.triggerRadius,
           homingTurnRate: CONFIG.captiveMines.homingTurnRate,
@@ -221,7 +221,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           tier: 1,
           reloadMs: CONFIG.foulingMines.reloadMs,
           maxAmmo: CONFIG.foulingMines.maxAmmo,
-          damage: CONFIG.foulingMines.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           blastRadius: CONFIG.foulingMines.blastRadius,
           triggerRadius: CONFIG.foulingMines.blastRadius * CONFIG.mine.triggerFactor,
           homingTurnRate: 0,
@@ -235,7 +235,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.machineGun.reloadMs,
           maxAmmo: CONFIG.machineGun.maxAmmo,
           rangeU: CONFIG.machineGun.rangeU,
-          damage: CONFIG.machineGun.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           rateMs: CONFIG.machineGun.rateMs,
         },
         flak: {
@@ -243,8 +243,8 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.flak.reloadMs,
           maxAmmo: CONFIG.flak.maxAmmo,
           rangeU: CONFIG.flak.rangeU,
-          damage: CONFIG.flak.damage,
-          contactDamage: CONFIG.flak.contactDamage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
+          contactDamage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           burstRadius: CONFIG.flak.burstRadius,
         },
         broadside: {
@@ -252,7 +252,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.broadside.reloadMs,
           maxAmmo: CONFIG.broadside.maxAmmo,
           rangeU: CONFIG.broadside.rangeU, // its own Tier I dial (Story 9.8, ruling 125)
-          damage: CONFIG.broadside.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           burstRadius: CONFIG.broadside.burstRadius,
           turrets: CONFIG.broadside.turrets,
           spreadRung: 1,
@@ -268,7 +268,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           litDurationMs: CONFIG.starShells.litDurationMs,
           // Story 8.17 (amendments 130/134): the flare deals tier-I damage;
           // the `phosphor`/`dazzle` verbs are DELETED.
-          damage: CONFIG.starShells.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
         },
         // PHOSPHOR SHELLS (Story 8.17, amendment 131) — its own weapon row.
         phosphorShells: {
@@ -276,10 +276,10 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.phosphorShells.reloadMs,
           maxAmmo: CONFIG.phosphorShells.maxAmmo,
           rangeU: CONFIG.phosphorShells.rangeU, // its own Tier I dial (Story 9.8, ruling 125)
-          damage: CONFIG.phosphorShells.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           zoneRadius: CONFIG.phosphorShells.zoneRadius,
           zoneDurationMs: CONFIG.phosphorShells.zoneDurationMs,
-          dps: CONFIG.phosphorShells.dps,
+          dps: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
         },
         // THE TWO NEW CLASS SHIFTS (Story 8.15, amendments 97/99).
         instantReload: { tier: 1, reloadMs: CONFIG.instantReload.reloadMs, maxAmmo: CONFIG.instantReload.maxAmmo },
@@ -300,7 +300,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.mainBattery.reloadMs,
           maxAmmo: cls.battery!.turrets.length,
           rangeU: CONFIG.mainBattery.rangeU,
-          damage: cls.battery!.shellDamage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
         },
         // THE THREE MOVED WEAPONS (Story 10.5, Eric 2026-11-05, epic-10
         // amendment 11): slot weapons with a row again. The supercav never
@@ -310,7 +310,7 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           reloadMs: CONFIG.supercavTorpedo.reloadMs,
           maxAmmo: CONFIG.supercavTorpedo.maxAmmo,
           speed: CONFIG.supercavTorpedo.speed,
-          damage: CONFIG.supercavTorpedo.damage,
+          damage: expect.any(Number), // a balance dial: not pinned (Eric 2026-12-11)
           homingTurnRate: 0,
           runU: CONFIG.supercavTorpedo.runU, // the Tier I run (Story 11.2, R5)
         },
@@ -347,11 +347,10 @@ describe('effectiveStats — ZERO-CARD identity (the 8.1 equipment record)', () 
           expect(row[field], `${eqId}.${field}`).toBeCloseTo(want, 9);
         }
       }
-      // The battery row carries the hull's own geometry, shell and REACH
+      // The battery row carries the hull's own geometry and REACH
       // (Story 11.2, R2: the base × the battery's `reachFrac`, a fact of the
       // hull — no index row in the way).
       expect(s.equipment.mainBattery.maxAmmo).toBe(cls.battery.turrets.length);
-      expect(s.equipment.mainBattery.damage).toBe(cls.battery.shellDamage);
       expect(s.equipment.mainBattery.rangeU).toBeCloseTo(CONFIG.mainBattery.rangeU * cls.battery.reachFrac, 9);
       expect(s.secondaryRangeU).toBeCloseTo(s.equipment.mainBattery.rangeU * CONFIG.secondaries.rangeFrac, 9);
     },

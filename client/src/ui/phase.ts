@@ -72,6 +72,34 @@ export function secondsUntil(deadlineT: number, serverNow: number): number {
   return Math.max(0, Math.ceil((deadlineT - serverNow) / 1000));
 }
 
+/** Eric's words for the boarding screen (epic-13 amendment 39 (f), Q5),
+ *  verbatim — the ONE place they are written. */
+export const SYNCHRONIZING_WORDS = 'Synchronizing game state...';
+
+/** Human captains aboard / human captains the match was formed for. */
+export interface BoardingCount {
+  loaded: number;
+  total: number;
+}
+
+/**
+ * The boarding count off the public plane (Story 13.5, amendment 39 (f) Q5) —
+ * pure. `boardedCaptains`/`expectedCaptains` are the server's count-only
+ * mirrors (ArenaState): the roster cannot answer this on its own, because bots
+ * hold roster rows and the client never learns which rows are bots. Null when
+ * there is nothing to report: outside boarding (`waiting`), or in a room with
+ * no formed cohort (expected 0 — the dev/sandbox door, which keeps its old
+ * line).
+ */
+export function boardingCount(
+  phase: string,
+  boardedCaptains: number,
+  expectedCaptains: number,
+): BoardingCount | null {
+  if (phase !== 'waiting' || !(expectedCaptains > 0)) return null;
+  return { loaded: Math.max(0, boardedCaptains), total: expectedCaptains };
+}
+
 /**
  * Map the public match plane to HUD strings. `humans` is the roster size;
  * `countdownEndT`/`serverNow` are server ms (same clock as frames).
@@ -81,16 +109,24 @@ export function matchUx(
   humans: number,
   countdownEndT: number,
   serverNow: number,
+  boarding: BoardingCount | null = null,
 ): MatchUx {
+  if (phase === 'waiting' && boarding !== null) {
+    // SYNCHRONIZING (Story 13.5, epic-13 amendment 39 (f), Q5): a queue-formed
+    // match — private lobby and Vs AI included — reports Eric's words plus
+    // the human captains aboard over the human captains it was formed for.
+    // The tag stays: the start line is held exactly as before.
+    return {
+      topLine: `${SYNCHRONIZING_WORDS} ${boarding.loaded}/${boarding.total}`,
+      tag: 'ALL STATIONS LOCKED',
+      countdown: '',
+    };
+  }
   if (phase === 'waiting') {
-    // BOARDING (Story 6.1, amendment 8). The old `AWAITING CAPTAINS n/2` copy
-    // described the retired ready room — a lobby filling up while you sailed
-    // around it. The queue owns the wait now, so by the time this line is on
-    // screen the roster is already formed and every captain is loading into a
-    // spawn slot: the honest report is who is aboard, not how many are still
-    // needed. NO DENOMINATOR, for the same reason the gathering branch below
-    // has none — `expectedCaptains` is the queue's number and never reaches the
-    // client, so any denominator here would be a guess.
+    // NO FORMED COHORT (expected 0 — the dev/sandbox door; and the frames
+    // before the schema's first sync). Every queue-formed room takes the
+    // SYNCHRONIZING branch above (Story 13.5). This is the Story 6.1 line, NO
+    // DENOMINATOR: with no formed cohort there is nothing to count against.
     //
     // The tag names the LOCKS rather than the damage rule: at the start line
     // the helm, the trigger and the scope are all held (heldAtStartLine), which

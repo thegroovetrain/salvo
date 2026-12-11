@@ -441,7 +441,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // fresh mixing constant.
     this.fleetRng = mulberry32((seed ^ 0xc2b2ae35) >>> 0);
     if (!sanitized.matchOverride?.sandbox) {
-      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks());
+      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(sanitized.botFill === true));
     }
     // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
     // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
@@ -662,9 +662,15 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     return sanitized.mode === 'private' ? 'private' : 'standard';
   }
 
-  /** The Match state machine's side effects, implemented on the room. */
-  private matchHooks(): MatchHooks {
+  /** The Match state machine's side effects, implemented on the room.
+   *  `botFill`: the match was formed with bot fill on, so a captain who never
+   *  boards is replaced by a bot (epic-13 amendment 39 k); off, their berth
+   *  stays empty. */
+  private matchHooks(botFill: boolean): MatchHooks {
     return {
+      fillNoShows: (missing: number) => {
+        if (botFill) this.buildBotFleet(missing);
+      },
       lock: () => void this.lock(),
       unlock: () => void this.unlock(),
       // (The drone-fill hook is GONE — Story 5.6, amendment 41 deleted the
@@ -1459,6 +1465,20 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.state.countdownEndT = this.match.countdownEndT;
     }
     if (this.state.winnerId !== this.match.winnerId) this.state.winnerId = this.match.winnerId;
+    this.syncBoarding();
+  }
+
+  /** THE BOARDING COUNT (Story 13.5, amendment 39 (f) Q5): the game's
+   *  "Synchronizing game state..." line reads boarded/expected human captains.
+   *  The roster cannot carry it — bots hold roster rows and the client never
+   *  learns which rows are bots — so two count-only scalars ride the public
+   *  plane. Mirrored ONLY while the match is boarding ('waiting'): the
+   *  connected-human count is never published once the water goes live. */
+  private syncBoarding(): void {
+    if (!this.match || this.match.phase !== 'waiting') return;
+    const { boarded, expected } = this.match.boardingCount();
+    if (this.state.boardedCaptains !== boarded) this.state.boardedCaptains = boarded;
+    if (this.state.expectedCaptains !== expected) this.state.expectedCaptains = expected;
   }
 
   /** Mirror the bounty throne onto the public schema (Story 4.6): one

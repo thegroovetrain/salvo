@@ -4,9 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_CLASS_IDS } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
-import { hullLineColor, relationFill, relationOf, relationStroke, relationStyle, scaleValue } from '../render/relationColor.js';
+import { hullLineColor, relationFill, relationOf, relationStroke, relationStyle, scaleValue } from '../hullArt/relationColor.js';
 import { FALLBACK_STYLE } from '../render/ships.js';
-import { hullArtSvg } from '../render/hullArt/svgArt.js';
+import { hullArtSvg } from '../hullArt/svgArt.js';
 import { ShipView } from '../render/ships.js';
 import { OWN_ACCENT } from '../ui/ownAccent.js';
 import { cssHex } from '../util/color.js';

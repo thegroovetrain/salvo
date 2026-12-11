@@ -2,7 +2,15 @@
 // own suite (killFeed.test.ts) when it grew colored segments (Story 1.12).
 
 import { describe, it, expect } from 'vitest';
-import { epochLatchReset, heldAtStartLine, matchUx, secondsUntil, spectateBannerText } from '../ui/phase.js';
+import {
+  SYNCHRONIZING_WORDS,
+  boardingCount,
+  epochLatchReset,
+  heldAtStartLine,
+  matchUx,
+  secondsUntil,
+  spectateBannerText,
+} from '../ui/phase.js';
 
 describe('matchUx — phase to HUD strings', () => {
   it('waiting: a top line carrying the aboard count, a lock tag, and no countdown', () => {
@@ -13,10 +21,7 @@ describe('matchUx — phase to HUD strings', () => {
     expect(matchUx('waiting', 4, 0, 0).topLine).toContain('4');
   });
 
-  it('waiting carries NO denominator: expectedCaptains is the queue\'s number and never reaches the client', () => {
-    // Story 6.1, amendment 8. The retired `AWAITING CAPTAINS n/2` copy promised
-    // a target the arena no longer holds — the roster is already formed when
-    // boarding starts, and the only honest figure is how many are aboard.
+  it('waiting with no formed cohort (the dev/sandbox door) carries NO denominator', () => {
     expect(matchUx('waiting', 7, 0, 0).topLine).not.toContain('/');
   });
 
@@ -157,6 +162,43 @@ describe('epochLatchReset — the -> ACTIVE edge and nothing else', () => {
   it('is total and idempotent — a non-edge is never a reset', () => {
     for (const p of ['waiting', 'gathering', 'countdown', 'active', 'finished']) {
       expect(epochLatchReset(p, p), p).toBe(false);
+    }
+  });
+});
+
+describe('SYNCHRONIZING — the boarding count (Story 13.5, epic-13 amendment 39 (f) Q5)', () => {
+  it('derives loaded/total from the boarding mirrors while waiting', () => {
+    expect(boardingCount('waiting', 2, 5)).toEqual({ loaded: 2, total: 5 });
+    expect(boardingCount('waiting', 0, 1)).toEqual({ loaded: 0, total: 1 }); // Vs AI: one human
+  });
+
+  it('is null outside boarding — the line disappears when the match leaves waiting', () => {
+    for (const phase of ['gathering', 'countdown', 'active', 'finished']) {
+      expect(boardingCount(phase, 3, 4)).toBeNull();
+    }
+  });
+
+  it('is null with no formed cohort (expected 0 — the dev/sandbox door)', () => {
+    expect(boardingCount('waiting', 3, 0)).toBeNull();
+  });
+
+  it('the boarding line is the constant words plus loaded/total; the start-line tag stays', () => {
+    const ux = matchUx('waiting', 20, 0, 0, boardingCount('waiting', 3, 4));
+    expect(ux.topLine.startsWith(SYNCHRONIZING_WORDS)).toBe(true);
+    expect(ux.topLine.endsWith('3/4')).toBe(true);
+    expect(ux.tag).toBe(matchUx('countdown', 2, 15000, 3200).tag);
+    expect(ux.countdown).toBe('');
+  });
+
+  it('the roster size (bots included) never feeds the count', () => {
+    const b = boardingCount('waiting', 1, 1);
+    expect(matchUx('waiting', 16, 0, 0, b).topLine).toBe(matchUx('waiting', 1, 0, 0, b).topLine);
+  });
+
+  it('shows nowhere once the match has left boarding', () => {
+    for (const phase of ['countdown', 'active', 'finished']) {
+      const ux = matchUx(phase, 4, 0, 0, boardingCount(phase, 4, 4));
+      expect(ux.topLine).not.toContain(SYNCHRONIZING_WORDS);
     }
   });
 });

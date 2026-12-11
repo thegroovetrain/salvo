@@ -5,8 +5,8 @@
 //   GET  /health        open — the process is up, and which build it is
 //   GET  /liveness      open — the live counts the home screen polls
 //                       (liveness.ts)
-//   POST /play/solo     Solo vs AI: a ticket to wait on (play.ts)
-//   /queue/*            the standard queue: join, leave and the pushed stream
+//   /queue/*            the queue: one join for Vs AI and Casual (the kind
+//                       rides the request), leave and the pushed stream
 //                       (queueRoutes.ts)
 //   /lobby/*            private lobbies: create, join by code, the members'
 //                       actions and the pushed stream (lobbyRoutes.ts)
@@ -16,7 +16,7 @@
 // no public `/metrics`. The operator's numbers are in the logs and behind the
 // key-gated `/dev/servers`.
 //
-// THE DOOR (AC 7). Each of /play, /queue, /lobby and /dev is mounted behind its
+// THE DOOR (AC 7). Each of /queue, /lobby and /dev is mounted behind its
 // `door` — the dev key (door.ts): open with no key set, `Authorization: Bearer`
 // with one. /health and /liveness are never behind it.
 //
@@ -34,16 +34,13 @@ import { corsMiddleware } from './cors.js';
 import { devRouter, type DevDeps } from './devRoutes.js';
 import { liveRouter, type LiveRouteDeps } from './liveness.js';
 import { lobbyRouter, type LobbyRouteDeps } from './lobbyRoutes.js';
-import { playRouter, type PlayDeps } from './play.js';
 import { queueRouter, type QueueRouteDeps } from './queueRoutes.js';
 
 export interface AppDeps {
   build: BuildInfo;
   /** EXACT origins CORS allows; none when absent. */
   portalOrigins?: readonly string[];
-  /** The play routes; absent = not mounted (a test of `/health` alone). */
-  play?: PlayDeps;
-  /** The queue routes; absent = not mounted. */
+  /** The queue routes; absent = not mounted (a test of `/health` alone). */
   queue?: QueueRouteDeps;
   /** The lobby routes; absent = not mounted. */
   lobby?: LobbyRouteDeps;
@@ -85,7 +82,6 @@ export function createApp(deps: AppDeps): Express {
     res.json({ ok: true, version: deps.build.version, build: deps.build.build });
   });
 
-  if (deps.play !== undefined) app.use('/play', playRouter(deps.play));
   if (deps.queue !== undefined) app.use('/queue', queueRouter(deps.queue));
   if (deps.lobby !== undefined) app.use('/lobby', lobbyRouter(deps.lobby));
   if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));

@@ -26,6 +26,9 @@
 //   HC_QUEUE_BOT_FILL  the queue's bot-fill switch, kept raw: its parser is the
 //                      queue's own (queueFill.ts), which moves here with it
 //   HC_REGION          the region this Meta API forms matches in (default "us")
+//   HC_SERVER_NAME     its name in the site's server list (the API row);
+//                      unset = Render's RENDER_SERVICE_NAME, else none (the
+//                      row then reads its fallback) — the game server's rule
 //   HC_DEV_OPTIONS     "1" opens the dev-only routes (`/dev/*`) the stack smoke
 //                      uses — the game server's own dev-door convention. Never
 //                      set on a deployed service.
@@ -45,6 +48,8 @@ export interface MetaSettings {
   /** Raw HC_QUEUE_BOT_FILL; undefined when unset. */
   queueBotFill: string | undefined;
   region: string;
+  /** HC_SERVER_NAME, else RENDER_SERVICE_NAME, else undefined. */
+  name: string | undefined;
   /** True only for HC_DEV_OPTIONS=1: the `/dev/*` routes exist. */
   devOptions: boolean;
   /** Admitted creates one address may make per window; 0 = no throttle. */
@@ -144,6 +149,7 @@ export function parseSettings(env: MetaEnv): SettingsResult {
       portalOrigins,
       queueBotFill: present(env.HC_QUEUE_BOT_FILL),
       region: present(env.HC_REGION) ?? DEFAULT_REGION,
+      name: present(env.HC_SERVER_NAME) ?? present(env.RENDER_SERVICE_NAME),
       devOptions: env.HC_DEV_OPTIONS === '1',
       soloCreateLimit: resolveSoloCreateLimit(env.HC_SOLO_CREATE_LIMIT),
       queueJoinLimit: resolveQueueJoinLimit(env.HC_QUEUE_JOIN_LIMIT),

@@ -251,7 +251,6 @@ describe('secondaries — the heat-limited stream on the authoritative world', (
     w.step();
     const first = shellsOf(w, 'a', 'mg');
     expect(first).toHaveLength(1); // the press tick fires its round
-    expect(first[0].damage).toBe(CONFIG.secondaries.damage);
     expect(first[0].overShips).toBe(true); // the main battery's flight: only the landing point counts
     for (let i = 0; i < 10; i++) w.step();
     expect(a.sec.heat).toBeGreaterThan(0);

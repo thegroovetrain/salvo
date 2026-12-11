@@ -4,7 +4,7 @@
 // loads `seo/crawlable.ts` outside any browser, so its whole import graph must
 // be Node-safe: no `document`, no `window`, nothing DOM-shaped at module scope.
 // This file runs in the node environment — the import below throws if anything
-// in that graph touches the DOM — and builds the three real source documents.
+// in that graph touches the DOM — and builds the real source documents.
 // Structure only, by string: there is no DOM here to parse with.
 
 import { describe, it, expect } from 'vitest';
@@ -13,7 +13,13 @@ import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
 
 const OPTS = { version: '9.9.9', community: [] };
-const DOCS = ['index.html', 'how-to-play/index.html', 'privacy/index.html'] as const;
+/** Each served document, and whether it is an indexed page (a canonical). */
+const DOCS = [
+  { rel: 'index.html', canonical: true, navs: 2 },
+  { rel: 'how-to-play/index.html', canonical: true, navs: 2 },
+  { rel: 'privacy/index.html', canonical: true, navs: 2 },
+  { rel: '404.html', canonical: false, navs: 2 },
+] as const;
 
 const count = (html: string, re: RegExp): number => (html.match(re) ?? []).length;
 
@@ -23,16 +29,22 @@ describe('the crawlable builder in plain Node', () => {
     expect(typeof window).toBe('undefined');
   });
 
-  for (const rel of DOCS) {
-    it(`${rel}: one h1, a main, a nav, a canonical, and no added script`, () => {
+  for (const { rel, canonical, navs } of DOCS) {
+    it(`${rel}: one h1, a main, its navs, a canonical only if indexed, and no added script`, () => {
       const abs = join(process.cwd(), rel);
       const source = readFileSync(abs, 'utf8');
       const out = crawlableDocument(source, abs, OPTS);
       expect(count(out, /<h1\b/gi)).toBe(1);
       expect(count(out, /<main\b/gi)).toBe(1);
-      expect(count(out, /<nav\b/gi)).toBe(1);
-      expect(count(out, /<link\b[^>]*rel="canonical"/gi)).toBe(1);
+      expect(count(out, /<nav\b/gi)).toBe(navs);
+      expect(count(out, /<link\b[^>]*rel="canonical"/gi)).toBe(canonical ? 1 : 0);
       expect(count(out, /<script\b/gi)).toBe(count(source, /<script\b/gi));
     });
   }
+
+  it('play/index.html (the game document, no home since Story 13.5) passes through unchanged', () => {
+    const abs = join(process.cwd(), 'play/index.html');
+    const source = readFileSync(abs, 'utf8');
+    expect(crawlableDocument(source, abs, OPTS)).toBe(source);
+  });
 });

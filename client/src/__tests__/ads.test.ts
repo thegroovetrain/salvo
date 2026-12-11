@@ -14,8 +14,9 @@
 // CMP's `update` could reset a returning EEA visitor's granted consent.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import {
   adsLoaderTag,
@@ -24,10 +25,12 @@ import {
   consentDefaultsScript,
   injectAdsHead,
   inlineJson,
-  isGameIndexPath,
+  isServedDocumentPath,
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
+import { SITE_PAGES } from '../seo/site.js';
+import { crawlableDocument } from '../seo/crawlable.js';
 import {
   AD_SCRIPT_SRC,
   adBreak,
@@ -157,20 +160,77 @@ describe('the build-time head injection', () => {
     expect(injectAdsHead(HTML, CLIENT).injected).toBe(true);
   });
 
-  it('reaches the GAME entry only \u2014 never the privacy or how-to-play pages', () => {
-    expect(isGameIndexPath('/repo/client/index.html')).toBe(true);
-    expect(isGameIndexPath('/repo/client/privacy/index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/how-to-play/index.html')).toBe(false);
-    expect(isGameIndexPath('C:\\repo\\client\\privacy\\index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/assets/main.js')).toBe(false);
+  it('reaches every served document \u2014 the website and the game alike (Eric 2026-12-10)', () => {
+    for (const page of SITE_PAGES) {
+      expect(isServedDocumentPath(`/repo${page.sourceSuffix}`), page.key).toBe(true);
+      expect(isServedDocumentPath(`C:\\repo${page.sourceSuffix.replace(/\//g, '\\')}`), page.key).toBe(true);
+      expect(isServedDocumentPath(page.sourceSuffix.replace(/^\/client\//, '')), page.key).toBe(true);
+    }
+    expect(isServedDocumentPath('/repo/client/assets/main.js')).toBe(false);
   });
 
   it('EXCLUDES A PAGE NOBODY HAS WRITTEN YET \u2014 the list is an allowlist', () => {
-    // The denylist form opted every future Rollup entry IN: a fourth page would
+    // The denylist form opted every future Rollup entry IN: a new page would
     // have silently inherited the loader AND the consent block.
-    expect(isGameIndexPath('/repo/client/leaderboard/index.html')).toBe(false);
-    expect(isGameIndexPath('/repo/client/press/kit/index.html')).toBe(false);
-    expect(isGameIndexPath('C:\\repo\\client\\leaderboard\\index.html')).toBe(false);
+    expect(isServedDocumentPath('/repo/client/leaderboard/index.html')).toBe(false);
+    expect(isServedDocumentPath('/repo/client/press/kit/index.html')).toBe(false);
+    expect(isServedDocumentPath('C:\\repo\\client\\leaderboard\\index.html')).toBe(false);
+    expect(isServedDocumentPath('leaderboard/index.html')).toBe(false);
+  });
+});
+
+// --- every served document, through the whole build-time pipeline -----------
+//
+// The `hc-adsense` transform runs first (`order: 'pre'`), then `hc-crawlable`
+// builds the page around it. This drives both over each real source document,
+// the way a build does, and reads what would ship.
+
+describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
+  const OPTS = { version: '9.9.9', community: [] };
+  const sourceOf = (suffix: string): { abs: string; html: string } => {
+    const abs = join(process.cwd(), suffix.replace(/^\/client\//, ''));
+    return { abs, html: readFileSync(abs, 'utf8') };
+  };
+  const built = (suffix: string, clientId: string): { html: string; injected: boolean } => {
+    const { abs, html } = sourceOf(suffix);
+    const out = isServedDocumentPath(abs) ? injectAdsHead(html, clientId) : { html, injected: false };
+    return { html: crawlableDocument(out.html, abs, OPTS), injected: out.injected };
+  };
+  const headOf = (html: string): string => html.slice(0, html.indexOf('</head>'));
+
+  it('every one of them carries the consent defaults and the loader, in its head, when a client is set', () => {
+    for (const page of SITE_PAGES) {
+      const { html, injected } = built(page.sourceSuffix, CLIENT);
+      expect(injected, page.key).toBe(true);
+      const head = headOf(html);
+      expect(head, page.key).toContain(adsLoaderTag(CLIENT));
+      expect(head, page.key).toContain(consentDefaultsScript());
+      expect(head.indexOf(consentDefaultsScript()), page.key).toBeLessThan(head.indexOf(adsLoaderTag(CLIENT)));
+    }
+  });
+
+  it('the block is the SAME on a site page as on the game page \u2014 one consent setup', () => {
+    const blockOf = (suffix: string): string => {
+      const head = headOf(built(suffix, CLIENT).html);
+      return head.slice(head.indexOf(consentDefaultsScript()), head.indexOf(adsLoaderTag(CLIENT)) + adsLoaderTag(CLIENT).length);
+    };
+    const game = blockOf('/client/play/index.html');
+    for (const page of SITE_PAGES) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
+  });
+
+  it('none of them carries anything of it when no client is set', () => {
+    for (const page of SITE_PAGES) {
+      const { html, injected } = built(page.sourceSuffix, '');
+      expect(injected, page.key).toBe(false);
+      expect(html, page.key).not.toContain(AD_SCRIPT_SRC);
+      expect(html, page.key).not.toContain(CONSENT_DEFAULTS_MARKER);
+    }
+  });
+
+  it('adds no ad unit to any of them', () => {
+    for (const page of SITE_PAGES) {
+      expect(built(page.sourceSuffix, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
+    }
   });
 });
 
@@ -1075,7 +1135,7 @@ describe('the results-screen display unit', () => {
     // The structural half of "no ad surface during live play": `presentResults`
     // is the ONE funnel both results openers pass through, so an opener there
     // and nowhere else means the unit cannot exist while the player is alive.
-    const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const main = gameSource();
     expect(main.match(/showResultsAd\(\)/g)).toHaveLength(1);
     const body = /\nfunction presentResults\([^)]*\): void \{([\s\S]*?)\n\}/.exec(main)?.[1] ?? '';
     expect(body).toContain('showResultsAd()');
@@ -1119,7 +1179,7 @@ describe('the vendor stays behind its seam', () => {
     for (const f of FILES) expect(f.body, f.path).not.toContain('8667818947296707');
   });
 
-  it('NO game module imports the ad layer \u2014 main.ts and nothing else', () => {
+  it('NO module outside game/ imports the ad layer', () => {
     // This briefly permitted `analytics/ga.ts` too, for one string: the marker.
     // That inverted the layering (the analytics vendor module depending on the
     // ad layer, and through it on the vendor origin), and one import the other
@@ -1128,7 +1188,10 @@ describe('the vendor stays behind its seam', () => {
     const importers = FILES.filter(
       (f) => !f.path.includes(join('src', 'ads')) && /from '\.{1,2}(\/\.\.)*\/ads\//.test(f.body),
     ).map((f) => f.path.slice(SRC.length + 1));
-    expect(importers).toEqual(['main.ts']);
+    // Since Story 13.5 the game's boot and its ways out live under `game/`
+    // (main.ts is the thin page entry and reaches no ad code itself).
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((p) => !p.startsWith(`game${sep}`))).toEqual([]);
   });
 
   it('the consent marker module is a LEAF \u2014 it imports nothing at all', () => {
@@ -1136,8 +1199,8 @@ describe('the vendor stays behind its seam', () => {
     expect(/^\s*import\s/m.test(leaf)).toBe(false);
   });
 
-  it('index.html carries no ad tag \u2014 the injection is build-time and gated', () => {
-    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
+  it('play/index.html carries no ad tag \u2014 the injection is build-time and gated', () => {
+    const html = readFileSync(join(process.cwd(), 'play', 'index.html'), 'utf8');
     expect(html).not.toContain('googlesyndication');
     expect(html).not.toContain(CONSENT_DEFAULTS_MARKER);
   });

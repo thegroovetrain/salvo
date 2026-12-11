@@ -1,6 +1,6 @@
 {
   "name": "hullcracker",
-  "version": "0.20.17",
+  "version": "0.20.24",
   "private": true,
   "workspaces": [
     "shared",
@@ -19,6 +19,7 @@
     "start": "node server/dist/index.js",
     "test": "npm test -w shared && npm test -w meta && npm test -w server && npm test -w client",
     "lint": "eslint .",
+    "check:changed": "node scripts/checkChanged.mjs",
     "check": "npm run lint && npx tsc --noEmit -p shared/tsconfig.json && npx tsc --noEmit -p meta/tsconfig.json && npx tsc --noEmit -p server/tsconfig.json && npx tsc --noEmit -p client/tsconfig.json && npm test"
   },
   "devDependencies": {

@@ -216,7 +216,7 @@ async function main() {
   ensureOutDir();
 
   const { server, port } = await serveDir(DIST);
-  const base = `http://127.0.0.1:${port}/`;
+  const base = `http://127.0.0.1:${port}/play/`;
   const runs = [];
   try {
     for (const p of PROFILES) runs.push(await runProfile(pw, base, p));

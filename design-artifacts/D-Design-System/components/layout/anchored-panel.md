@@ -12,7 +12,7 @@ A small surface that drops from a top-bar item, floats over the page, and never 
 | Spec | Object IDs | Width |
 |------|------------|-------|
 | 2.1 Sign-in | `sign-in-panel`, `sign-out-panel` | `size-panel` (380) |
-| 1.1 Front | `front-top-bar-server` tooltip | 340 |
+| 1.1 Front | `front-top-bar-server` tooltip | 460 (2026-12-10: Render service names on one line) |
 | 1.1 Front | `front-top-bar-guide-menu` lists | sized for the longest topic name |
 
 ## Anatomy

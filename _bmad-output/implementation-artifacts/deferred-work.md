@@ -3970,3 +3970,29 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - WANTED BY ERIC, own story - 2026-12-09
   summary: DRAIN BEFORE DEPLOY. Eric 2026-12-09, verbatim: "What I want is to be able to let running games finish and pause the queue so no one can join, then once all games finish, run the deploy. That's fine if it needs to be its own story, but that's what I want." Today a game server told to stop ends every running match at once (Colyseus's default; the same before 13.3), and Render kills a service at most 300 s after asking it to stop, which is shorter than a match. The mechanism is not ruled.
   evidence: `server/src/index.ts` (the shutdown comment); `render.yaml` `maxShutdownDelaySeconds: 300`; 13.3 already lets a game server announce itself closed and the Meta API hold ready matches in the line.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
+  status: DONE 2026-12-10 - built on PR #418 (amendments 25-26)
+  summary: THE TOP BAR LAYOUT. Eric reopened it on the built bar (epic-13 amendments 22 (g), 23 (a)) and is taking it back to the design agent; 13.4 shipped with the bar as built (amendment 24) and another session changes it. Measured: 9 px free at 1366 wide today; one row holds about five menu items at most; PLAY ≥ ~218 px (queued state); a separate menu row costs 45 px of height.
+  evidence: review page https://claude.ai/artifact/HmYSP645m1RqeRcau9R6GW; `client/src/site/frame.ts`, `client/src/site/styles.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
+  status: open - Eric's words - 2026-12-10
+  summary: SITE WORDS STILL DRAFT: the 404 heading / line / links ("Page not found", "There is nothing at this address.", "Home · The Guide"), the Front and 404 tab titles, the server tooltip's "Servers" and "Server status unavailable", server names "US 1, US 2". Front's lead is only the approved "Last hull floating wins." until Eric gives a second half (amendment 22 (b)).
+  evidence: `client/src/site/copy.ts`, `client/index.html`, `client/404.html`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
+  status: open - verify on the first dev deploy - 2026-12-10
+  summary: RENDER'S 404 STATUS. Render's docs do not say whether a Static Site serves a root `404.html` with status 404. After the first dev deploy: `curl -sI <dev portal>/nope` must answer 404 with the 404 page; write the answer into the spec. Also confirm the dev Portal's self-referencing `HC_PREVIOUS_BUILDS_FROM` (`fromService` on itself) syncs.
+  evidence: `render.new.yaml` (both Portals), `client/scripts/gameBuildsLib.mjs`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
+  status: open - low - 2026-12-10
+  summary: SITE LEFTOVERS: `ui/pageMarkup.ts` / `ui/page.ts` are used only by a test and a type now that How to Play and Privacy are site pages; the Front capture is only 1400 px wide (a 1920 capture would be sharper); the Guide's Ships side panel sits ~29 px low after the topic list is scrolled in a very short window; Front → PLAY counts one visitor twice for up to 30 s (two tab ids), as the old reload did.
+  evidence: `client/src/ui/page.ts`, `client/public/site/`, `client/src/site/styles.ts` (`.pop-side`), `client/src/site/live.ts`.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-5-the-play-flow.md`
+  summary: A reload or tab close in the few seconds between a queue seat arriving and the game storing its resume token loses that seat silently (the queue ticket is already cleared; the captain lands un-queued while the server holds the unused seat until it expires).
+  evidence: Edge Case Hunter 2026-12-10 (`client/src/site/play/queueClient.ts` seat → `clearQueue`, `client/src/site/play/loader.ts` import window up to ~13 s); fix would persist the pending seat before the import and resume or leave it at boot.
+
+## 2026-12-11 — from Story 13.5 (the queue states)
+- **A lone captain sent back from a private lobby without bot fill lands on `/` without the Play dialog** (39 m): the requeue signal carries no lobby hand-off; the existing private countdown collapse behaves the same. Needs a site hand-off flag if Eric wants the dialog.
+- **A leave during ALLOCATING_SERVER is covered by Meta unit tests only**: the state lasts one host request; no smoke can hold it open (no dev hook to slow a host request).
+- **Stale free-room announcements**: under `HC_CAPACITY=2` a server that announced room refused the host request four times in a row (`link.host.refused full` → `form.noRoom`), so the slot cycled ALLOCATING ↔ WAITING before seating. Seating order held; the announcement after an aborted match looks stale. Pre-existing link behavior, newly visible through the states.
+- **The returned captain's real queue position is not kept** (39 m): the site shows the original wait time, but the Meta API treats the re-join as a new ticket.

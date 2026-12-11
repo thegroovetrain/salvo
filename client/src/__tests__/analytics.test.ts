@@ -31,7 +31,7 @@ import {
   EEA_UK_CH_REGIONS,
 } from '../analytics/consent.js';
 import { GA_SCRIPT_SRC, isGaConfigured, measurementId, __resetGaForTests } from '../analytics/ga.js';
-import { FUNNEL_EVENTS, __createAnalyticsForTests, type Analytics } from '../analytics/index.js';
+import { FUNNEL_EVENTS, SITE_PAGE_VIEW, __createAnalyticsForTests, type Analytics } from '../analytics/index.js';
 
 const TEST_ID = 'G-TESTONLY000';
 
@@ -245,11 +245,126 @@ describe('boot', () => {
     expect((defaults[1][2] as Record<string, unknown>).region).toBeUndefined();
   });
 
-  it('configures the property with page_view and google signals OFF (NFR19: five events, nothing else)', () => {
+  it('configures the property with the automatic page_view and google signals OFF (NFR19: five funnel events on the game, plus page_view on site pages — Eric 2026-12-10)', () => {
     bootedSeam();
     const config = commands().find((c) => c[0] === 'config');
     expect(config?.[1]).toBe(TEST_ID);
-    expect(config?.[2]).toEqual({ send_page_view: false, allow_google_signals: false });
+    expect(config?.[2]).toEqual({
+      send_page_view: false,
+      allow_google_signals: false,
+      page_location: `${location.origin}${location.pathname}${location.search}`,
+      page_title: document.title,
+    });
+  });
+});
+
+// Story 13.5 review (F4): gtag.js stamps every hit with the document URL and
+// title, and two addresses carry a secret — a match's room id (`/play/<id>`,
+// pushed before the game mounts in the same document) and a private lobby's
+// join code (`/lobby/<code>`). Every hit must carry the bare directory instead.
+describe('no room id and no lobby code ever reaches the property', () => {
+  const ROOM = 'aB3_x-9Zq';
+  const CODE = 'KQ7XW';
+
+  afterEach(() => history.replaceState(null, '', '/'));
+
+  /** The page every hit would carry: the config's, overridden by the latest
+   *  `set`, overridden by the event's own parameters. */
+  function hitPages(): { location: unknown; title: unknown }[] {
+    let page: Record<string, unknown> = {};
+    const hits: { location: unknown; title: unknown }[] = [];
+    for (const c of commands()) {
+      const bag = (c[2] ?? c[1] ?? {}) as Record<string, unknown>;
+      if (c[0] === 'config') page = { ...page, ...(c[2] as Record<string, unknown>) };
+      else if (c[0] === 'set') page = { ...page, ...bag };
+      if (c[0] === 'config' || c[0] === 'event') {
+        const own = c[0] === 'event' ? bag : {};
+        hits.push({ location: own.page_location ?? page.page_location, title: own.page_title ?? page.page_title });
+      }
+    }
+    return hits;
+  }
+
+  function everyHitSays(location: string, forbidden: string): void {
+    const hits = hitPages();
+    expect(hits.length).toBeGreaterThan(1);
+    for (const h of hits) expect(h.location).toBe(location);
+    const all = JSON.stringify(commands());
+    expect(all.toLowerCase()).not.toContain(forbidden.toLowerCase());
+  }
+
+  it('a match: config, every funnel event (the beacon one too) and a page view say /play/', () => {
+    history.replaceState(null, '', `/play/${ROOM}?x=1#frag`);
+    document.title = 'HULLCRACKER.IO';
+    const seam = bootedSeam();
+    seam.home();
+    seam.modePick('standard');
+    seam.matchStart();
+    seam.matchEnd();
+    seam.requeue('black');
+    seam.pageView();
+    everyHitSays(`${location.origin}/play/`, ROOM);
+    const pv = events().find((e) => e.name === SITE_PAGE_VIEW);
+    expect(pv?.params.page_path).toBe('/play/');
+  });
+
+  it('the address changing under a live tag (the site pushes /play/<id>) is read at send time', () => {
+    history.replaceState(null, '', '/how-to-play/');
+    const seam = bootedSeam();
+    history.pushState(null, '', `/play/${ROOM}`);
+    seam.matchStart();
+    expect(hitPages().at(-1)?.location).toBe(`${location.origin}/play/`);
+    expect(JSON.stringify(commands())).not.toContain(ROOM);
+  });
+
+  it('a private lobby: the location is /lobby/, and the code is cut out of the title', () => {
+    history.replaceState(null, '', `/lobby/${CODE}?join=1#x`);
+    document.title = `Lobby ${CODE} — Hullcracker.io`;
+    const seam = bootedSeam();
+    seam.pageView();
+    seam.home();
+    everyHitSays(`${location.origin}/lobby/`, CODE);
+    const pv = events().find((e) => e.name === SITE_PAGE_VIEW);
+    expect(pv?.params).toEqual({
+      page_location: `${location.origin}/lobby/`,
+      page_path: '/lobby/',
+      page_title: 'Lobby — Hullcracker.io',
+    });
+  });
+
+  it('every other page goes as it is (no fragment)', () => {
+    history.replaceState(null, '', '/how-to-play/?utm_source=x#rules');
+    document.title = 'How to Play';
+    const seam = bootedSeam();
+    seam.pageView();
+    seam.home();
+    for (const h of hitPages()) {
+      expect(h.location).toBe(`${location.origin}/how-to-play/?utm_source=x`);
+      expect(h.title).toBe('How to Play');
+    }
+  });
+});
+
+describe('one tag per document, however many copies of the layer boot in it', () => {
+  // The site boots analytics, then imports the game's build into the SAME
+  // document (Story 13.5, R1). The game bundle carries its own copy of this
+  // layer, with its own module latches, so the latch alone cannot see the tag
+  // the site already built.
+  it('a second copy (the game\'s bundle) adopts the site\'s tag: no second script, config or defaults', async () => {
+    bootedSeam();
+    const before = commands().length;
+    vi.resetModules();
+    const fresh = await import('../analytics/index.js');
+    const gameSeam = fresh.__createAnalyticsForTests();
+    gameSeam.boot();
+    expect(injectedScripts()).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'config')).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'js')).toHaveLength(1);
+    expect(commands().filter((c) => c[0] === 'consent' && c[1] === 'default')).toHaveLength(2);
+    expect(commands().length).toBe(before);
+    // ...and the adopted tag still carries the game's funnel.
+    gameSeam.matchStart();
+    expect(eventNames()).toContain(FUNNEL_EVENTS.matchStart);
   });
 });
 
@@ -274,7 +389,7 @@ describe('the settings ANALYTICS row', () => {
     seam.modePick('soloVsAi');
     seam.matchStart();
     seam.matchEnd();
-    seam.requeue();
+    seam.requeue('white');
     expect(localStorage.getItem(CONSENT_KEY)).toBe('denied');
     const updates = commands().filter((c) => c[0] === 'consent' && c[1] === 'update');
     expect(updates).toHaveLength(1);
@@ -377,7 +492,7 @@ describe('no measurement ID configured (a fork, or a local build with no .env)',
     seam.modePick('standard');
     seam.matchStart();
     seam.matchEnd();
-    seam.requeue();
+    seam.requeue('white');
     expect(localStorage.getItem(CONSENT_KEY)).toBe('granted');
     expect(injectedScripts()).toHaveLength(0);
     expect((globalThis as Record<string, unknown>).dataLayer).toBeUndefined();
@@ -438,7 +553,8 @@ describe('there is no pre-consent queue left to fill', () => {
   });
 });
 
-describe('the funnel is exactly five events, and `mode` is the only parameter', () => {
+// Five funnel events on the game, plus page_view on site pages (Eric 2026-12-10).
+describe('the game funnel is exactly five events, and `mode` and `break` are its only parameters', () => {
   it('names the five and nothing else', () => {
     expect(Object.values(FUNNEL_EVENTS)).toEqual([
       'home',
@@ -456,21 +572,32 @@ describe('the funnel is exactly five events, and `mode` is the only parameter', 
     seam.modePick('standard');
     seam.matchStart();
     seam.matchEnd();
-    seam.requeue();
+    seam.requeue('black');
     expect(eventNames()).toEqual(['home', 'mode_pick', 'match_start', 'match_end', 'requeue']);
-    const [home, modePick, matchStart, matchEnd] = events();
+    const [home, modePick, matchStart, matchEnd, requeue] = events();
     expect(home.params).toEqual({});
     expect(modePick.params).toEqual({ mode: 'standard' });
     expect(matchStart.params).toEqual({});
     expect(matchEnd.params).toEqual({});
+    // Story 13.5, R9: the way out's marble rides `requeue` as `break`.
+    expect(requeue.params).toEqual({ break: 'black' });
   });
 
-  it('carries NO key other than `mode`, anywhere — literally, with no exception', () => {
+  it('`requeue` carries the marble it was given, black or white', () => {
+    localStorage.setItem(CONSENT_KEY, 'granted');
+    const seam = bootedSeam();
+    seam.requeue('black');
+    seam.requeue('white');
+    expect(events().map((e) => e.params)).toEqual([{ break: 'black' }, { break: 'white' }]);
+  });
+
+  it('carries NO key other than `mode` and `break`, anywhere — literally, with no exception', () => {
     // This used to allow `transport_type` as a second key and call it a
     // directive rather than payload. The review gate was right that a documented
     // exception to NFR19 is worse than not needing one: gtag.js takes the
-    // transport on `config`, so every parameter bag is now empty except
-    // `mode_pick`'s. See the config assertion in the beacon suite below.
+    // transport on `config`, so every parameter bag is empty except
+    // `mode_pick`'s and (Story 13.5, R9) `requeue`'s. See the config
+    // assertion in the beacon suite below.
     localStorage.setItem(CONSENT_KEY, 'granted');
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     const seam = bootedSeam();
@@ -478,10 +605,62 @@ describe('the funnel is exactly five events, and `mode` is the only parameter', 
     seam.modePick('soloVsAi');
     seam.matchStart();
     seam.matchEnd();
-    seam.requeue();
+    seam.requeue('white');
     const keys = new Set(events().flatMap((e) => Object.keys(e.params)));
-    expect([...keys]).toEqual(['mode']);
+    expect([...keys].sort()).toEqual(['break', 'mode']);
     Reflect.deleteProperty(navigator, 'sendBeacon');
+  });
+});
+
+// Site pages count visits (Eric 2026-12-10): `pageView()` is the one event
+// outside the game funnel, sent by site pages only, gated as the funnel is.
+describe('the site page view', () => {
+  afterEach(() => setGpc(undefined));
+
+  it('sends one GA4 page_view with the page as it stands: location (no fragment), path, title', () => {
+    history.replaceState(null, '', '/how-to-play/?x=1#rules');
+    document.title = 'A page';
+    const seam = bootedSeam();
+    seam.pageView();
+    expect(events()).toEqual([
+      {
+        name: SITE_PAGE_VIEW,
+        params: { page_location: `${location.origin}/how-to-play/?x=1`, page_path: '/how-to-play/', page_title: 'A page' },
+      },
+    ]);
+    expect(SITE_PAGE_VIEW).toBe('page_view');
+    expect(Object.values(FUNNEL_EVENTS)).not.toContain(SITE_PAGE_VIEW);
+    history.replaceState(null, '', '/');
+  });
+
+  it('GA4 sends no page view of its own on top (the config keeps send_page_view off)', () => {
+    const seam = bootedSeam();
+    seam.pageView();
+    expect((commands().find((c) => c[0] === 'config')?.[2] as Record<string, unknown>).send_page_view).toBe(false);
+    expect(eventNames()).toEqual([SITE_PAGE_VIEW]);
+  });
+
+  it('sends nothing after a stored denial, under GPC, or with no measurement ID', () => {
+    localStorage.setItem(CONSENT_KEY, 'denied');
+    bootedSeam().pageView();
+    expect(eventNames()).toEqual([]);
+
+    localStorage.clear();
+    __resetGaForTests();
+    setGpc(true);
+    bootedSeam().pageView();
+    expect(eventNames()).toEqual([]);
+    setGpc(undefined);
+
+    __resetGaForTests();
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    bootedSeam().pageView();
+    expect((globalThis as Record<string, unknown>).dataLayer).toBeUndefined();
+  });
+
+  it('sends nothing before boot', () => {
+    __createAnalyticsForTests().pageView();
+    expect(eventNames()).toEqual([]);
   });
 });
 
@@ -494,19 +673,19 @@ describe('requeue must outlive the reload', () => {
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     localStorage.setItem(CONSENT_KEY, 'granted');
     const seam = bootedSeam();
-    seam.requeue();
+    seam.requeue('white');
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBe('beacon');
-    // …and the event itself stays empty, which is what NFR19 asks for.
-    expect(events()).toEqual([{ name: 'requeue', params: {} }]);
+    // …and the event itself carries only its marble, which is what NFR19 asks for.
+    expect(events()).toEqual([{ name: 'requeue', params: { break: 'white' } }]);
   });
 
   it('still sends — and never throws — on a browser with no sendBeacon (jsdom has none)', () => {
     expect(typeof navigator.sendBeacon).toBe('undefined');
     localStorage.setItem(CONSENT_KEY, 'granted');
     const seam = bootedSeam();
-    expect(() => seam.requeue()).not.toThrow();
-    expect(events()).toEqual([{ name: 'requeue', params: {} }]);
+    expect(() => seam.requeue('white')).not.toThrow();
+    expect(events()).toEqual([{ name: 'requeue', params: { break: 'white' } }]);
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBeUndefined();
   });
@@ -518,11 +697,11 @@ describe('requeue must outlive the reload', () => {
     // one, whatever the player's override says later.
     Object.defineProperty(navigator, 'sendBeacon', { value: () => true, configurable: true });
     const seam = bootedSeam();
-    seam.requeue();
+    seam.requeue('black');
     seam.grantConsent();
     const config = commands().find((c) => c[0] === 'config');
     expect((config?.[2] as Record<string, unknown>).transport_type).toBe('beacon');
-    expect(events()[0]).toEqual({ name: 'requeue', params: {} });
+    expect(events()[0]).toEqual({ name: 'requeue', params: { break: 'black' } });
   });
 });
 
@@ -544,7 +723,7 @@ describe('nothing in the analytics graph may reach the game', () => {
       throw new Error('vendor blew up');
     };
     expect(() => seam.home()).not.toThrow();
-    expect(() => seam.requeue()).not.toThrow();
+    expect(() => seam.requeue('white')).not.toThrow();
   });
 
   it('every method returns undefined — the seam is fire-and-forget, never awaited', () => {
@@ -554,7 +733,7 @@ describe('nothing in the analytics graph may reach the game', () => {
     expect(seam.modePick('standard')).toBeUndefined();
     expect(seam.matchStart()).toBeUndefined();
     expect(seam.matchEnd()).toBeUndefined();
-    expect(seam.requeue()).toBeUndefined();
+    expect(seam.requeue('white')).toBeUndefined();
     expect(seam.grantConsent()).toBeUndefined();
     expect(seam.denyConsent()).toBeUndefined();
   });
@@ -587,9 +766,11 @@ describe('EVERY source page carries no third-party script', () => {
   // to prevent. Adding a static page now means adding ONE row here, and every
   // assertion in the block covers it.
   const PAGES = [
-    { rel: 'index.html', entry: 'src="/src/main.ts"' },
-    { rel: 'privacy/index.html', entry: '/src/privacy/main.ts' },
-    { rel: 'how-to-play/index.html', entry: '/src/how-to-play/main.ts' },
+    { rel: 'play/index.html', entry: 'src="/src/main.ts"' },
+    { rel: 'index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: '404.html', entry: 'src="/src/site/main.ts"' },
+    { rel: 'privacy/index.html', entry: 'src="/src/site/main.ts"' },
+    { rel: 'how-to-play/index.html', entry: 'src="/src/site/main.ts"' },
   ] as const;
   const pageHtml = (rel: string): string => readFileSync(join(process.cwd(), rel), 'utf8');
 

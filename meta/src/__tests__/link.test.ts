@@ -85,6 +85,14 @@ describe('the registry', () => {
     expect(link.index.has('gs2')).toBe(false);
   });
 
+  it("carries a server's name; a malformed name is dropped, never the server", () => {
+    const named = announcement({ name: 'Somewhere' });
+    expect(parseAnnouncement(JSON.stringify(named))?.name).toBe(named.name);
+    const bad = parseAnnouncement(JSON.stringify({ ...announcement(), name: 7 }));
+    expect(bad).toBeDefined();
+    expect(bad && 'name' in bad).toBe(false);
+  });
+
   it('believes no announcement that is not exactly one', () => {
     const good = announcement();
     expect(parseAnnouncement(JSON.stringify(good))).toEqual(good);
@@ -154,11 +162,13 @@ describe('forming a match', () => {
 
   it('asks the chosen server and returns one seat per captain, naming that server', async () => {
     const link = new FakeLink();
-    const gs = announcement({ id: 'gs1' });
+    const gs = announcement({ id: 'gs1', build: 'feed123' });
     link.addServer(gs, seatsEveryone(gs));
     const result = await former(link).form({ mode: 'standard', botFill: false, captains: [CAPTAIN, CAPTAIN] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.build).toBe('feed123'); // the seat event names this build (13.5 R2)
+    expect(result.pv).toBe(gs.pv); // and its protocol version, which picks the game build
     expect(result.seats).toHaveLength(2);
     expect(result.seats.every((s) => s?.publicAddress === gs.address)).toBe(true);
     // What crossed the link: addressed to that server, replying to this copy.

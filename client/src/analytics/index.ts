@@ -6,9 +6,9 @@
 // unconditionally safe to call fire-and-forget.
 //
 // THE RULE CALLERS MUST NOT BREAK: **never branch on consent state at a call
-// site.** `main.ts` and `home.ts` call `analytics.home()` / `.modePick()` /
-// `.matchStart()` / `.matchEnd()` / `.requeue()` at the ruled funnel moments and
-// stop thinking about it. Whether the event is sent or dropped is this module's
+// site.** Callers (the game under `game/`, the site pages) call
+// `analytics.home()` / `.modePick()` / `.matchStart()` / `.matchEnd()` /
+// `.requeue()` at the ruled funnel moments and stop thinking about it. Whether the event is sent or dropped is this module's
 // problem — a caller that asks "have they consented?" is a second copy of the
 // decision, and the second copy is the one that drifts.
 //
@@ -18,9 +18,14 @@
 // the tag is therefore built at boot for everyone. The player's decision travels
 // as consent SIGNALS, never as the presence or absence of a script.
 //
-// THE FUNNEL IS FIVE EVENTS AND NOTHING ELSE (NFR19). No callsign, no ship
-// class, no kills, no placement, no room id, no match id, no gameplay state,
-// ever. The single parameter that ships anywhere is `mode` on `mode_pick`.
+// THE GAME SENDS FIVE FUNNEL EVENTS AND NOTHING ELSE (NFR19), PLUS `page_view`
+// ON SITE PAGES (Eric 2026-12-10: the website counts visits). No callsign, no
+// ship class, no kills, no placement, no room id, no match id, no gameplay
+// state, ever. The funnel's parameters are `mode` on `mode_pick` and `break`
+// on `requeue` (Story 13.5, R9); `page_view` carries GA4's standard page parameters (location, path, title)
+// and nothing else. Every hit's page (config, the `set` ahead of each event, the
+// page view) is `pageParams.ts`'s: `/play/<id>` and `/lobby/<code>` go as the
+// bare directory. The game page (`/play/`) never sends `page_view`.
 
 import {
   gpcDenied,
@@ -32,20 +37,30 @@ import {
   type ConsentChoice,
   type ConsentState,
 } from './consent.js';
+import { currentPageParams } from './pageParams.js';
 import { sendGaBeaconEvent, sendGaConsentUpdate, sendGaEvent, startGa } from './ga.js';
 
 export type { ConsentChoice, ConsentState } from './consent.js';
 export { CONSENT_KEY } from './consent.js';
 
-/** The mode a player picked on home. The ONLY parameter value that ever leaves
- *  this client, and it is a closed set of two literals by design — an open
- *  string here is how a callsign eventually ends up in an analytics property. */
+/** The mode a player picked on home. With `BreakMarble` below, the ONLY
+ *  parameter values that ever leave this client, and each is a closed set of
+ *  two literals by design — an open string here is how a callsign eventually
+ *  ends up in an analytics property. */
 export type FunnelMode = 'standard' | 'soloVsAi';
+
+/** `requeue`'s one parameter, `break` (Story 13.5, R9): the marble the
+ *  captain's way out drew (app/marbleBag.ts) — black is an ad break, white is
+ *  none. Spelled out here, not imported: this seam is reached by the site,
+ *  `app/` is not. */
+export type BreakMarble = 'black' | 'white';
 
 /**
  * The five funnel event names, in journey order. Exported so the test suite can
- * pin the set rather than re-typing it, and so a sixth event has to be added
- * HERE — visibly, against NFR19 — rather than sprinkled at a call site.
+ * pin the set rather than re-typing it, and so a sixth game event has to be
+ * added HERE — visibly, against NFR19 — rather than sprinkled at a call site.
+ * (The site's `page_view`, `SITE_PAGE_VIEW` below, is the one event outside the
+ * funnel — Eric 2026-12-10 — and is site-only.)
  */
 export const FUNNEL_EVENTS = Object.freeze({
   home: 'home',
@@ -66,6 +81,23 @@ export const FUNNEL_EVENTS = Object.freeze({
 //
 // Retired rather than adapted, in the cycle-69 grey-NO-DATA style: a queue that
 // can never fill is a knob a later reader has to reason about for nothing.
+
+/**
+ * The site's one event (Eric 2026-12-10): a page view per site page SHOWN —
+ * the cold load (`site/main.ts`) and each in-site page swap (`site/swap.ts`).
+ * GA4's own event name, so its reports count it as a visit. Not a funnel event:
+ * the game page never sends it, and `send_page_view: false` on the config
+ * (`ga.ts`) keeps GA4 from sending one of its own on top.
+ */
+export const SITE_PAGE_VIEW = 'page_view';
+
+/** GA4's standard page parameters, read off the page as it is now. The
+ *  fragment is left out of the location: it is no page of its own (and the
+ *  dev key once travelled in it). A match's room id and a lobby's code never
+ *  leave (analytics/pageParams.ts). */
+function pageViewParams(): Record<string, string> {
+  return { ...currentPageParams() };
+}
 
 /** One event on its way to the vendor. */
 interface FunnelEvent {
@@ -96,15 +128,21 @@ export interface Analytics {
   matchStart(): void;
   /** Funnel 4 — this player's own exit from play (R5), latched once per match. */
   matchEnd(): void;
-  /** Funnel 5 — RETURN TO PORT. Sent by beacon: a `location.reload()` follows
-   *  immediately and would kill a normal request. */
-  requeue(): void;
+  /** Funnel 5 — RETURN TO PORT / ABANDON MATCH. Carries the marble that exit
+   *  drew as `break`. Sent by beacon: a navigation follows and would kill a
+   *  normal request. */
+  requeue(brk: BreakMarble): void;
+
+  /** SITE PAGES ONLY — one page view for the page now shown (its path and
+   *  title as they stand), gated exactly as the funnel is. Called once per page
+   *  shown: by `site/main.ts` after boot and by `site/swap.ts` after a swap. */
+  pageView(): void;
 }
 
 /** Hand one event to the vendor. The single site that knows a beacon event is
  *  sent differently. */
 function emit(ev: FunnelEvent): void {
-  if (ev.beacon) sendGaBeaconEvent(ev.name);
+  if (ev.beacon) sendGaBeaconEvent(ev.name, ev.params);
   else sendGaEvent(ev.name, ev.params);
 }
 
@@ -214,7 +252,8 @@ function createAnalytics(): Analytics {
     modePick: (mode) => guard(() => dispatch({ name: FUNNEL_EVENTS.modePick, params: { mode } })),
     matchStart: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchStart })),
     matchEnd: () => guard(() => dispatch({ name: FUNNEL_EVENTS.matchEnd })),
-    requeue: () => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, beacon: true })),
+    requeue: (brk) => guard(() => dispatch({ name: FUNNEL_EVENTS.requeue, params: { break: brk }, beacon: true })),
+    pageView: () => guard(() => dispatch({ name: SITE_PAGE_VIEW, params: pageViewParams() })),
   };
 }
 

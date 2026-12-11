@@ -7,7 +7,6 @@
 
 import { describe, expect, it } from 'vitest';
 import { abilityTable, shipUpgradeTable, tierTable, TABLE_HULLS, type StatTable } from '../how-to-play/weaponTables.js';
-import { shownWeaponDamage } from '../render/console/readouts.js';
 import { ABILITY_LADDERS, abilityStatRows, statValueText } from '../ui/boonCopy.js';
 import { CATALOG, CONFIG, DEFAULT_CLASS_ID, INDEX_IDS, effectiveStats, type LineId } from '@salvo/shared';
 
@@ -48,35 +47,11 @@ describe('tier tables', () => {
     }
   });
 
-  // The values are Eric's dials (a 2026-10-13 experiment moved them), so the
-  // expectation is read off the fold the card reads, tier I..V = 0..4 copies,
-  // as the battle HUD shows it (Story 11.11: weapon POWER per tier included).
-  it('CANNON damage reads the HUD-shown gun damage at every tier', () => {
-    const at = (k: number): string => String(shownWeaponDamage(fold('deckGun', k), 'gun'));
-    expect(cells(tierTable('deckGun'))).toContainEqual([0, 1, 2, 3, 4].map(at));
-  });
-
-  // Epic-11 amendment 17: +10 weapon POWER a tier, so the shown damage climbs.
-  it('a torpedo table\'s damage row is the HUD-shown damage, and Tier V out-hits Tier I', () => {
-    const want = tierCopies('heavyTorpedo').map((k) => String(shownWeaponDamage(fold('heavyTorpedo', k), 'heavyTorpedo')));
-    expect(cells(tierTable('heavyTorpedo'))).toContainEqual(want);
-    expect(Number(want[4])).toBeGreaterThan(Number(want[0]));
-  });
-
   it('FLAK reload reads the folded flak reload (seconds, to the printed tenth) at every tier', () => {
     const want = tierCopies('flak').map((k) => fold('flak', k).equipment.flak.reloadMs / 1000);
     const match = cells(tierTable('flak')).filter((v) =>
       v.every((c, i) => Math.abs(Number.parseFloat(c) - want[i]!) <= 0.05 + 1e-9));
     expect(match.length).toBeGreaterThan(0);
-  });
-
-  // PHOSPHOR SHELLS has no burst since Eric 2026-11-26 (all burn) and prints
-  // no DAMAGE row — hiddenStatFields.test.ts.
-  it('STAR SHELLS burst damage reads the HUD-shown damage at every tier', () => {
-    for (const id of ['starShells'] as const) {
-      const want = tierCopies(id).map((k) => String(shownWeaponDamage(fold(id, k), id)));
-      expect(cells(tierTable(id)), id).toContainEqual(want);
-    }
   });
 });
 

@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Show at a glance that the game servers are up, and the player's ping to each.
+Show at a glance that the API and the game servers are up, and the player's ping to each (Eric 2026-12-10, epic-13 amendment 36).
 
 ## Used by
 
@@ -15,7 +15,7 @@ Show at a glance that the game servers are up, and the player's ping to each.
 
 ## Anatomy
 
-An [`icon-bar`](../interactive/icon-button.md) (Font Awesome server glyph, `color-phosphor`) and a tooltip ([Anchored panel](../layout/anchored-panel.md), 340 wide): a title, then one row per game server: name · status (a 9px dot + word) · ping.
+An [`icon-bar`](../interactive/icon-button.md) (Font Awesome server glyph, `color-phosphor`) and a tooltip ([Anchored panel](../layout/anchored-panel.md), 460 wide, so the longest Render service name fits on one line): a title, then the **API** row (the Meta API: Online / Down · ping), then one row per game server: its name (the Render service name as-is) · status (a 9px dot + word) · ping. One row per server: a restart's old and new copies are one row.
 
 | Part | Token |
 |------|-------|
@@ -26,7 +26,7 @@ An [`icon-bar`](../interactive/icon-button.md) (Font Awesome server glyph, `colo
 
 ## States
 
-Rest · tooltip shown (hover or focus) · 🔴 Open: the icon's tint once there are several servers.
+Rest · tooltip shown (hover or focus). The icon's tint shows trouble (Eric 2026-12-10): `color-phosphor` when every row is Online, `color-amber` when any is Maintenance, `color-red` when any is Down or the list can't be read; glyph and size never change.
 
 ## Behavior
 

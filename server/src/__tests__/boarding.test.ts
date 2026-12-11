@@ -126,6 +126,29 @@ describe('boarding gate — the countdown waits for the last loader (amendment 8
     expect(ctx.m.phase).toBe('countdown');
   });
 
+  it('tells the room ONCE how many expected captains never boarded — and nothing when all did (39 k)', () => {
+    const reports: number[] = [];
+    const make = (expected: number): Ctx => {
+      const w = new World(1);
+      w.map.islands.length = 0;
+      const hooks = { ...noopHooks(), fillNoShows: (n: number) => void reports.push(n) };
+      return { w, m: new Match(w, { ...BASE, boardingGraceMs: GRACE_MS, expectedCaptains: expected }, hooks) };
+    };
+    const short = make(5);
+    join(short, 'a');
+    join(short, 'b');
+    expect(reports).toEqual([]); // still boarding
+    step(short, GRACE_MS / DT + 5);
+    expect(short.m.phase).not.toBe('waiting');
+    expect(reports).toEqual([3]);
+
+    const full = make(2);
+    join(full, 'a');
+    join(full, 'b');
+    step(full, GRACE_MS / DT + 5);
+    expect(reports).toEqual([3]);
+  });
+
   it('the grace clock runs from the FIRST captain, not the last', () => {
     const ctx = setup({ expectedCaptains: 4 });
     join(ctx, 'a');
@@ -138,13 +161,11 @@ describe('boarding gate — the countdown waits for the last loader (amendment 8
     expect(ctx.m.phase).toBe('countdown');
   });
 
-  it('the grace NEVER fires below minHumans — a lone captain waits forever', () => {
-    const ctx = setup({ expectedCaptains: 3 });
+  it('below minHumans the grace arms nothing — and before it runs out a late captain still arms the room', () => {
+    const ctx = setup({ expectedCaptains: 2 });
     join(ctx, 'a');
-    step(ctx, (GRACE_MS / DT) * 4);
+    step(ctx, GRACE_MS / DT - 1);
     expect(ctx.m.phase).toBe('waiting');
-    // ...and the moment a second captain lands, the long-expired grace is what
-    // lets the countdown arm without waiting for the third.
     join(ctx, 'b');
     expect(ctx.m.phase).toBe('countdown');
   });
@@ -617,6 +638,56 @@ describe('a queue-formed cohort is sealed', () => {
     ctx.m.onPlayerLeave('c');
     expect(ctx.m.phase).toBe('countdown'); // 2 left, still >= minHumans
     expect(calls).toEqual(['lock']); // no collapse, no unlock
+  });
+
+  // --- too few aboard when the grace ends (epic-13 amendment 39 m) -------------
+
+  it('the grace ends below minHumans: the room ends with the requeue signal and never arms', () => {
+    const { ctx, calls } = sealedSetup({ expectedCaptains: 2 });
+    join(ctx, 'a');
+    step(ctx, GRACE_MS / DT - 1);
+    expect(calls).toEqual([]); // still inside the grace: the room holds
+    step(ctx, 1);
+    // The same pair, in the same order, as the countdown collapse above: told
+    // where to go, then sent.
+    expect(calls).toEqual(['requeue', 'disconnect']);
+    expect(ctx.m.phase).toBe('waiting');
+    // Once, and the ended room never starts a match — not even for a captain
+    // who lands while the disconnect is on its way.
+    step(ctx, GRACE_MS / DT);
+    join(ctx, 'b');
+    step(ctx, 5);
+    expect(calls).toEqual(['requeue', 'disconnect']);
+    expect(ctx.m.phase).toBe('waiting');
+  });
+
+  it('a bot-filled room (minHumans 1) is untouched: one captain of two starts after the grace', () => {
+    const reports: number[] = [];
+    const calls: string[] = [];
+    const w = new World(1);
+    w.map.islands.length = 0;
+    const hooks: MatchHooks = {
+      lock: () => calls.push('lock'),
+      unlock: () => calls.push('unlock'),
+      broadcastResults: () => {},
+      requeue: () => calls.push('requeue'),
+      disconnect: () => calls.push('disconnect'),
+      fillNoShows: (n) => void reports.push(n),
+    };
+    const ctx: Ctx = { w, m: new Match(w, { ...BASE, minHumans: 1, boardingGraceMs: GRACE_MS, expectedCaptains: 2 }, hooks) };
+    join(ctx, 'a');
+    step(ctx, GRACE_MS / DT);
+    expect(ctx.m.phase).toBe('countdown');
+    expect(reports).toEqual([1]);
+    expect(calls).toEqual(['lock']);
+  });
+
+  it('a room every captain already left ends nobody (nothing aboard to send back)', () => {
+    const { ctx, calls } = sealedSetup({ expectedCaptains: 2 });
+    join(ctx, 'a');
+    ctx.m.onPlayerLeave('a');
+    step(ctx, (GRACE_MS / DT) * 2);
+    expect(calls).toEqual([]);
   });
 
   it('the dev/sandbox ready room still unlocks, exactly as it always has', () => {

@@ -33,7 +33,7 @@ import {
   type CardStatRow,
 } from '../ui/boonCopy.js';
 import { CLASS_DISPLAY_NAMES } from '../ui/classNames.js';
-import { shownWeaponDamage } from '../render/console/readouts.js';
+import { shownWeaponDamage } from '../util/shownDamage.js';
 import { romanTier } from '../ui/tierRamp.js';
 
 /** One table: a header row of column labels, then labelled rows of values. */
@@ -110,7 +110,9 @@ function pivot(columns: readonly string[], perColumn: readonly (readonly CardSta
  * climbs per tier exactly as the HUD's does. Every other field is the fold's.
  */
 function shownFold(stats: EffectiveStats, target: EquipmentId): EffectiveStats {
-  const damage = shownWeaponDamage(stats, target);
+  // A pickup weapon is rated at Power 100 vs Armor 100, whatever hull the table
+  // folds on (Eric 2026-12-11, epic-13 amendment 46); its tier POWER still adds.
+  const damage = shownWeaponDamage({ ...stats, power: CONFIG.index.base }, target);
   if (damage === undefined) return stats;
   const row = { ...stats.equipment[target], damage };
   return { ...stats, equipment: { ...stats.equipment, [target]: row } };

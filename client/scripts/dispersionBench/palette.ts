@@ -58,7 +58,7 @@ export const SWATCHES: Swatch[] = [
   { key: 'white', name: 'White', hex: '#ffffff', meaning: 'Already means YOUR OWN marks on the water: your mines and your star-shell glow (render/alertBlend.ts:50).' },
   { key: 'info', name: 'Sky blue', hex: '#38bdf8', meaning: "Already means information / waiting, and loot tier II (DESIGN.md:207). The radar's blue paint is a much darker pure blue." },
   { key: 'mint', name: 'Pale mint', hex: '#7fffc4', meaning: 'Already the menu and wordmark glow (DESIGN.md:203). Close to the radar sweep green.' },
-  { key: 'cyan', name: 'Own cyan', hex: '#00e8ff', meaning: "Already means YOUR ship's outline (render/relationColor.ts:37)." },
+  { key: 'cyan', name: 'Own cyan', hex: '#00e8ff', meaning: "Already means YOUR ship's outline (hullArt/relationColor.ts:37)." },
   { key: 'yellow', name: 'Alert yellow', hex: '#fff04d', meaning: "Already means another captain's mine or zone, blinking yellow to orange (config.ts:148)." },
   { key: 'pink', name: 'Pink', hex: '#ff4fa3', meaning: 'Already means the ARMOR airdrop crate (config.ts:56).' },
   { key: 'magenta', name: 'Hot magenta (new color)', hex: '#ff40ff', meaning: 'Means nothing in the game yet (new color, not in the palette).' },

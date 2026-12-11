@@ -27,6 +27,7 @@ import { QueueService } from './queueService.js';
 import { QueueStreams } from './queueStreams.js';
 import { connectRedis } from './redis.js';
 import { LiveCounts } from './liveness.js';
+import { LiveStreams } from './liveStreams.js';
 import { liveServers } from './registry.js';
 import { ResultsIntake } from './results.js';
 import { loadSettings } from './settings.js';
@@ -101,9 +102,9 @@ const line = new MatchLine({
 });
 line.start();
 
-// THE DOOR (AC 7): the dev key on every play, queue and lobby route (open when
+// THE DOOR (AC 7): the dev key on every queue and lobby route (open when
 // no key is set), and the two per-IP limits, counted in Redis so every copy
-// shares one count: match starts (solo and lobby create, one bucket) and queue
+// shares one count: match starts (a Vs AI join and lobby create, one bucket) and queue
 // joins (their own).
 const door = keyDoor(settings.devKey);
 const counters = createCountersPort(redis);
@@ -113,16 +114,24 @@ const admitJoin = joinGate({ counters, limit: settings.queueJoinLimit, log });
 // THE LIVE COUNTS (AC 11): the queue and the lobbies from their own state, the
 // games and players from the game servers' announcements, the home viewers
 // from Redis.
-const live = new LiveCounts({ servers, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), counters });
+const live = new LiveCounts({
+  servers,
+  queue: () => queue.liveCounts(),
+  lobbies: () => lobbies.aboard(),
+  counters,
+  apiName: settings.name,
+});
+// THE PUSHED LIVE DATA (amendment 37): this copy's open live streams (their
+// clocks run only while one is open).
+const liveStreams = new LiveStreams({ live, log });
 
 const app = createApp({
   build,
   portalOrigins: settings.portalOrigins,
   proxyHops: settings.proxyHops,
-  play: { solo: (captain) => queue.solo(captain), door, admitCreate },
-  queue: { queue, streams: queueStreams, door, admitJoin },
+  queue: { queue, streams: queueStreams, door, admitJoin, admitCreate },
   lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
-  live: { live },
+  live: { live, streams: liveStreams },
   dev: settings.devOptions
     ? { former, door, servers, metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), line: () => line.held() }
     : undefined,
@@ -150,6 +159,7 @@ function shutdown(signal: string): void {
   // response is still open. Their browsers reconnect to another copy.
   void queueStreams.stop();
   void lobbyStreams.stop();
+  void liveStreams.stop();
   server.close(() => {
     void Promise.allSettled([queue.stop(), lobbies.stop(), line.stop(), former.stop(), intake.stop()]).then(() => {
       port.close();

@@ -21,7 +21,7 @@
 //      later poll. The captain leaves; the pool reads 0 and the deadline null.
 //   3. A LOBBY'S CAPTAINS ARE ONLINE — one captain aboard an open lobby raises
 //      playersOnline on both copies and touches neither liveGames nor a mode.
-//   4. A SOLO MATCH — one human through `POST /play/solo` appears, on both
+//   4. A SOLO MATCH — one human through `POST /queue/join` (kind vsai) appears, on both
 //      copies, as ONE live game with ONE player in modes.soloVsAi. The
 //      humans-only rule at its sharpest: a full roster of AI captains is
 //      afloat in that match and none may reach a player-facing count.
@@ -38,8 +38,14 @@
 //      polling ages out on its expiry with nothing to unsubscribe. RUNS LAST:
 //      a recorded viewer lives for the expiry and would otherwise land inside
 //      the figures the earlier steps assert (their own polls carry no `c`).
+//   7. THE PUSHED STREAM (epic-13 amendment 37) — `GET /liveness/stream?c=<tab
+//      id>` on copy A answers an event stream whose first event is the payload
+//      in the same shape, already counting the tab; while it stays open (past
+//      the presence expiry, with no request from this script) the tab stays
+//      counted on both copies; a change (a queued captain) is pushed without
+//      being asked for; once the stream closes the tab ages out.
 import { randomUUID } from 'node:crypto';
-import { CONFIG } from '@salvo/shared';
+import { CONFIG, LIVENESS_EVENT, LIVENESS_STREAM_PATH } from '@salvo/shared';
 import { assert, board, follow, get, installDevKey, joinOptions, post, run, sleep, soloSeat, until } from './stackLib.mjs';
 
 installDevKey();
@@ -52,13 +58,18 @@ const PAST_CACHE_MS = CACHE_MS + 600;
 const PRESENCE_TTL_MS = 30_000;
 /** A game server announces every two seconds; a count it changed is on every
  *  copy within a beat plus the cache. */
-const SETTLE_MS = 12000;
+const SETTLE_MS = 20000;
 
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 
 function assertShape(body, where) {
   assert(body && typeof body === 'object', `${where}: the body is not an object`);
-  assert(Object.keys(body).sort().join() === 'liveGames,modes,playersOnline,queue,serverNow', `${where}: keys are ${Object.keys(body).join(', ')}`);
+  // `apiName` (epic-13 amendment 36 b) is optional: present only when the Meta API is named.
+  const keys = Object.keys(body).filter((k) => k !== 'apiName').sort().join();
+  assert(keys === 'liveGames,modes,playersOnline,queue,serverNow,servers', `${where}: keys are ${Object.keys(body).join(', ')}`);
+  assert(body.apiName === undefined || (typeof body.apiName === 'string' && body.apiName !== ''), `${where}: apiName is ${JSON.stringify(body.apiName)}`);
+  // Story 13.4: one row per live game server, labels only (epic-13 amendment 14 a).
+  assert(Array.isArray(body.servers) && body.servers.every((r) => Object.keys(r).sort().join() === 'address,name,status'), `${where}: the servers rows are ${JSON.stringify(body.servers)}`);
   assert(isCount(body.playersOnline) && isCount(body.liveGames), `${where}: playersOnline / liveGames are not counts`);
   const q = body.queue;
   assert(q && Object.keys(q).sort().join() === 'cap,deadlineAt,min,pooled', `${where}: the queue block is ${JSON.stringify(q)}`);
@@ -105,7 +116,7 @@ async function proveIdle() {
 }
 
 async function queueUp(joinCopy, name) {
-  const res = await post(joinCopy, '/queue/join', joinOptions(name));
+  const res = await post(joinCopy, '/queue/join', { ...joinOptions(name), kind: 'casual' });
   assert(res.status === 200 && typeof res.body?.ticket === 'string', `join via ${joinCopy} failed: ${res.status} ${JSON.stringify(res.body)}`);
   const stream = await follow(joinCopy === 'A' ? 'B' : 'A', '/queue/stream', res.body.ticket);
   assert(stream.http === 200, `the queue stream answered ${stream.http}`);
@@ -224,6 +235,36 @@ async function proveHomeViewers() {
   return `a tab counts on the poll that introduced it; once across both copies; two tabs read 2 from either copy; five malformed ids served and never counted; both gone ${PRESENCE_TTL_MS / 1000} s after their last poll`;
 }
 
+async function proveStream() {
+  const [base] = await bothRead(idle, 'an idle stack before the stream');
+  const p0 = base.playersOnline;
+  const tab = randomUUID();
+  const s = await follow('A', `${LIVENESS_STREAM_PATH}?c=${tab}`, 'none');
+  try {
+    assert(s.http === 200 && s.type.includes('text/event-stream'), `the stream answered ${s.http} ${s.type}`);
+    await until(() => s.all(LIVENESS_EVENT).length > 0, 5000, 'the first pushed payload', 100);
+    const first = s.last(LIVENESS_EVENT);
+    assertShape(first, 'the first pushed payload');
+    assert(first.playersOnline === p0 + 1, `the stream's first payload read ${first.playersOnline}, expected ${p0 + 1}`);
+    await sleep(PRESENCE_TTL_MS + 1500);
+    const held = await Promise.all(COPIES.map((c) => poll(c)));
+    for (const p of held) assert(p.playersOnline === p0 + 1, `an open stream past the expiry reads ${p.playersOnline}, expected ${p0 + 1}`);
+    const pushedBefore = s.all(LIVENESS_EVENT).length;
+    const c = await queueUp('B', 'PUSHED');
+    waiting.push(c);
+    await until(() => s.last(LIVENESS_EVENT)?.queue.pooled === 1, SETTLE_MS, 'the join pushed down the open stream', 200);
+    assert(s.all(LIVENESS_EVENT).length > pushedBefore, 'nothing was pushed');
+    await leaveQueue(c);
+    waiting.length = 0;
+  } finally {
+    s.close();
+  }
+  await sleep(PRESENCE_TTL_MS + 1500);
+  const aged = await Promise.all(COPIES.map((c) => poll(c)));
+  for (const p of aged) assert(p.playersOnline === p0, `after the stream closed a copy still reads ${p.playersOnline}, expected ${p0}`);
+  return `the first event is the payload counting the tab; still counted ${PRESENCE_TTL_MS / 1000} s on with no request; a join pushed unasked; gone after the close`;
+}
+
 await run(
   'LIVENESS SMOKE',
   [
@@ -233,6 +274,7 @@ await run(
     ['4 a solo match', proveSolo],
     ['5 the cache', proveCache],
     ['6 the home screen counts, across copies', proveHomeViewers],
+    ['7 the pushed stream', proveStream],
   ],
   async () => {
     await Promise.all(waiting.map(leaveQueue));

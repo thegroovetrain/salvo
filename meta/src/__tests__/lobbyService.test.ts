@@ -17,7 +17,7 @@ import {
 import { LOBBY_TIMING, type LobbyJoinResult } from '../lobbyService.js';
 import type { LobbyStreams } from '../lobbyStreams.js';
 import { FakeStream, seat } from './fakeQueue.js';
-import { captain, metaCopy, stepLobbies, world } from './harness.js';
+import { SEAT_BUILD, SEAT_PV, captain, metaCopy, stepLobbies, world } from './harness.js';
 import { COUNT, boarded, countedDown, lobbyOf, recordOf, runOut, vouch } from './lobbyHarness.js';
 
 const CAP = CONFIG.map.playerCap;
@@ -316,7 +316,7 @@ describe('the start', () => {
     expect([...w.lobbyStore.starts.values()]).toEqual([1]);
     const stream = new FakeStream();
     await a.lobbyStreams().attach(members[1].ticket, stream);
-    expect(stream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1) }]);
+    expect(stream.named(LOBBY_EVENT.seat)).toEqual([{ seat: seat(1), build: SEAT_BUILD, pv: SEAT_PV }]);
   });
 
   it('only the copy that takes the lock steps', async () => {

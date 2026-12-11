@@ -62,7 +62,7 @@ export interface QueueDecision {
    *  surplus past `cap` stays pooled. 0 when `form` is false. */
   formCount: number;
   /** ms until the deadline; null while unarmed (the pool has never reached
-   *  minHumans), which is what QueueStatusMsg reports as "no countdown yet". */
+   *  minHumans), which reads as "no countdown yet". */
   startsInMs: number | null;
 }
 

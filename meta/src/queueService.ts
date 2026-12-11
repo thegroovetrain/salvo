@@ -15,6 +15,12 @@
 //                    1. drop the captains nobody has seen for the grace;
 //                    2. fail the batches whose forming copy died (deadline);
 //                    3. read the pool, ask queueStep, and write its decision.
+//                       With bot fill on, a hold that ran out over fewer
+//                       captains than the cap is written in TWO steps: first
+//                       the pool is marked FINALIZING (the cohort is being
+//                       padded; nobody is taken, a leave is still a plain
+//                       leave), and the step that follows at once takes
+//                       whoever is still there.
 //                  Step 3's write is compare-and-set AND takes the forming
 //                  captains out of the pool in the same atomic step, so even a
 //                  copy that lost the lock mid-step cannot put a captain in two
@@ -23,9 +29,10 @@
 //   a ready match  the captains step 3 takes are a BATCH: a ready match, HELD
 //                  and in the line (line.ts) from the same atomic step. The
 //                  line asks a game server for it when one has room, and this
-//                  file answers the line's three questions about a batch —
-//                  `freeze` (held → asking, with a deadline), `release` (no
-//                  room: held again) and `settle` (the captains' outcomes).
+//                  file answers the line's questions about a batch — `freeze`
+//                  (held → asking, with a deadline), `waiting` and `release`
+//                  (no room: held, and marked waiting) and `settle` (the
+//                  captains' outcomes).
 //                  A copy that dies while a batch is being asked for strands
 //                  nobody: at the deadline the next step, on any copy, writes
 //                  `failed` — never "back to the pool" and never "held again",
@@ -36,22 +43,26 @@
 //                  it straight into a batch and the line, skipping the pool,
 //                  and the captain waits on the same ticket, stream and leave.
 //
-// WHILE A BATCH IS HELD ITS CAPTAINS CAN STILL LEAVE — by CANCEL or by not
-// being seen for the grace — and what that does to the batch is queuePort.ts's
-// "A TICKET'S LIFE". The rule for a batch that falls under the arm minimum is
-// the pool's own (queue.ts): below the minimum nothing forms, the captains
-// wait for players.
+// A CAPTAIN CAN LEAVE UNTIL THE GAME STARTS (epic-13 amendment 39 i and j): a
+// leave is never refused. Out of a match that is found or waiting for a server
+// — by the X, or by having no stream open through the grace — the leaver is out
+// and the rest of the cohort is back in the pool, in one atomic step
+// (queuePort.ts), to be matched again under the ordinary rules. Out of a match
+// a game server is being asked for, the leaver is out, gets no seat, and the
+// match goes ahead for the rest; a closed stream drops nobody there. What a
+// captain is shown at each point is queueStreams.ts's; every state it shows is
+// read from Redis, so any copy can show it.
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { LINK_TIMING, type HostCaptain, type QueueStatusMsg } from '@salvo/shared';
+import { LINK_TIMING, type HostCaptain } from '@salvo/shared';
 import type { FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
 import type { LogFields } from './log.js';
 import { captainFrom } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
-import { defaultQueueConfig, queueStep, type QueueConfig } from './queue.js';
+import { defaultQueueConfig, queueStep, type QueueConfig, type QueueDecision } from './queue.js';
 import type { QueueFillSettings } from './queueFill.js';
-import { QUEUE_KEYS, type QueuePort, type QueueSnapshot, type TicketOutcome } from './queuePort.js';
+import { QUEUE_KEYS, type LeaveResult, type QueueChange, type QueuePort, type QueueSnapshot, type SeatVia, type TicketOutcome } from './queuePort.js';
 
 /**
  * THE QUEUE'S TRANSPORT CLOCKS, in ms. Plumbing, not gameplay: the queue's hold,
@@ -128,17 +139,8 @@ interface StepResult {
   changed: boolean;
   /** A batch was taken: a match is ready and in line. */
   ready: boolean;
-}
-
-/** The status a pooled captain is shown, from the pool as it stands. Pure: it
- *  asks the policy what it WOULD decide and writes nothing. */
-export function queueStatus(snapshot: QueueSnapshot, cfg: QueueConfig): QueueStatusMsg {
-  return {
-    n: snapshot.pooled,
-    min: cfg.minHumans,
-    cap: cfg.cap,
-    startsInMs: queueStep(snapshot, cfg).startsInMs,
-  };
+  /** The pool was marked FINALIZING: step again at once to take it. */
+  again?: boolean;
 }
 
 /** The live counts, from the pool as it stands. Pure. A deadline that cannot
@@ -241,15 +243,16 @@ export class QueueService implements LineSource {
     return ticket;
   }
 
-  /** Take a captain out of the pool, or out of a match that is waiting for
-   *  room. False when they were in neither. */
-  async leave(ticket: string): Promise<boolean> {
-    const left = await this.deps.store.leave(ticket);
-    if (!left) return false;
+  /** Take a captain out of the pool, or out of their ready match (held: it
+   *  ends and a cohort's other captains go back to the pool; being asked for:
+   *  it goes ahead without them). `gone` = there was nothing to leave. */
+  async leave(ticket: string): Promise<LeaveResult> {
+    const result = await this.deps.store.leave(ticket);
+    if (result !== 'left') return result;
     this.deps.log.info('queue.leave', {});
     await this.nudge();
     this.kick();
-    return true;
+    return result;
   }
 
   /** THE LIVE COUNTS SEAM (AC 11): what `/liveness` reads the queue through. */
@@ -317,6 +320,7 @@ export class QueueService implements LineSource {
     if (!result.held) return false;
     if (result.value.changed) await this.nudge();
     if (result.value.ready) this.deps.onReady?.();
+    if (result.value.again === true) this.kick();
     return true;
   }
 
@@ -327,7 +331,7 @@ export class QueueService implements LineSource {
     const abandoned = await store.failAbandoned(this.timing.outcomeTtlMs);
     if (abandoned.length > 0) log.warn('queue.formAbandoned', { affected: abandoned.length });
     const decided = await this.decide();
-    return { changed: decided.changed || dropped.length > 0 || abandoned.length > 0, ready: decided.ready };
+    return { ...decided, changed: decided.changed || dropped.length > 0 || abandoned.length > 0 };
   }
 
   /** Read the pool, ask the policy, write its decision. Re-reads when the pool
@@ -338,18 +342,30 @@ export class QueueService implements LineSource {
       const { snapshot } = await store.attend([]);
       const decision = queueStep(snapshot, this.cfg);
       if (!decision.form && decision.armedAtMs === snapshot.armedAtMs) return { changed: false, ready: false };
-      const result = await store.apply({
-        expect: { pooled: snapshot.pooled, armedAtMs: snapshot.armedAtMs },
-        armedAtMs: decision.armedAtMs,
-        formCount: decision.formCount,
-        batchId: randomUUID(),
-        min: this.cfg.minHumans,
-      });
+      const change = this.changeFor(snapshot, decision);
+      const result = await store.apply(change);
       if (!result.applied) continue;
       if (result.taken.length > 0) this.deps.log.info('queue.ready', { captains: result.taken.length });
-      return { changed: true, ready: result.taken.length > 0 };
+      return { changed: true, ready: result.taken.length > 0, again: change.finalize };
     }
     return { changed: false, ready: false };
+  }
+
+  /** The policy's decision as the write that carries it out. A cohort short of
+   *  the cap is padded with bots (bot fill on): it is marked FINALIZING first
+   *  — nobody taken, the arm kept — and taken by the step after. */
+  private changeFor(snapshot: QueueSnapshot, decision: QueueDecision): QueueChange {
+    const padded = decision.form && this.deps.fill.botFill && decision.formCount < this.cfg.cap;
+    const finalize = padded && !snapshot.finalizing;
+    return {
+      expect: { pooled: snapshot.pooled, armedAtMs: snapshot.armedAtMs },
+      armedAtMs: finalize ? snapshot.armedAtMs : decision.armedAtMs,
+      formCount: finalize ? 0 : decision.formCount,
+      batchId: randomUUID(),
+      min: this.cfg.minHumans,
+      finalize,
+      padded,
+    };
   }
 
   private track(work: Promise<void>): void {
@@ -357,7 +373,7 @@ export class QueueService implements LineSource {
     void work.finally(() => this.work.delete(work));
   }
 
-  // --- the line's three questions (LineSource) -----------------------------------
+  // --- the line's questions (LineSource) -----------------------------------------
 
   /**
    * Freeze a held batch for one ask. The arena is asked for exactly what the
@@ -368,6 +384,8 @@ export class QueueService implements LineSource {
   async freeze(batchId: string): Promise<FrozenMatch | 'asking' | 'gone'> {
     const frozen = await this.deps.store.freeze(batchId, this.timing.formDeadlineMs, this.timing.markTtlMs);
     if (frozen.kind !== 'frozen') return frozen.kind;
+    // The host request goes out now: every copy shows ALLOCATING_SERVER.
+    await this.nudge();
     const { mode, members } = frozen.batch;
     return {
       request: {
@@ -379,17 +397,30 @@ export class QueueService implements LineSource {
     };
   }
 
-  /** No server had room: the batch is held again, its place in line kept. */
+  /** No server had room: the batch is held again — and marked waiting — its
+   *  place in line kept. */
   async release(batchId: string): Promise<void> {
-    await this.deps.store.release(batchId);
+    if (await this.deps.store.release(batchId)) await this.nudge();
+  }
+
+  /** The line found no room for these held batches: their captains are shown
+   *  WAITING_FOR_SERVER. */
+  async waiting(batchIds: string[]): Promise<void> {
+    if ((await this.deps.store.wait(batchIds)) > 0) await this.nudge();
   }
 
   /** Write every captain's outcome — a seat, or (a real failure) `failed`. */
   async settle(batchId: string, match: FrozenMatch, result: FormResult): Promise<void> {
     const { store, fill, log } = this.deps;
+    const { mode, botFill, captains } = match.request;
+    // Where a queue seat came from, for a stream that missed the match being
+    // made (queueStreams.ts). A Solo vs AI was never searched for.
+    const via: SeatVia | undefined =
+      mode === 'soloVsAi' ? undefined : { matchId: batchId, padded: botFill && captains.length < this.cfg.cap };
     const outcomes = match.tickets.map((ticket, i) => {
       const seat = result.ok ? result.seats[i] : null;
-      const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat };
+      const outcome: TicketOutcome =
+        seat === null || seat === undefined || !result.ok ? { k: 'failed' } : { k: 'seat', seat, build: result.build, pv: result.pv, via };
       return { ticket, outcome };
     });
     const settled = await store.settle(batchId, outcomes, this.timing.outcomeTtlMs);
