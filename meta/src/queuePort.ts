@@ -74,11 +74,11 @@ export interface QueueSnapshot {
   armedAtMs: number | null;
 }
 
-/** A seat's `build` is the chosen game server's announced commit (Story 13.5,
- *  R2); '' when it cannot be named — a mark written before the field existed,
- *  or a server that announced none — and the site then loads its current game
+/** A seat's `build` and `pv` are the chosen game server's announced commit and
+ *  protocol version (Story 13.5, R2); '' / 0 when they cannot be named — a mark
+ *  written before the field existed — and the site then loads its current game
  *  build. */
-export type TicketOutcome = { k: 'seat'; seat: LinkSeat; build: string } | { k: 'failed' };
+export type TicketOutcome = { k: 'seat'; seat: LinkSeat; build: string; pv: number } | { k: 'failed' };
 
 export type TicketState =
   | { kind: 'pooled' }
@@ -178,6 +178,16 @@ export function buildOf(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
+/** A stored outcome's protocol version; 0 when absent or not a whole number. */
+export function pvOf(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0;
+}
+
+/** A stored seat outcome read back (queue and lobby marks alike). */
+export function seatOutcomeOf(seat: LinkSeat, bag: Record<string, unknown>): TicketOutcome {
+  return { k: 'seat', seat, build: buildOf(bag.build), pv: pvOf(bag.pv) };
+}
+
 function seatOf(v: unknown): LinkSeat | undefined {
   if (typeof v !== 'object' || v === null) return undefined;
   const s = v as Bag;
@@ -234,5 +244,5 @@ export function parseTicketMark(raw: string | undefined): TicketState {
   if (k === 'forming') return { kind: 'forming' };
   if (k === 'failed') return { kind: 'outcome', outcome: { k: 'failed' } };
   const seat = k === 'seat' ? seatOf((v as Bag).seat) : undefined;
-  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: { k: 'seat', seat, build: buildOf((v as Bag).build) } };
+  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: seatOutcomeOf(seat, v as Bag) };
 }

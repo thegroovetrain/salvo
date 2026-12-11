@@ -168,6 +168,7 @@ describe('forming a match', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.build).toBe('feed123'); // the seat event names this build (13.5 R2)
+    expect(result.pv).toBe(gs.pv); // and its protocol version, which picks the game build
     expect(result.seats).toHaveLength(2);
     expect(result.seats.every((s) => s?.publicAddress === gs.address)).toBe(true);
     // What crossed the link: addressed to that server, replying to this copy.

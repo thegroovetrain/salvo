@@ -15,6 +15,7 @@ import {
   FILL_OFF,
   HOLD_MS,
   SEAT_BUILD,
+  SEAT_PV,
   captain,
   seated,
   metaCopy,
@@ -185,9 +186,9 @@ describe('the status', () => {
 });
 
 describe('the end of the wait', () => {
-  it('the seat names the build of the game server that seated it (13.5 R2)', async () => {
+  it('the seat names the build and protocol version of the game server that seated it (13.5 R2)', async () => {
     const w = world();
-    w.former.answer = (request) => ({ ...seated(request), build: 'feed123' });
+    w.former.answer = (request) => ({ ...seated(request), build: 'feed123', pv: 7 });
     const a = metaCopy(w);
     const held = a.queueStreams();
     const ticket = await a.queue.solo(captain('SOLO'));
@@ -195,13 +196,13 @@ describe('the end of the wait', () => {
     await held.attach(ticket, stream);
     await stepLine(a);
     await tick(held);
-    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: 'feed123' }]);
+    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: 'feed123', pv: 7 }]);
   });
 
-  it('a stored seat with no build reads as build \'\' (the site then loads its current build)', () => {
+  it('a stored seat with no build or pv reads as build \'\' and pv 0 (the site then loads its current build)', () => {
     expect(parseTicketMark(JSON.stringify({ k: 'seat', seat: seat(0) }))).toEqual({
       kind: 'outcome',
-      outcome: { k: 'seat', seat: seat(0), build: '' },
+      outcome: { k: 'seat', seat: seat(0), build: '', pv: 0 },
     });
   });
 
@@ -229,7 +230,7 @@ describe('the end of the wait', () => {
       w.former.release();
       await a.settle();
       await held.settled();
-      expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD }]);
+      expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV }]);
       expect(stream.closed).toBe(true);
       expect(held.size).toBe(0);
     } finally {

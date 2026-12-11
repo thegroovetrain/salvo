@@ -11,7 +11,11 @@
 //      (gameBuildsLib.mjs `adsTxtProblem`);
 //   3. the previous build: brought in from the live Portal named by
 //      HC_PREVIOUS_BUILDS_FROM (gameBuildsLib.mjs `bringPrevious`);
-//   4. dist/game/builds.json: { current: { commit, files }, previous? }.
+//   4. dist/game/builds.json: { current: { commit, pv, files, preload }, previous? }
+//      — `pv` the PROTOCOL_VERSION this build was compiled with (from the
+//      shared build, which `npm run build` makes first), `preload` the closure
+//      of `mount.js`'s static and dynamic imports (gameBuildsLib.mjs
+//      `preloadClosure`), what the site modulepreloads while the captain waits.
 //
 // The commit is read back from dist/build.txt, which the site build wrote with
 // the same rule (vite.config.ts `buildCommit`) the game build's folder used.
@@ -20,7 +24,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
-import { adsTxtProblem, bringPrevious, manifestFor } from './gameBuildsLib.mjs';
+import { PROTOCOL_VERSION } from '@salvo/shared';
+import { adsTxtProblem, bringPrevious, manifestFor, preloadClosure } from './gameBuildsLib.mjs';
 
 const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(CLIENT, 'dist');
@@ -68,7 +73,10 @@ const adsProblem = adsTxtProblem({ configured: adsClient !== '', atRoot: adsAtRo
 if (adsProblem !== null) fail(adsProblem);
 
 // 3. the previous build, 4. the manifest
-const current = { commit, files: listFiles(gameDir) };
+if (!Number.isInteger(PROTOCOL_VERSION) || PROTOCOL_VERSION <= 0) fail(`PROTOCOL_VERSION from @salvo/shared is not a protocol version: ${PROTOCOL_VERSION}`);
+const files = listFiles(gameDir);
+const preload = preloadClosure('mount.js', files, (rel) => readFileSync(join(gameDir, ...rel.split('/')), 'utf8'));
+const current = { commit, pv: PROTOCOL_VERSION, files, preload };
 try {
   const previous = await bringPrevious({
     origin: process.env.HC_PREVIOUS_BUILDS_FROM,
@@ -82,7 +90,7 @@ try {
     log: (line) => console.log(line),
   });
   writeFileSync(join(DIST, 'game', 'builds.json'), `${JSON.stringify(manifestFor(current, previous), null, 2)}\n`);
-  console.log(`[game-builds] current ${commit} (${current.files.length} files)${previous ? `, previous ${previous.commit}` : ''}; ads.txt ${adsAtRoot ? 'at the root' : 'not configured'}`);
+  console.log(`[game-builds] current ${commit} (pv ${PROTOCOL_VERSION}, ${current.files.length} files, ${preload.length} preloaded)${previous ? `, previous ${previous.commit}` : ''}; ads.txt ${adsAtRoot ? 'at the root' : 'not configured'}`);
 } catch (err) {
   fail(err instanceof Error ? err.message : String(err));
 }

@@ -77,6 +77,9 @@ export type FormResult =
       /** The chosen server's announced commit (Story 13.5, R2): the seat event
        *  names it so the site loads that game build. */
       build: string;
+      /** The chosen server's announced protocol version (the site picks the
+       *  game build by it). */
+      pv: number;
       roomId: string;
       seats: Array<LinkSeat | null>;
     }
@@ -273,7 +276,7 @@ export class MatchFormer {
       const reply = await this.askOne(server, request, left - buildMs, left);
       if (reply === null) return FAILED('timeout', refusals);
       if (reply.ok) {
-        return { ok: true, serverId: server.id, address: server.address, build: server.build, roomId: reply.roomId, seats: reply.seats };
+        return { ok: true, serverId: server.id, address: server.address, build: server.build, pv: server.pv, roomId: reply.roomId, seats: reply.seats };
       }
       refusals.push(reply.reason);
       if (!isRoomRefusal(reply.reason)) failure = 'refused';

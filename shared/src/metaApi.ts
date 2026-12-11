@@ -154,13 +154,15 @@ export type QueueEventName = (typeof QUEUE_EVENT)[keyof typeof QUEUE_EVENT];
 
 export type QueueStatusEvent = QueueStatusMsg;
 
-/** The match formed (Story 13.5, R2): the seat, and the commit the chosen game
- *  server was built from (its announcement's `build`), so the site loads THAT
- *  game build's `mount.js`. `build` is '' when the Meta API could not name it;
- *  the site then loads the current build. */
+/** The match formed (Story 13.5, R2): the seat, and the chosen game server's
+ *  announced commit (`build`) and protocol version (`pv`). The site picks the
+ *  game build whose PROTOCOL_VERSION equals `pv` — by protocol, not commit, as a
+ *  client-only deploy leaves game servers announcing an older commit. `build`
+ *  is '' and `pv` 0 when the Meta API could not name them. */
 export interface QueueSeatEvent {
   seat: LinkSeat;
   build: string;
+  pv: number;
 }
 
 export interface QueueFailedEvent {

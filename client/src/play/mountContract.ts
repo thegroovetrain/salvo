@@ -12,7 +12,7 @@ import type { LinkSeat } from '@salvo/shared';
  *  create or a lobby; `resume`: the `/play/<id>` page after a reload. */
 export type MountOptions =
   | { kind: 'seat'; seat: LinkSeat; private: boolean; returnTo: string; queues: readonly QueuePick[] }
-  | { kind: 'resume'; roomId: string };
+  | { kind: 'resume'; roomId: string; signal?: AbortSignal };
 
 /** The game build's entry module exports exactly this. */
 export type MountGame = (opts: MountOptions) => Promise<void>;
@@ -39,4 +39,8 @@ export const PLAY_STORAGE = {
   queue: 'hullcracker.queue',
   /** R5: the lobby berth: JSON { code: string; ticket: string }. */
   lobby: 'hullcracker.lobby',
+  /** A seat whose game build could not be loaded or mounted: the words the
+   *  Play dialog shows on the remembered page (the loader writes, the site's
+   *  boot reads and clears). */
+  playFailed: 'hullcracker.playFailed',
 } as const;

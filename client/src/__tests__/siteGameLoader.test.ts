@@ -1,84 +1,153 @@
-// THE SITE'S GAME LOADER (Story 13.5; R1, R2, R10): which build's mount entry a
-// seat loads (the named build when the Portal lists it, current or previous;
-// else the current; the dev server's own), and what loading does to the page
-// (the remembered page kept, `/play/<roomId>`, a bare `#app`, the seat handed
-// over; a failed mount goes to the front page).
+// THE SITE'S GAME LOADER (Story 13.5; R1, R2 revised, R10): which build's mount
+// entry a seat loads (by protocol version first, then the named build when the
+// Portal lists it, else the current; the dev server's own), what preloading
+// adds, and what loading does to the page (the entry imported BEFORE the site
+// lets go; then the remembered page kept, `/play/<roomId>`, a bare `#app`, the
+// seat handed over; a failed import or mount leaves for the remembered page
+// with the failure words stored).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { LinkSeat } from '@salvo/shared';
 import { PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
+import { PLAY_DIALOG } from '../site/copy.js';
 import {
   DEV_MOUNT_URL,
+  IMPORT_TIMEOUT_MS,
+  MANIFEST_TIMEOUT_MS,
   chooseMountUrl,
   forgetManifest,
   fetchManifest,
   loadGame,
   mountUrlOf,
   parseManifest,
+  prefetchGame,
   resetLoader,
+  type BuildsManifest,
 } from '../site/play/loader.js';
 
 const seat: LinkSeat = { name: 'arena', sessionId: 's', roomId: 'ROOM42', processId: 'p', publicAddress: 'game.example:2567' };
 
 beforeEach(() => {
+  vi.stubEnv('DEV', false); // the built site's path; the dev server's is chooseMountUrl's `dev`
   sessionStorage.clear();
   resetLoader();
   forgetManifest();
   history.replaceState(null, '', '/guide/ships?x=1#top');
+  document.head.querySelectorAll('link[rel="modulepreload"]').forEach((l) => l.remove());
   document.body.innerHTML = '<header class="site-bar"></header><main id="page"></main>';
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const json = (body: unknown) => async () => new Response(JSON.stringify(body), { status: 200 });
 
 describe('which game build a seat loads', () => {
-  const manifest = { current: 'cur1', previous: 'prev0' };
+  const manifest: BuildsManifest = {
+    current: { commit: 'cur1', pv: 5, preload: [] },
+    previous: { commit: 'prev0', pv: 4, preload: [] },
+  };
 
-  it("the seat's build when the Portal lists it, current or previous", () => {
-    expect(chooseMountUrl('cur1', manifest, false)).toBe(mountUrlOf('cur1'));
-    expect(chooseMountUrl('prev0', manifest, false)).toBe(mountUrlOf('prev0'));
+  it('the build whose protocol version is the seat\'s, current first, then previous', () => {
+    expect(chooseMountUrl({ build: 'old-server', pv: 5 }, manifest, false)).toBe(mountUrlOf('cur1'));
+    expect(chooseMountUrl({ build: 'old-server', pv: 4 }, manifest, false)).toBe(mountUrlOf('prev0'));
   });
 
-  it('the current build when the seat names one the Portal no longer has, or none', () => {
-    expect(chooseMountUrl('gone9', manifest, false)).toBe(mountUrlOf('cur1'));
-    expect(chooseMountUrl('', manifest, false)).toBe(mountUrlOf('cur1'));
+  it('with no protocol match, the seat\'s build when listed, else the current build', () => {
+    expect(chooseMountUrl({ build: 'prev0', pv: 9 }, manifest, false)).toBe(mountUrlOf('prev0'));
+    expect(chooseMountUrl({ build: 'gone9', pv: 9 }, manifest, false)).toBe(mountUrlOf('cur1'));
+    expect(chooseMountUrl({ build: '', pv: 0 }, manifest, false)).toBe(mountUrlOf('cur1'));
+  });
+
+  it('an unknown pv (0) never matches a build with no pv', () => {
+    const old: BuildsManifest = { current: { commit: 'cur1', pv: 5, preload: [] }, previous: { commit: 'prev0', pv: null, preload: [] } };
+    expect(chooseMountUrl({ build: 'gone9', pv: 0 }, old, false)).toBe(mountUrlOf('cur1'));
   });
 
   it('with no manifest, the named build, else nothing', () => {
-    expect(chooseMountUrl('abc', null, false)).toBe(mountUrlOf('abc'));
-    expect(chooseMountUrl('', null, false)).toBeNull();
+    expect(chooseMountUrl({ build: 'abc', pv: 5 }, null, false)).toBe(mountUrlOf('abc'));
+    expect(chooseMountUrl({ build: '', pv: 5 }, null, false)).toBeNull();
   });
 
   it("the dev server's own entry in dev", () => {
-    expect(chooseMountUrl('abc', manifest, true)).toBe(DEV_MOUNT_URL);
+    expect(chooseMountUrl({ build: 'abc', pv: 5 }, manifest, true)).toBe(DEV_MOUNT_URL);
   });
 
-  it('reads the manifest leniently and refuses a malformed one', () => {
-    expect(parseManifest({ current: { commit: 'a1', files: [] } })).toEqual({ current: 'a1', previous: null });
-    expect(parseManifest({ current: { commit: 'a1' }, previous: { commit: 'b2' } })).toEqual({ current: 'a1', previous: 'b2' });
+  it('reads the manifest leniently: a build without pv or preload still loads; a malformed one is refused', () => {
+    expect(parseManifest({ current: { commit: 'a1', files: [] } })).toEqual({ current: { commit: 'a1', pv: null, preload: [] }, previous: null });
+    expect(parseManifest({ current: { commit: 'a1', pv: 3, preload: ['mount.js', '../x.js', '/y.js'] }, previous: { commit: 'b2' } })).toEqual({
+      current: { commit: 'a1', pv: 3, preload: ['mount.js'] },
+      previous: { commit: 'b2', pv: null, preload: [] },
+    });
     expect(parseManifest({ current: { commit: '../x' } })).toBeNull();
     expect(parseManifest(null)).toBeNull();
   });
 
-  it('fetches builds.json once per page life; an unreadable one is null', async () => {
+  it('keeps a read manifest for the page life; an unreadable one is null and asked again', async () => {
     const fetchImpl = vi.fn(async () => new Response('nope', { status: 404 }));
     expect(await fetchManifest(fetchImpl as unknown as typeof fetch)).toBeNull();
     await fetchManifest(fetchImpl as unknown as typeof fetch);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    forgetManifest();
+    const ok = vi.fn(json({ current: { commit: 'a1', pv: 3 } }));
+    await fetchManifest(ok as unknown as typeof fetch);
+    await fetchManifest(ok as unknown as typeof fetch);
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+
+  it('a manifest that does not answer in time is null, and the request is aborted', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const hang = vi.fn((_u: unknown, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => undefined);
+    });
+    const got = fetchManifest(hang as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(MANIFEST_TIMEOUT_MS);
+    expect(await got).toBeNull();
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('preloading while the captain waits', () => {
+  it("adds one modulepreload per file of the current build's preload list, once", async () => {
+    const fetchImpl = json({ current: { commit: 'cur1', pv: 5, preload: ['assets/a.js', 'mount.js'] }, previous: { commit: 'prev0', pv: 4, preload: ['mount.js'] } });
+    await prefetchGame(fetchImpl as unknown as typeof fetch);
+    await prefetchGame(fetchImpl as unknown as typeof fetch);
+    const hrefs = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((l) => l.getAttribute('href'));
+    expect(hrefs).toEqual(['/game/cur1/assets/a.js', '/game/cur1/mount.js']);
+  });
+
+  it('a build that lists no preload preloads its entry alone', async () => {
+    await prefetchGame(json({ current: { commit: 'cur1' } }) as unknown as typeof fetch);
+    const hrefs = [...document.head.querySelectorAll('link[rel="modulepreload"]')].map((l) => l.getAttribute('href'));
+    expect(hrefs).toEqual(['/game/cur1/mount.js']);
   });
 });
 
 describe('loading the game on a seat', () => {
-  it('keeps the remembered page, moves to /play/<roomId>, empties the page to #app and hands over the seat', async () => {
+  const manifestFetch = json({ current: { commit: 'cur1', pv: 5 } }) as unknown as typeof fetch;
+
+  it('imports the entry while the site is still up, then keeps the remembered page, moves to /play/<roomId>, empties to #app and hands over the seat', async () => {
     const teardown = vi.fn();
     let got: MountOptions | null = null;
     let bodyAtMount = '';
-    const importMount = vi.fn(async () => ({
-      mountGame: async (opts: MountOptions) => {
-        got = opts;
-        bodyAtMount = document.body.innerHTML;
-      },
-    }));
-    await loadGame({ seat, build: 'abc', private: false, queues: [{ kind: 'casual', size: 'solo' }] }, { teardown, importMount });
+    let atImport: { torn: boolean; path: string } | null = null;
+    const importMount = vi.fn(async (url: string) => {
+      atImport = { torn: teardown.mock.calls.length > 0, path: location.pathname };
+      expect(url).toBe(mountUrlOf('cur1'));
+      return {
+        mountGame: async (opts: MountOptions) => {
+          got = opts;
+          bodyAtMount = document.body.innerHTML;
+        },
+      };
+    });
+    await loadGame({ seat, build: 'srv', pv: 5, private: false, queues: [{ kind: 'casual', size: 'solo' }] }, { teardown, importMount, fetchImpl: manifestFetch });
+    expect(atImport).toEqual({ torn: false, path: '/guide/ships' });
     expect(teardown).toHaveBeenCalledTimes(1);
     expect(location.pathname).toBe('/play/ROOM42');
     expect(bodyAtMount).toBe('<div id="app"></div>');
@@ -88,26 +157,65 @@ describe('loading the game on a seat', () => {
 
   it('remembers the front page after a private lobby', async () => {
     let got: MountOptions | null = null;
-    await loadGame({ seat, build: '', private: true, queues: [] }, {
+    await loadGame({ seat, build: '', pv: 5, private: true, queues: [] }, {
       teardown: vi.fn(),
+      fetchImpl: manifestFetch,
       importMount: async () => ({ mountGame: async (o: MountOptions) => void (got = o) }),
     });
     expect(got).toMatchObject({ private: true, returnTo: '/' });
   });
 
-  it('a mount that cannot load, or exports no mountGame, goes to the front page', async () => {
-    const fail = vi.fn();
+  it('an entry that cannot be imported, or exports no mountGame: the site is never torn down; the failure words are stored and the remembered page replaces', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await loadGame({ seat, build: 'abc', private: false, queues: [] }, { teardown: vi.fn(), fail, importMount: async () => ({}) });
-    expect(fail).toHaveBeenCalledTimes(1);
-    resetLoader();
-    await loadGame({ seat, build: 'abc', private: false, queues: [] }, {
+    for (const importMount of [async () => Promise.reject(new Error('404')), async () => ({})]) {
+      resetLoader();
+      sessionStorage.clear();
+      const teardown = vi.fn();
+      const fail = vi.fn();
+      await loadGame({ seat, build: 'abc', pv: 5, private: false, queues: [] }, { teardown, fail, importMount, fetchImpl: manifestFetch });
+      expect(teardown).not.toHaveBeenCalled();
+      expect(location.pathname).toBe('/guide/ships');
+      expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
+      expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+    }
+  });
+
+  it('an import that does not finish in time takes the same way out', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const teardown = vi.fn();
+    const fail = vi.fn();
+    const done = loadGame({ seat, build: 'abc', pv: 5, private: true, queues: [] }, {
+      teardown,
+      fail,
+      fetchImpl: manifestFetch,
+      importMount: () => new Promise(() => undefined),
+    });
+    await vi.advanceTimersByTimeAsync(IMPORT_TIMEOUT_MS);
+    await done;
+    expect(teardown).not.toHaveBeenCalled();
+    expect(fail).toHaveBeenCalledWith('/');
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+  });
+
+  it('a mountGame that rejects leaves for the remembered page with the failure words', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fail = vi.fn();
+    await loadGame({ seat, build: 'abc', pv: 5, private: false, queues: [] }, {
       teardown: vi.fn(),
       fail,
-      importMount: async () => {
-        throw new Error('404');
-      },
+      fetchImpl: manifestFetch,
+      importMount: async () => ({ mountGame: async () => Promise.reject(new Error('no stage')) }),
     });
-    expect(fail).toHaveBeenCalledTimes(2);
+    expect(fail).toHaveBeenCalledWith('/guide/ships?x=1#top');
+    expect(sessionStorage.getItem(PLAY_STORAGE.playFailed)).toBe(PLAY_DIALOG.unreachable);
+  });
+
+  it('with no fail hook the way out is location.replace', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const replace = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, pathname: '/guide', search: '', hash: '', replace } as unknown as Location);
+    await loadGame({ seat, build: 'abc', pv: 5, private: false, queues: [] }, { teardown: vi.fn(), fetchImpl: manifestFetch, importMount: async () => ({}) });
+    expect(replace).toHaveBeenCalledWith('/guide');
   });
 });

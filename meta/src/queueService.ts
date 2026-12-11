@@ -389,8 +389,8 @@ export class QueueService implements LineSource {
     const { store, fill, log } = this.deps;
     const outcomes = match.tickets.map((ticket, i) => {
       const seat = result.ok ? result.seats[i] : null;
-      const build = result.ok ? result.build : '';
-      const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat, build };
+      const outcome: TicketOutcome =
+        seat === null || seat === undefined || !result.ok ? { k: 'failed' } : { k: 'seat', seat, build: result.build, pv: result.pv };
       return { ticket, outcome };
     });
     const settled = await store.settle(batchId, outcomes, this.timing.outcomeTtlMs);

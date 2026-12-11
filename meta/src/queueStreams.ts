@@ -124,7 +124,7 @@ export class QueueStreams {
     if (state.kind === 'gone') {
       stream.send(QUEUE_EVENT.gone, {});
     } else if (state.outcome.k === 'seat') {
-      const seat: QueueSeatEvent = { seat: state.outcome.seat, build: state.outcome.build };
+      const seat: QueueSeatEvent = { seat: state.outcome.seat, build: state.outcome.build, pv: state.outcome.pv };
       stream.send(QUEUE_EVENT.seat, seat);
     } else {
       const failed: QueueFailedEvent = { error: FORM_FAILED_ERROR };
