@@ -322,7 +322,7 @@ export const CONFIG = {
       index: {
         armor: 100,
         power: 100,
-        reload: 100,
+        reload: 130, // 100 → 130, Eric 2026-12-11 (fastest reloads; epic-13 amendment 43)
         engines: 80,
         intel: 90,
       },
