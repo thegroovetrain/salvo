@@ -257,7 +257,9 @@ export async function followSlot(page) {
   await page.addInitScript(() => {
     const read = () => {
       const slot = document.querySelector('#play-slot');
-      const text = (id) => (document.querySelector(id)?.textContent ?? '').trim();
+      // Line 2 reads "00:42 · 3/16" (amendment 39 l): a separator dot,
+      // whichever element carries it, is not part of the timer or the count.
+      const text = (id) => (document.querySelector(id)?.textContent ?? '').replace(/^[\s·]+|[\s·]+$/g, '');
       const leave = document.querySelector('#play-leave');
       const word = document.querySelector('#play-word');
       return {
@@ -327,7 +329,9 @@ export async function fakeQueue(page) {
 }
 
 /** Whether `#play-word` shows its words whole (not cut with …): its content
- *  is no wider than its box. */
+ *  is no wider than its box. The top line holds only the words and the X
+ *  (amendment 39 l — the timer moved to line 2), and the X shows in every
+ *  state before the game (39 j), so this is the words beside the X. */
 export async function wordFits(page) {
   return await page.evaluate(() => {
     const el = document.querySelector('#play-word');
@@ -336,9 +340,18 @@ export async function wordFits(page) {
   });
 }
 
-/** The face rules of amendment 39 Q3, on every face the slot showed: the
- *  timer only SEARCHING → FINALIZING_LOBBY, the counter only SEARCHING /
- *  EXPANDING_SEARCH, the X visible only in QUEUE_CANCELLABLE. */
+/** A line-2 part as the slot shows it (`#play-timer`, `#play-queues`), the
+ *  separator dot of "00:42 · 3/16" (amendment 39 l) stripped. */
+export const slotText = (text) => (text ?? '').replace(/^[\s·]+|[\s·]+$/g, '');
+/** The counter (`humanCount/maxPlayers`) and the timer (MM:SS), stripped. */
+export const COUNT_RE = /^\d+\/\d+$/;
+export const TIMER_RE = /^\d\d:\d\d$/;
+
+/** The face rules of amendment 39 Q3 (+ j, l), on every face the slot showed:
+ *  the timer only SEARCHING → FINALIZING_LOBBY, the counter only SEARCHING /
+ *  EXPANDING_SEARCH (both on line 2), the X visible exactly in
+ *  QUEUE_CANCELLABLE — every state before the game starts, CONNECTING
+ *  included (39 j). */
 export function assertFaces(faces, label) {
   const TIMED = ['SEARCHING', 'EXPANDING_SEARCH', 'FINALIZING_LOBBY'];
   const COUNTED = ['SEARCHING', 'EXPANDING_SEARCH'];
@@ -346,7 +359,7 @@ export function assertFaces(faces, label) {
     if (f.state === null || f.word === '') continue;
     const at = `${label}, ${f.state}`;
     if (!TIMED.includes(f.state) && f.timer !== '') throw new Error(`${at}: the timer shows "${f.timer}"`);
-    if (COUNTED.includes(f.state) ? !/^\d+\/\d+$/.test(f.queues) : f.queues !== '') throw new Error(`${at}: the counter reads "${f.queues}"`);
+    if (COUNTED.includes(f.state) ? !COUNT_RE.test(f.queues) : f.queues !== '') throw new Error(`${at}: the counter reads "${f.queues}"`);
     const visible = f.leave === 'visible';
     if (visible !== QUEUE_CANCELLABLE.includes(f.state)) throw new Error(`${at}: the X is ${f.leave}`);
   }

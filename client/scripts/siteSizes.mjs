@@ -16,9 +16,11 @@
 //             WAITING_FOR_SERVER and ALLOCATING_SERVER held on purpose by the
 //             page's own answers to the queue join and stream (siteLib
 //             `fakeQueue`; the stack cannot hold them still) — in every one
-//             the box holds, the face obeys Q3 and the word is NOT cut
-//             (`#play-word` scrollWidth <= clientWidth); QUEUE_JOINING and
-//             CONNECTING are checked for a cut word as they pass (followSlot)
+//             the box holds, the face obeys Q3 / j / l (the X in every state
+//             before the game; the timer and count on line 2) and the word,
+//             beside the X on the top line, is NOT cut (`#play-word`
+//             scrollWidth <= clientWidth); QUEUE_JOINING and CONNECTING are
+//             checked as they pass (followSlot): word whole, X shown
 //   dialog    #queue-modal on Matchmaking (Casual, then Vs AI) and Private lobby
 //   picker    #front-ship-picker with every ship picked
 //   lobby     /lobby/CODE as host and as guest; host Ready, host bot fill on
@@ -221,7 +223,13 @@ async function game(browser, vp, tag, fails) {
     await setDeploy(page, 'sizegame');
     await queueFor(page, 'vsai');
     await waitMounted(page, 60000);
-    // The words passed on the way (QUEUE_JOINING, CONNECTING): never cut.
+    // The words passed on the way (QUEUE_JOINING, CONNECTING): never cut, and
+    // the X shown (amendment 39 j: CONNECTING too — it aborts the load).
+    try {
+      assertFaces(faces, `${tag} slot on the way to the game`);
+    } catch (err) {
+      fails.push(err.message);
+    }
     for (const f of faces) {
       if (f.word === '') continue;
       if (f.fits === false) fails.push(`${tag} ${f.state}: the word "${f.word}" is cut`);

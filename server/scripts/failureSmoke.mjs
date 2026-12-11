@@ -29,16 +29,25 @@
 //   5. STILL WAITING: well past the time a host request is given up on, every
 //      stream is open, none carries `failed` or a seat, and both copies read
 //      the same matches in line.
-//   6. ONE CAPTAIN CANCELS: a waiting solo leaves; their stream ends with
-//      `gone` and the line is one shorter. A queued captain, whose match is
-//      found, is refused (409 `locked`) and stays in it.
+//   6. WAITING CAPTAINS LEAVE (a leave is never refused, amendment 39 i–k):
+//      SECOND leaves the queue cohort waiting for a server — answered `left`,
+//      told `gone`, their stream ends; FIRST is told SEARCHING again (back to
+//      matchmaking, join time kept) and forms again, back to
+//      WAITING_FOR_SERVER. A waiting solo leaves too; their stream ends with
+//      `gone`. The line is one shorter.
 //   7. THE SERVERS COME BACK: both are started; both copies list them again.
 //   8. EVERYONE STILL WAITING IS SEATED: the solo, both lobby members (one
-//      arena) and both queued captains (one arena) are each pushed one seat and
-//      board it; the captain who cancelled is not. The solo's stream read
-//      WAITING_FOR_SERVER → ALLOCATING_SERVER → seat, the cohort's SEARCHING →
-//      FINALIZING_LOBBY → MATCH_FOUND → WAITING_FOR_SERVER → ALLOCATING_SERVER
-//      → seat. Nothing is left in the line, the pool or aboard a lobby.
+//      arena) and FIRST (the re-formed cohort) are each pushed one seat and
+//      board it; the captains who left are not. The solo's stream read
+//      WAITING_FOR_SERVER → ALLOCATING_SERVER → seat, FIRST's SEARCHING →
+//      FINALIZING_LOBBY → MATCH_FOUND → WAITING_FOR_SERVER → SEARCHING →
+//      (FINALIZING_LOBBY) → MATCH_FOUND → WAITING_FOR_SERVER →
+//      ALLOCATING_SERVER → seat. Nothing is left in the line, the pool or
+//      aboard a lobby.
+//
+// A leave during ALLOCATING_SERVER (39 k: the leaver gets no seat, the match
+// goes ahead) is not driven here: the window is one host request long and
+// this stack cannot hold it open; the Meta API's unit tests prove it.
 //   9. NO GHOST: a pooled captain whose stream requests are all abandoned
 //      mid-connect is dropped at the presence grace — no copy keeps vouching
 //      for a connection that is gone.
@@ -101,6 +110,8 @@ const solos = [];
 const lobby = [];
 const queued = [];
 let canceller = null;
+/** SECOND, once it has left the cohort (step 6). */
+let leaver = null;
 
 /** A captain whose ready match waits for room (amendment 39). */
 const waitingForRoom = (c) => c.stream.last(QUEUE_EVENT.state)?.state === 'WAITING_FOR_SERVER';
@@ -109,6 +120,13 @@ const trailOf = (c) => stateTrail(c.stream.events);
  *  server: an ask may be told before the line learns there is no room. */
 const SOLO_WAITED = ['ALLOCATING_SERVER?', 'WAITING_FOR_SERVER', 'ALLOCATING_SERVER', 'seat'];
 const QUEUE_WAITED = ['SEARCHING', 'FINALIZING_LOBBY', 'MATCH_FOUND', 'ALLOCATING_SERVER?', 'WAITING_FOR_SERVER', 'ALLOCATING_SERVER', 'seat'];
+/** FIRST, whose cohort partner left while it waited (step 6): back to
+ *  SEARCHING, formed again (its join time kept, the hold long past — the
+ *  padding may be told or not), waiting again, then seated. */
+const QUEUE_REGROUPED = [
+  'SEARCHING', 'FINALIZING_LOBBY', 'MATCH_FOUND', 'ALLOCATING_SERVER?', 'WAITING_FOR_SERVER',
+  'SEARCHING', 'FINALIZING_LOBBY?', 'MATCH_FOUND', 'ALLOCATING_SERVER?', 'WAITING_FOR_SERVER', 'ALLOCATING_SERVER', 'seat',
+];
 const lobbyPhase = (m) => m.stream.last(LOBBY_EVENT.state)?.phase ?? null;
 
 async function stepSoloWaits() {
@@ -186,19 +204,33 @@ async function stepStillWaiting() {
   return `${HOLD_MS}ms on (a host request is given up on after ${LINK_TIMING.hostTimeoutMs}ms): every stream open, no "failed", no seat; both copies still read 4 in line`;
 }
 
+/** Whether `c` was told SEARCHING after it was told WAITING_FOR_SERVER. */
+const searchingAgain = (c) => {
+  const trail = trailOf(c);
+  return trail.indexOf('SEARCHING', trail.indexOf('WAITING_FOR_SERVER') + 1) > 0;
+};
+
 async function stepCancel() {
-  // A queued captain's match is found: the leave is refused and they stay.
-  const [first] = queued;
-  const locked = await post(OTHER[first.via], '/queue/leave', { ticket: first.ticket });
-  assert(locked.status === 409 && locked.body?.kind === 'locked', `a leave from a found match answered ${locked.status} ${JSON.stringify(locked.body)}, not 409 locked`);
-  await sleep(1000);
-  assert(!first.stream.ended && first.stream.all(QUEUE_EVENT.gone).length === 0 && waitingForRoom(first), 'the refused leave took the queued captain out of their match');
+  // A captain of the cohort waiting for a server leaves (39 i/k: no server is
+  // building it yet): out, told `gone`; the other goes back to matchmaking.
+  const [first, second] = queued;
+  const out = await post(OTHER[second.via], '/queue/leave', { ticket: second.ticket });
+  assert(out.status === 200 && out.body?.left === true, `a leave from a cohort waiting for a server answered ${out.status} ${JSON.stringify(out.body)}`);
+  await until(() => second.stream.ended, 5000, `${second.name}'s stream ending`);
+  assert(second.stream.all(QUEUE_EVENT.gone).length === 1 && second.stream.all(QUEUE_EVENT.seat).length === 0, `${second.name} was not simply told \`gone\`: [${trailOf(second).join(' → ')}]`);
+  leaver = queued.pop();
+  await until(() => searchingAgain(first), 10000, `${first.name} told SEARCHING again`, 100);
+  assert(!first.stream.ended && first.stream.all(QUEUE_EVENT.gone).length === 0, `${first.name} was taken out with the leaver`);
+  await until(() => waitingForRoom(first), READY_WAIT_MS, `${first.name}'s cohort formed again and waiting for a server`, 200);
+  assertTrail(trailOf(first), QUEUE_REGROUPED.slice(0, 10), `${first.name}, left behind`);
+  const regrouped = trailOf(first).join(' → ');
+  await lineReads(4, 'the cohort back in line');
   const left = await post(OTHER[canceller.via], '/queue/leave', { ticket: canceller.ticket });
   assert(left.status === 200 && left.body?.left === true, `the waiting solo's cancel answered ${left.status} ${JSON.stringify(left.body)}`);
   await until(() => canceller.stream.ended, 5000, 'the cancelled solo’s stream ending');
   assert(canceller.stream.all(QUEUE_EVENT.gone).length === 1, 'the cancelled solo was not told `gone`');
   await lineReads(3, 'after the cancel');
-  return `${first.name}'s leave from a found match was refused (409 locked) and their stream stayed WAITING_FOR_SERVER; a waiting solo cancelled through the other copy: left, told \`gone\`, its stream ended; both copies read 3 in line`;
+  return `${leaver.name} left the cohort waiting for a server: answered left, told \`gone\`, its stream ended; ${first.name} went back to SEARCHING and formed again [${regrouped}]; a waiting solo cancelled through the other copy: left, told \`gone\`, its stream ended; both copies read 3 in line`;
 }
 
 async function stepStart() {
@@ -214,24 +246,24 @@ async function stepSeated() {
   const [solo] = solos;
   const soloSeat = (await until(() => solo.stream.last(QUEUE_EVENT.seat), SEAT_WAIT_MS, 'the waiting solo being seated', 200)).seat;
   const lobbySeats = await until(() => (lobby.every((m) => m.stream.last(LOBBY_EVENT.seat)) ? lobby.map((m) => m.stream.last(LOBBY_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both lobby members being seated', 200);
-  const queueSeats = await until(() => (queued.every((c) => c.stream.last(QUEUE_EVENT.seat)) ? queued.map((c) => c.stream.last(QUEUE_EVENT.seat).seat) : null), SEAT_WAIT_MS, 'both queued captains being seated', 200);
+  const [first] = queued;
+  const firstSeat = (await until(() => first.stream.last(QUEUE_EVENT.seat), SEAT_WAIT_MS, `${first.name} (the re-formed cohort) being seated`, 200)).seat;
   assert(arenaOf(lobbySeats[0]) === arenaOf(lobbySeats[1]), 'the lobby’s two members were seated in different arenas');
-  assert(arenaOf(queueSeats[0]) === arenaOf(queueSeats[1]), 'the queue cohort was seated in different arenas');
-  assert(new Set([arenaOf(soloSeat), arenaOf(lobbySeats[0]), arenaOf(queueSeats[0])]).size === 3, 'two of the three waiting matches share an arena');
+  assert(new Set([arenaOf(soloSeat), arenaOf(lobbySeats[0]), arenaOf(firstSeat)]).size === 3, 'two of the three waiting matches share an arena');
   for (const c of [solo, ...queued]) {
     assert(c.stream.all(QUEUE_EVENT.seat).length === 1 && c.stream.all(QUEUE_EVENT.failed).length === 0, `${c.name} was pushed ${c.stream.all(QUEUE_EVENT.seat).length} seats / ${c.stream.all(QUEUE_EVENT.failed).length} failures`);
   }
   for (const m of lobby) {
     assert(m.stream.all(LOBBY_EVENT.seat).length === 1 && m.stream.all(LOBBY_EVENT.failed).length === 0, `${m.name} was pushed ${m.stream.all(LOBBY_EVENT.seat).length} seats / ${m.stream.all(LOBBY_EVENT.failed).length} failures`);
   }
-  assert(canceller.stream.all(QUEUE_EVENT.seat).length === 0, 'the captain who cancelled was seated');
+  for (const c of [canceller, leaver]) assert(c.stream.all(QUEUE_EVENT.seat).length === 0, `${c.name}, who left, was seated`);
   assertTrail(trailOf(solo), SOLO_WAITED, 'the solo');
-  for (const c of queued) assertTrail(trailOf(c), QUEUE_WAITED, `the queued ${c.name}`);
+  assertTrail(trailOf(first), QUEUE_REGROUPED, `the queued ${first.name}`);
   const aboard = [];
-  for (const [seat, name] of [[soloSeat, 'the solo'], [lobbySeats[0], 'the host'], [lobbySeats[1], 'the guest'], [queueSeats[0], 'FIRST'], [queueSeats[1], 'SECOND']]) aboard.push(await board(seat, name));
+  for (const [seat, name] of [[soloSeat, 'the solo'], [lobbySeats[0], 'the host'], [lobbySeats[1], 'the guest'], [firstSeat, first.name]]) aboard.push(await board(seat, name));
   await Promise.all(aboard.map((a) => a.room.leave(true)));
   await nothingStranded('after the recovery');
-  return `the solo (${soloSeat.publicAddress}), the lobby's two members (one arena on ${lobbySeats[0].publicAddress}) and the two queued captains (one arena on ${queueSeats[0].publicAddress}) were each pushed ONE seat, no failure, and boarded; the captain who cancelled was not seated (FIRST, refused a leave, was); the solo read [${trailOf(solo).join(' → ')}], the cohort [${trailOf(queued[0]).join(' → ')}]; the line, the pool and the lobbies read empty on both copies`;
+  return `the solo (${soloSeat.publicAddress}), the lobby's two members (one arena on ${lobbySeats[0].publicAddress}) and ${first.name}, left behind by ${leaver.name} (${firstSeat.publicAddress}), were each pushed ONE seat, no failure, and boarded; the captains who left were not seated; the solo read [${trailOf(solo).join(' → ')}], ${first.name} [${trailOf(first).join(' → ')}]; the line, the pool and the lobbies read empty on both copies`;
 }
 
 /** The queue's hold on this stack (compose.test.yml HC_QUEUE_BOT_FILL), and
@@ -285,7 +317,7 @@ await run(
     ['9 a stream abandoned mid-connect leaves no ghost', stepNoGhost],
   ],
   async () => {
-    for (const c of [...solos, canceller, ...queued].filter(Boolean)) {
+    for (const c of [...solos, canceller, leaver, ...queued].filter(Boolean)) {
       c.stream.close();
       await post(c.via, '/queue/leave', { ticket: c.ticket }).catch(() => null);
     }

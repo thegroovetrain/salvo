@@ -75,7 +75,7 @@ import { Client } from '@colyseus/sdk';
 import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, QUEUE_STATE, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey, logLines } from './stackLib.mjs';
-import { DIALOG, assertFaces, assertTrail, fakeQueue, followSlot, openSite, pageUntil, queueFor, setDeploy, siteCopy, slotState, stateTrail, waitMounted, waitSlot, watchGame } from './siteLib.mjs';
+import { COUNT_RE, DIALOG, TIMER_RE, assertFaces, assertTrail, fakeQueue, followSlot, openSite, pageUntil, queueFor, setDeploy, siteCopy, slotText, slotState, stateTrail, waitMounted, waitSlot, watchGame } from './siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
 // Meta API below carries it, and the browser gets it in the page's fragment.
@@ -510,8 +510,8 @@ async function stepResultOnce(first) {
 
 /** The slot's elapsed wait in seconds (`#play-timer`'s MM:SS), or null. */
 async function timerSeconds(page) {
-  const text = ((await page.locator('#play-timer').textContent()) ?? '').trim();
-  const m = /^(\d+):(\d\d)$/.exec(text);
+  const text = slotText(await page.locator('#play-timer').textContent());
+  const m = TIMER_RE.test(text) ? /^(\d+):(\d\d)$/.exec(text) : null;
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
@@ -522,7 +522,7 @@ async function readQueued(page, label) {
   assert((await slotState(page)) === 'queued', `${label}: the play slot reads "${await slotState(page)}", not queued`);
   const qs = await page.locator('#play-slot').getAttribute('data-queue-state');
   assert(qs === QUEUE_STATE.searching, `${label}: the slot's queue state is ${qs}, not SEARCHING`);
-  assert(/^\d+\/\d+$/.test(((await page.locator('#play-queues').textContent()) ?? '').trim()), `${label}: the counter reads "${await page.locator('#play-queues').textContent()}"`);
+  assert(COUNT_RE.test(slotText(await page.locator('#play-queues').textContent())), `${label}: the counter reads "${await page.locator('#play-queues').textContent()}"`);
   assert((await page.locator('#play-leave').evaluate((el) => getComputedStyle(el).visibility)) === 'visible', `${label}: the X is not visible while SEARCHING`);
   const secs = await timerSeconds(page);
   assert(secs !== null, `${label}: the slot's timer reads "${await page.locator('#play-timer').textContent()}"`);
