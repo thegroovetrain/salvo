@@ -6,20 +6,25 @@
 //            the words and nothing is queued. One join at a time: a start
 //            while one is in flight (or a queue runs) is refused.
 //   follow   each ticket's pushed stream; the FIRST seat wins and every other
-//            ticket is left. Its `state` events (amendment 39) are the queue's
-//            state (the latest of any ticket; `QUEUE_JOINING` until the first).
-//            A ticket whose stream ends without a seat (gone, unknown, failed,
-//            lost) drops out; when none is left the queue is over (failed, if
-//            a `failed` event came). A LOST ticket
-//            (the transport could not be got back) is left first: the Meta API
-//            may still hold it.
+//            ticket is left. The queue's state is the furthest of its tickets'
+//            latest `state` events (amendment 39; `QUEUE_JOINING` until the
+//            first on a fresh join, unknown — no X — on a re-attached one); the
+//            match-found cue rings once per queue. A ticket whose stream ends
+//            without a seat (gone, unknown, failed) drops out; when none is
+//            left the queue is over (failed, if a `failed` event came). A LOST
+//            ticket (the transport could not be got back) is left first: the
+//            Meta API may still hold it — answered `locked`, it is followed
+//            again.
 //   store    { tickets, picks, startedAt } in sessionStorage; a reload or a
 //            real navigation re-attaches the same tickets (an unknown one is
 //            simply over). Nothing is sent on `pagehide`: the Meta API's
 //            presence grace drops a closed tab.
 //   leave    X: every ticket left at once, no confirm — only while the state
 //            is cancellable (from MATCH_FOUND on the match goes ahead and a
-//            leave is refused here, as the Meta API refuses it). A leave (or a stop)
+//            leave is refused here, as the Meta API refuses it). The answers
+//            are read: until they are back the queue stays (no X); a ticket
+//            answered `locked` (its match was found in the meantime) is kept
+//            and followed to its seat; all left → idle. A leave (or a stop)
 //            while a join is still in flight cancels it: every ticket it
 //            returns is left as soon as it is back (one place at a time).
 //   claims   a stored ticket is asked about before it re-attaches (a
@@ -36,12 +41,15 @@ import {
   followQueueTicket,
   joinQueueTicket,
   leaveQueueTicket,
+  type LeaveAnswer,
   type SeatDoor,
   type SeatWithBuild,
 } from '../../net/queue.js';
 import { clearQueue, loadQueue, saveQueue, type StoredQueue } from './storage.js';
 import { LAZY_CLAIMS } from './claims.js';
 import type { Claims } from './tabClaim.js';
+
+export type { LeaveAnswer } from '../../net/queue.js';
 
 /** The door a queue knocks on: Vs AI is Solo vs AI's ready-match door. */
 export function doorOf(pick: QueuePick): SeatDoor {
@@ -59,7 +67,8 @@ export interface QueueSeat {
 export interface QueueNet {
   join(door: SeatDoor, opts: Record<string, unknown>): Promise<string>;
   follow(ticket: string, signal: AbortSignal, onState: (s: QueueStateEvent) => void): Promise<SeatWithBuild>;
-  leave(ticket: string): void;
+  /** Leave a ticket; the Meta API's answer (no answer: taken as left). */
+  leave(ticket: string): Promise<LeaveAnswer> | void;
   /** Which tab holds a ticket (absent: never asked, re-attach at once). */
   claims?: Claims;
 }
@@ -76,8 +85,11 @@ export interface QueueHooks {
   onQueued(q: StoredQueue): void;
   /** A join is in flight (true) or over (false). */
   onStarting?(on: boolean): void;
-  /** A `state` event: the queue's state changed. */
+  /** A `state` event: the queue's state changed (`s`: the state shown). */
   onState?(s: QueueStateEvent): void;
+  /** The queue's face changed without a state event: a leave was answered
+   *  with a ticket kept, or one of several tickets dropped out. */
+  onChange?(): void;
   /** The queue moved INTO MATCH_FOUND from another state it was seen in
    *  (amendment 39 g′: the match-found cue). Once per queue: a repeat, or a
    *  re-attached queue whose first event is already MATCH_FOUND, is not one. */
@@ -91,24 +103,50 @@ export interface QueueHooks {
 
 interface Running {
   q: StoredQueue;
-  ctrl: AbortController;
+  /** Each live ticket's stream (one controller per ticket: a ticket that left
+   *  is let go while one the Meta API kept is still followed). */
+  ctrls: Map<string, AbortController>;
   live: Set<string>;
   /** A `failed` event came on any of its tickets. */
   failed: boolean;
-  /** The latest `state` event of any of its tickets (null: none yet). */
+  /** Each live ticket's latest `state` event. */
+  states: Map<string, QueueStateEvent>;
+  /** The queue's state: the most advanced of `states` (null: none yet). */
   state: QueueStateEvent | null;
   /** Joined on this page (its state before the first event is
    *  QUEUE_JOINING), not re-attached (its state before the reload unknown). */
   fresh: boolean;
-  /** When the wait began, on this tab's clock: the stored start, then now −
-   *  the last searching event's `elapsedSeconds` (the slot's timer ticks
-   *  locally from it, amendment 39 Q3). */
+  /** When the wait began, on this tab's clock: the stored start, moved only
+   *  ever EARLIER by a searching event's `elapsedSeconds` (whole seconds, so
+   *  a later event could otherwise step the timer back; the slot's timer
+   *  ticks locally from it, amendment 39 Q3). */
   since: number;
+  /** A leave of every ticket is out; its answers are awaited (no X). */
+  leaving: boolean;
+  /** The queue reached MATCH_FOUND once (the cue rang, or a re-attached queue
+   *  was first seen there): it never rings again this run. */
+  cued: boolean;
 }
 
-/** A move INTO MATCH_FOUND from a known, different state. */
-function enteredMatchFound(before: QueueState | null, now: QueueState): boolean {
-  return now === QUEUE_STATE.matchFound && before !== null && before !== QUEUE_STATE.matchFound;
+/** How far along a sent state is (amendment 39: the order the Meta API moves a
+ *  ticket through); several tickets show the furthest. */
+const STATE_ORDER: readonly QueueState[] = [
+  QUEUE_STATE.searching,
+  QUEUE_STATE.expanding,
+  QUEUE_STATE.finalizing,
+  QUEUE_STATE.matchFound,
+  QUEUE_STATE.waitingForServer,
+  QUEUE_STATE.allocating,
+];
+const rank = (s: QueueState): number => STATE_ORDER.indexOf(s);
+const FOUND_RANK = rank(QUEUE_STATE.matchFound);
+
+/** The most advanced state of the live tickets; `latest` (the event just
+ *  received) wins a tie. */
+function furthest(r: Running, latest: QueueStateEvent | null): QueueStateEvent | null {
+  let best: QueueStateEvent | null = null;
+  for (const ev of r.states.values()) if (best === null || rank(ev.state) > rank(best.state)) best = ev;
+  return latest !== null && best !== null && rank(latest.state) === rank(best.state) ? latest : best;
 }
 
 export class QueueClient {
@@ -140,7 +178,8 @@ export class QueueClient {
     return this.running?.q ?? null;
   }
 
-  /** The running queue's latest `state` event (null: none yet, or no queue). */
+  /** The running queue's shown `state` event — the furthest of its tickets'
+   *  latest (null: none yet, or no queue). */
   get stateEvent(): QueueStateEvent | null {
     return this.running?.state ?? null;
   }
@@ -158,11 +197,18 @@ export class QueueClient {
   }
 
   /** Whether the captain may still leave (amendment 39 a): not once a join
-   *  in flight is already being cancelled. */
+   *  in flight is already being cancelled, not while a leave awaits its
+   *  answers, and not on a re-attached queue before its first state event
+   *  (its state is unknown: it may be past cancelling). */
   get cancellable(): boolean {
     const st = this.state;
-    if (st === null || (this.joining && this.cancelled)) return false;
+    if (st === null || (this.joining && this.cancelled) || !this.runningMayLeave()) return false;
     return QUEUE_CANCELLABLE.includes(st);
+  }
+
+  private runningMayLeave(): boolean {
+    const r = this.running;
+    return r === null || (!r.leaving && (r.state !== null || r.fresh));
   }
 
   /**
@@ -205,8 +251,13 @@ export class QueueClient {
 
   /** A join that will not be kept: every ticket it took is left. */
   private giveBack(tickets: readonly string[]): void {
-    for (const t of tickets) this.net.leave(t);
+    for (const t of tickets) void this.ask(t);
     this.setJoining(false);
+  }
+
+  /** Leave `ticket`; the Meta API's answer (a net with no answer: left). */
+  private ask(ticket: string): Promise<LeaveAnswer> {
+    return Promise.resolve<LeaveAnswer>(this.net.leave(ticket) ?? 'left').catch((): LeaveAnswer => 'unsent');
   }
 
   private setJoining(on: boolean): void {
@@ -250,16 +301,32 @@ export class QueueClient {
 
   /** X: leave every queue at once. While a join is in flight it is
    *  cancelled: its tickets are left as soon as they are back. From
-   *  MATCH_FOUND on nothing is left: the match goes ahead (amendment 39 a). */
+   *  MATCH_FOUND on nothing is left: the match goes ahead (amendment 39 a).
+   *  The queue stays as it is (no X) until every answer is back. */
   leaveAll(): void {
     if (this.joining) this.cancelled = true;
     const r = this.running;
     if (r === null || !this.cancellable) return;
-    this.end(r);
-    r.ctrl.abort();
-    for (const t of r.q.tickets) this.net.leave(t);
-    clearQueue();
-    this.hooks.onIdle();
+    r.leaving = true;
+    void this.leaveEach(r);
+  }
+
+  /** Every ticket's answer: all left → idle; a ticket the Meta API kept
+   *  (`locked`: its match was found) is still followed, the rest let go.
+   *  A leave that could not be sent counts as left: the stream is closed
+   *  then, and the Meta API's presence grace drops the ticket. */
+  private async leaveEach(r: Running): Promise<void> {
+    const tickets = [...r.live];
+    const answers = await Promise.all(tickets.map((t) => this.ask(t)));
+    if (this.running !== r) return; // a seat came, or every stream ended meanwhile
+    r.leaving = false;
+    const kept = tickets.filter((t, i) => answers[i] === 'locked' && r.live.has(t));
+    if (kept.length === 0) {
+      this.finish(r);
+      return;
+    }
+    for (const t of tickets) if (!kept.includes(t)) this.forget(r, t);
+    this.hooks.onChange?.();
   }
 
   /** The page is torn down: a join in flight is cancelled (its tickets left
@@ -276,8 +343,40 @@ export class QueueClient {
     for (const t of r.q.tickets) this.net.claims?.release(t);
   }
 
+  /** The queue is over without a seat. */
+  private finish(r: Running, failed = false): void {
+    this.end(r);
+    for (const c of r.ctrls.values()) c.abort();
+    clearQueue();
+    this.hooks.onIdle(failed);
+  }
+
+  /** One ticket is no longer part of the queue (others still are): its
+   *  stream let go, its pick dropped from the stored queue. */
+  private forget(r: Running, ticket: string): void {
+    r.live.delete(ticket);
+    r.states.delete(ticket);
+    r.ctrls.get(ticket)?.abort();
+    this.net.claims?.release(ticket);
+    const keep = r.q.tickets.map((t) => t !== ticket);
+    r.q = { ...r.q, tickets: r.q.tickets.filter((_, i) => keep[i]), picks: r.q.picks.filter((_, i) => keep[i]) };
+    saveQueue(r.q);
+    r.state = furthest(r, null);
+  }
+
   private run(q: StoredQueue, fresh = false): void {
-    const r: Running = { q, ctrl: new AbortController(), live: new Set(q.tickets), failed: false, state: null, fresh, since: q.startedAt };
+    const r: Running = {
+      q,
+      ctrls: new Map(),
+      live: new Set(q.tickets),
+      failed: false,
+      states: new Map(),
+      state: null,
+      fresh,
+      since: q.startedAt,
+      leaving: false,
+      cued: false,
+    };
     this.running = r;
     for (const t of q.tickets) this.net.claims?.hold(t);
     this.hooks.onQueued(q);
@@ -285,9 +384,11 @@ export class QueueClient {
   }
 
   private async follow(r: Running, ticket: string): Promise<void> {
+    const ctrl = new AbortController();
+    r.ctrls.set(ticket, ctrl);
     let got: SeatWithBuild;
     try {
-      got = await this.net.follow(ticket, r.ctrl.signal, (st) => this.onState(r, st));
+      got = await this.net.follow(ticket, ctrl.signal, (st) => this.onState(r, ticket, st));
     } catch (err) {
       this.drop(r, ticket, err);
       return;
@@ -295,37 +396,58 @@ export class QueueClient {
     this.seat(r, ticket, got);
   }
 
-  /** A ticket's `state` event: the queue's state, while it runs. */
-  private onState(r: Running, st: QueueStateEvent): void {
-    if (this.running !== r) return;
+  /** A ticket's `state` event: the queue shows the furthest of its tickets'. */
+  private onState(r: Running, ticket: string, st: QueueStateEvent): void {
+    if (this.running !== r || !r.live.has(ticket)) return;
     const before = r.state?.state ?? (r.fresh ? QUEUE_STATE.joining : null);
-    r.state = st;
-    if ('elapsedSeconds' in st) r.since = this.now() - st.elapsedSeconds * 1000;
-    this.hooks.onState?.(st);
-    if (enteredMatchFound(before, st.state)) this.hooks.onMatchFound?.();
+    r.states.set(ticket, st);
+    r.state = furthest(r, st) ?? st;
+    if ('elapsedSeconds' in st) r.since = Math.min(r.since, this.now() - st.elapsedSeconds * 1000);
+    this.hooks.onState?.(r.state);
+    this.cue(r, before);
   }
 
-  /** A ticket is over without a seat; the last one ends the queue. A lost
-   *  ticket is left first (before the stored queue is cleared). */
+  /** Amendment 39 g′: the cue as the queue moves INTO MATCH_FOUND from an
+   *  earlier, known state — once per queue run. */
+  private cue(r: Running, before: QueueState | null): void {
+    const now = r.state?.state;
+    if (r.cued || now === undefined || rank(now) < FOUND_RANK) return;
+    r.cued = true;
+    if (now === QUEUE_STATE.matchFound && before !== null && rank(before) < FOUND_RANK) this.hooks.onMatchFound?.();
+  }
+
+  /** A ticket is over without a seat; the last one ends the queue. A LOST
+   *  ticket is left first: answered `locked` (its match was found) it is kept
+   *  and followed again, else it drops out. */
   private drop(r: Running, ticket: string, err: unknown): void {
-    r.live.delete(ticket);
-    if (this.running !== r) return;
-    if (err instanceof QueueEnded) {
-      if (err.lost) this.net.leave(ticket);
-      if (err.failed) r.failed = true;
+    if (this.running !== r || !r.live.has(ticket)) return;
+    const ended = err instanceof QueueEnded ? err : null;
+    if (ended?.lost === true) {
+      void this.leaveLost(r, ticket);
+      return;
     }
-    if (r.live.size > 0) return;
-    this.end(r);
-    clearQueue();
-    this.hooks.onIdle(r.failed);
+    if (ended?.failed === true) r.failed = true;
+    if (r.live.size === 1) {
+      this.finish(r, r.failed);
+      return;
+    }
+    this.forget(r, ticket);
+    this.hooks.onChange?.();
+  }
+
+  private async leaveLost(r: Running, ticket: string): Promise<void> {
+    const answer = await this.ask(ticket);
+    if (this.running !== r || !r.live.has(ticket)) return;
+    if (answer === 'locked') void this.follow(r, ticket);
+    else this.drop(r, ticket, new QueueEnded(''));
   }
 
   /** The first seat wins; every other ticket is left. */
   private seat(r: Running, ticket: string, got: SeatWithBuild): void {
-    if (this.running !== r) return;
+    if (this.running !== r || !r.live.has(ticket)) return;
     this.end(r);
-    r.ctrl.abort();
-    for (const t of r.q.tickets) if (t !== ticket) this.net.leave(t);
+    for (const c of r.ctrls.values()) c.abort();
+    for (const t of r.live) if (t !== ticket) void this.ask(t);
     clearQueue();
     this.hooks.onSeat({ seat: got.seat, build: got.build, pv: got.pv, picks: r.q.picks });
   }

@@ -231,6 +231,7 @@ describe('the queue client', () => {
     await q.start([CASUAL, CASUAL], {});
     q.leaveAll();
     expect(net.left.sort()).toEqual([...net.joined].sort());
+    await flush(); // the answers come back (R1): every ticket left
     expect(loadQueue()).toBeNull();
     expect(h.onIdle).toHaveBeenCalledTimes(1);
   });
@@ -441,7 +442,8 @@ describe('the play flow', () => {
     expect(document.getElementById('play-slot')?.dataset.state).toBe('queued');
     expect(net.doors).toEqual([SEAT_DOOR.queue]);
     (document.getElementById('play-leave') as HTMLElement).click();
-    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    expect((document.getElementById('play-leave') as HTMLButtonElement).disabled).toBe(true); // the answer is out: no second X
+    await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('idle'));
     expect(net.left).toEqual(net.joined);
     flow.stop();
   });

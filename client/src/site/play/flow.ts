@@ -97,9 +97,13 @@ export function failureWords(err: unknown): string {
 }
 
 /** The words for a failed queue join (39 Q4): a refusal's own words (the
- *  version gate, the throttle), else QUEUE_ERROR's. */
+ *  version gate, the throttle), else QUEUE_ERROR's — for an unreachable Meta
+ *  API, any 5xx (a proxy's 502/504 page among them) and any answer without
+ *  the Meta API's own words. */
 export function queueFailureWords(err: unknown): string {
-  return err instanceof MetaError ? err.message : QUEUE_WORDS.QUEUE_ERROR;
+  if (!(err instanceof MetaError)) return QUEUE_WORDS.QUEUE_ERROR;
+  if (err.code !== undefined) return err.message; // the version gate
+  return err.worded && err.status < 500 ? err.message : QUEUE_WORDS.QUEUE_ERROR;
 }
 
 export interface PlayFlowDeps {
@@ -163,6 +167,7 @@ class Flow implements PlayFlow {
         onQueued: () => this.showQueued(),
         onStarting: () => this.paint(),
         onState: () => this.paint(),
+        onChange: () => this.paint(),
         onMatchFound: () => this.matchFound(),
         onIdle: (failed) => this.idle(failed === true),
         onSeat: (s) => this.loadSeat(s, false, s.picks),
