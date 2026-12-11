@@ -227,7 +227,7 @@ describe('the real leave reads the Meta API answer (R1)', () => {
 });
 
 describe('several tickets: the furthest state (R2)', () => {
-  it('shows the most advanced state of any live ticket; the X goes once any is past cancelling', async () => {
+  it('shows the most advanced state of any live ticket; the X stays in every one (39 j)', async () => {
     const net = leaveNet();
     const { q } = client(net);
     await q.start([CASUAL, VSAI], {});
@@ -235,7 +235,7 @@ describe('several tickets: the furthest state (R2)', () => {
     net.streams.get(a)?.onState(FOUND);
     net.streams.get(b)?.onState(SEARCHING(9));
     expect(q.state).toBe('MATCH_FOUND');
-    expect(q.cancellable).toBe(false);
+    expect(q.cancellable).toBe(true);
   });
 
   it('the match-found cue rings once per queue run, whichever ticket finds it', async () => {

@@ -10,9 +10,9 @@
 //   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
 //   GET  /queue/stream            → server-sent events: state / seat / failed / gone
 //                                   (the ticket rides a header, never the URL)
-//   POST /queue/leave             → CANCEL (from MATCH_FOUND on the Meta API
-//                                   answers 409 `locked`: the match goes ahead
-//                                   and the site keeps following the ticket)
+//   POST /queue/leave             → CANCEL — never refused (amendment 39 j).
+//                                   (An older Meta API's 409 `locked` is still
+//                                   read: the site keeps following the ticket)
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and the stream loop (net/metaStream.ts)

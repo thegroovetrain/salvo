@@ -13,6 +13,7 @@ import { SITE_PAGES } from '../seo/site.js';
 import { QueueClient, doorOf, type QueueNet } from '../site/play/queueClient.js';
 import { paintSlot, queueFace, slotEls, waitMmSs } from '../site/play/slot.js';
 import { startPlayFlow } from '../site/play/flow.js';
+import { resetLoader } from '../site/play/loader.js';
 import { openDialog } from '../site/play/dialog.js';
 import {
   FIRST_PICK,
@@ -571,7 +572,7 @@ describe('the play flow', () => {
     flow?.stop();
   });
 
-  it('a seat hands its build and pv to the loader; while the game loads the slot is starting (no X) and PLAY and the doors refuse', async () => {
+  it('a seat hands its build and pv to the loader; while the game loads the slot is starting (its X showing) and PLAY and the doors refuse', async () => {
     const net = fakeNet();
     let imported = '';
     const never = new Promise<never>(() => undefined);
@@ -590,7 +591,7 @@ describe('the play flow', () => {
     expect(document.getElementById('play-slot')?.dataset.state).toBe('starting');
     expect(document.getElementById('play-slot')?.dataset.queueState).toBe(QUEUE_STATE.connecting);
     expect(document.getElementById('play-word')?.textContent).toBe(QUEUE_WORDS[QUEUE_STATE.connecting]);
-    expect((document.getElementById('play-leave') as HTMLButtonElement).disabled).toBe(true);
+    expect((document.getElementById('play-leave') as HTMLButtonElement).disabled).toBe(false);
     expect(document.getElementById('play-button')?.getAttribute('aria-disabled')).toBe('true');
     (document.getElementById('play-button') as HTMLElement).click();
     await flush();
@@ -600,6 +601,55 @@ describe('the play flow', () => {
     await flush();
     expect(net.doors).toHaveLength(1);
     flow?.stop();
+  });
+
+  it('the X while the game loads (CONNECTING, 39 j) aborts the load: idle, the seat never mounted — and the next seat still loads', async () => {
+    resetLoader();
+    const net = fakeNet();
+    const mounts: Array<(m: { mountGame: () => Promise<void> }) => void> = [];
+    const mountGame = vi.fn(async () => undefined);
+    const teardown = vi.fn();
+    const fail = vi.fn();
+    const flow = startPlayFlow({
+      navigate: vi.fn(),
+      teardown,
+      queueNet: net,
+      loader: {
+        importMount: () => new Promise((resolve) => mounts.push(resolve)),
+        fail,
+        fetchImpl: (async () => new Response('{}', { status: 404 })) as typeof fetch,
+      },
+    });
+    const slot = (): HTMLElement => document.getElementById('play-slot') as HTMLElement;
+    const x = (): HTMLButtonElement => document.getElementById('play-leave') as HTMLButtonElement;
+    const seatFromQueue = async (n: number): Promise<void> => {
+      (document.getElementById('play-button') as HTMLElement).click();
+      await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+      (document.getElementById('queue-modal-go') as HTMLElement).click();
+      await vi.waitFor(() => expect(slot().dataset.state).toBe('queued'));
+      net.seatOn(net.joined[n], `room-${n}`);
+      await vi.waitFor(() => expect(mounts).toHaveLength(n + 1));
+      expect(slot().dataset.queueState).toBe(QUEUE_STATE.connecting);
+    };
+    const before = location.pathname;
+    await seatFromQueue(0);
+    x().click();
+    expect(slot().dataset.state).toBe('idle');
+    expect(slot().dataset.queueState).toBeUndefined();
+    expect(document.getElementById('play-button')?.getAttribute('aria-disabled')).toBeNull();
+    mounts[0]({ mountGame }); // the import lands after the captain left
+    await flush();
+    expect(mountGame).not.toHaveBeenCalled();
+    expect(teardown).not.toHaveBeenCalled();
+    expect(fail).not.toHaveBeenCalled();
+    expect(location.pathname).toBe(before);
+
+    await seatFromQueue(1); // PLAY works again, and its seat loads
+    mounts[1]({ mountGame });
+    await vi.waitFor(() => expect(mountGame).toHaveBeenCalledTimes(1));
+    expect(teardown).toHaveBeenCalledTimes(1);
+    flow?.stop();
+    resetLoader();
   });
 
   it("the lobby page's leave of a queue while its join is in flight leaves the ticket once it is back", async () => {

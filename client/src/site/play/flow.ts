@@ -7,7 +7,9 @@
 //   the slot renders the queue's states (amendment 39, `slot.ts`). Create /
 //   Join → a lobby berth, then the lobby page (`/lobby/CODE`). Any failure
 //   stays in the dialog (38 a).
-//   X → every queue left at once (only while the state is cancellable).
+//   X → every queue left at once — in every state until the game starts
+//   (amendment 39 j). While a seat's game is loading (CONNECTING) the X
+//   aborts the load: the slot goes back to idle and the seat is not used.
 //   While a queue join is in flight PLAY is hidden and disabled (no second
 //   join). QUEUE_ERROR (39 Q4): a queue that ends on a `failed` event, an
 //   unreachable Meta API at Let's go (or a requeue) and a game that could not
@@ -152,6 +154,8 @@ class Flow implements PlayFlow {
   private inLobby = false;
   /** A seat came: the game is loading (until it mounts or the way out). */
   private loadingSeat = false;
+  /** Aborts the load of the seat's game (the X while CONNECTING). */
+  private loadAbort: AbortController | null = null;
   private readonly queue: QueueClient;
   private readonly onSwapped = (): void => {
     this.takeInviteFailure();
@@ -273,10 +277,23 @@ class Flow implements PlayFlow {
   };
 
   private readonly onLeave = (): void => {
-    if (this.loadingSeat || !this.queue.cancellable) return;
+    if (this.loadingSeat) {
+      this.abortLoad();
+      return;
+    }
+    if (!this.queue.cancellable) return;
     this.leaveQueue();
     this.paint(); // a join being cancelled loses its X at once
   };
+
+  /** The X while the seat's game loads (amendment 39 j): the load is aborted
+   *  and the seat is not used — to the game server the captain never boards. */
+  private abortLoad(): void {
+    this.loadAbort?.abort();
+    this.loadAbort = null;
+    this.loadingSeat = false;
+    this.paint();
+  }
 
   // --- the dialog ---------------------------------------------------------------------
 
@@ -398,9 +415,10 @@ class Flow implements PlayFlow {
 
   private loadSeat({ seat, build, pv }: { seat: LinkSeat; build: string; pv: number }, isPrivate: boolean, queues: readonly QueuePick[]): void {
     this.loadingSeat = true;
+    this.loadAbort = new AbortController();
     closeDialog();
     this.paint();
-    void loadGame({ seat, build, pv, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown() });
+    void loadGame({ seat, build, pv, private: isPrivate, queues }, { ...this.deps.loader, teardown: () => this.teardown(), signal: this.loadAbort.signal });
   }
 
   private teardown(): void {

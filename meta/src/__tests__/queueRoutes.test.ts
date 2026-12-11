@@ -125,29 +125,58 @@ describe('POST /queue/leave', () => {
     expect((await second.json()) as QueueLeaveResponse).toEqual({ left: false });
   });
 
-  it('THE LOCK: 200 while searching; 409 `locked` from MATCH_FOUND on, from either copy — and the captain is still seated', async () => {
+  it('NEVER REFUSED (39 j): 200 while a game server is being asked for, from the other copy — the leaver hears `gone` and no seat; the match goes ahead for the rest', async () => {
+    const s = await stack();
+    s.w.former.hold = true; // the ask stays out
+    const stays = await joinVia(s.a, 'STAYS');
+    const goes = await joinVia(s.a, 'GOES');
+    const staying = await streamVia(s.b, stays);
+    const going = await streamVia(s.a, goes);
+    await pass(s.w, HOLD_MS, TICK_MS);
+    await waitFor(() => told(staying, S.allocating) && told(going, S.allocating), 'ALLOCATING_SERVER');
+
+    const res = await post(s.b.base, '/queue/leave', { ticket: goes });
+    expect(res.status).toBe(200);
+    expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
+    await going.next(QUEUE_EVENT.gone);
+    await going.ended;
+    expect(told(staying, QUEUE_EVENT.gone)).toBe(false);
+
+    s.w.former.release();
+    const { seat: got } = JSON.parse((await staying.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
+    expect(got).toEqual(seat(0));
+    expect(told(going, QUEUE_EVENT.seat)).toBe(false);
+    expect(s.w.former.requests).toHaveLength(1);
+  });
+
+  it('WAITING FOR A SERVER (39 i): a leave is 200 from the other copy; the leaver hears `gone`, the rest hear SEARCHING again and are matched anew', async () => {
     const s = await stack();
     s.w.servers = []; // the found match waits for room
     const stays = await joinVia(s.a, 'STAYS');
-    const goes = await joinVia(s.a, 'GOES');
-    const early = await post(s.b.base, '/queue/leave', { ticket: goes });
-    expect(early.status).toBe(200);
-    expect((await early.json()) as QueueLeaveResponse).toEqual({ left: true });
-
-    const stream = await streamVia(s.b, stays);
+    const goes = await joinVia(s.b, 'GOES');
+    const staying = await streamVia(s.b, stays);
+    const going = await streamVia(s.a, goes);
     await pass(s.w, HOLD_MS, TICK_MS);
-    await waitFor(() => told(stream, S.matchFound), 'MATCH_FOUND');
-    for (const copy of [s.a, s.b]) {
-      const res = await post(copy.base, '/queue/leave', { ticket: stays });
-      expect(res.status).toBe(409);
-      expect((await res.json()) as PlayErrorResponse).toEqual({ error: 'match found', kind: 'locked' });
-    }
-    expect(told(stream, QUEUE_EVENT.gone)).toBe(false);
+    await waitFor(() => told(staying, S.waitingForServer) && told(going, S.waitingForServer), 'WAITING_FOR_SERVER');
+
+    const res = await post(s.b.base, '/queue/leave', { ticket: goes }); // not the copy holding their stream
+    expect(res.status).toBe(200);
+    expect((await res.json()) as QueueLeaveResponse).toEqual({ left: true });
+    await going.next(QUEUE_EVENT.gone);
+    await going.ended;
+    await waitFor(() => heard(staying).at(-1) === S.searching, 'SEARCHING again');
+    const again = states(staying).at(-1);
+    expect(again).toMatchObject({ state: S.searching, humanCount: 1 });
+    expect(again !== undefined && 'elapsedSeconds' in again && again.elapsedSeconds * 1000).toBeGreaterThanOrEqual(HOLD_MS);
+    expect(s.w.former.requests).toHaveLength(0);
 
     s.w.servers = [announcement()];
-    const { seat: got } = JSON.parse((await stream.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
+    await pass(s.w, HOLD_MS, TICK_MS);
+    const { seat: got } = JSON.parse((await staying.next(QUEUE_EVENT.seat)).data) as QueueSeatEvent;
     expect(got).toEqual(seat(0));
+    expect(s.w.former.requests).toHaveLength(1);
     expect(s.w.former.requests[0].captains.map((c) => c.name)).toEqual(['STAYS']);
+    expect(heard(staying).filter((word) => word === S.matchFound)).toHaveLength(2);
   });
 
   it('refuses anything that is not a ticket', async () => {
@@ -253,7 +282,27 @@ describe('GET /queue/stream', () => {
     expect(heard(stream).slice(4)).toEqual([S.allocating, QUEUE_EVENT.seat]);
   });
 
-  it('a captain whose stream drops after MATCH_FOUND is not removed: they come back — to either copy — for the state, then the seat', async () => {
+  it('WAITING FOR A SERVER (39 i): a captain whose stream stays closed past the grace is out — their ticket names nobody — and the rest search again', async () => {
+    const s = await stack();
+    s.w.servers = [];
+    const stays = await joinVia(s.a, 'STAYS');
+    const drops = await joinVia(s.a, 'DROPS');
+    const staying = await streamVia(s.a, stays);
+    const dropping = await streamVia(s.b, drops);
+    await pass(s.w, HOLD_MS, TICK_MS);
+    await waitFor(() => told(staying, S.waitingForServer) && told(dropping, S.waitingForServer), 'WAITING_FOR_SERVER');
+    dropping.abort();
+    await waitFor(() => s.b.queueStreams.size === 0, 'the copy to notice the closed stream');
+    await pass(s.w, 12_000, TICK_MS); // past the presence grace, short of a new hold
+    await waitFor(() => heard(staying).at(-1) === S.searching, 'SEARCHING again');
+    expect(s.w.queueStore.pool).toEqual([stays]);
+
+    const back = await askStream(s.a.base, '/queue/stream', drops);
+    expect(back.status).toBe(404);
+    expect(((await back.json()) as PlayErrorResponse).kind).toBe('gone');
+  });
+
+  it('a captain whose stream drops while waiting and comes back inside the grace — to either copy — keeps their place, then the seat', async () => {
     const s = await stack();
     s.w.servers = [];
     const ticket = await joinVia(s.a, 'ALPHA');
@@ -262,7 +311,7 @@ describe('GET /queue/stream', () => {
     await waitFor(() => told(first, S.waitingForServer), 'WAITING_FOR_SERVER');
     first.abort();
     await waitFor(() => s.b.queueStreams.size === 0, 'the copy to notice the closed stream');
-    await pass(s.w, HOLD_MS, TICK_MS); // far past the presence grace, no stream anywhere
+    s.w.clock.advance(4000); // inside the presence grace
     expect(s.w.queueStore.batchOf(ticket)).toBeDefined();
 
     const back = await streamVia(s.a, ticket);

@@ -31,25 +31,6 @@
 import type { LinkSeat } from './link.js';
 
 /**
- * The queue's live status (Story 6.1 — a Colyseus message until Story 13.3,
- * the `status` event on `GET /queue/stream` since).
- *
- * `startsInMs` is null until the pool ARMS at `min` captains; once armed it is a
- * hard deadline that later joins never extend. A pool below `min` therefore shows
- * a truthful "waiting for captains" state rather than a countdown that cannot fire.
- *
- * A captain whose match is READY (being made, or waiting for a game server with
- * room — epic-13 amendment 15 c) is told their cohort's count once more with
- * `startsInMs: null`: the hold is over, so no countdown is left to show.
- */
-export interface QueueStatusMsg {
-  n: number; // captains currently pooled
-  min: number; // captains required to arm: 1 with the queue's bot fill on, else CONFIG.match.minHumans (Story 10.11)
-  cap: number; // captains that trigger an immediate form (CONFIG.map.playerCap)
-  startsInMs: number | null; // ms until the match forms; null while unarmed
-}
-
-/**
  * Private lobby lifecycle (cycle 167). 'started' — the match formed; the code
  * is dead, and a late JOIN answers 'MATCH STARTED'.
  */
@@ -67,11 +48,9 @@ export type LobbyPhase = 'open' | 'started';
  *   unauthorized the door wants the dev key and the request did not carry it
  *   throttled    too many requests from this address: matches started (the
  *                per-IP create throttle) or queue joins (the join limit)
- *   locked       a queue leave after the captain's match was found: the cohort
- *                is locked and they stay in it (epic-13 amendment 39 a)
  */
 export type PlayErrorKind =
-  | 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby' | 'unauthorized' | 'throttled' | 'locked';
+  | 'version' | 'unavailable' | 'bad-request' | 'gone' | 'lobby' | 'unauthorized' | 'throttled';
 
 /** What a throttled create is told (Story 7-8) — THE ONE COPY of the sentence
  *  the old solo door sent for the same refusal. */
@@ -99,8 +78,12 @@ export interface QueueLeaveRequest {
   ticket: string;
 }
 
-/** `POST /queue/leave`. `left` is false when the ticket was no longer pooled
- *  (already seated, already gone) — leaving twice is not an error. */
+/** `POST /queue/leave` — never refused (epic-13 amendment 39 j). `left` is
+ *  false when there was nothing to leave (already seated, already gone) —
+ *  leaving twice is not an error. Leaving a match that is found or waiting for
+ *  a server sends its other captains back to the pool (39 i); leaving one a
+ *  game server is being asked for lets it go ahead without the leaver, who
+ *  gets no seat. */
 export interface QueueLeaveResponse {
   left: boolean;
 }
@@ -122,9 +105,8 @@ export function isQueueTicket(v: unknown): v is string {
 
 /**
  * The events on `GET /queue/stream`.
- *   status  QueueStatusMsg — the pool's count and countdown, pushed when it
- *           changes and once a second while the timer counts; once more,
- *           countdown cleared, when the captain's match is ready
+ *   state   QueueStateEvent — the ticket's matchmaking state (epic-13
+ *           amendment 39), pushed when it changes; never on a timer
  *   seat    QueueSeatEvent — the match formed; the stream then ends
  *   failed  QueueFailedEvent — the match could not be formed; the stream ends
  *   gone    the ticket is no longer in the queue; the stream ends
@@ -146,6 +128,8 @@ export const LIVENESS_UNAVAILABLE_EVENT = 'unavailable';
 export const LIVENESS_HEARTBEAT_MS = 15_000;
 
 export const QUEUE_EVENT = {
+  /** RETIRED (epic-13 amendment 39, Q1): never sent — `state` took its place.
+   *  The name stays only so the checks can assert nothing sends it. */
   status: 'status',
   /** QueueStateEvent — the ticket's matchmaking state (epic-13 amendment 39). */
   state: 'state',
@@ -155,8 +139,6 @@ export const QUEUE_EVENT = {
 } as const;
 
 export type QueueEventName = (typeof QUEUE_EVENT)[keyof typeof QUEUE_EVENT];
-
-export type QueueStatusEvent = QueueStatusMsg;
 
 /** The match formed (Story 13.5, R2): the seat, and the chosen game server's
  *  announced commit (`build`) and protocol version (`pv`). The site picks the
@@ -343,7 +325,10 @@ export function drainSse(buffer: string): { events: SseEvent[]; rest: string } {
  * while the join request is in flight (no stream exists yet); `CONNECTING` is
  * the `seat` event; `SYNCHRONIZING` is shown by the game while boarding.
  * `EXPANDING_SEARCH` is in the enum but never sent until a real widening
- * exists (amendment 39 d). Cancel is refused from `MATCH_FOUND` on.
+ * exists (amendment 39 d). A captain can cancel in every state until the game
+ * starts (amendment 39 j): out of `MATCH_FOUND` or `WAITING_FOR_SERVER` the
+ * match's other captains go back to `SEARCHING` (39 i); out of
+ * `ALLOCATING_SERVER` or `CONNECTING` the match goes ahead without them.
  */
 export const QUEUE_STATE = {
   joining: 'QUEUE_JOINING',
@@ -359,12 +344,18 @@ export const QUEUE_STATE = {
 } as const;
 export type QueueState = (typeof QUEUE_STATE)[keyof typeof QUEUE_STATE];
 
-/** The states a captain may still cancel in (amendment 39 a). */
+/** The states a captain may cancel in — the play slot shows its X (amendment
+ *  39 j): every state before the game starts, `CONNECTING` (the seat is in,
+ *  the game still loading) included. */
 export const QUEUE_CANCELLABLE: readonly QueueState[] = [
   QUEUE_STATE.joining,
   QUEUE_STATE.searching,
   QUEUE_STATE.expanding,
   QUEUE_STATE.finalizing,
+  QUEUE_STATE.matchFound,
+  QUEUE_STATE.waitingForServer,
+  QUEUE_STATE.allocating,
+  QUEUE_STATE.connecting,
 ];
 
 /** One `state` event on the queue stream. */

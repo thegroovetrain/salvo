@@ -43,12 +43,15 @@
 //                  it straight into a batch and the line, skipping the pool,
 //                  and the captain waits on the same ticket, stream and leave.
 //
-// A QUEUE COHORT IS LOCKED (epic-13 amendment 39): from the step that takes it
-// its captains cannot leave, and a closed stream drops nobody — they may come
-// back for the seat. (A Solo vs AI still waiting for room is a match of one:
-// its captain can leave it, or be dropped for absence, as before.) What a captain is shown at each point is
-// queueStreams.ts's; every state it shows is read from Redis, so any copy can
-// show it.
+// A CAPTAIN CAN LEAVE UNTIL THE GAME STARTS (epic-13 amendment 39 i and j): a
+// leave is never refused. Out of a match that is found or waiting for a server
+// — by the X, or by having no stream open through the grace — the leaver is out
+// and the rest of the cohort is back in the pool, in one atomic step
+// (queuePort.ts), to be matched again under the ordinary rules. Out of a match
+// a game server is being asked for, the leaver is out, gets no seat, and the
+// match goes ahead for the rest; a closed stream drops nobody there. What a
+// captain is shown at each point is queueStreams.ts's; every state it shows is
+// read from Redis, so any copy can show it.
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import { LINK_TIMING, type HostCaptain } from '@salvo/shared';
@@ -240,9 +243,9 @@ export class QueueService implements LineSource {
     return ticket;
   }
 
-  /** Take a captain out of the pool (or end their Solo vs AI while it waits
-   *  for room). `locked` = their match is found: they stay in it. `gone` =
-   *  they were in neither the pool nor a ready match. */
+  /** Take a captain out of the pool, or out of their ready match (held: it
+   *  ends and a cohort's other captains go back to the pool; being asked for:
+   *  it goes ahead without them). `gone` = there was nothing to leave. */
   async leave(ticket: string): Promise<LeaveResult> {
     const result = await this.deps.store.leave(ticket);
     if (result !== 'left') return result;

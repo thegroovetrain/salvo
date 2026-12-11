@@ -44,7 +44,7 @@ import { ArenaRoom } from '../rooms/ArenaRoom.js';
 import { sanitizeSolo, type RoomOptions } from '../rooms/roomOptions.js';
 import { linkTicket } from '../rooms/linkTicket.js';
 import { World } from '../game/world.js';
-import { Match, type MatchHooks, type MatchTimings } from '../game/match.js';
+import { BOARDING_GRACE_MS, Match, type MatchHooks, type MatchTimings } from '../game/match.js';
 import type { ArenaState, PlayerMeta } from '../rooms/schema/ArenaState.js';
 
 const DT = CONFIG.tick.simDtMs;
@@ -651,6 +651,56 @@ describe('queue-formed arenas — trusted botFill without a mode', () => {
     expect(minHumansOf(r)).toBe(1);
     join(r, 'alice');
     expect(r.match?.phase).toBe('countdown');
+  });
+
+  /** Step the room through the boarding grace: `waiting` until just short of
+   *  it, then out of `waiting` within a few ticks. */
+  const graceRunsOut = (r: SoloRoom): void => {
+    step(r, Math.ceil(BOARDING_GRACE_MS / DT) - 2);
+    expect(r.match?.phase).toBe('waiting'); // not before the grace
+    for (let extra = 0; r.match?.phase === 'waiting' && extra < 4; extra += 1) step(r);
+  };
+  const humans = (r: SoloRoom): string[] => [...r.world.ships.values()].filter((s) => s.role !== 'bot').map((s) => s.id);
+
+  // Epic-13 amendment 39 i (Eric: "If its just me waiting, I should eventually
+  // get to play against bots") and 39 k ("if the queue has backfill on, it
+  // should fill the slot. And if not, it should remain empty"): the captains
+  // who never board do not hold the match — after the boarding grace it starts
+  // with whoever is aboard, a bot in each no-show's berth when bot fill is on.
+  it('a LONE captain of a larger cohort reaches the countdown once the boarding grace runs out — a bot in every other seat, the no-shows’ included', () => {
+    const cohort = 3;
+    const r = queueArena({ expectedCaptains: cohort, botFill: true, linkTicket: linkTicket() });
+    join(r, 'alice'); // the other two never board
+    expect(r.match?.phase).toBe('waiting'); // the boarding hold
+    expect(r.match?.boardingCount()).toEqual({ boarded: 1, expected: cohort });
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - cohort); // the original fill
+    graceRunsOut(r);
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 1); // + one for each of the two who never boarded
+    expect(r.state.players.size).toBe(CONFIG.map.playerCap); // every bot has its roster row
+    expect(humans(r)).toEqual(['alice']);
+    // Counted once: the match running on adds nobody.
+    step(r, 5);
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 1);
+  });
+
+  it('the whole cohort aboard: the countdown arms at once and no bot is added', () => {
+    const r = queueArena({ expectedCaptains: 2, botFill: true, linkTicket: linkTicket() });
+    join(r, 'alice');
+    join(r, 'bob');
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 2);
+  });
+
+  it('bot fill OFF: a no-show’s berth stays empty — the countdown arms after the grace with no bot at all', () => {
+    const cohort = CONFIG.match.minHumans + 1;
+    const r = queueArena({ expectedCaptains: cohort, linkTicket: linkTicket() });
+    for (let i = 0; i < CONFIG.match.minHumans; i += 1) join(r, `captain${i}`);
+    expect(r.match?.phase).toBe('waiting');
+    graceRunsOut(r);
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(0);
+    expect(r.world.ships.size).toBe(CONFIG.match.minHumans);
   });
 
   it('an UNTRUSTED botFill (no ticket, or a guessed one) seats no bots and keeps the CONFIG minHumans', () => {

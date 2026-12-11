@@ -9,7 +9,9 @@
 //            ticket is left. The queue's state is the furthest of its tickets'
 //            latest `state` events (amendment 39; `QUEUE_JOINING` until the
 //            first on a fresh join, unknown — no X — on a re-attached one); the
-//            match-found cue rings once per queue. A ticket whose stream ends
+//            match-found cue rings once per match found (a waiting match that
+//            came apart puts the queue back in SEARCHING — amendment 39 i —
+//            and the next one found rings again). A ticket whose stream ends
 //            without a seat (gone, unknown, failed) drops out; when none is
 //            left the queue is over (failed, if a `failed` event came). A LOST
 //            ticket (the transport could not be got back) is left first: the
@@ -19,9 +21,10 @@
 //            real navigation re-attaches the same tickets (an unknown one is
 //            simply over). Nothing is sent on `pagehide`: the Meta API's
 //            presence grace drops a closed tab.
-//   leave    X: every ticket left at once, no confirm — only while the state
-//            is cancellable (from MATCH_FOUND on the match goes ahead and a
-//            leave is refused here, as the Meta API refuses it). The answers
+//   leave    X: every ticket left at once, no confirm — in every queue state
+//            (QUEUE_CANCELLABLE, amendment 39 j: the Meta API never refuses a
+//            leave; an older one's `locked` answer is still understood). The
+//            answers
 //            are read: until they are back the queue stays (no X); a ticket
 //            answered `locked` (its match was found in the meantime) is kept
 //            and followed to its seat; all left → idle. A leave (or a stop)
@@ -91,8 +94,9 @@ export interface QueueHooks {
    *  with a ticket kept, or one of several tickets dropped out. */
   onChange?(): void;
   /** The queue moved INTO MATCH_FOUND from another state it was seen in
-   *  (amendment 39 g′: the match-found cue). Once per queue: a repeat, or a
-   *  re-attached queue whose first event is already MATCH_FOUND, is not one. */
+   *  (amendment 39 g′: the match-found cue). Once per match found: a repeat,
+   *  or a re-attached queue whose first event is already MATCH_FOUND, is not
+   *  one; a queue sent back to searching rings again for its next match. */
   onMatchFound?(): void;
   /** The queue is over without a seat (left, gone, failed). `failed`: a
    *  `failed` event came (the match could not be formed: QUEUE_ERROR). */
@@ -123,8 +127,10 @@ interface Running {
   since: number;
   /** A leave of every ticket is out; its answers are awaited (no X). */
   leaving: boolean;
-  /** The queue reached MATCH_FOUND once (the cue rang, or a re-attached queue
-   *  was first seen there): it never rings again this run. */
+  /** The queue is at or past MATCH_FOUND (the cue rang, or a re-attached
+   *  queue was first seen there): it does not ring again for this match.
+   *  Cleared when a state event puts the queue back in searching (its
+   *  waiting match came apart, amendment 39 i). */
   cued: boolean;
 }
 
@@ -299,9 +305,9 @@ export class QueueClient {
     this.hooks.onStarting?.(false);
   }
 
-  /** X: leave every queue at once. While a join is in flight it is
-   *  cancelled: its tickets are left as soon as they are back. From
-   *  MATCH_FOUND on nothing is left: the match goes ahead (amendment 39 a).
+  /** X: leave every queue at once (amendment 39 j: in every state). While a
+   *  join is in flight it is cancelled: its tickets are left as soon as they
+   *  are back.
    *  The queue stays as it is (no X) until every answer is back. */
   leaveAll(): void {
     if (this.joining) this.cancelled = true;
@@ -408,10 +414,15 @@ export class QueueClient {
   }
 
   /** Amendment 39 g′: the cue as the queue moves INTO MATCH_FOUND from an
-   *  earlier, known state — once per queue run. */
+   *  earlier, known state — once per match found. */
   private cue(r: Running, before: QueueState | null): void {
     const now = r.state?.state;
-    if (r.cued || now === undefined || rank(now) < FOUND_RANK) return;
+    if (now === undefined) return;
+    if (rank(now) < FOUND_RANK) {
+      r.cued = false; // searching (again): the next match found is a new one
+      return;
+    }
+    if (r.cued) return;
     r.cued = true;
     if (now === QUEUE_STATE.matchFound && before !== null && rank(before) < FOUND_RANK) this.hooks.onMatchFound?.();
   }

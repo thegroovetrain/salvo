@@ -11,7 +11,10 @@
 //      deploy; the cached copy only when the re-read fails), and a known `pv`
 //      that no listed build speaks fails fast (the way out below);
 //   2. the build's `mount.js` is imported FIRST, while the site page is still
-//      up (the slot shows "Connecting to match..."), with a 10 s cap;
+//      up (the slot shows "Connecting to match..."), with a 10 s cap. The
+//      captain can still leave here (the slot's X, amendment 39 j): the load is
+//      ABORTED — nothing below happens, the seat is simply not used, and
+//      another seat may load later;
 //   3. then the remembered page (R10) — the site URL now (path + search +
 //      hash), the front page after a private lobby — goes to sessionStorage
 //      `returnTo` and into the mount options, the address bar becomes
@@ -251,6 +254,9 @@ export interface LoaderDeps {
   fetchImpl?: typeof fetch;
   /** The way out when the mount fails: `location.replace(returnTo)`. */
   fail?: (returnTo: string) => void;
+  /** Aborted while the game's entry is still importing: the load stops there
+   *  (see the header, step 2). Once the page is handed over it is ignored. */
+  signal?: AbortSignal;
 }
 
 /** The remembered page (R10): this URL, or the front page after a private lobby. */
@@ -321,13 +327,26 @@ export function safeReturnTo(raw: string): string {
 
 let loading = false;
 
-/** Load the game for a seat (see the header). Runs once per page life. */
+/** Resolves (null) when `signal` aborts; never, without one. */
+function abortOf(signal: AbortSignal | undefined): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal?.aborted === true) resolve(null);
+    else signal?.addEventListener('abort', () => resolve(null), { once: true });
+  });
+}
+
+/** Load the game for a seat (see the header). One load at a time; a load
+ *  that mounts is the page's last. */
 export async function loadGame(h: SeatHandoff, deps: LoaderDeps): Promise<void> {
   if (loading) return;
   loading = true;
   const returnTo = rememberedPage(h.private);
   try {
-    const mountGame = await importGame(h, deps);
+    const mountGame = await Promise.race([importGame(h, deps), abortOf(deps.signal)]);
+    if (mountGame === null || deps.signal?.aborted === true) {
+      loading = false; // the captain left while it loaded: the seat is not used
+      return;
+    }
     saveReturnTo(returnTo);
     history.pushState({}, '', playPathOf(h.seat.roomId));
     deps.teardown();

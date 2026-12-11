@@ -18,8 +18,10 @@
 //              last `elapsedSeconds` (one display timer; nothing is fetched)
 //   second     `humanCount/maxPlayers` (`#play-queues`) in SEARCHING and
 //              EXPANDING_SEARCH only, else empty
-//   X          (`#play-leave`) only while the state is in QUEUE_CANCELLABLE;
-//              disabled it is hidden in its box, so the slot never resizes
+//   X          (`#play-leave`) while the state is in QUEUE_CANCELLABLE — every
+//              state until the game starts, CONNECTING included (amendment
+//              39 j); disabled it is hidden in its box, so the slot never
+//              resizes
 // The setup button (`#setup-button`) is disabled at the same size whenever the
 // slot is not idle (Eric 2026-12-06; row 5).
 

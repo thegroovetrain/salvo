@@ -12,10 +12,14 @@
 //             ticks the clock itself from the last `elapsedSeconds` (amendment
 //             37). FINALIZING_LOBBY once the hold ran out over a cohort that is
 //             being padded with bots.
-//   forming   the cohort is LOCKED: MATCH_FOUND {matchId}; then
+//   forming   the match is found: MATCH_FOUND {matchId}; then
 //             WAITING_FOR_SERVER {queuePosition?} if the line found no room
 //             for it; ALLOCATING_SERVER while a game server is being asked. A
 //             Solo vs AI was never searched for: it is told only the last two.
+//             A captain whose found or waiting match came apart (another
+//             captain left it — amendment 39 i) is pooled again and told
+//             SEARCHING; the
+//             match found after that is a NEW one, and is said in full.
 //   outcome   `seat` or `failed`, then the stream ends
 //   gone      `gone`, then the stream ends
 //
@@ -60,6 +64,9 @@ interface Told {
   states: Set<QueueState>;
   last: string;
 }
+
+/** The states of a found match. */
+const FOUND_STATES: readonly QueueState[] = [QUEUE_STATE.matchFound, QUEUE_STATE.waitingForServer, QUEUE_STATE.allocating];
 
 /** What makes two events the same word. A SEARCHING's `elapsedSeconds` is not
  *  part of it: the clock alone is never a reason to push. */
@@ -177,8 +184,16 @@ export class QueueStreams {
     }
   }
 
+  /** Back in the pool out of a match that came apart: what the stream was
+   *  told about THAT match says nothing about the next one. */
+  private searchAgain(ticket: string): void {
+    const told = this.told.get(ticket);
+    if (told !== undefined && FOUND_STATES.some((s) => told.states.has(s))) told.states = new Set();
+  }
+
   private push(ticket: string, stream: SseStream, state: TicketState, snapshot: QueueSnapshot): void {
     if (state.kind === 'pooled') {
+      this.searchAgain(ticket);
       this.tell(ticket, stream, [pooledEvent(snapshot, state.joinedAtMs, this.deps.cfg.cap)]);
       return;
     }

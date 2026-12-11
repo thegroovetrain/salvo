@@ -124,6 +124,34 @@ describe('the match-found bell (39 g′)', () => {
     await vi.waitFor(() => expect(plays).toHaveBeenCalledTimes(1));
   });
 
+  it('a waiting match that came apart: back in SEARCHING, the NEXT match found rings again — once (39 i)', async () => {
+    const { net, ticket, loads, plays } = await flowWithCue(false);
+    net.stateOn(ticket, SEARCHING);
+    net.stateOn(ticket, FOUND);
+    net.stateOn(ticket, WAITING);
+    await vi.waitFor(() => expect(plays).toHaveBeenCalledTimes(1));
+    net.stateOn(ticket, SEARCHING); // another captain left the match
+    net.stateOn(ticket, FINALIZING);
+    expect(plays).toHaveBeenCalledTimes(1);
+    net.stateOn(ticket, { state: 'MATCH_FOUND', matchId: 'm-2' });
+    net.stateOn(ticket, { state: 'MATCH_FOUND', matchId: 'm-2' });
+    net.stateOn(ticket, WAITING);
+    net.stateOn(ticket, ALLOCATING);
+    await vi.waitFor(() => expect(plays).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(plays).toHaveBeenCalledTimes(2);
+    expect(loads).toHaveBeenCalledTimes(2);
+  });
+
+  it('a re-attached queue first seen waiting, then sent back to SEARCHING, rings for the match found after', async () => {
+    const { net, ticket, plays } = await flowWithCue(true);
+    net.stateOn(ticket, WAITING);
+    net.stateOn(ticket, SEARCHING);
+    expect(plays).not.toHaveBeenCalled();
+    net.stateOn(ticket, { state: 'MATCH_FOUND', matchId: 'm-2' });
+    await vi.waitFor(() => expect(plays).toHaveBeenCalledTimes(1));
+  });
+
   it('a cue chunk that fails to load is silent', async () => {
     const net = stateNet();
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);

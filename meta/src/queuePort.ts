@@ -18,24 +18,31 @@
 //             cohort is being padded) — the captains are still pooled, so a
 //             leave is still a plain leave — and the NEXT step takes them.
 //   forming   taken out of the pool into a READY MATCH (a batch) — or put
-//             straight into one: Solo vs AI is a ready match of one. A QUEUE
-//             COHORT IS LOCKED (MATCH_FOUND): from here a leave is refused and
-//             the ticket stays in the match. The batch is in the line
+//             straight into one: Solo vs AI is a ready match of one
+//             (MATCH_FOUND). A CAPTAIN CAN LEAVE AT ANY POINT (epic-13
+//             amendment 39 j: a leave is never refused); what becomes of the
+//             match depends on where it stands. The batch is in the line
 //             (linePort.ts) and is in one of two states:
-//               HELD     waiting for a game server (epic-13 amendment 15 c).
-//                        Once the line has found no room for it, it is marked
-//                        WAITING (WAITING_FOR_SERVER). A queue cohort is never
-//                        dropped for a closed stream: its captains may come
-//                        back for the seat. A Solo vs AI is a match of one that
-//                        nobody else is in: its captain can still leave it,
-//                        and one nobody has been seen waiting on for the grace
-//                        ends the same way.
+//               HELD     waiting for a game server (epic-13 amendment 15 c);
+//                        once the line has found no room for it, it is marked
+//                        WAITING (WAITING_FOR_SERVER). A captain who leaves a
+//                        held batch ENDS IT: the rest of the cohort goes back
+//                        to the pool at the places and with the join times
+//                        they had, to be matched again (39 i). A captain
+//                        nobody has had a stream open for through the grace
+//                        leaves the same way. (A Solo vs AI has no rest: it
+//                        just ends.)
 //               ASKING   a game server is being asked for it
-//                        (ALLOCATING_SERVER). Nobody leaves now, solo
-//                        included. The batch carries a deadline: if
-//                        no outcome is written by then (the copy asking died),
-//                        the next step writes `failed` — never "held again",
-//                        because the match may exist on the game server.
+//                        (ALLOCATING_SERVER). A captain who leaves now is out
+//                        — their mark goes, so no seat is ever written for
+//                        them — and THE MATCH GOES AHEAD for the rest (the
+//                        seat the game server made for them is a no-show's).
+//                        Nobody is dropped for a closed stream here. The batch
+//                        carries a deadline: if no outcome is written by then
+//                        (the copy asking died), the next step writes `failed`
+//                        — never "held again", because the match may exist on
+//                        the game server. An ask that found no room puts the
+//                        batch back to HELD without the captains who left.
 //   outcome   `seat` or `failed`, kept under the ticket for a short while so a
 //             stream that connects or reconnects just after still receives it.
 //   gone      anything else: never issued, left, dropped, or long since over.
@@ -61,7 +68,7 @@ export const QUEUE_KEYS = {
   /** SET of the batch ids that are HELD (waiting for room). */
   held: 'hc:q:held',
   /** ZSET ticket → when a stream last vouched for it: the tickets of HELD
-   *  Solo vs AI batches, exactly. */
+   *  batches, exactly. */
   heldSeen: 'hc:q:hseen',
   /** HASH ticket → when it joined (Redis ms). Same members as the pool. */
   joined: 'hc:q:joined',
@@ -105,7 +112,7 @@ export interface SeatVia {
   padded: boolean;
 }
 
-/** Where a ready match stands: just locked, waiting (the line found no room),
+/** Where a ready match stands: just found, waiting (the line found no room),
  *  or being asked for. */
 export type FormingPhase = 'found' | 'waiting' | 'asking';
 
@@ -178,10 +185,11 @@ export interface QueueChange {
   padded: boolean;
 }
 
-/** `left` = out of the pool (or a held Solo vs AI ended); `locked` = in a
- *  ready match: refused; `gone` = in neither (seated, failed, or naming
- *  nobody). */
-export type LeaveResult = 'left' | 'locked' | 'gone';
+/** `left` = out of the pool, out of a held match (it ended; the rest of a
+ *  cohort is back in the pool), or out of a match being asked for (it goes
+ *  ahead without them); `gone` = there was nothing to leave (seated, failed,
+ *  or naming nobody). A leave is never refused. */
+export type LeaveResult = 'left' | 'gone';
 
 /** `taken` = the tickets now in the new batch, in join order. */
 export type ApplyResult = { applied: false } | { applied: true; taken: string[] };
@@ -191,16 +199,18 @@ export interface QueuePort {
   join(ticket: string, captainJson: string): Promise<void>;
   /** A Solo vs AI: a ready match of one, held and in line, seen now. */
   ready(entry: SoloEntry): Promise<void>;
-  /** Take a ticket out of the pool, or end the held Solo vs AI it waits on. A
-   *  ticket in any other ready match is LOCKED and stays where it is. */
+  /** Take a ticket out of the pool, or out of the ready match it is in: a
+   *  HELD match ends (a cohort's other captains go back to the pool); a match
+   *  being asked for goes ahead without it, and no outcome is written for
+   *  it. */
   leave(ticket: string): Promise<LeaveResult>;
   /** The pool right now and each ticket's state — and, for each ticket pooled
-   *  or waiting on a held Solo vs AI, "a stream is open for it": its last-seen
-   *  is set to now. With no tickets this is a plain read. */
+   *  or in a held match, "a stream is open for it": its last-seen is set to
+   *  now. With no tickets this is a plain read. */
   attend(tickets: readonly string[]): Promise<Attendance>;
-  /** Drop every ticket — pooled, or waiting on a held Solo vs AI — nobody has
-   *  seen for `graceMs`. Returns them. A queue cohort's captains are never
-   *  dropped. */
+  /** Drop every ticket — pooled, or in a held match (which ends; the rest of
+   *  a cohort goes back to the pool) — nobody has seen for `graceMs`. Returns
+   *  them. A match being asked for drops nobody. */
   dropAbsent(graceMs: number): Promise<string[]>;
   /** The line found no room for these batches: mark the HELD ones WAITING.
    *  Returns how many were newly marked. */
@@ -213,8 +223,10 @@ export interface QueuePort {
    *  its marks and record may live `markTtlMs` (longer, so the deadline — not
    *  an expiry — is what ends it). */
   freeze(batchId: string, formDeadlineMs: number, markTtlMs: number): Promise<FreezeResult>;
-  /** ASKING → HELD and WAITING: the ask found no room. False when the batch
-   *  is no longer being asked for (its deadline already failed it). */
+  /** ASKING → HELD and WAITING: the ask found no room. The captains who left
+   *  during the ask are no longer in it. False when the batch is no longer
+   *  being asked for (its deadline already failed it) or nobody is left in it
+   *  (it ended). */
   release(batchId: string): Promise<boolean>;
   /** Write a batch's outcomes and take it out of line. Only a ticket still
    *  marked `forming` for this batch takes one (a batch already failed at its
@@ -264,13 +276,14 @@ export function formingMark(batchId: string): string {
 }
 
 /** A ready match as it is kept in Redis: short keys, the pool sequence each
- *  captain held (`s`), the arm minimum it was taken under, and whether it is
- *  to be filled with bots (`pad`). */
+ *  captain held (`s`) and when they joined (`j`, Redis ms as text) — what puts
+ *  them back in the pool where they were — the arm minimum it was taken under,
+ *  and whether it is to be filled with bots (`pad`). */
 export interface StoredBatch {
   mode: BatchMode;
   min: number;
   pad?: boolean;
-  m: Array<{ t: string; c: string; s: number }>;
+  m: Array<{ t: string; c: string; s: number; j?: string }>;
 }
 
 /** A stored batch read back, or undefined when it is not one. Pure. */

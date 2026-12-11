@@ -172,17 +172,6 @@ describe('each queue state in the slot (39 Q3)', () => {
     flow?.stop();
   });
 
-  it('from MATCH_FOUND on nothing leaves: the X is gone and a leave (the lobby page\'s) keeps the ticket', async () => {
-    const net = stateNet();
-    const { ticket, flow } = await queued(net);
-    net.stateOn(ticket, { state: 'MATCH_FOUND', matchId: 'm-1' });
-    flow.leaveQueue();
-    expect(net.left).toEqual([]);
-    expect(slot().dataset.state).toBe('queued');
-    expect(flow.queued).toBe(true);
-    flow.stop();
-  });
-
   it('every face keeps the one slot box: the X is disabled in place, never removed from the flow', () => {
     const style = document.createElement('style');
     style.textContent = PLAY_SLOT_RULES.join('\n');
@@ -208,6 +197,55 @@ describe('each queue state in the slot (39 Q3)', () => {
     expect(PLAY_SLOT_RULES.some((r) => r.includes('.pq-leave:disabled') && r.includes('visibility:hidden'))).toBe(true);
     expect(PLAY_SLOT_RULES.some((r) => r.includes('queue-state'))).toBe(false); // no state restyles the box
     style.remove();
+  });
+});
+
+describe('the X until the game starts; a match that came apart searches again (39 i, j)', () => {
+  for (const ev of WIRE) {
+    it(`${ev.state}: the X shows, and it leaves the queue`, async () => {
+      const net = stateNet();
+      const { ticket, flow } = await queued(net);
+      net.stateOn(ticket, ev);
+      expect(leaveBtn().disabled).toBe(false);
+      leaveBtn().click();
+      await vi.waitFor(() => expect(slot().dataset.state).toBe('idle'));
+      expect(net.left).toEqual([ticket]);
+      expect(leaveBtn().disabled).toBe(true); // idle: no X, its box kept
+      flow.stop();
+    });
+  }
+
+  it('the X never goes away on the way to the seat', async () => {
+    const net = stateNet();
+    const { ticket, flow } = await queued(net);
+    for (const ev of WIRE) {
+      net.stateOn(ticket, ev);
+      expect(leaveBtn().disabled).toBe(false);
+    }
+    flow.stop();
+  });
+
+  it('back to SEARCHING from WAITING_FOR_SERVER: the counter, the X and the timer return — the clock carrying on from the join', async () => {
+    vi.useFakeTimers();
+    const net = stateNet();
+    const { ticket, flow } = await queued(net);
+    net.stateOn(ticket, { state: 'SEARCHING', elapsedSeconds: 30, humanCount: 3, maxPlayers: 16 });
+    net.stateOn(ticket, { state: 'MATCH_FOUND', matchId: 'm-1' });
+    net.stateOn(ticket, { state: 'WAITING_FOR_SERVER', queuePosition: 1 });
+    expect(byId('play-timer').textContent).toBe('');
+    expect(byId('play-queues').textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    net.stateOn(ticket, { state: 'SEARCHING', elapsedSeconds: 50, humanCount: 2, maxPlayers: 16 });
+    expect(slot().dataset.state).toBe('queued');
+    expect(slot().dataset.queueState).toBe(QUEUE_STATE.searching);
+    expect(byId('play-word').textContent).toBe(QUEUE_WORDS[QUEUE_STATE.searching]);
+    expect(byId('play-queues').textContent).toBe('2/16');
+    expect(leaveBtn().disabled).toBe(false);
+    expect(byId('play-timer').textContent).toBe(waitMmSs(50_000));
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(byId('play-timer').textContent).toBe(waitMmSs(54_000));
+    flow.stop();
   });
 });
 

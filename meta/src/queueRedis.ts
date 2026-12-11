@@ -42,12 +42,19 @@ const KEYS_ALL = [
  *   unpool(ticket)        a ticket out of the pool; 1 when it was in it
  *   fmark(id)             the mark of a ticket in batch `id` — the same text
  *                         queuePort.ts's `formingMark` builds
- *   hold(id, batch, t)    a new batch: HELD, its tickets marked, in line. Only
- *                         a Solo vs AI's ticket is tracked as "seen": a queue
- *                         cohort is LOCKED and never dropped (queuePort.ts, "A
- *                         TICKET'S LIFE")
- *   drop_held(ticket)     a HELD Solo vs AI its captain left, or nobody is
- *                         waiting on: it ends
+ *   hold(id, batch, t)    a new batch: HELD, its tickets marked and tracked as
+ *                         "seen" from now, in line (queuePort.ts, "A TICKET'S
+ *                         LIFE")
+ *   watch(id, t)          a batch is HELD again: the tickets still in it are
+ *                         tracked as "seen" from now
+ *   drop_held(ticket, t)  one captain out of a HELD batch (epic-13 amendment
+ *                         39 i and j): the batch ends, and THE REST OF IT GOES
+ *                         BACK TO THE POOL — each at the place and with the
+ *                         join time it had. (A Solo vs AI has no rest.) False
+ *                         when the ticket is in no held batch
+ *   leave_mark(ticket)    one captain out of a batch that is BEING ASKED FOR:
+ *                         only their mark goes, so no outcome is ever written
+ *                         for them; the match goes ahead for the rest
  */
 const PRELUDE = `${LINE_ENQUEUE_LUA}
 local pool, seen, captains, seq, armed, forming, held, hseen, line, lineSeq =
@@ -78,7 +85,7 @@ local function hold(id, batch, t)
   redis.call('SADD', held, id)
   for _, m in ipairs(batch.m) do
     redis.call('SET', ticketPrefix .. m.t, fmark(id))
-    if batch.mode == 'soloVsAi' then redis.call('ZADD', hseen, int(t), m.t) end
+    redis.call('ZADD', hseen, int(t), m.t)
   end
   enqueue(line, lineSeq, '${LINE_PREFIX.queue}' .. id)
 end
@@ -93,12 +100,35 @@ local function unmark(ticket)
   redis.call('DEL', ticketPrefix .. ticket)
   redis.call('ZREM', hseen, ticket)
 end
-local function drop_held(ticket)
-  if not redis.call('ZSCORE', hseen, ticket) then return false end
+local function watch(id, t)
+  local raw = redis.call('GET', batchPrefix .. id)
+  for _, m in ipairs(raw and cjson.decode(raw).m or {}) do
+    if redis.call('GET', ticketPrefix .. m.t) == fmark(id) then redis.call('ZADD', hseen, int(t), m.t) end
+  end
+end
+local function repool(m, t)
+  redis.call('ZADD', pool, m.s, m.t)
+  redis.call('ZADD', seen, int(t), m.t)
+  redis.call('HSET', captains, m.t, m.c)
+  redis.call('HSET', joined, m.t, m.j or int(t))
+end
+local function drop_held(ticket, t)
   local id = batch_of(redis.call('GET', ticketPrefix .. ticket))
   if not id or redis.call('SISMEMBER', held, id) == 0 then return false end
+  local raw = redis.call('GET', batchPrefix .. id)
+  for _, m in ipairs(raw and cjson.decode(raw).m or {}) do
+    if m.t ~= ticket and redis.call('GET', ticketPrefix .. m.t) == fmark(id) then
+      unmark(m.t)
+      repool(m, t)
+    end
+  end
   unmark(ticket)
   end_batch(id)
+  return true
+end
+local function leave_mark(ticket)
+  if not batch_of(redis.call('GET', ticketPrefix .. ticket)) then return false end
+  unmark(ticket)
   return true
 end
 `;
@@ -117,13 +147,14 @@ const READY = `${PRELUDE}
 hold(ARGV[5], { mode = 'soloVsAi', min = 1, m = { { t = ARGV[3], c = ARGV[4], s = 0 } } }, now())
 return 1`;
 
-/** ARGV ticket → 1 when it left the pool, or ended its held Solo vs AI; 2
- *  when it is LOCKED (in a ready match); 0 when it is in neither (seated,
- *  failed, or naming nobody) */
+/** ARGV ticket → 1 when it left: the pool, a HELD match (which ends — the
+ *  rest of a cohort is back in the pool), or a match being asked for (which
+ *  goes ahead without it); 0 when there was nothing to leave (seated, failed,
+ *  or naming nobody). A leave is never refused. */
 const LEAVE = `${PRELUDE}
 if unpool(ARGV[3]) == 1 then return 1 end
-if drop_held(ARGV[3]) then return 1 end
-if batch_of(redis.call('GET', ticketPrefix .. ARGV[3])) then return 2 end
+if drop_held(ARGV[3], now()) then return 1 end
+if leave_mark(ARGV[3]) then return 1 end
 return 0`;
 
 /** ARGV ticket...
@@ -160,7 +191,9 @@ for i = 3, #ARGV do
 end
 return out`;
 
-/** ARGV graceMs → the tickets dropped: from the pool, and of held Solo vs AI */
+/** ARGV graceMs → the tickets dropped: from the pool, and out of HELD matches
+ *  (a cohort's other captains go back to the pool — and are not in the
+ *  answer: they were not dropped) */
 const DROP_ABSENT = `${PRELUDE}
 local t = now()
 local cutoff = int(t - tonumber(ARGV[3]))
@@ -169,10 +202,12 @@ for _, ticket in ipairs(dropped) do
   unpool(ticket)
 end
 for _, ticket in ipairs(redis.call('ZRANGEBYSCORE', hseen, '-inf', cutoff)) do
-  if drop_held(ticket) then
-    dropped[#dropped + 1] = ticket
-  else
-    redis.call('ZREM', hseen, ticket)
+  if redis.call('ZSCORE', hseen, ticket) then
+    if drop_held(ticket, t) then
+      dropped[#dropped + 1] = ticket
+    else
+      redis.call('ZREM', hseen, ticket)
+    end
   end
 end
 return dropped`;
@@ -200,7 +235,10 @@ if count > 0 then
   local members = {}
   for i = 1, #taken, 2 do
     local ticket = taken[i]
-    members[#members + 1] = { t = ticket, c = redis.call('HGET', captains, ticket) or '', s = tonumber(taken[i + 1]) }
+    members[#members + 1] = {
+      t = ticket, c = redis.call('HGET', captains, ticket) or '', s = tonumber(taken[i + 1]),
+      j = redis.call('HGET', joined, ticket) or nil,
+    }
     unpool(ticket)
     out[#out + 1] = ticket
   end
@@ -240,23 +278,31 @@ for i = 3, #ARGV do
 end
 return n`;
 
-/** ARGV batchId → 1 when the batch is held again, and WAITING */
+/** ARGV batchId → 1 when the batch is held again, and WAITING — without the
+ *  captains who left while it was asked for; 0 when it is no longer being
+ *  asked for, or nobody is left in it (it ends) */
 const RELEASE = `${PRELUDE}
 local id = ARGV[3]
 local raw = redis.call('GET', batchPrefix .. id)
 if not redis.call('ZSCORE', forming, id) or not raw then return 0 end
-local t = now()
-redis.call('ZREM', forming, id)
-redis.call('SADD', held, id)
-redis.call('SADD', waiting, id)
-redis.call('PERSIST', batchPrefix .. id)
 local batch = cjson.decode(raw)
+local rest = {}
 for _, m in ipairs(batch.m) do
   if redis.call('GET', ticketPrefix .. m.t) == fmark(id) then
     redis.call('PERSIST', ticketPrefix .. m.t)
-    if batch.mode == 'soloVsAi' then redis.call('ZADD', hseen, int(t), m.t) end
+    rest[#rest + 1] = m
   end
 end
+if #rest == 0 then
+  end_batch(id)
+  return 0
+end
+batch.m = rest
+redis.call('SET', batchPrefix .. id, cjson.encode(batch))
+redis.call('ZREM', forming, id)
+redis.call('SADD', held, id)
+redis.call('SADD', waiting, id)
+watch(id, now())
 return 1`;
 
 /** ARGV batchId, ttlMs, then ticket, outcomeJson pairs
@@ -330,8 +376,7 @@ export function createQueuePort(commands: Redis): QueuePort {
     },
     async leave(ticket): Promise<LeaveResult> {
       const reply = await run(LEAVE, ticket);
-      if (reply === 1) return 'left';
-      return reply === 2 ? 'locked' : 'gone';
+      return reply === 1 ? 'left' : 'gone';
     },
     async wait(batchIds) {
       return batchIds.length === 0 ? 0 : Number(await run(WAIT, ...batchIds));

@@ -126,6 +126,29 @@ describe('boarding gate — the countdown waits for the last loader (amendment 8
     expect(ctx.m.phase).toBe('countdown');
   });
 
+  it('tells the room ONCE how many expected captains never boarded — and nothing when all did (39 k)', () => {
+    const reports: number[] = [];
+    const make = (expected: number): Ctx => {
+      const w = new World(1);
+      w.map.islands.length = 0;
+      const hooks = { ...noopHooks(), fillNoShows: (n: number) => void reports.push(n) };
+      return { w, m: new Match(w, { ...BASE, boardingGraceMs: GRACE_MS, expectedCaptains: expected }, hooks) };
+    };
+    const short = make(5);
+    join(short, 'a');
+    join(short, 'b');
+    expect(reports).toEqual([]); // still boarding
+    step(short, GRACE_MS / DT + 5);
+    expect(short.m.phase).not.toBe('waiting');
+    expect(reports).toEqual([3]);
+
+    const full = make(2);
+    join(full, 'a');
+    join(full, 'b');
+    step(full, GRACE_MS / DT + 5);
+    expect(reports).toEqual([3]);
+  });
+
   it('the grace clock runs from the FIRST captain, not the last', () => {
     const ctx = setup({ expectedCaptains: 4 });
     join(ctx, 'a');

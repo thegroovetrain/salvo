@@ -156,6 +156,17 @@ export interface MatchHooks {
   requeue(): void;
   /** Gracefully disconnect every client (room disposes via autoDispose). */
   disconnect(): void;
+  /**
+   * THE NO-SHOWS (epic-13 amendment 39 k). Fired at most once, at the moment
+   * the boarding grace arms the countdown over a cohort that is not all
+   * aboard: `missing` expected captains never boarded (they left while the
+   * match was being made, or never arrived). The room decides what becomes of
+   * their berths — a bot each when the match was formed with bot fill on,
+   * nothing otherwise; the Match never learns which. Runs BEFORE the countdown
+   * starts, so whatever it adds is in the water long before activate()'s
+   * participant snapshot. Optional: absent = the berths stay empty.
+   */
+  fillNoShows?(missing: number): void;
 }
 
 /** What the room should do with a non-consented disconnect (story 0.2). */
@@ -379,6 +390,8 @@ export class Match {
    *  grace's base (see markBoardingStart). Meaningless in a non-boarding room,
    *  where it is written but never read. */
   private boardingSince: number | null = null;
+  /** The no-shows were counted (see reportNoShows): never twice. */
+  private noShowsReported = false;
 
   /** Terminal cause, written once in finish(). The pre-finish value is derived
    *  from the same winner-resolution state a sunk-out finish reads (no alive
@@ -642,9 +655,20 @@ export class Match {
     if (this.boardingSince === null && this.humanCount() > 0) this.boardingSince = this.world.now;
   }
 
+  /** The boarding gate opened: tell the room, ONCE, how many expected captains
+   *  are not aboard (amendment 39 k). Zero — the whole cohort boarded, or the
+   *  room has no expected cohort — says nothing. */
+  private reportNoShows(): void {
+    if (this.noShowsReported) return;
+    this.noShowsReported = true;
+    const missing = (this.timings.expectedCaptains ?? 0) - this.humanCount();
+    if (missing > 0) this.hooks.fillNoShows?.(missing);
+  }
+
   /** waiting + minHumans: hold for boarding, else take the shipped arm path. */
   private armFromWaiting(): void {
     if (!this.boardingReady()) return; // BOARDING HOLD — the last loader isn't in yet
+    this.reportNoShows();
     // joinWindowMs <= 0 collapses synchronously to the legacy behavior:
     // straight to countdown + lock (smokes/tests/batch-sim fast path).
     if (this.timings.joinWindowMs > 0) this.openGathering();
