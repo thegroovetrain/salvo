@@ -231,7 +231,11 @@ export function stateTrail(events) {
  *  marks one that may be missing. */
 export function trailReads(trail, pattern) {
   const re = pattern.map((t) => (t.endsWith('?') ? `(?:${t.slice(0, -1)} )?` : `${t} `)).join('');
-  return new RegExp(`^${re}$`).test(trail.map((t) => `${t} `).join(''));
+  // A server that announced room may still refuse (`link.host.refused full`),
+  // so (WAITING_FOR_SERVER → ALLOCATING_SERVER) may repeat any number of times:
+  // each round followed by another WAITING_FOR_SERVER is folded away.
+  const flat = trail.map((t) => `${t} `).join('').replace(/(?:WAITING_FOR_SERVER ALLOCATING_SERVER )+(?=WAITING_FOR_SERVER )/g, '');
+  return new RegExp(`^${re}$`).test(flat);
 }
 
 /** Throw unless `trail` reads `pattern` (see trailReads). */
@@ -255,8 +259,24 @@ export async function followSlot(page) {
     if (seen.at(-1)?.state !== snap.state || snap.word !== '') seen.push(snap);
   });
   await page.addInitScript(() => {
+    // The X's own click marks the slot as leaving (see clickLeave): the client
+    // hides the X while the leave answers are in flight, so faces recorded
+    // from the click until the slot goes idle are exempt from the X rule.
+    document.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('#play-leave')) window.__hcLeaving = true;
+    }, true);
+    // A document that opens with a stored queue re-attaches to it: the client
+    // keeps the X hidden until the stream's first `state` (queueClient
+    // runningMayLeave), so its QUEUE_JOINING face is exempt from the X rule.
+    let reattached = false;
+    try {
+      reattached = sessionStorage.getItem('hullcracker.queue') !== null;
+    } catch {
+      reattached = false;
+    }
     const read = () => {
       const slot = document.querySelector('#play-slot');
+      if (slot?.dataset.queueState === undefined) window.__hcLeaving = false;
       // Line 2 reads "00:42 · 3/16" (amendment 39 l): a separator dot,
       // whichever element carries it, is not part of the timer or the count.
       const text = (id) => (document.querySelector(id)?.textContent ?? '').replace(/^[\s·]+|[\s·]+$/g, '');
@@ -269,6 +289,7 @@ export async function followSlot(page) {
         timer: text('#play-timer'),
         queues: text('#play-queues'),
         leave: leave === null ? null : getComputedStyle(leave).visibility,
+        leaving: window.__hcLeaving === true || (reattached && slot?.dataset.queueState === 'QUEUE_JOINING'),
       };
     };
     const watch = () => {
@@ -361,6 +382,7 @@ export function assertFaces(faces, label) {
     if (!TIMED.includes(f.state) && f.timer !== '') throw new Error(`${at}: the timer shows "${f.timer}"`);
     if (COUNTED.includes(f.state) ? !COUNT_RE.test(f.queues) : f.queues !== '') throw new Error(`${at}: the counter reads "${f.queues}"`);
     const visible = f.leave === 'visible';
+    if (f.leaving === true) continue; // after the X click, the X is hidden while the leave is in flight
     if (visible !== QUEUE_CANCELLABLE.includes(f.state)) throw new Error(`${at}: the X is ${f.leave}`);
   }
 }
