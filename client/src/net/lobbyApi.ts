@@ -32,7 +32,7 @@ export interface LobbyEntry {
 /** A pushed state as it came off the wire: every field may be missing. */
 export type LobbyStateLike = Partial<Omit<LobbyStateEvent, 'players' | 'phase'>> & {
   phase?: string;
-  players?: ReadonlyArray<{ id?: string; name?: string; ready?: boolean; slot?: number }>;
+  players?: ReadonlyArray<{ id?: string; name?: string; ready?: boolean; slot?: number; cls?: string }>;
 };
 
 /** Board a lobby through one of its two doors. A refusal throws a `MetaError`

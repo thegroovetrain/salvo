@@ -28,6 +28,7 @@
 //   GET  /lobby/stream   server-sent events (LOBBY_EVENT); the ticket in
 //                        TICKET_HEADER, as on the queue's stream
 
+import type { ShipClassId } from './constants.js';
 import type { LinkSeat } from './link.js';
 
 /**
@@ -253,6 +254,9 @@ export interface LobbyMember {
   ready: boolean;
   /** Their place on the lobby's grid, fixed when they boarded. */
   slot: number;
+  /** Their ship class, from their join options (sanitized: a known class id,
+   *  else today's default); a re-join with a new ship repaints it (PV 124). */
+  cls: ShipClassId;
 }
 
 /**

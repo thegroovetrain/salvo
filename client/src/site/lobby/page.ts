@@ -15,6 +15,9 @@
 //      (38 b). A lobby whose start could not form the match stays on the
 //      page with today's words on the start hint's reserved line, every
 //      control but Leave dead (38 a);
+//   5′. the picker's Confirm while the lobby is open re-joins the berth with
+//      the saved setup (`SETUP_SAVED`, amendment 47); the setup button closes
+//      once the match starts forming;
 //   6. Leave (or Esc) leaves and goes back to the page before, or to the front
 //      page after arriving by invite link (row 27). Leaving the page any other
 //      way inside the site (a link, Back) leaves the lobby too; a reload or a
@@ -38,6 +41,7 @@ import { MetaError } from '../../net/meta.js';
 import { codeFromPath, makeDeadlineAnchor } from '../../net/lobbyApi.js';
 import { savedJoinOptions } from '../../net/joinOptions.js';
 import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
+import { SETUP_SAVED } from '../setup.js';
 import type { StopPage } from '../starters.js';
 import { atSeaElsewhere } from '../play/seaLock.js';
 import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure } from '../play/storage.js';
@@ -52,6 +56,9 @@ export { codeFromPath };
 export interface LobbyPageFlow {
   /** The slot and the setup button: in a lobby, or not. */
   setInLobby(on: boolean): void;
+  /** The lobby's match has started forming: the setup button closes
+   *  (amendment 47). */
+  setLobbyForming(on: boolean): void;
   /** Leave a running queue (row 28). */
   leaveQueue(): void;
   /** The seat: load the game. */
@@ -142,7 +149,9 @@ function attach(run: PageRun, s: LobbySession): void {
   const anchor = makeDeadlineAnchor();
   run.unlisten = s.listen({
     onState: (state) => {
-      if (!run.stopped) run.view.paint(lobbyModel(state), anchor(state.countdownEndT ?? 0));
+      if (run.stopped) return;
+      run.flow.setLobbyForming(state.phase === 'started');
+      run.view.paint(lobbyModel(state), anchor(state.countdownEndT ?? 0));
     },
     onOutcome: (o) => onOutcome(run, o),
   });
@@ -239,10 +248,16 @@ export function startLobbyPage(
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && !e.defaultPrevented) leaveLobby(run);
   };
+  // The picker's Confirm (amendment 47): the berth re-joins with the new setup.
+  const onSetup = (): void => {
+    if (!run.stopped && !run.seated) run.session?.refit(savedJoinOptions());
+  };
   document.addEventListener('keydown', onKey);
+  document.addEventListener(SETUP_SAVED, onSetup);
   takeBerth(run);
   return () => {
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener(SETUP_SAVED, onSetup);
     run.unlisten();
     run.view.stop();
     flow.setInLobby(false);

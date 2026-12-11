@@ -8,10 +8,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CONFIG,
+  DEFAULT_CLASS_ID,
   DEFAULT_SHIFT,
   LOBBY_EVENT,
   LOBBY_REFUSAL,
   SHIFT_IDS,
+  SHIP_CLASS_IDS,
   type LobbyStateEvent,
 } from '@salvo/shared';
 import { LOBBY_TIMING, type LobbyJoinResult } from '../lobbyService.js';
@@ -121,6 +123,52 @@ describe('boarding', () => {
     expect(new Set(names).size).toBe(2);
     expect(names.every((n) => n !== '')).toBe(true);
     expect(record.seats.map((s) => s.captain.name)).toEqual(names);
+  });
+
+  it('a member re-joining with their own ticket keeps their seat, ready mark and host and takes the new options', async () => {
+    const w = world();
+    const copy = metaCopy(w);
+    const { code, members } = await lobbyOf(w, copy, 3);
+    const [, guest] = members;
+    await copy.lobbies.ready(guest.ticket, true);
+    const before = recordOf(w, guest.ticket);
+    const other = SHIP_CLASS_IDS.find((id) => id !== DEFAULT_CLASS_ID) ?? DEFAULT_CLASS_ID;
+    const refit = { ...captain('RENAMED'), cls: other };
+    expect(await copy.lobbies.join(code, refit, guest.ticket)).toEqual({ ok: true, ticket: guest.ticket, you: guest.you });
+    const after = recordOf(w, guest.ticket);
+    expect(after.policy).toEqual(before.policy);
+    expect(after.seats.map((s) => s.ticket)).toEqual(before.seats.map((s) => s.ticket));
+    const mine = after.seats.find((s) => s.ticket === guest.ticket);
+    expect(mine?.captain).toEqual({ ...refit, name: before.seats[1].captain.name });
+    expect(after.seats.filter((s) => s.ticket !== guest.ticket)).toEqual(before.seats.filter((s) => s.ticket !== guest.ticket));
+  });
+
+  it('a re-join is not refused for a full lobby; a ticket that is not a member joins as a new captain', async () => {
+    const w = world();
+    const copy = metaCopy(w);
+    const { code, members } = await lobbyOf(w, copy, CAP);
+    expect((await copy.lobbies.join(code, captain('SAME'), members[1].ticket)).ok).toBe(true);
+    const outsider = await copy.lobbies.create(captain('ELSEWHERE'));
+    expect(await copy.lobbies.join(code, captain('LATE'), outsider.ticket)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.full });
+    await copy.lobbies.leave(members[2].ticket);
+    const fresh = await copy.lobbies.join(code, captain('LATE'), outsider.ticket);
+    expect(fresh.ok && fresh.ticket !== outsider.ticket).toBe(true);
+    expect(recordOf(w, members[0].ticket).seats).toHaveLength(CAP);
+  });
+
+  it('a re-join that loses a write race to another copy is read again and still lands', async () => {
+    const w = world();
+    const [a, b] = [metaCopy(w), metaCopy(w)];
+    const { code, members } = await lobbyOf(w, a, 2);
+    // B's whole action lands between A's read and A's write (the hook fires once).
+    w.lobbyStore.beforeWrite = async () => {
+      await b.lobbies.ready(members[0].ticket, true);
+    };
+    const other = SHIP_CLASS_IDS.find((id) => id !== DEFAULT_CLASS_ID) ?? DEFAULT_CLASS_ID;
+    expect((await a.lobbies.join(code, { ...captain('X'), cls: other }, members[1].ticket)).ok).toBe(true);
+    const record = recordOf(w, members[1].ticket);
+    expect(record.seats[1].captain.cls).toBe(other);
+    expect(record.policy.captains.find((c) => c.id === members[0].you)?.ready).toBe(true);
   });
 
   it('the last seat joined from two copies at the same instant seats one and tells the other the lobby is full', async () => {
@@ -451,6 +499,25 @@ describe('the pushed state', () => {
     expect(counting.seedText).toBe('bananas');
     expect(counting.forced).toBe(true);
     expect(counting.countdownEndT).toBe(w.clock.now + COUNT);
+    await Promise.all([onA.stop(), onB.stop()]);
+  });
+
+  it('carries each member’s ship, and a re-join with a new ship pushes it to every member across copies', async () => {
+    const w = world();
+    const [a, b] = [metaCopy(w), metaCopy(w)];
+    const [onA, onB] = [a.lobbyStreams(), b.lobbyStreams()];
+    await Promise.all([onA.start(), onB.start()]);
+    const { code, members } = await lobbyOf(w, a, 2);
+    const [hostStream, guestStream] = [new FakeStream(), new FakeStream()];
+    await onA.attach(members[0].ticket, hostStream);
+    await onB.attach(members[1].ticket, guestStream);
+    expect(lastState(hostStream).players.map((p) => p.cls)).toEqual([DEFAULT_CLASS_ID, DEFAULT_CLASS_ID]);
+    const other = SHIP_CLASS_IDS.find((id) => id !== DEFAULT_CLASS_ID) ?? DEFAULT_CLASS_ID;
+    await b.lobbies.join(code, { ...captain('GUEST'), cls: other }, members[1].ticket);
+    await pushed(onA, onB);
+    for (const stream of [hostStream, guestStream]) {
+      expect(lastState(stream).players.map((p) => p.cls)).toEqual([DEFAULT_CLASS_ID, other]);
+    }
     await Promise.all([onA.stop(), onB.stop()]);
   });
 
