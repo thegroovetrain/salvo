@@ -8,8 +8,10 @@
 //   Join → a lobby berth, then the lobby page (`/lobby/CODE`). Any failure
 //   stays in the dialog (38 a).
 //   X → every queue left at once — in every state until the game starts
-//   (amendment 39 j). While a seat's game is loading (CONNECTING) the X
-//   aborts the load: the slot goes back to idle and the seat is not used.
+//   (amendment 39 j). While a queue seat's game is loading (CONNECTING) the X
+//   aborts the load: the slot goes back to idle and the seat is not used. The
+//   X is the queue's: a lobby seat loading shows none — the lobby page's
+//   Leave aborts that load (`abortSeat`) and goes to the front page.
 //   While a queue join is in flight PLAY is hidden and disabled (no second
 //   join). QUEUE_ERROR (39 Q4): a queue that ends on a `failed` event, an
 //   unreachable Meta API at Let's go (or a requeue) and a game that could not
@@ -17,15 +19,16 @@
 //   Let's go, the slot back to idle; a refusal keeps the Meta API's own words
 //   (version mismatch, the throttle), another tab at sea today's.
 //   Boot: a stored queue re-attaches (R5); a collapse requeue handed back by
-//   the game joins those queues at once (R11); a stored lobby berth off the
+//   the game joins those queues at once (R11), its shown wait counting on
+//   from when the wait before that match began (amendment 39 m); a stored lobby berth off the
 //   lobby page is left (the captain left that page); a dead invite's answer
 //   opens the dialog on Private lobby (38 b) — on boot and after each swap;
 //   the loader's "could not play" words (the game could not load, or the seat
 //   could not be used) open it on Matchmaking, under Let's go (38 a).
 //   A seat (queue or lobby) → the game loader (R1/R2/R10). From the seat until
 //   the game mounts (or the way out) the slot shows "Connecting to match..."
-//   (no X) and PLAY and the dialog's doors refuse: the seat is the one place
-//   this captain is.
+//   (the X for a queue seat only) and PLAY and the dialog's doors refuse: the
+//   seat is the one place this captain is.
 //   One place at a time: X (or the lobby page's leave of a queue) while a queue
 //   join is in flight cancels it — its tickets are left when they come back.
 //
@@ -56,13 +59,17 @@ import {
   clearLobby,
   clearLobbyFrom,
   loadLobby,
+  loadQueue,
   markLobbyFrom,
   picksFor,
   saveInviteFailure,
   saveLastPick,
+  saveQueue,
+  saveWaitStart,
   takeInviteFailure,
   takePlayFailure,
   takeRequeue,
+  takeWaitStart,
   type PlayPick,
 } from './storage.js';
 
@@ -154,8 +161,16 @@ class Flow implements PlayFlow {
   private inLobby = false;
   /** A seat came: the game is loading (until it mounts or the way out). */
   private loadingSeat = false;
+  /** The loading seat is a private lobby's (no slot X: the lobby page's
+   *  Leave is its way out). */
+  private seatPrivate = false;
   /** Aborts the load of the seat's game (the X while CONNECTING). */
   private loadAbort: AbortController | null = null;
+  /** When the running (or last) queue's shown wait began; kept at its seat. */
+  private waitSeen: number | null = null;
+  /** Amendment 39 m: the wait start a collapse hand-back's queue counts on
+   *  from (the wait before the match that never started). */
+  private waitCarried: number | null = null;
   private readonly queue: QueueClient;
   private readonly onSwapped = (): void => {
     this.takeInviteFailure();
@@ -223,12 +238,31 @@ class Flow implements PlayFlow {
   /** R11: join the queues the game handed back, at once (no dialog); a
    *  failure opens the dialog with the words under Let's go. */
   private async requeue(picks: QueuePick[]): Promise<void> {
+    this.waitCarried = takeWaitStart();
     try {
       await this.queue.start(picks, await joinOptions());
+      this.storeCarriedWait();
       prefetchGame();
     } catch (err) {
+      this.waitCarried = null;
       void this.open({ goError: queueFailureWords(err) });
     }
+  }
+
+  /** Amendment 39 m: the stored queue starts when the carried wait began, so a
+   *  reload's re-attach counts on from it too. */
+  private storeCarriedWait(): void {
+    const q = loadQueue();
+    if (q === null || this.waitCarried === null || this.waitCarried >= q.startedAt) return;
+    saveQueue({ ...q, startedAt: this.waitCarried });
+  }
+
+  /** When the running queue's shown wait began: the queue's own start, or the
+   *  carried one when that is earlier. */
+  private waitFrom(): number | null {
+    const own = this.queue.waitFrom;
+    if (own === null || this.waitCarried === null) return own;
+    return Math.min(own, this.waitCarried);
   }
 
   /** 38 b: a dead invite's answer, on the front page. */
@@ -243,6 +277,7 @@ class Flow implements PlayFlow {
   private paint(): void {
     this.stopTimer();
     this.stopTimer = () => undefined;
+    if (this.queue.queued) this.waitSeen = this.waitFrom();
     const [state, face] = this.slotFace();
     paintSlot(this.els, state, face);
     if (face?.timerFrom != null) this.stopTimer = startTimer(this.els, face.timerFrom);
@@ -251,10 +286,10 @@ class Flow implements PlayFlow {
   /** What the slot shows now: the seat loading, a queue (its state), a lobby,
    *  a join in flight, or PLAY. */
   private slotFace(): [SlotState, QueueFace | null] {
-    if (this.loadingSeat) return ['starting', queueFace(QUEUE_STATE.connecting)];
+    if (this.loadingSeat) return ['starting', queueFace(QUEUE_STATE.connecting, null, null, !this.seatPrivate)];
     const st = this.queue.state;
     const q = this.queue;
-    if (q.queued && st !== null) return ['queued', queueFace(st, q.stateEvent, q.waitFrom, q.cancellable)];
+    if (q.queued && st !== null) return ['queued', queueFace(st, q.stateEvent, this.waitFrom(), q.cancellable)];
     if (this.inLobby) return ['lobby', null];
     return st === null ? ['idle', null] : ['starting', queueFace(st, null, null, q.cancellable)];
   }
@@ -278,7 +313,7 @@ class Flow implements PlayFlow {
 
   private readonly onLeave = (): void => {
     if (this.loadingSeat) {
-      this.abortLoad();
+      if (!this.seatPrivate) this.abortLoad();
       return;
     }
     if (!this.queue.cancellable) return;
@@ -287,12 +322,15 @@ class Flow implements PlayFlow {
   };
 
   /** The X while the seat's game loads (amendment 39 j): the load is aborted
-   *  and the seat is not used — to the game server the captain never boards. */
-  private abortLoad(): void {
-    this.loadAbort?.abort();
+   *  and the seat is not used — to the game server the captain never boards.
+   *  False when no load was running (or the game already took the page). */
+  private abortLoad(): boolean {
+    if (this.loadAbort === null) return false;
+    this.loadAbort.abort();
     this.loadAbort = null;
     this.loadingSeat = false;
     this.paint();
+    return true;
   }
 
   // --- the dialog ---------------------------------------------------------------------
@@ -323,6 +361,8 @@ class Flow implements PlayFlow {
 
   private async go(pick: PlayPick): Promise<string | null> {
     saveLastPick(pick);
+    this.waitCarried = null; // a new wait: nothing is carried into it
+    this.waitSeen = null;
     const atSea = await this.seaWords();
     if (atSea !== null) return atSea;
     let started;
@@ -396,6 +436,10 @@ class Flow implements PlayFlow {
     this.loadSeat(o, true, []);
   }
 
+  abortSeat(): boolean {
+    return this.abortLoad();
+  }
+
   navigate(path: string, replace: boolean): void {
     this.deps.navigate(path, replace);
   }
@@ -415,6 +459,8 @@ class Flow implements PlayFlow {
 
   private loadSeat({ seat, build, pv }: { seat: LinkSeat; build: string; pv: number }, isPrivate: boolean, queues: readonly QueuePick[]): void {
     this.loadingSeat = true;
+    this.seatPrivate = isPrivate;
+    if (!isPrivate && this.waitSeen !== null) saveWaitStart(this.waitSeen); // 39 m
     this.loadAbort = new AbortController();
     closeDialog();
     this.paint();
@@ -427,6 +473,7 @@ class Flow implements PlayFlow {
   }
 
   stop(): void {
+    this.loadAbort = null; // the site is gone (or the game took the page): nothing to abort
     this.queue.stop();
     this.stopTimer();
     this.els.play.removeEventListener('click', this.onPlay);

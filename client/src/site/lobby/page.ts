@@ -18,7 +18,10 @@
 //   6. Leave (or Esc) leaves and goes back to the page before, or to the front
 //      page after arriving by invite link (row 27). Leaving the page any other
 //      way inside the site (a link, Back) leaves the lobby too; a reload or a
-//      closed tab does not (the grace keeps the berth for a reload).
+//      closed tab does not (the grace keeps the berth for a reload). Once the
+//      seat came (the lobby started, the game loading), Leave aborts the load,
+//      leaves the berth and goes to the front page — never back to a lobby
+//      that already started; leaving the page another way aborts it too.
 //   7. a stored ticket is asked about first (`play/tabClaim.ts`): a duplicated
 //      tab carries a copy of its source's berth; when another tab holds it the
 //      copy is dropped WITHOUT being left and this tab joins afresh, as any
@@ -53,6 +56,9 @@ export interface LobbyPageFlow {
   leaveQueue(): void;
   /** The seat: load the game. */
   seat(outcome: { seat: Extract<LobbyOutcome, { kind: 'seat' }>['seat']; build: string; pv: number }): void;
+  /** The seat's game is still loading: stop the load (the seat is not used).
+   *  False when no load was running (the game already took the page). */
+  abortSeat(): boolean;
   /** Go to a site page (`replace`: in place of this entry). */
   navigate(path: string, replace: boolean): void;
   /** Go back one page (the page the lobby was reached from). */
@@ -84,6 +90,8 @@ interface PageRun {
   unlisten: () => void;
   rejoined: boolean;
   stopped: boolean;
+  /** The seat came: the lobby started and its game is loading. */
+  seated: boolean;
 }
 
 /** Join afresh by code; a refusal is a dead invite. */
@@ -110,6 +118,7 @@ function onOutcome(run: PageRun, o: LobbyOutcome): void {
   if (run.stopped) return;
   if (o.kind === 'seat') {
     clearLobbyFrom();
+    run.seated = true;
     run.flow.seat({ seat: o.seat, build: o.build, pv: o.pv });
     return;
   }
@@ -142,12 +151,26 @@ function attach(run: PageRun, s: LobbySession): void {
 /** Leave: tell the lobby, then the page before (or the front page). */
 function leaveLobby(run: PageRun): void {
   run.stopped = true;
+  if (run.seated) {
+    leaveStarted(run);
+    return;
+  }
   run.session?.leave();
   clearLobby();
   const back = cameFromSite(run.code);
   clearLobbyFrom();
   if (back) run.flow.back();
   else run.flow.navigate('/', true);
+}
+
+/** Leave after the seat came: the load stopped, the berth left (the session
+ *  is over, so its ticket is told directly) and the front page. */
+function leaveStarted(run: PageRun): void {
+  run.flow.abortSeat();
+  if (run.session !== null) run.net.leave(run.session.ticket);
+  clearLobby();
+  clearLobbyFrom();
+  run.flow.navigate('/', true);
 }
 
 /** The berth for this page: the live session, the stored ticket, or a join. */
@@ -204,7 +227,7 @@ export function startLobbyPage(
   document.title = `${LOBBY_PAGE.title} ${code}${LOBBY_PAGE.titleSuffix}`;
   flow.leaveQueue();
   flow.setInLobby(true);
-  const run: PageRun = { code, flow, net, atSea, view: null as unknown as LobbyView, session: null, unlisten: () => undefined, rejoined: false, stopped: false };
+  const run: PageRun = { code, flow, net, atSea, view: null as unknown as LobbyView, session: null, unlisten: () => undefined, rejoined: false, stopped: false, seated: false };
   run.view = new LobbyView(els, {
     ready: (on) => run.session?.send('/lobby/ready', { ready: on }),
     seed: (text) => run.session?.send('/lobby/seed', { text }),
@@ -226,7 +249,10 @@ export function startLobbyPage(
     clearLobbyFrom();
     if (!run.stopped) {
       run.stopped = true;
-      run.session?.leave(); // left the page inside the site: left the lobby
+      // Left the page inside the site: left the lobby (while its game loads:
+      // the load stopped and the berth told directly, the session being over).
+      if (run.seated && run.flow.abortSeat() && run.session !== null) run.net.leave(run.session.ticket);
+      run.session?.leave();
     }
   };
 }

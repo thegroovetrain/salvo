@@ -97,11 +97,21 @@ function fakeNet(): FakeLobbyNet {
 
 function fakeFlow(): LobbyPageFlow & { calls: string[] } {
   const calls: string[] = [];
+  let loading = false;
   return {
     calls,
     setInLobby: (on) => calls.push(`inLobby:${on}`),
     leaveQueue: () => calls.push('leaveQueue'),
-    seat: (o) => calls.push(`seat:${o.seat.roomId}:${o.build}:${o.pv}`),
+    seat: (o) => {
+      loading = true;
+      calls.push(`seat:${o.seat.roomId}:${o.build}:${o.pv}`);
+    },
+    abortSeat: () => {
+      calls.push('abortSeat');
+      const was = loading;
+      loading = false;
+      return was;
+    },
     navigate: (path, replace) => calls.push(`navigate:${path}:${replace}`),
     back: () => calls.push('back'),
   };
@@ -397,6 +407,36 @@ describe('the lobby page', () => {
       expect(loadLobby()).toBeNull();
       expect(flow.calls).toContain(fromSite ? 'back' : 'navigate:/:true');
     }
+  });
+
+  it('Leave while the started lobby loads its game: the load stopped, the berth left, the front page — never back to the lobby', async () => {
+    markLobbyFrom('KRAKEN'); // reached from the site: an ordinary Leave would go back
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const flow = fakeFlow();
+    stops.push(startLobbyPage(main, flow, net));
+    await flush();
+    const ticket = net.followed[0];
+    net.seatOn(ticket);
+    await flush();
+    byId('lobby-leave').click();
+    const after = flow.calls.slice(flow.calls.indexOf('seat:R1:b1:7') + 1);
+    expect(after).toEqual(['abortSeat', 'navigate:/:true']);
+    expect(net.left).toEqual([ticket]);
+    expect(loadLobby()).toBeNull();
+  });
+
+  it('leaving the page inside the site while the started lobby loads its game stops the load', async () => {
+    const main = lobbyDocument();
+    const net = fakeNet();
+    const flow = fakeFlow();
+    const stop = startLobbyPage(main, flow, net);
+    await flush();
+    net.seatOn(net.followed[0]);
+    await flush();
+    stop();
+    expect(flow.calls).toContain('abortSeat');
+    expect(net.left).toEqual([net.followed[0]]);
   });
 
   it('leaving the page inside the site leaves the lobby and frees the slot', async () => {

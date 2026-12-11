@@ -1,7 +1,8 @@
 // THE PLAY SLOT RENDERS THE QUEUE'S STATES (Story 13.5, epic-13 amendment 39,
 // rulings Q3/Q4): each state paints its own words (from the copy map, never a
 // literal here), the timer and the counter show only in their states, the X
-// only while the state is cancellable (its box stays), `data-queue-state` names
+// only while the state is cancellable (its box stays), line 1 the words alone and
+// line 2 "timer · count" (39 l), `data-queue-state` names
 // the state, the timer ticks locally from the last `elapsedSeconds`, and
 // QUEUE_ERROR's words reach the Let's go line. Structure only; no dial.
 
@@ -20,7 +21,7 @@ import { openDialog } from '../site/play/dialog.js';
 import { playFailedWords } from '../site/play/loader.js';
 import { QueueEnded, type SeatWithBuild } from '../net/queue.js';
 import { MetaError } from '../net/meta.js';
-import { PLAY_DIALOG, QUEUE_WORDS } from '../site/copy.js';
+import { PLAY_DIALOG, PLAY_SLOT, QUEUE_WORDS } from '../site/copy.js';
 import { PLAY_SLOT_RULES } from '../site/playStyles.js';
 
 const CASUAL: QueuePick = { kind: 'casual', size: 'solo' };
@@ -89,6 +90,8 @@ function frontDocument(): void {
 const byId = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const slot = (): HTMLElement => byId('play-slot');
 const leaveBtn = (): HTMLButtonElement => byId<HTMLButtonElement>('play-leave');
+/** Line 2 (amendment 39 l): the timer's line. */
+const lineTwo = (): HTMLElement => byId('play-timer').parentElement as HTMLElement;
 
 /** A queue started from the game's requeue hand-off (no dialog): its ticket. */
 async function queued(net: StateNet): Promise<{ ticket: string; flow: NonNullable<ReturnType<typeof startPlayFlow>> }> {
@@ -150,7 +153,40 @@ describe('each queue state in the slot (39 Q3)', () => {
       expect(leaveBtn().disabled).toBe(!QUEUE_CANCELLABLE.includes(ev.state));
       flow.stop();
     });
+
+    it(`${ev.state}: line 2 holds the timer, then the dot only when the count shows too, then the count (39 l)`, async () => {
+      const net = stateNet();
+      const { ticket, flow } = await queued(net);
+      net.stateOn(ticket, ev);
+      const { timer, counter } = SHOWS[ev.state];
+      const line2 = lineTwo();
+      expect(byId('play-sep').textContent).toBe(timer && counter ? PLAY_SLOT.separator : '');
+      expect(line2.textContent).toBe(byId('play-timer').textContent + byId('play-sep').textContent + byId('play-queues').textContent);
+      expect(line2.textContent === '').toBe(!timer && !counter);
+      flow.stop();
+    });
   }
+
+  it('line 1 is the words alone; the timer, the dot and the count share line 2 under it (39 l)', () => {
+    const line2 = lineTwo();
+    expect([...line2.children].map((c) => c.id)).toEqual(['play-timer', 'play-sep', 'play-queues']);
+    expect(line2.contains(byId('play-word'))).toBe(false);
+    expect(line2.parentElement).toBe(byId('play-word').parentElement);
+    expect(byId('play-word').nextElementSibling).toBe(line2);
+  });
+
+  it('a count without a timer shows no dot', () => {
+    const els = slotEls();
+    if (els === null) throw new Error('no slot');
+    paintSlot(els, 'queued', queueFace(QUEUE_STATE.searching, { state: 'SEARCHING', ...SEARCH }, null));
+    expect(els.queues.textContent).toBe(`${SEARCH.humanCount}/${SEARCH.maxPlayers}`);
+    expect(els.timer.textContent).toBe('');
+    expect(els.sep.textContent).toBe('');
+    paintSlot(els, 'queued', queueFace(QUEUE_STATE.searching, { state: 'SEARCHING', ...SEARCH }, 0));
+    expect(els.sep.textContent).toBe(PLAY_SLOT.separator);
+    paintSlot(els, 'idle');
+    expect(lineTwo().textContent).toBe('');
+  });
 
   it('QUEUE_JOINING while the join is in flight: its words, the X, and X cancels the join (its ticket left when back)', async () => {
     const net = stateNet();
@@ -186,10 +222,14 @@ describe('each queue state in the slot (39 Q3)', () => {
       ['starting', QUEUE_STATE.connecting],
     ];
     const boxes = new Set<string>();
+    const lineTwoHeight = getComputedStyle(lineTwo()).height;
+    expect(lineTwoHeight).not.toBe('');
+    expect(lineTwoHeight).not.toBe('auto');
     for (const [state, qs] of faces) {
       paintSlot(els, state, qs === null ? null : queueFace(qs, null, 0));
       const cs = getComputedStyle(els.slot);
       boxes.add(`${cs.width}×${cs.height}`);
+      expect(getComputedStyle(lineTwo()).height).toBe(lineTwoHeight); // kept when empty: line 1 never moves
       expect(els.leave.hidden).toBe(false);
       if (state === 'queued') expect(getComputedStyle(els.leave).display).not.toBe('none');
     }

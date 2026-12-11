@@ -96,6 +96,8 @@ export const PING_UNKNOWN = '—';
 export const PLAY_SLOT = {
   /** The X's accessible name. */
   leave: 'Leave the queue',
+  /** Between the wait and the count on line 2: "00:42 · 3/16" (amendment 39 l). */
+  separator: '·',
 } as const;
 
 /** The queue's words, one per state (epic-13 amendment 39 b): Eric's words,

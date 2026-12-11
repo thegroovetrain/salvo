@@ -17,6 +17,8 @@
 const PANE_H = '304px';
 /** 2.2 § Spacing: section gap `space-lg − space-3xs`. */
 const SECTION_GAP = 'calc(var(--space-lg) - var(--space-3xs))';
+/** The play slot's line 2: one `text-lg` line (the timer's), kept when empty. */
+const LINE2_H = 'calc(1.2 * var(--text-lg))';
 /** A reserved message line's box: two `text-sm` lines, always kept. */
 const RESERVED_H = 'calc(2 * 1.5 * var(--text-sm))';
 
@@ -33,15 +35,21 @@ export const PLAY_SLOT_RULES = [
   '.play-slot[data-state="queued"]>.play,.play-slot[data-state="starting"]>.play{display:none}',
   '.play-slot[data-state="queued"]>.play-queued,.play-slot[data-state="starting"]>.play-queued{display:flex}',
   '.pq-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;padding:0 var(--space-sm);line-height:1.2}',
-  // One line, never wrapped: words longer than the box are cut with "…".
-  '.pq-top{display:flex;align-items:baseline;gap:var(--space-xs);min-width:0;white-space:nowrap;overflow:hidden}',
-  '.pq-word{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-lg);font-weight:700;color:var(--color-ink)}',
-  '.pq-timer{flex:none;font:500 var(--text-lg) var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
-  '.pq-queues{font-size:var(--text-xs);color:var(--color-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  // Line 1 (amendment 39 l): the words alone, never wrapped; cut with "…"
+  // only when longer than the whole line.
+  '.pq-word{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
+    'font-size:var(--text-lg);font-weight:700;color:var(--color-ink)}',
+  // Line 2: "00:42 · 3/16" — its height kept when empty, so line 1 never moves.
+  `.pq-line2{display:flex;align-items:baseline;gap:var(--space-xs);min-width:0;height:${LINE2_H};white-space:nowrap;overflow:hidden}`,
+  '.pq-line2>:empty{display:none}',
+  '.pq-timer{flex:none;font:500 var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
+  '.pq-sep,.pq-queues{font-size:var(--text-xs);color:var(--color-ink-2)}',
+  '.pq-sep{flex:none}',
+  '.pq-queues{min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.pq-leave{flex:none;display:grid;place-items:center;width:var(--size-play-h);padding:0;background:var(--tint-hover);' +
     'border:0;border-left:1px solid var(--edge-outline);color:var(--color-ink);cursor:pointer}',
   '.pq-leave:hover{background:var(--tint-ghost)}',
-  // No cancel from MATCH_FOUND on (amendment 39 a): the X goes, its box stays.
+  // No X (a lobby seat loading, a leave already sent): the X goes, its box stays.
   '.pq-leave:disabled{visibility:hidden}',
   '.setup{cursor:pointer;text-align:left;font:inherit}',
   '.setup[aria-disabled="true"]{opacity:.4;cursor:default}',

@@ -484,6 +484,61 @@ describe('the play flow', () => {
     flow?.stop();
   });
 
+  // --- the wait goes on across a match that ended before it started (39 m) ---
+
+  it("a queue's seat keeps when its wait began, and the hand-back's queue counts on from there", async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const began = Date.now() - 65_000;
+    saveQueue({ tickets: ['t-1'], picks: [CASUAL], startedAt: began });
+    const net = fakeNet();
+    const never = new Promise<never>(() => undefined);
+    const loader = { importMount: () => never, fail: vi.fn(), fetchImpl: (async () => new Response('{}', { status: 404 })) as typeof fetch };
+    const first = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net, loader });
+    net.stateOn('t-1', { state: QUEUE_STATE.searching, elapsedSeconds: 65, humanCount: 1, maxPlayers: 16 });
+    net.seatOn('t-1', 'room-1');
+    await flush();
+    expect(loadQueue()).toBeNull(); // the seat ended that queue
+    first?.stop();
+    resetLoader();
+
+    // The room ended before the game started; the game handed the picks back
+    // 30 s later and the site boots on the remembered page.
+    vi.setSystemTime(Date.now() + 30_000);
+    frontDocument();
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([CASUAL]));
+    const again = fakeNet();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: again });
+    await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
+    again.stateOn(again.joined[0], { state: QUEUE_STATE.searching, elapsedSeconds: 0, humanCount: 1, maxPlayers: 16 });
+    expect(document.getElementById('play-word')?.textContent).toBe(QUEUE_WORDS[QUEUE_STATE.searching]);
+    expect(document.getElementById('play-timer')?.textContent).toBe(waitMmSs(95_000));
+    // ...and a reload re-attaches with the same start.
+    expect(loadQueue()?.startedAt).toBe(began);
+    flow?.stop();
+  });
+
+  it("Let's go starts a new wait: an earlier seat's start is not carried into it", async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    saveQueue({ tickets: ['t-1'], picks: [CASUAL], startedAt: Date.now() - 65_000 });
+    const net = fakeNet();
+    const mounts: ((m: { mountGame?: undefined }) => void)[] = [];
+    const loader = { importMount: () => new Promise<{ mountGame?: undefined }>((r) => mounts.push(r)), fail: vi.fn(), fetchImpl: (async () => new Response('{}', { status: 404 })) as typeof fetch };
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net, loader });
+    net.stateOn('t-1', { state: QUEUE_STATE.searching, elapsedSeconds: 65, humanCount: 1, maxPlayers: 16 });
+    net.seatOn('t-1', 'room-1');
+    await vi.waitFor(() => expect(mounts).toHaveLength(1));
+    (document.getElementById('play-leave') as HTMLElement).click(); // the X while CONNECTING: the seat is not used
+    expect(document.getElementById('play-slot')?.dataset.state).toBe('idle');
+    (document.getElementById('play-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(openDialog()).not.toBeNull());
+    (document.getElementById('queue-modal-go') as HTMLElement).click();
+    await vi.waitFor(() => expect(document.getElementById('play-slot')?.dataset.state).toBe('queued'));
+    net.stateOn(net.joined[0], { state: QUEUE_STATE.searching, elapsedSeconds: 0, humanCount: 1, maxPlayers: 16 });
+    expect(document.getElementById('play-timer')?.textContent).toBe(waitMmSs(0));
+    flow?.stop();
+    resetLoader();
+  });
+
   it('opens the dialog on Private lobby with the code and the answer after a dead invite (38 b)', async () => {
     saveInviteFailure({ code: 'KRAKEN', error: 'gone words' });
     const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: fakeNet() });
@@ -649,6 +704,42 @@ describe('the play flow', () => {
     await vi.waitFor(() => expect(mountGame).toHaveBeenCalledTimes(1));
     expect(teardown).toHaveBeenCalledTimes(1);
     flow?.stop();
+    resetLoader();
+  });
+
+  it("a lobby seat loading shows no X (the X is the queue's); the lobby page's abortSeat stops the load, once", async () => {
+    resetLoader();
+    const mounts: Array<(m: { mountGame: () => Promise<void> }) => void> = [];
+    const mountGame = vi.fn(async () => undefined);
+    const teardown = vi.fn();
+    const flow = startPlayFlow({
+      navigate: vi.fn(),
+      teardown,
+      queueNet: fakeNet(),
+      loader: {
+        importMount: () => new Promise((resolve) => mounts.push(resolve)),
+        fail: vi.fn(),
+        fetchImpl: (async () => new Response('{}', { status: 404 })) as typeof fetch,
+      },
+    });
+    if (flow === null) throw new Error('no flow');
+    const slot = document.getElementById('play-slot') as HTMLElement;
+    const x = document.getElementById('play-leave') as HTMLButtonElement;
+    flow.setInLobby(true);
+    flow.seat({ seat: seat('room-L'), build: 'abc', pv: 7 });
+    await vi.waitFor(() => expect(mounts).toHaveLength(1));
+    expect(slot.dataset.queueState).toBe(QUEUE_STATE.connecting);
+    expect(x.disabled).toBe(true);
+    x.click(); // a disabled X does nothing, even if a click reaches it
+    expect(slot.dataset.state).toBe('starting');
+    expect(flow.abortSeat()).toBe(true);
+    expect(flow.abortSeat()).toBe(false); // nothing left loading
+    expect(slot.dataset.state).toBe('lobby');
+    mounts[0]({ mountGame });
+    await flush();
+    expect(mountGame).not.toHaveBeenCalled();
+    expect(teardown).not.toHaveBeenCalled();
+    flow.stop();
     resetLoader();
   });
 

@@ -1,16 +1,14 @@
 // THE QUEUE'S LEAVE READS ITS ANSWER; SEVERAL TICKETS SHOW THEIR FURTHEST
-// STATE (Story 13.5, amendment 39 a; review gate R1–R4). A leave keeps the
-// queue as it is (its X gone) until every ticket's answer is back: all left →
-// idle; a ticket the Meta API answers `locked` (its match was found) is kept,
-// stored and followed to its seat. A re-attached queue offers no X before its
-// first state; a lost stream's leave answered `locked` follows again. With
-// several tickets the slot shows the most advanced state, the X goes once any
-// ticket is past cancelling, and the match-found cue rings once per queue. The
+// STATE (Story 13.5, amendment 39 a/j; review gate R1–R4). A leave keeps the
+// queue as it is (its X gone) until every ticket's leave is back, then idle —
+// a leave is never refused (39 j), so any answer is left. A re-attached queue
+// offers no X before its first state; a lost stream's ticket is left, then
+// drops out. With several tickets the slot shows the most advanced state and
+// the match-found cue rings once per queue. The
 // wait's start only ever moves earlier. A body-less or 5xx refusal of a join
 // reads as QUEUE_ERROR. Structure only; no dial.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { LinkSeat } from '@salvo/shared';
 import type { QueueStateEvent } from '@salvo/shared/metaApi';
 import { PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 import { QueueClient, type LeaveAnswer, type QueueHooks, type QueueNet } from '../site/play/queueClient.js';
@@ -22,7 +20,6 @@ import { QUEUE_WORDS } from '../site/copy.js';
 
 const CASUAL: QueuePick = { kind: 'casual', size: 'solo' };
 const VSAI: QueuePick = { kind: 'vsai', size: 'solo' };
-const seat = (roomId: string): LinkSeat => ({ name: 'arena', sessionId: 's', roomId, processId: 'p', publicAddress: 'game.example:2567' });
 const SEARCHING = (elapsedSeconds: number): QueueStateEvent => ({ state: 'SEARCHING', elapsedSeconds, humanCount: 2, maxPlayers: 16 });
 const FOUND: QueueStateEvent = { state: 'MATCH_FOUND', matchId: 'm-1' };
 
@@ -133,29 +130,6 @@ describe('a leave reads its answer (R1)', () => {
     expect(loadQueue()).toBeNull();
   });
 
-  it('a ticket answered `locked` is kept, stored and followed to its seat; the one that left is dropped', async () => {
-    const net = leaveNet();
-    const { q, seen } = client(net);
-    await q.start([CASUAL, VSAI], {});
-    const [a, b] = net.joined;
-    q.leaveAll();
-    net.answer(a, 'left');
-    net.answer(b, 'locked');
-    await flush();
-    expect(q.queued).toBe(true);
-    expect(seen.idle).toBe(0);
-    expect(loadQueue()?.tickets).toEqual([b]);
-    expect(loadQueue()?.picks).toEqual([VSAI]);
-    expect(net.streams.get(a)?.signal.aborted).toBe(true);
-    expect(net.streams.get(b)?.signal.aborted).toBe(false);
-    net.streams.get(b)?.onState(FOUND);
-    expect(q.state).toBe('MATCH_FOUND');
-    net.streams.get(b)?.resolve({ seat: seat('r'), build: 'x', pv: 1 });
-    await flush();
-    expect(seen.seats.map((s) => s.seat.roomId)).toEqual(['r']);
-    expect(seen.seats[0].picks).toEqual([VSAI]);
-  });
-
   it('a leave that could not be sent counts as left (the presence grace drops the ticket)', async () => {
     const net = leaveNet();
     const { q, seen } = client(net);
@@ -178,49 +152,34 @@ describe('a leave reads its answer (R1)', () => {
     expect(q.cancellable).toBe(true);
   });
 
-  it('a lost stream whose leave is answered `locked` keeps the ticket and follows it again', async () => {
-    const net = leaveNet();
-    const { q, seen } = client(net);
-    await q.start([CASUAL], {});
-    const [a] = net.joined;
-    net.streams.get(a)?.reject(new QueueEnded('', true));
-    await flush();
-    expect(net.left).toEqual([a]);
-    net.answer(a, 'locked');
-    await flush();
-    expect(q.queued).toBe(true);
-    expect(seen.idle).toBe(0);
-    expect(loadQueue()?.tickets).toEqual([a]);
-    expect(net.follows).toEqual([a, a]);
-    net.streams.get(a)?.resolve({ seat: seat('r2'), build: 'x', pv: 1 });
-    await flush();
-    expect(seen.seats).toHaveLength(1);
-  });
-
-  it('a lost stream whose leave is answered `left` ends the queue', async () => {
+  it('a lost stream is left, then ends the queue (never followed again)', async () => {
     const net = leaveNet();
     const { q, seen } = client(net);
     await q.start([CASUAL], {});
     net.streams.get(net.joined[0])?.reject(new QueueEnded('', true));
     await flush();
+    expect(net.left).toEqual([net.joined[0]]);
     net.answer(net.joined[0], 'left');
     await flush();
     expect(q.queued).toBe(false);
     expect(seen.idle).toBe(1);
+    expect(net.follows).toEqual([net.joined[0]]);
   });
 });
 
-describe('the real leave reads the Meta API answer (R1)', () => {
+describe('the real leave: any answer is left (39 j)', () => {
   const answering = (res: () => Response | Promise<Response>): void => {
     vi.stubEnv('VITE_META_URL', 'http://meta.test');
     vi.stubGlobal('fetch', vi.fn(async () => res()));
   };
 
-  it('200 → left; 409 locked → locked; unreachable → unsent', async () => {
+  it('200 → left; any refusal → left; unreachable → unsent', async () => {
     answering(() => new Response(JSON.stringify({ left: true }), { status: 200 }));
     expect(await leaveQueueTicket('t')).toBe('left');
-    answering(() => new Response(JSON.stringify({ error: 'locked', kind: 'locked' }), { status: 409 }));
-    expect(await leaveQueueTicket('t')).toBe('locked');
+    answering(() => new Response(JSON.stringify({ error: 'refused' }), { status: 409 }));
+    expect(await leaveQueueTicket('t')).toBe('left');
+    answering(() => new Response('', { status: 500 }));
+    expect(await leaveQueueTicket('t')).toBe('left');
     answering(() => Promise.reject(new TypeError('Failed to fetch')));
     expect(await leaveQueueTicket('t')).toBe('unsent');
   });

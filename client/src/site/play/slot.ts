@@ -12,21 +12,23 @@
 //   lobby     PLAY at 40%, `aria-disabled` (row 5)
 // THE QUEUED DISPLAY (amendment 39 Q3) — `data-queue-state="<STATE>"` on the
 // slot, absent when no queue state shows:
-//   top line   the state's words (`QUEUE_WORDS`, `#play-word`; cut with … when
-//              longer than the box) + the MM:SS wait (`#play-timer`) from
-//              SEARCHING through FINALIZING_LOBBY, ticking locally from the
-//              last `elapsedSeconds` (one display timer; nothing is fetched)
-//   second     `humanCount/maxPlayers` (`#play-queues`) in SEARCHING and
-//              EXPANDING_SEARCH only, else empty
+//   top line   the state's words alone (`QUEUE_WORDS`, `#play-word`; cut with
+//              … only when longer than the whole line)
+//   line 2     (amendment 39 l) "00:42 · 3/16": the MM:SS wait (`#play-timer`)
+//              from SEARCHING through FINALIZING_LOBBY, ticking locally from
+//              the last `elapsedSeconds` (one display timer; nothing is
+//              fetched); the dot (`#play-sep`) only when both show; and
+//              `humanCount/maxPlayers` (`#play-queues`) in SEARCHING and
+//              EXPANDING_SEARCH only. Empty (its height kept) when neither shows
 //   X          (`#play-leave`) while the state is in QUEUE_CANCELLABLE — every
 //              state until the game starts, CONNECTING included (amendment
-//              39 j); disabled it is hidden in its box, so the slot never
-//              resizes
+//              39 j) — for a queue ticket only (a lobby seat loading has none);
+//              disabled it is hidden in its box, so the slot never resizes
 // The setup button (`#setup-button`) is disabled at the same size whenever the
 // slot is not idle (Eric 2026-12-06; row 5).
 
 import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
-import { QUEUE_WORDS } from '../copy.js';
+import { PLAY_SLOT, QUEUE_WORDS } from '../copy.js';
 
 export type SlotState = 'idle' | 'queued' | 'lobby' | 'starting';
 
@@ -35,6 +37,8 @@ export interface SlotEls {
   play: HTMLButtonElement;
   word: HTMLElement;
   timer: HTMLElement;
+  /** Line 2's dot between the wait and the count. */
+  sep: HTMLElement;
   queues: HTMLElement;
   leave: HTMLButtonElement;
   setup: HTMLElement | null;
@@ -47,10 +51,11 @@ export function slotEls(root: ParentNode = document): SlotEls | null {
   const play = q<HTMLButtonElement>('play-button');
   const word = q('play-word');
   const timer = q('play-timer');
+  const sep = q('play-sep');
   const queues = q('play-queues');
   const leave = q<HTMLButtonElement>('play-leave');
-  if (slot === null || play === null || word === null || timer === null || queues === null || leave === null) return null;
-  return { slot, play, word, timer, queues, leave, setup: q('setup-button') };
+  if (slot === null || play === null || word === null || timer === null || sep === null || queues === null || leave === null) return null;
+  return { slot, play, word, timer, sep, queues, leave, setup: q('setup-button') };
 }
 
 /** m:ss of an elapsed time (never negative). */
@@ -72,7 +77,7 @@ export const COUNTED_STATES: readonly QueueState[] = [QUEUE_STATE.searching, QUE
 /** What the queued display shows. */
 export interface QueueFace {
   state: QueueState;
-  /** The second line ('' when none). */
+  /** Line 2's count ('' when none). */
   count: string;
   /** When the wait began (the timer ticks from it); null: no timer. */
   timerFrom: number | null;
@@ -110,9 +115,18 @@ function paintFace(els: SlotEls, face: QueueFace | null): void {
   if (face === null) delete els.slot.dataset.queueState;
   else els.slot.dataset.queueState = face.state;
   els.word.textContent = face === null ? '' : QUEUE_WORDS[face.state];
-  els.queues.textContent = face?.count ?? '';
-  if (face?.timerFrom == null) els.timer.textContent = '';
+  paintLineTwo(els, face);
   els.leave.disabled = face === null || !face.cancellable;
+}
+
+/** Line 2 (amendment 39 l): "00:42 · 3/16" — the dot only when both show.
+ *  The timer's digits are `startTimer`'s; only its clearing is here. */
+function paintLineTwo(els: SlotEls, face: QueueFace | null): void {
+  const count = face?.count ?? '';
+  const timed = face?.timerFrom != null;
+  els.queues.textContent = count;
+  if (!timed) els.timer.textContent = '';
+  els.sep.textContent = timed && count !== '' ? PLAY_SLOT.separator : '';
 }
 
 /** Paint a state (and, queued or starting, its queue face) onto the slot and

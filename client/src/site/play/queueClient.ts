@@ -14,20 +14,16 @@
 //            and the next one found rings again). A ticket whose stream ends
 //            without a seat (gone, unknown, failed) drops out; when none is
 //            left the queue is over (failed, if a `failed` event came). A LOST
-//            ticket (the transport could not be got back) is left first: the
-//            Meta API may still hold it — answered `locked`, it is followed
-//            again.
+//            ticket (the transport could not be got back) is left first (the
+//            Meta API may still hold it), then drops out.
 //   store    { tickets, picks, startedAt } in sessionStorage; a reload or a
 //            real navigation re-attaches the same tickets (an unknown one is
 //            simply over). Nothing is sent on `pagehide`: the Meta API's
 //            presence grace drops a closed tab.
 //   leave    X: every ticket left at once, no confirm — in every queue state
 //            (QUEUE_CANCELLABLE, amendment 39 j: the Meta API never refuses a
-//            leave; an older one's `locked` answer is still understood). The
-//            answers
-//            are read: until they are back the queue stays (no X); a ticket
-//            answered `locked` (its match was found in the meantime) is kept
-//            and followed to its seat; all left → idle. A leave (or a stop)
+//            leave). Until every leave is back the queue stays (no X); then
+//            idle. A leave (or a stop)
 //            while a join is still in flight cancels it: every ticket it
 //            returns is left as soon as it is back (one place at a time).
 //   claims   a stored ticket is asked about before it re-attaches (a
@@ -70,7 +66,7 @@ export interface QueueSeat {
 export interface QueueNet {
   join(door: SeatDoor, opts: Record<string, unknown>): Promise<string>;
   follow(ticket: string, signal: AbortSignal, onState: (s: QueueStateEvent) => void): Promise<SeatWithBuild>;
-  /** Leave a ticket; the Meta API's answer (no answer: taken as left). */
+  /** Leave a ticket; whether it was sent (no answer: taken as left). */
   leave(ticket: string): Promise<LeaveAnswer> | void;
   /** Which tab holds a ticket (absent: never asked, re-attach at once). */
   claims?: Claims;
@@ -261,7 +257,7 @@ export class QueueClient {
     this.setJoining(false);
   }
 
-  /** Leave `ticket`; the Meta API's answer (a net with no answer: left). */
+  /** Leave `ticket`; whether it was sent (a net with no answer: left). */
   private ask(ticket: string): Promise<LeaveAnswer> {
     return Promise.resolve<LeaveAnswer>(this.net.leave(ticket) ?? 'left').catch((): LeaveAnswer => 'unsent');
   }
@@ -317,22 +313,14 @@ export class QueueClient {
     void this.leaveEach(r);
   }
 
-  /** Every ticket's answer: all left → idle; a ticket the Meta API kept
-   *  (`locked`: its match was found) is still followed, the rest let go.
-   *  A leave that could not be sent counts as left: the stream is closed
-   *  then, and the Meta API's presence grace drops the ticket. */
+  /** Every ticket left, then idle. A leave that could not be sent counts as
+   *  left: the stream is closed then, and the Meta API's presence grace drops
+   *  the ticket. */
   private async leaveEach(r: Running): Promise<void> {
-    const tickets = [...r.live];
-    const answers = await Promise.all(tickets.map((t) => this.ask(t)));
+    await Promise.all([...r.live].map((t) => this.ask(t)));
     if (this.running !== r) return; // a seat came, or every stream ended meanwhile
     r.leaving = false;
-    const kept = tickets.filter((t, i) => answers[i] === 'locked' && r.live.has(t));
-    if (kept.length === 0) {
-      this.finish(r);
-      return;
-    }
-    for (const t of tickets) if (!kept.includes(t)) this.forget(r, t);
-    this.hooks.onChange?.();
+    this.finish(r);
   }
 
   /** The page is torn down: a join in flight is cancelled (its tickets left
@@ -428,8 +416,7 @@ export class QueueClient {
   }
 
   /** A ticket is over without a seat; the last one ends the queue. A LOST
-   *  ticket is left first: answered `locked` (its match was found) it is kept
-   *  and followed again, else it drops out. */
+   *  ticket is left first, then drops out. */
   private drop(r: Running, ticket: string, err: unknown): void {
     if (this.running !== r || !r.live.has(ticket)) return;
     const ended = err instanceof QueueEnded ? err : null;
@@ -447,10 +434,9 @@ export class QueueClient {
   }
 
   private async leaveLost(r: Running, ticket: string): Promise<void> {
-    const answer = await this.ask(ticket);
+    await this.ask(ticket);
     if (this.running !== r || !r.live.has(ticket)) return;
-    if (answer === 'locked') void this.follow(r, ticket);
-    else this.drop(r, ticket, new QueueEnded(''));
+    this.drop(r, ticket, new QueueEnded(''));
   }
 
   /** The first seat wins; every other ticket is left. */

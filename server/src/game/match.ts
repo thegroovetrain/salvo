@@ -11,6 +11,8 @@
 //                   off" means the sensor, not blindness). The countdown does
 //                   not arm until the whole seated group is aboard, or until
 //                   the boarding grace expires with >= minHumans present.
+//                   A grace that expires BELOW minHumans ends the room: the
+//                   captains aboard go back to their queue (epic-13 39 m).
 //                 · READY ROOM (no expectedCaptains — the dev/sandbox door):
 //                   the shipped behavior, unchanged to the byte. Ships
 //                   spawn/drive/aim/FIRE freely (including mine drops), but all
@@ -144,9 +146,10 @@ export interface MatchHooks {
   broadcastResults(msg: ResultsMsg): void;
   /**
    * Tell everyone still aboard to REJOIN THE QUEUE rather than land home
-   * (Story 6.3, epic-6 amendment 15). Fired exactly once, from the sealed-room
-   * collapse branch of notifyRosterChanged and nowhere else, IMMEDIATELY
-   * BEFORE disconnect() — the survivor of a 2-captain cohort that lost its
+   * (Story 6.3, epic-6 amendment 15). Fired at most once, from one of the two
+   * sealed-room collapses — the countdown collapse in notifyRosterChanged, or
+   * the boarding grace ending below minHumans (collapseShortBoarding, epic-13
+   * amendment 39 m) — and nowhere else, IMMEDIATELY BEFORE disconnect() — the survivor of a 2-captain cohort that lost its
    * partner was one captain short through nobody's fault, and making them pay
    * a full menu trip plus another 2:00 wait for someone else's disconnect is
    * the thing Eric ruled out. The signal is best-effort: if it cannot be
@@ -392,6 +395,9 @@ export class Match {
   private boardingSince: number | null = null;
   /** The no-shows were counted (see reportNoShows): never twice. */
   private noShowsReported = false;
+  /** The boarding grace ended with too few captains aboard and the room was
+   *  ended (amendment 39 m). Latched: it fires once and never arms after. */
+  private boardingCollapsed = false;
 
   /** Terminal cause, written once in finish(). The pre-finish value is derived
    *  from the same winner-resolution state a sunk-out finish reads (no alive
@@ -631,7 +637,7 @@ export class Match {
    * instant every seated captain is aboard, and true again once the grace has
    * run out — that second clause is the backstop, not the mechanism, and it
    * still needs `enough` from notifyRosterChanged (a grace expiry below
-   * minHumans arms nothing; the room simply keeps waiting).
+   * minHumans arms nothing; update()'s collapseShortBoarding ends that room).
    *
    * Without expectedCaptains this is a constant `true`, which is precisely why
    * the dev/sandbox path through notifyRosterChanged is unchanged.
@@ -639,11 +645,44 @@ export class Match {
   private boardingReady(): boolean {
     const expected = this.timings.expectedCaptains;
     if (expected === undefined) return true;
+    if (this.boardingCollapsed) return false; // an ended room starts nothing
     if (this.humanCount() >= expected) return true;
+    return this.boardingGraceOver();
+  }
+
+  /** Has the boarding grace run out (it runs from the first captain aboard)? */
+  private boardingGraceOver(): boolean {
     return (
       this.boardingSince !== null &&
       this.world.now >= this.boardingSince + (this.timings.boardingGraceMs ?? BOARDING_GRACE_MS)
     );
+  }
+
+  /**
+   * TOO FEW ABOARD WHEN THE GRACE ENDS (epic-13 amendment 39 m, Eric: "Back to
+   * matchmaking"). The cohort is sealed, so a boarding room still below
+   * minHumans when its grace runs out can never start: it ends, and the
+   * captains aboard go back to the queue they came from — the same
+   * requeue-then-disconnect pair, in the same order, as the countdown collapse
+   * in notifyRosterChanged. Once. A bot-filled room runs at minHumans 1, so
+   * any captain aboard is enough and it never comes here; with nobody aboard
+   * there is nobody to send back. True when the room is (already) ended.
+   */
+  private collapseShortBoarding(): boolean {
+    if (this.boardingCollapsed) return true;
+    const aboard = this.humanCount();
+    if (aboard === 0 || aboard >= this.minHumans || !this.boardingGraceOver()) return false;
+    this.boardingCollapsed = true;
+    this.hooks.requeue();
+    this.hooks.disconnect();
+    return true;
+  }
+
+  /** A waiting boarding room's own clock: end it when the grace ran out with
+   *  too few aboard (39 m), else re-run the one gate that arms. */
+  private tickBoarding(): void {
+    if (this.phase !== 'waiting' || !this.boardingRoom) return;
+    if (!this.collapseShortBoarding()) this.notifyRosterChanged();
   }
 
   /** Stamp the boarding grace's base the first time ANY captain is aboard.
@@ -683,7 +722,7 @@ export class Match {
     // on its own timer with no roster event to announce it, so a waiting
     // boarding room re-runs the one gate that arms. Confined to queue-formed
     // rooms so a dev/sandbox room's update() is byte-identical.
-    if (this.phase === 'waiting' && this.boardingRoom) this.notifyRosterChanged();
+    this.tickBoarding();
     if (this.phase === 'gathering' && this.world.now >= this.countdownEndT) {
       this.startCountdown();
       // Return so 'countdown' is synced to clients for at least one tick even

@@ -12,6 +12,9 @@
 //                                   goes back; else the front page — row 27)
 //   inviteFailed { code, error }    a dead invite's answer, for the front page's
 //                                   Play dialog (38 b)
+//   waitStart    number             when the wait of the last queue that got a
+//                                   seat began: a hand-back's queue counts on
+//                                   from it (amendment 39 m)
 // and the loader's: `playFailed` (today's words: the game could not load or the
 // seat could not be used), for the Play dialog's Let's go line (38 a).
 // localStorage — the Play dialog's last pick (row 15).
@@ -22,6 +25,7 @@ import { PLAY_STORAGE, type QueuePick } from '../../play/mountContract.js';
 export const SITE_PLAY_STORAGE = {
   lobbyFrom: 'hullcracker.lobbyFrom',
   inviteFailed: 'hullcracker.inviteFailed',
+  waitStart: 'hullcracker.queueWaitStart',
 } as const;
 
 /** The Play dialog's last pick (localStorage). */
@@ -187,6 +191,19 @@ export function takeRequeue(): QueuePick[] | null {
   const picks = picksOf(readJson(session(), PLAY_STORAGE.requeue));
   remove(session(), PLAY_STORAGE.requeue);
   return picks;
+}
+
+/** Amendment 39 m: a queue got its seat — keep when its wait began (ms, this
+ *  tab's clock), for the queue a collapse hand-back re-joins. */
+export function saveWaitStart(startedAt: number): void {
+  writeJson(session(), SITE_PLAY_STORAGE.waitStart, startedAt);
+}
+
+/** Amendment 39 m: take the wait start the last seat kept, clearing it. */
+export function takeWaitStart(): number | null {
+  const v = readJson(session(), SITE_PLAY_STORAGE.waitStart);
+  remove(session(), SITE_PLAY_STORAGE.waitStart);
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 /** R10: the remembered page for the way out of a match. */

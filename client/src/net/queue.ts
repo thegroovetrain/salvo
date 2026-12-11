@@ -10,9 +10,7 @@
 //   POST /queue/join | /play/solo → a ticket: who this captain is to the wait
 //   GET  /queue/stream            → server-sent events: state / seat / failed / gone
 //                                   (the ticket rides a header, never the URL)
-//   POST /queue/leave             → CANCEL — never refused (amendment 39 j).
-//                                   (An older Meta API's 409 `locked` is still
-//                                   read: the site keeps following the ticket)
+//   POST /queue/leave             → CANCEL — never refused (amendment 39 j)
 //
 // A CAPTAIN IS "HERE" WHILE THEIR STREAM IS OPEN. If it drops, the Meta API
 // keeps their place for a short grace and the stream loop (net/metaStream.ts)
@@ -60,34 +58,22 @@ function failureText(data: Bag | undefined): string {
   return typeof data?.error === 'string' ? data.error : '';
 }
 
-/** What a queue leave was answered (amendment 39 a). `left`: the ticket is no
- *  longer pooled (or was never there — leaving twice is not an error).
- *  `locked`: 409 `kind:'locked'`, the ticket's match was found and it stays in
- *  it. `unsent`: the Meta API could not be reached (the closed stream drops the
- *  ticket after the presence grace). */
-export type LeaveAnswer = 'left' | 'locked' | 'unsent';
+/** What a queue leave came to (amendment 39 j: a leave is never refused).
+ *  `left`: the Meta API answered — any answer — so the ticket is no longer
+ *  pooled (leaving twice is not an error). `unsent`: the Meta API could not
+ *  be reached (the closed stream drops the ticket after the presence grace). */
+export type LeaveAnswer = 'left' | 'unsent';
 
-async function answerOf(res: Response): Promise<LeaveAnswer> {
-  if (res.status !== 409) return 'left';
-  let kind: unknown;
-  try {
-    kind = ((await res.json()) as Bag | undefined)?.kind;
-  } catch {
-    kind = undefined;
-  }
-  return kind === 'locked' ? 'locked' : 'left';
-}
-
-/** Tell the Meta API this captain is no longer waiting, and read its answer. */
+/** Tell the Meta API this captain is no longer waiting. */
 async function leaveQueue(ticket: string): Promise<LeaveAnswer> {
   try {
-    const res = await metaFetch('/queue/leave', {
+    await metaFetch('/queue/leave', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ticket }),
       keepalive: true,
     });
-    return await answerOf(res);
+    return 'left';
   } catch {
     return 'unsent';
   }
@@ -217,7 +203,7 @@ export async function followQueueTicket(
   }
 }
 
-/** Leave the queue under `ticket`; resolves the Meta API's answer (never
+/** Leave the queue under `ticket`; resolves whether it was sent (never
  *  rejects). */
 export function leaveQueueTicket(ticket: string): Promise<LeaveAnswer> {
   return leaveQueue(ticket);
