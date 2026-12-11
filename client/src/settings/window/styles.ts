@@ -58,6 +58,9 @@ const SHELL = [
     'display:grid;grid-template-rows:var(--size-icon-close) minmax(0,1fr) var(--size-btn-dense);gap:var(--space-md);' +
     'padding:var(--window-pad);background:var(--color-surface-2);border:1px solid var(--color-edge-window);' +
     'border-radius:var(--radius-md);color:var(--color-ink);font-family:var(--font-sans)}',
+  // A very short window (~480 tall, capped under the bar): the gaps tighten so
+  // the four side tabs still fit whole and never scroll.
+  '@media (max-height: 540px){.sw-win{gap:var(--space-2xs)}}',
   '.sw-head{display:flex;align-items:center;justify-content:space-between}',
   '.sw-title{margin:0;font-size:var(--text-2xl);font-weight:800;letter-spacing:-0.02em;line-height:1.1}',
   '.sw-close{box-sizing:border-box;flex:none;width:var(--size-icon-close);height:var(--size-icon-close);' +
@@ -138,13 +141,13 @@ const COLOR = [
 ];
 
 const KEYS = [
-  '.sw-keys{list-style:none;margin:0;padding:var(--space-sm) 0;display:grid;gap:var(--space-xs);' +
+  '.sw-keys{list-style:none;margin:0;padding:var(--space-sm) 0;display:grid;gap:var(--space-2xs);' +
     'border-top:1px solid var(--color-line-1)}',
   `.sw-key-row{display:grid;grid-template-columns:${TABS_W}px minmax(0,1fr);gap:var(--space-md);align-items:center}`,
   '.sw-caps{display:flex;flex-wrap:wrap;gap:var(--space-2xs)}',
   '.sw-cap{box-sizing:border-box;min-width:26px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;' +
     'padding:0 calc(var(--space-xs) - var(--space-3xs));border:1px solid var(--color-line-3);border-bottom-width:2px;' +
-    'border-radius:var(--radius-sm);font:500 var(--text-xs) var(--font-mono);color:var(--color-ink)}',
+    'border-radius:var(--radius-sm);font:500 var(--text-xs) var(--font-mono);color:var(--color-ink);white-space:nowrap}',
   '.sw-action{font-size:var(--text-sm);color:var(--color-ink-2)}',
 ];
 
