@@ -50,6 +50,11 @@ const commit = readFileSync(stamp, 'utf8').trim();
 const gameDir = join(DIST, 'game', commit);
 const gameDoc = join(gameDir, 'play', 'index.html');
 if (!existsSync(gameDoc)) fail(`no ${gameDoc} — run the game build (HC_TARGET=game) for commit ${commit}`);
+// The mount entry the site imports on a seat (Story 13.5, R1): at its stable
+// name, listed in builds.json `files` and copied for the previous build like
+// any other file.
+const mountFile = join(gameDir, 'mount.js');
+if (!existsSync(mountFile)) fail(`no ${mountFile} — the game build must emit the mount entry at its stable name`);
 
 // 1. the game document to /play/
 mkdirSync(join(DIST, 'play'), { recursive: true });

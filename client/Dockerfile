@@ -53,7 +53,10 @@ ENV NODE_ENV=production
 # would otherwise name the container's own port, not the one the host maps.
 # As on Render (Story 13.4): an unknown path gets the site's /404.html with a
 # real 404 status, and the game page (/play/) and the versioned game builds
-# (/game/) carry `X-Robots-Tag: noindex`.
+# (/game/) carry `X-Robots-Tag: noindex`. Story 13.5 (R4): a match is
+# /play/<room id> and a lobby /lobby/<code>; any path under either that is not
+# a real file is answered with that one document (as render.new.yaml's
+# `routes` rewrites do), and /lobby/ is noindex too.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 8080;
@@ -66,7 +69,11 @@ server {
     }
     location /play/ {
         add_header X-Robots-Tag noindex always;
-        try_files $uri $uri/ =404;
+        try_files $uri $uri/ /play/index.html;
+    }
+    location /lobby/ {
+        add_header X-Robots-Tag noindex always;
+        try_files $uri $uri/ /lobby/index.html;
     }
     location /game/ {
         add_header X-Robots-Tag noindex always;

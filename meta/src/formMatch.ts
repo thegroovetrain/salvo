@@ -70,7 +70,16 @@ export interface FormRequest {
 export type FormFailure = 'no-room' | 'refused' | 'timeout' | 'error';
 
 export type FormResult =
-  | { ok: true; serverId: string; address: string; roomId: string; seats: Array<LinkSeat | null> }
+  | {
+      ok: true;
+      serverId: string;
+      address: string;
+      /** The chosen server's announced commit (Story 13.5, R2): the seat event
+       *  names it so the site loads that game build. */
+      build: string;
+      roomId: string;
+      seats: Array<LinkSeat | null>;
+    }
   | { ok: false; error: string; reason: FormFailure; /** What each server asked answered, in order. */ refusals: HostRefusal[] };
 
 /** True when a match that was not formed is still good and only wants room. */
@@ -264,7 +273,7 @@ export class MatchFormer {
       const reply = await this.askOne(server, request, left - buildMs, left);
       if (reply === null) return FAILED('timeout', refusals);
       if (reply.ok) {
-        return { ok: true, serverId: server.id, address: server.address, roomId: reply.roomId, seats: reply.seats };
+        return { ok: true, serverId: server.id, address: server.address, build: server.build, roomId: reply.roomId, seats: reply.seats };
       }
       refusals.push(reply.reason);
       if (!isRoomRefusal(reply.reason)) failure = 'refused';

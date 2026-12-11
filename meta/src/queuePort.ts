@@ -74,7 +74,11 @@ export interface QueueSnapshot {
   armedAtMs: number | null;
 }
 
-export type TicketOutcome = { k: 'seat'; seat: LinkSeat } | { k: 'failed' };
+/** A seat's `build` is the chosen game server's announced commit (Story 13.5,
+ *  R2); '' when it cannot be named — a mark written before the field existed,
+ *  or a server that announced none — and the site then loads its current game
+ *  build. */
+export type TicketOutcome = { k: 'seat'; seat: LinkSeat; build: string } | { k: 'failed' };
 
 export type TicketState =
   | { kind: 'pooled' }
@@ -169,6 +173,11 @@ export interface QueuePort {
 
 type Bag = Record<string, unknown>;
 
+/** A stored outcome's build; '' when absent or not text (see TicketOutcome). */
+export function buildOf(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
 function seatOf(v: unknown): LinkSeat | undefined {
   if (typeof v !== 'object' || v === null) return undefined;
   const s = v as Bag;
@@ -225,5 +234,5 @@ export function parseTicketMark(raw: string | undefined): TicketState {
   if (k === 'forming') return { kind: 'forming' };
   if (k === 'failed') return { kind: 'outcome', outcome: { k: 'failed' } };
   const seat = k === 'seat' ? seatOf((v as Bag).seat) : undefined;
-  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: { k: 'seat', seat } };
+  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: { k: 'seat', seat, build: buildOf((v as Bag).build) } };
 }

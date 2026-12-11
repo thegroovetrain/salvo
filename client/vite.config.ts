@@ -45,9 +45,41 @@ type PreviewServer = DevServer & { config: { root: string; build: { outDir: stri
  * diverge from prod for any link carrying `?utm_source=`, which is exactly the
  * kind of link these pages get shared with. Matches the bare path ONLY, so
  * `/privacyfoo` and every asset under `/privacy/` fall straight through.
- * `/play` is the game document's directory since Story 13.4.
+ * `/play` is the game document's directory since Story 13.4; `/lobby` the
+ * lobby page's since Story 13.5.
  */
-const STATIC_PAGE_PATHS = ['/privacy', '/how-to-play', '/play'] as const;
+const STATIC_PAGE_PATHS = ['/privacy', '/how-to-play', '/play', '/lobby'] as const;
+
+/**
+ * THE ONE-DOCUMENT DIRECTORIES (Story 13.5, R4): a match is `/play/<room id>`
+ * and a lobby `/lobby/<code>`, each answered with its directory's one
+ * document. Production does this with `render.new.yaml`'s `routes` rewrites and
+ * the Compose Portal with nginx (`client/Dockerfile`); the dev and preview
+ * servers with `documentRewrite` below. A path that names a real file (the
+ * document itself, Vite's `?html-proxy` modules) is never rewritten.
+ */
+const DOCUMENT_DIRS = ['/play/', '/lobby/'] as const;
+
+/** The document a path under a one-document directory is answered with, or
+ *  undefined when the path is the directory itself or not under one. */
+function rewrittenDocument(path: string): string | undefined {
+  const dir = DOCUMENT_DIRS.find((d) => path.startsWith(d) && path !== d);
+  return dir === undefined ? undefined : `${dir}index.html`;
+}
+
+/** Rewrites `/play/<anything>` and `/lobby/<anything>` that is not a file to
+ *  that directory's document, the query kept (the browser's URL is unchanged,
+ *  as with a production rewrite). */
+function documentRewrite(isFile: (path: string) => boolean): DevMiddleware {
+  return (req, _res, next) => {
+    const url = req.url ?? '';
+    const q = url.indexOf('?');
+    const path = q === -1 ? url : url.slice(0, q);
+    const doc = rewrittenDocument(path);
+    if (doc !== undefined && !isFile(path)) req.url = q === -1 ? doc : `${doc}${url.slice(q)}`;
+    next();
+  };
+}
 
 /** The Rollup emit context `generateBundle` is called with. Declared locally so
  *  this config needs no `rollup` type import. */
@@ -310,16 +342,41 @@ type Target = 'site' | 'game' | 'all';
  * — see `hc-static-page-dev-url` below.
  *
  * The site build's entries are the website: Front (`index.html`), the 404
- * page, Privacy, How to Play. The game build's single entry is the game
- * document, `play/index.html` (Story 13.4: interim at `/play/` until 13.5).
+ * page, Privacy, How to Play, and the lobby page (`/lobby/<code>`, Story 13.5).
+ * The game build's entries are below (`GAME_INPUTS`).
  */
 const SITE_INPUTS = {
   main: resolve(__dirname, 'index.html'),
   404: resolve(__dirname, '404.html'),
   privacy: resolve(__dirname, 'privacy/index.html'),
   'how-to-play': resolve(__dirname, 'how-to-play/index.html'),
+  lobby: resolve(__dirname, 'lobby/index.html'),
 };
-const GAME_INPUTS = { play: resolve(__dirname, 'play/index.html') };
+/** The game build's entries: the game document (`/play/<room id>` after a
+ *  reload), and THE MOUNT (Story 13.5, R1) — `src/game/mount.ts`, which the
+ *  site imports in-page when a seat arrives, at the stable name
+ *  `/game/<commit>/mount.js` (`gameOutput`). */
+const GAME_INPUTS = {
+  play: resolve(__dirname, 'play/index.html'),
+  mount: resolve(__dirname, 'src/game/mount.ts'),
+};
+
+/** The mount entry's file name, at the root of `dist/game/<commit>/`. The site
+ *  names the same file (`src/play/mountContract.ts` `MOUNT_FILE`). */
+const MOUNT_FILE_NAME = 'mount.js';
+
+/**
+ * The game build's output naming: the mount entry keeps the stable name the
+ * site imports; every other entry and chunk keeps Vite's hashed default.
+ * `preserveEntrySignatures: 'exports-only'` keeps `mountGame` exported from
+ * it (Vite's app default, `false`, may drop an entry's exports).
+ */
+const GAME_ROLLUP = {
+  preserveEntrySignatures: 'exports-only' as const,
+  output: {
+    entryFileNames: (chunk: { name: string }): string => (chunk.name === 'mount' ? MOUNT_FILE_NAME : 'assets/[name]-[hash].js'),
+  },
+};
 
 const INPUTS: Record<Target, Record<string, string>> = {
   site: SITE_INPUTS,
@@ -346,7 +403,7 @@ function baseFor(target: Target, commit: string, mode: string): string {
  */
 function buildOptions(target: Target, commit: string) {
   const rollupOptions = { input: INPUTS[target] };
-  if (target === 'game') return { rollupOptions, outDir: `dist/game/${commit}`, emptyOutDir: false };
+  if (target === 'game') return { rollupOptions: { ...rollupOptions, ...GAME_ROLLUP }, outDir: `dist/game/${commit}`, emptyOutDir: false };
   return { rollupOptions };
 }
 
@@ -464,6 +521,7 @@ export default defineConfig(({ command, mode }) => {
       apply: 'serve' as const,
       configureServer(server: DevServerWithHtml) {
         server.middlewares.use(staticPageRedirect);
+        server.middlewares.use(documentRewrite(fileIn([__dirname, resolve(__dirname, 'public')])));
         const page404 = resolve(__dirname, '404.html');
         const page = async (): Promise<string> => server.transformIndexHtml('/404.html', readFileSync(page404, 'utf-8'));
         // Returned: installed after Vite's own middlewares (the last resort).
@@ -476,6 +534,7 @@ export default defineConfig(({ command, mode }) => {
       configurePreviewServer(server: PreviewServer) {
         server.middlewares.use(staticPageRedirect);
         const dist = resolve(server.config.root, server.config.build.outDir);
+        server.middlewares.use(documentRewrite(fileIn([dist])));
         const page = async (): Promise<string> => readFileSync(resolve(dist, '404.html'), 'utf-8');
         return () => server.middlewares.use(notFoundPage(fileIn([dist]), page));
       },

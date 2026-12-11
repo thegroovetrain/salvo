@@ -3,6 +3,11 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  121 — 2026-12-10 THE SEAT NAMES ITS BUILD (Story 13.5, R2). The queue and
+ *  lobby streams' `seat` event becomes `{ seat, build }` (QueueSeatEvent):
+ *  `build` is the chosen game server's announced commit ('' when unknown), so
+ *  the site loads that game build's `mount.js`. No arena wire or CONFIG
+ *  change. Perception exception count stays SIX.
  *  120 — 2026-12-10 THE API ROW'S NAME (epic-13 amendment 36 (b)). The Meta
  *  API's public `GET /liveness` gains optional `apiName` (HC_SERVER_NAME, else
  *  RENDER_SERVICE_NAME) for the server tooltip's first row; and (amendment 37)
@@ -1204,7 +1209,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 120;
+export const PROTOCOL_VERSION = 121;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

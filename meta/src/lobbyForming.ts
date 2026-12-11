@@ -116,7 +116,8 @@ export class LobbyMatches implements LineSource {
     const { store, log } = this.deps;
     const outcomes = match.tickets.map((ticket, i) => {
       const seat = result.ok ? result.seats[i] : null;
-      const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat };
+      const build = result.ok ? result.build : '';
+      const outcome: TicketOutcome = seat === null || seat === undefined ? { k: 'failed' } : { k: 'seat', seat, build };
       return { ticket, outcome };
     });
     const settled = await store.settle({

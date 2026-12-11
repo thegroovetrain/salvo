@@ -46,7 +46,7 @@
 
 import type { HostCaptain, LinkSeat, LobbyPhase } from '@salvo/shared';
 import type { LobbyPolicySnapshot } from './lobby.js';
-import type { TicketOutcome } from './queuePort.js';
+import { buildOf, type TicketOutcome } from './queuePort.js';
 
 /** The keys and the channel. All Meta API-private: no game server reads them. */
 export const LOBBY_KEYS = {
@@ -266,7 +266,7 @@ function outcomeMark(raw: string): LobbyMark {
   const k = (v as Bag | null)?.k;
   if (k === 'failed') return { kind: 'outcome', outcome: { k: 'failed' } };
   const seat = k === 'seat' ? seatOf((v as Bag).seat) : undefined;
-  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: { k: 'seat', seat } };
+  return seat === undefined ? { kind: 'gone' } : { kind: 'outcome', outcome: { k: 'seat', seat, build: buildOf((v as Bag).build) } };
 }
 
 /** A ticket's mark from what is stored under it (`undefined` = nothing).

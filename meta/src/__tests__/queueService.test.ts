@@ -16,6 +16,7 @@ import {
   FILL_OFF,
   FILL_ON,
   HOLD_MS,
+  SEAT_BUILD,
   captain,
   metaCopy,
   queueState,
@@ -344,7 +345,7 @@ describe('outcomes', () => {
     const w = world();
     const a = metaCopy(w);
     w.former.answer = (request) => ({
-      ok: true, serverId: 'gs1', address: 'game-1.test:2567', roomId: 'room-1',
+      ok: true, serverId: 'gs1', address: 'game-1.test:2567', build: SEAT_BUILD, roomId: 'room-1',
       seats: request.captains.map((_c, i) => (i === 1 ? null : seat(i))),
     });
     const tickets = [await join(a, 'A'), await join(a, 'B'), await join(a, 'C')];
@@ -379,7 +380,7 @@ describe('outcomes', () => {
     w.clock.advance(QUEUE_TIMING.outcomeTtlMs - 1);
     const late = new FakeStream();
     await b.queueStreams().attach(ticket, late);
-    expect(late.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
+    expect(late.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD }]);
     expect(late.closed).toBe(true);
 
     w.clock.advance(1);

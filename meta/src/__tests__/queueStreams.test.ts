@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { FORM_FAILED_ERROR, QUEUE_EVENT, type QueueStatusMsg } from '@salvo/shared';
+import { parseTicketMark } from '../queuePort.js';
 import { readyStatus } from '../queueStreams.js';
 import { announcement } from './fakeLink.js';
 import { FakeStream, seat } from './fakeQueue.js';
@@ -13,7 +14,9 @@ import {
   FAILED,
   FILL_OFF,
   HOLD_MS,
+  SEAT_BUILD,
   captain,
+  seated,
   metaCopy,
   stepLine,
   stepQueue,
@@ -182,6 +185,26 @@ describe('the status', () => {
 });
 
 describe('the end of the wait', () => {
+  it('the seat names the build of the game server that seated it (13.5 R2)', async () => {
+    const w = world();
+    w.former.answer = (request) => ({ ...seated(request), build: 'feed123' });
+    const a = metaCopy(w);
+    const held = a.queueStreams();
+    const ticket = await a.queue.solo(captain('SOLO'));
+    const stream = new FakeStream();
+    await held.attach(ticket, stream);
+    await stepLine(a);
+    await tick(held);
+    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: 'feed123' }]);
+  });
+
+  it('a stored seat with no build reads as build \'\' (the site then loads its current build)', () => {
+    expect(parseTicketMark(JSON.stringify({ k: 'seat', seat: seat(0) }))).toEqual({
+      kind: 'outcome',
+      outcome: { k: 'seat', seat: seat(0), build: '' },
+    });
+  });
+
   it('pushes the seat the moment it exists and ends the stream', async () => {
     const w = world();
     const a = metaCopy(w);
@@ -206,7 +229,7 @@ describe('the end of the wait', () => {
       w.former.release();
       await a.settle();
       await held.settled();
-      expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
+      expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD }]);
       expect(stream.closed).toBe(true);
       expect(held.size).toBe(0);
     } finally {

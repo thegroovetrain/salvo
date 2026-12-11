@@ -24,6 +24,20 @@ projects:
               - path: /game/*
                 name: X-Robots-Tag
                 value: noindex
+              - path: /lobby/*
+                name: X-Robots-Tag
+                value: noindex
+            # Story 13.5 (R4): a match is /play/<room id> and a lobby /lobby/<code>;
+            # both are one document each. Render applies a rewrite only where no
+            # file matches, so /play/index.html, /lobby/index.html and every
+            # built asset are served as they are.
+            routes:
+              - type: rewrite
+                source: /play/*
+                destination: /play/index.html
+              - type: rewrite
+                source: /lobby/*
+                destination: /lobby/index.html
             envVars:
               - key: VITE_META_URL
                 fromService:
@@ -139,6 +153,20 @@ projects:
               - path: /game/*
                 name: X-Robots-Tag
                 value: noindex
+              - path: /lobby/*
+                name: X-Robots-Tag
+                value: noindex
+            # Story 13.5 (R4): a match is /play/<room id> and a lobby /lobby/<code>;
+            # both are one document each. Render applies a rewrite only where no
+            # file matches, so /play/index.html, /lobby/index.html and every
+            # built asset are served as they are.
+            routes:
+              - type: rewrite
+                source: /play/*
+                destination: /play/index.html
+              - type: rewrite
+                source: /lobby/*
+                destination: /lobby/index.html
             envVars:
               - key: VITE_META_URL
                 fromService:

@@ -9,8 +9,9 @@
 /** Vite's own paths in dev: modules, its virtual ids, dependencies. */
 const INTERNAL_PREFIXES = ['/src/', '/@', '/__', '/node_modules/'] as const;
 
-/** The game's paths: served by their own documents, never the site's 404. */
-const GAME_DIRS = ['/play', '/game'] as const;
+/** Paths served by their own documents, never the site's 404: the game's, and
+ *  (Story 13.5, R4) the lobby page, which answers every `/lobby/<code>`. */
+const GAME_DIRS = ['/play', '/game', '/lobby'] as const;
 
 /** The URL's path, query and fragment dropped, decoded when it decodes. */
 function pathOf(url: string): string {

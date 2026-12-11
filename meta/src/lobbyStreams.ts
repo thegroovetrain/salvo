@@ -109,7 +109,7 @@ export class LobbyStreams {
   private eventFor(ticket: string, mark: LobbyMark, attendance: LobbyAttendance): { event: string; data: unknown; version?: string } {
     if (mark.kind === 'outcome') {
       if (mark.outcome.k === 'seat') {
-        const seat: LobbySeatEvent = { seat: mark.outcome.seat };
+        const seat: LobbySeatEvent = { seat: mark.outcome.seat, build: mark.outcome.build };
         return { event: LOBBY_EVENT.seat, data: seat };
       }
       const failed: LobbyFailedEvent = { error: FORM_FAILED_ERROR };

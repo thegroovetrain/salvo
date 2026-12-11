@@ -25,7 +25,7 @@ import { QUEUE_TIMING } from '../queueService.js';
 import { liveServers } from '../registry.js';
 import { announcement, memoryLog, seatsEveryone } from './fakeLink.js';
 import { FakeStream, seat } from './fakeQueue.js';
-import { FAILED, FILL_OFF, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
+import { FAILED, FILL_OFF, SEAT_BUILD, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
 import { askStream, bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
 
 const TICK_MS = 15;
@@ -90,7 +90,7 @@ describe('a solo’s stream', () => {
     await a.settle();
     const stream = new FakeStream();
     await metaCopy(w).queueStreams().attach(ticket, stream);
-    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0) } }]);
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0), build: SEAT_BUILD } }]);
     expect(stream.closed).toBe(true);
   });
 
@@ -117,7 +117,7 @@ describe('a solo’s stream', () => {
     await stepLine(a);
     held.request(true);
     await held.settled();
-    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
+    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD }]);
     expect(stream.named(QUEUE_EVENT.failed)).toEqual([]);
     expect(stream.closed).toBe(true);
   });
