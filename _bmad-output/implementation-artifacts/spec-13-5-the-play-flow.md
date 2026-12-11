@@ -2,7 +2,8 @@
 title: 'Story 13.5 — The Play Flow'
 type: 'feature'
 created: '2026-12-10'
-status: 'ready-for-dev'
+status: 'in-progress'
+baseline_revision: 'bcfc3551172270756b2295b1a7346527f24bdb29'
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/implementation-artifacts/epic-13-context.md'
