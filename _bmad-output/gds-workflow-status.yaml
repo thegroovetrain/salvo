@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 game version in the site footer (cycle 269, 0.20.27, PV 124, epic-13 amendment 49)'
+last_updated: '2026-12-11 Abandon match asks in a confirm / deny dialog (cycle 270, 0.20.28, PV 124, epic-13 amendment 50; spec-abandon-confirm-dialog.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

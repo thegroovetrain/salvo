@@ -2,7 +2,7 @@
 title: 'Abandon match asks in a confirm / deny dialog'
 type: 'feature'
 created: '2026-12-11'
-status: 'in-review'
+status: 'done'
 baseline_commit: '0503faf7'
 context:
   - '{project-root}/design-artifacts/C-UX-Scenarios/01-rorys-first-match/1.1-front/settings-window.md'
@@ -97,3 +97,12 @@ Rejected:
 - Layout risks (blind 3–6, 15). `.sw-win` declares three rows; its padding is `--window-pad` at every size; the dialog fits the 348 px window. `settingsSizes.mjs` measures the window under the dialog.
 - Dialog stays up after the match ends (blind 1). The match-end paths already close the window; Confirm now re-checks.
 - A description line and heading level for the dialog (blind 14). A description would be new copy; the window title is an `h2`, so the dialog's `h3` follows it.
+
+### 2026-12-11 — Render check (after the review patches)
+
+The first renders showed the dim covering only part of the window, with the window's own content shifted into a second grid column. The window declared no columns, so the dim's span made one. Fixed: `.sw-win` declares one `minmax(0,1fr)` column and every child sits in it. `settingsSizes.mjs` now compares position as well as size of the title, tabs and footer under the dialog. On the broken build it fails; after the fix it passes in Chromium and Firefox at all three sizes. `playCheck.mjs` passes, leaving through the dialog's confirm.
+
+## Record
+
+Cycle 270, 0.20.28, PV 124 unchanged, epic-13 amendment 50. Both trackers stamped.
+
