@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 ads.test reads content pages through pageSource(): passes on a fresh checkout (no build cycle; 0.20.31, PV 124)'
+last_updated: '2026-12-11 records: site phone layout deferred; 13.4 dev-deploy results (no build cycle; 0.20.31, PV 124)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
