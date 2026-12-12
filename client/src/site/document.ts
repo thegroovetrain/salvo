@@ -18,7 +18,7 @@ import { escapeHtml } from '../seo/escape.js';
 import { injectHead } from '../seo/head.js';
 import type { SitePage, SitePageKey } from '../seo/site.js';
 import { PAGE_TITLE_SUFFIX } from './copy.js';
-import { siteFrame, type Lit } from './frame.js';
+import { siteFrame, type FooterBuild, type Lit } from './frame.js';
 import { frontContent, lobbyContent, notFoundContent } from './pages.js';
 import { heroPreload, siteStyle } from './styles.js';
 
@@ -85,10 +85,10 @@ function docFor(page: SitePage & { key: SiteDocKey }): { doc: SiteDoc; head?: { 
  * `<main id="page">` is returned with its head only (a build step never
  * throws; the structure tests catch it).
  */
-export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }, version?: string): string {
+export function siteDocument(html: string, page: SitePage & { key: SiteDocKey }, build?: FooterBuild): string {
   const { doc, head } = docFor(page);
   const words = head === undefined ? html : withHeadWords(html, head.title, head.description);
   const extras = headExtras(page.key);
   const withHead = page.indexed ? injectHead(words, page, extras) : injectPlainHead(words, extras);
-  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content(), version));
+  return withHead.replace(MAIN_RE, () => siteFrame(doc.page, doc.lit, doc.content(), build));
 }

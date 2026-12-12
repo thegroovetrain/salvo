@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 cycle 272 fix: game build no longer reaches the content loader (0.20.30, PV 124, epic-13 amendment 55)'
+last_updated: '2026-12-11 Discord and Reddit icons in the center of the site footer (cycle 273, 0.20.31, PV 124, epic-13 amendment 56)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
