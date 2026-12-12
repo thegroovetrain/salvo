@@ -4,7 +4,8 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // The PURE half of the ad-tag injection. `src/ads/adsense.ts` is the only file
 // that names the vendor's origin or client ID; this config names neither.
-import { adsTxtContent, injectAdsHead, isServedDocumentPath } from './src/ads/adsHead.js';
+import { adsTxtContent, injectAdsHead } from './src/ads/adsHead.js';
+import { isServedDocumentPath } from './src/ads/servedDocuments.js';
 // The crawlable documents' builder (Story 13.1) is NOT imported here: its ~35
 // client files would join this config's dependency graph (see `crawlablePlugin`).
 // Types only — erased, so they load nothing.

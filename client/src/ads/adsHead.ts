@@ -34,8 +34,6 @@ import { consentDefaults, consentRegionDefaults } from '../analytics/consent.js'
 // origin with it, for one identifier.
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
 import { AD_SCRIPT_SRC } from './adsense.js';
-// The table of served documents (`seo/site.ts`; it reads the content manifest).
-import { pageForHtmlPath, sitePages } from '../seo/site.js';
 
 /**
  * The `ads.txt` certification authority ID for Google's exchange — a published
@@ -141,19 +139,11 @@ export function adsLoaderTag(clientId: string): string {
   return `<script async src="${AD_SCRIPT_SRC}?client=${encodeURIComponent(clientId)}" crossorigin="anonymous"></script>`;
 }
 
-/**
- * Whether this html file is one of the served documents (`SITE_PAGES`) — the
- * pages the loader may reach. An ALLOWLIST: a page the table does not name gets
- * no loader. Takes an absolute filename (what Vite hands `transformIndexHtml`)
- * or a path relative to `client/` (`play/index.html`, `/404.html`); Windows
- * separators are normalized first.
- */
-export function isServedDocumentPath(filename: string): boolean {
-  const norm = filename.replace(/\\/g, '/');
-  if (pageForHtmlPath(norm) !== undefined) return true;
-  const rel = norm.startsWith('/') ? norm : `/${norm}`;
-  return sitePages().some((p) => p.sourceSuffix === `/client${rel}`);
-}
+// `isServedDocumentPath` (the allowlist below in force) lives in
+// `ads/servedDocuments.ts`: it reads the site table, which reads the Markdown
+// files from disk, and this module also ships to the browser (`resultsAd.ts`
+// imports `isValidAdsClientId`), Story 13.7.
+
 
 /**
  * Put the consent defaults and then the loader at the end of `<head>`.
