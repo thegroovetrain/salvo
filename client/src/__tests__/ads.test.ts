@@ -13,6 +13,7 @@
 // gtag.js processes `dataLayer` in order and a `default` landing behind the
 // CMP's `update` could reset a returning EEA visitor's granted consent.
 
+import { isServedDocumentPath } from '../ads/servedDocuments.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { gameSource } from './gameSource.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -25,7 +26,6 @@ import {
   consentDefaultsScript,
   injectAdsHead,
   inlineJson,
-  isServedDocumentPath,
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';

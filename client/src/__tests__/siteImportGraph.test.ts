@@ -88,3 +88,21 @@ describe("the site's import graph", () => {
     expect(outside).toEqual([]);
   });
 });
+
+// THE BROWSER NEVER GETS THE CONTENT LOADER (Story 13.7). `client/src/content/`
+// reads the Markdown pages from disk (`node:fs`) at build time; the game build
+// once failed on Render because `seo/site.ts` (which reads them) was reached
+// from the game through the ad head. Both browser entries are walked.
+describe('the browser bundles reach no build-time-only module', () => {
+  const entries = [ENTRY, join(SRC, 'main.ts')];
+  for (const entry of entries) {
+    const g = walk(entry);
+    it(`${relative(CLIENT, entry)}: no client/src/content/ file, no seo/site.ts, no node: module`, () => {
+      const bad = [...g.files]
+        .map((f) => relative(SRC, f).split(sep).join('/'))
+        .filter((rel) => rel.startsWith('content/') || rel === 'seo/site.ts');
+      expect(bad).toEqual([]);
+      expect([...g.packages.keys()].filter((spec) => spec.startsWith('node:'))).toEqual([]);
+    });
+  }
+});
