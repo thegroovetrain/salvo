@@ -2987,12 +2987,18 @@ export const CONFIG = {
      * `stormDpsFor(state)` (sim/zone.ts); still OUTSIDE the dev `zoneOverride`
      * shape (damage is never overridable there). The harness may write it
      * (`--set zone.stormDps.N`, or `zone.stormDps=X` to flatten every rung).
+     * The SHAPE above is current; the numbers are not — today's ladder is
+     * 5 / 10 / 15 / 20 / 25 hp/s (Eric 2026-12-12, below).
      */
-    // RE-RULED ×10 on the 1000 hp hull (Story 10.3, Eric 2026-11-04, epic-10
-    // amendment 8, ruling 12): "10 / 20 / 30 / 40 / 50 hp per second by ring
-    // (1–5 %/s)" — 100 s to sink in the first ring, 20 s in the last. The
-    // 5 / 10 / 15 / 20 / 25 and flat ×3 alternatives were rejected.
-    stormDps: [10, 20, 30, 40, 50],
+    // HALVED (Eric 2026-12-12, epic-13 amendment 57, cycle 274): "do 0/5/10/15/20/25
+    // hp/sec by stage" — the 0 is the pre-first-close stage (already 0 in
+    // stormDpsFor); 200 s to sink in the first ring, 40 s once fully closed.
+    // Was 10 / 20 / 30 / 40 / 50 (below).
+    // History: RE-RULED ×10 on the 1000 hp hull (Story 10.3, Eric 2026-11-04,
+    // epic-10 amendment 8, ruling 12): "10 / 20 / 30 / 40 / 50 hp per second by
+    // ring (1–5 %/s)" — 100 s to sink in the first ring, 20 s in the last. The
+    // 5 / 10 / 15 / 20 / 25 and flat ×3 alternatives were rejected then.
+    stormDps: [5, 10, 15, 20, 25],
   },
 
   /**
