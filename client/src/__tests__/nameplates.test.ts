@@ -14,7 +14,7 @@ import { Graphics, type Container } from 'pixi.js';
 import { CONFIG, DEFAULT_CLASS_ID, SHIP_CLASS_IDS, type Contact, type HullId } from '@salvo/shared';
 import { textSafe } from '../util/color.js';
 import { NAME_MAX } from '../util/text.js';
-import { relationStroke, type Relation } from '../render/relationColor.js';
+import { relationStroke, type Relation } from '../hullArt/relationColor.js';
 import {
   plateText,
   plateColor,

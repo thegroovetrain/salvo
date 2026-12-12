@@ -11,16 +11,16 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
+import { sitePages } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 
 const OPTS = { version: '9.9.9', community: [] };
-/** Each served document, and whether it is an indexed page (a canonical). */
-const DOCS = [
-  { rel: 'play/index.html', canonical: false, navs: 1 },
-  { rel: 'index.html', canonical: true, navs: 2 },
-  { rel: 'how-to-play/index.html', canonical: true, navs: 2 },
-  { rel: 'privacy/index.html', canonical: true, navs: 2 },
-  { rel: '404.html', canonical: false, navs: 2 },
-] as const;
+/** Each served site document (every page in the site table but the game and
+ *  the lobby), and whether it is an indexed page (a canonical). The frame's
+ *  two navs, plus a reading page's own side list (Story 13.7). */
+const DOCS = sitePages()
+  .filter((p) => p.key !== 'game' && p.key !== 'lobby')
+  .map((p) => ({ rel: p.path, page: p, canonical: p.indexed }));
 
 const count = (html: string, re: RegExp): number => (html.match(re) ?? []).length;
 
@@ -30,16 +30,21 @@ describe('the crawlable builder in plain Node', () => {
     expect(typeof window).toBe('undefined');
   });
 
-  for (const { rel, canonical, navs } of DOCS) {
+  for (const { rel, page, canonical } of DOCS) {
     it(`${rel}: one h1, a main, its navs, a canonical only if indexed, and no added script`, () => {
-      const abs = join(process.cwd(), rel);
-      const source = readFileSync(abs, 'utf8');
-      const out = crawlableDocument(source, abs, OPTS);
+      const source = pageSource(page);
+      const out = crawlableDocument(source, pageAbs(page), OPTS);
       expect(count(out, /<h1\b/gi)).toBe(1);
       expect(count(out, /<main\b/gi)).toBe(1);
-      expect(count(out, /<nav\b/gi)).toBe(navs);
+      expect(count(out, /<nav\b/gi)).toBeGreaterThanOrEqual(2);
       expect(count(out, /<link\b[^>]*rel="canonical"/gi)).toBe(canonical ? 1 : 0);
       expect(count(out, /<script\b/gi)).toBe(count(source, /<script\b/gi));
     });
   }
+
+  it('play/index.html (the game document, no home since Story 13.5) passes through unchanged', () => {
+    const abs = join(process.cwd(), 'play/index.html');
+    const source = readFileSync(abs, 'utf8');
+    expect(crawlableDocument(source, abs, OPTS)).toBe(source);
+  });
 });

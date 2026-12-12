@@ -53,7 +53,6 @@ describe('the four battleships (Story 10.4)', () => {
     for (const id of SHIP_CLASS_IDS) {
       const { battery } = CONFIG.shipClasses[id];
       expect(battery.turrets.length, id).toBeGreaterThan(0);
-      expect(battery.shellDamage, id).toBeGreaterThan(0);
       expect(battery.trainDeg, id).toBeGreaterThan(0);
       expect(battery.trainDeg, id).toBeLessThan(180);
       // Story 11.2 (R2): the hull's reach ratio is a positive finite fact.

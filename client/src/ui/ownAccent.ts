@@ -2,10 +2,10 @@
 // wheel are gone; the port chrome that wore the player's personal hue — the
 // class-select selection (card border, name, pips, chips, picker accent), the
 // home class chip and the callsign field — wears the OWN relation color instead
-// (render/relationColor.ts), the same cyan the own hull is drawn in. A fixed
+// (hullArt/relationColor.ts), the same cyan the own hull is drawn in. A fixed
 // value, so there is nothing to pick, persist or subscribe to.
 
-import { relationFill, relationStroke } from '../render/relationColor.js';
+import { relationFill, relationStroke } from '../hullArt/relationColor.js';
 import { cssHex, textSafe } from '../util/color.js';
 
 /** The accent surface the port chrome paints with (the retired hoist's shape). */

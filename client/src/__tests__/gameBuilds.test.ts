@@ -4,7 +4,7 @@
 // decisions, driven through an injected fetch — no network, no disk.
 
 import { describe, it, expect } from 'vitest';
-import { adsTxtProblem, bringPrevious, type BuildsManifest, type FetchLike } from '../../scripts/gameBuildsLib.mjs';
+import { adsTxtProblem, bringPrevious, parseManifest, preloadClosure, type BuildsManifest, type FetchLike } from '../../scripts/gameBuildsLib.mjs';
 
 const ORIGIN = 'https://portal.test';
 
@@ -126,6 +126,55 @@ describe('bringPrevious', () => {
 
 // The site build emits ads.txt at the root (the ad head belongs to the website,
 // Eric 2026-12-10); the post-build step only checks the iff.
+describe('the previous build keeps its pv and preload', () => {
+  it('a live entry with pv and preload is carried as it is; one without either still parses', async () => {
+    const entry = { commit: 'old1', pv: 3, files: ['mount.js', 'assets/a.js'], preload: ['mount.js', 'assets/a.js'] };
+    const r = run(
+      {
+        [`${ORIGIN}/game/builds.json`]: manifest({ current: entry }),
+        [`${ORIGIN}/game/old1/mount.js`]: 'M',
+        [`${ORIGIN}/game/old1/assets/a.js`]: 'A',
+      },
+      ORIGIN,
+    );
+    await expect(r.result).resolves.toEqual(entry);
+    expect(parseManifest({ current: { commit: 'old1', files: [] } })).toEqual({ current: { commit: 'old1', files: [] } });
+  });
+
+  it('a pv that is not a protocol version, or a preload path that climbs out, fails the build', () => {
+    expect(() => parseManifest({ current: { commit: 'a', files: [], pv: '3' } })).toThrow(/pv/);
+    expect(() => parseManifest({ current: { commit: 'a', files: [], preload: ['../x.js'] } })).toThrow(/preload/);
+  });
+});
+
+describe('preloadClosure', () => {
+  /** A fake emitted build: path → text, shaped like Vite's minified output. */
+  const emitted: Record<string, string> = {
+    'mount.js': 'import{a as t}from"./assets/mount-1.js";import"./assets/shared-2.js";export{t as mountGame};',
+    'assets/mount-1.js':
+      'import{x}from"./shared-2.js";import{y}from "@colyseus/schema";const r=()=>import("./WebGLRenderer-3.js"),s=()=>import( "./stagedScene-9.js" );',
+    'assets/shared-2.js': 'export const x=1;',
+    'assets/WebGLRenderer-3.js': 'import{z}from"./Buffer-4.js";export{};',
+    'assets/Buffer-4.js': 'export const z=1;',
+    'assets/stagedScene-9.js': 'import"./stageOnly-5.js";',
+    'assets/stageOnly-5.js': '',
+    'assets/play-6.js': 'import("../mount.js");import"./playOnly-7.js";',
+    'assets/playOnly-7.js': '',
+    'assets/style-8.css': '',
+  };
+  const files = Object.keys(emitted);
+
+  it("is mount.js plus every file its static and dynamic imports reach, never the staged scene's, never a bare package", () => {
+    expect(preloadClosure('mount.js', files, (f) => emitted[f])).toEqual([
+      'assets/Buffer-4.js',
+      'assets/WebGLRenderer-3.js',
+      'assets/mount-1.js',
+      'assets/shared-2.js',
+      'mount.js',
+    ]);
+  });
+});
+
 describe('adsTxtProblem', () => {
   it('passes when ads.txt is at the root exactly when a publisher id is set', () => {
     expect(adsTxtProblem({ configured: true, atRoot: true, inGameDir: false })).toBeNull();

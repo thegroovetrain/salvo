@@ -36,7 +36,9 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
   CONFIG,
+  DEFAULT_CLASS_ID,
   LOBBY_REFUSAL,
+  sanitizeClassId,
   type HostCaptain,
   type LobbyEnterResponse,
   type LobbyMember,
@@ -108,9 +110,18 @@ export function joinRefusal(lobby: StoredLobby | null): LobbyRefusal | null {
   return null;
 }
 
+/** The seat a re-join's `held` ticket names in this OPEN lobby, if any. Pure. */
+export function heldSeat(lobby: StoredLobby | null, held: string | undefined): LobbySeatRecord | undefined {
+  if (lobby === null || held === undefined || lobby.record.phase !== 'open') return undefined;
+  return lobby.record.seats.find((s) => s.ticket === held);
+}
+
 /** The lobby as member `you` is shown it. Pure; no ticket ever leaves here. */
 export function lobbyState(record: LobbyRecord, you: string): LobbyStateEvent {
-  const players: LobbyMember[] = record.policy.captains.map((c) => ({ id: c.id, name: c.name, ready: c.ready, slot: c.slot }));
+  const clsOf = new Map(record.seats.map((s) => [s.id, sanitizeClassId(s.captain.cls)]));
+  const players: LobbyMember[] = record.policy.captains.map((c) => ({
+    id: c.id, name: c.name, ready: c.ready, slot: c.slot, cls: clsOf.get(c.id) ?? DEFAULT_CLASS_ID,
+  }));
   return {
     code: record.code,
     you,
@@ -213,35 +224,76 @@ export class LobbyService {
     throw new Error('no free lobby code');
   }
 
-  /** Board the lobby holding `rawCode`, or the reason not. */
-  async join(rawCode: unknown, captain: HostCaptain): Promise<LobbyJoinResult> {
-    const { store, log } = this.deps;
+  /**
+   * Board the lobby holding `rawCode`, or the reason not. A `held` ticket that
+   * already names a seat in this open lobby is a RE-JOIN (Eric 2026-12-11,
+   * epic-13 amendment 47: the ship changed in the picker while in the lobby):
+   * that seat's stored join options are replaced in place and nothing else
+   * changes — same seat, ready mark, host, ticket and `you`.
+   */
+  async join(rawCode: unknown, captain: HostCaptain, held?: string): Promise<LobbyJoinResult> {
     const code = normalizeCode(rawCode);
     if (code === null) return { ok: false, refusal: LOBBY_REFUSAL.none };
     const you = newId();
     const ticket = newTicket();
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
-      const { lobby } = await store.readByCode(code);
+      const { lobby } = await this.deps.store.readByCode(code);
+      const seat = heldSeat(lobby, held);
+      if (lobby !== null && seat !== undefined) {
+        if (await this.refit(lobby, seat, captain)) return { ok: true, ticket: seat.ticket, you: seat.id };
+        continue;
+      }
       const refusal = joinRefusal(lobby);
       if (lobby === null || refusal !== null) return { ok: false, refusal: refusal ?? LOBBY_REFUSAL.none };
-      const { record } = lobby;
-      const joins = record.joins + 1;
-      // The blank-callsign fallback is resolved HERE and carried to the arena,
-      // so the name on the lobby's roster is the name aboard.
-      const named: HostCaptain = { ...captain, name: captain.name ?? `CAPTAIN-${joins}` };
-      const policy = LobbyPolicy.restore(record.policy);
-      policy.onJoin(you, named.name ?? '');
-      const next: LobbyRecord = {
-        ...record, joins, policy: policy.snapshot(),
-        seats: [...record.seats, { id: you, ticket, captain: named }],
-      };
-      const wrote = await store.write({ lobbyId: record.id, expectV: lobby.v, record: next, ttlMs: this.timing.recordTtlMs, add: [ticket] });
-      if (wrote !== 'ok') continue;
-      log.info('lobby.join', { lobbyId: record.id, aboard: next.seats.length });
-      await this.changed();
-      return { ok: true, ticket, you };
+      if (await this.board(lobby, { id: you, ticket, captain })) return { ok: true, ticket, you };
     }
     throw new Error('the lobby kept changing under the join');
+  }
+
+  /** A new captain's seat, written in one compare-and-set against the version
+   *  just read; false when another copy wrote in between (read again). */
+  private async board(lobby: StoredLobby, seat: LobbySeatRecord): Promise<boolean> {
+    const { record } = lobby;
+    const joins = record.joins + 1;
+    // The blank-callsign fallback is resolved HERE and carried to the arena,
+    // so the name on the lobby's roster is the name aboard.
+    const named: HostCaptain = { ...seat.captain, name: seat.captain.name ?? `CAPTAIN-${joins}` };
+    const policy = LobbyPolicy.restore(record.policy);
+    policy.onJoin(seat.id, named.name ?? '');
+    const next: LobbyRecord = {
+      ...record, joins, policy: policy.snapshot(),
+      seats: [...record.seats, { ...seat, captain: named }],
+    };
+    const wrote = await this.deps.store.write({ lobbyId: record.id, expectV: lobby.v, record: next, ttlMs: this.timing.recordTtlMs, add: [seat.ticket] });
+    if (wrote !== 'ok') return false;
+    this.deps.log.info('lobby.join', { lobbyId: record.id, aboard: next.seats.length });
+    await this.changed();
+    return true;
+  }
+
+  /** A member's re-join: their seat keeps everything but the new join options
+   *  (callsign included, on the roster too); the new roster is pushed. One compare-and-set write against the
+   *  version just read, as every other lobby change; false when another copy
+   *  wrote in between (read again). */
+  private async refit(lobby: StoredLobby, seat: LobbySeatRecord, captain: HostCaptain): Promise<boolean> {
+    const { record, v } = lobby;
+    // The callsign too (Eric 2026-12-11, "Yes, update the name too"): sanitized
+    // at the door as a fresh join's; a blank one gets a fresh CAPTAIN-n, the
+    // join count bumped exactly as a fresh join's ("Give a fresh CAPTAIN-n").
+    const joins = captain.name === undefined ? record.joins + 1 : record.joins;
+    const name = captain.name ?? `CAPTAIN-${joins}`;
+    const refitted: LobbySeatRecord = { ...seat, captain: { ...captain, name } };
+    const next: LobbyRecord = {
+      ...record,
+      joins,
+      policy: { ...record.policy, captains: record.policy.captains.map((c) => (c.id === seat.id ? { ...c, name } : c)) },
+      seats: record.seats.map((s) => (s.ticket === seat.ticket ? refitted : s)),
+    };
+    const wrote = await this.deps.store.write({ lobbyId: record.id, expectV: v, record: next, ttlMs: this.timing.recordTtlMs });
+    if (wrote !== 'ok') return false;
+    this.deps.log.info('lobby.refit', { lobbyId: record.id });
+    await this.nudge(); // the roster shows each ship: every member's page repaints
+    return true;
   }
 
   /** Any captain: their ready mark. */

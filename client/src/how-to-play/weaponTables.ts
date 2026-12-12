@@ -9,7 +9,8 @@
 // the manual can never disagree with the card. A retune in `CONFIG` or the
 // catalog moves this page with no edit here.
 //
-// Pure: plain data out, no DOM. `ui/pageMarkup.ts`'s `statTable` draws it.
+// Pure: plain data out, no DOM. The guide's `::: entry` placeholder draws it
+// (`content/placeholders.ts`, Story 13.7).
 
 import {
   CATALOG,
@@ -110,7 +111,9 @@ function pivot(columns: readonly string[], perColumn: readonly (readonly CardSta
  * climbs per tier exactly as the HUD's does. Every other field is the fold's.
  */
 function shownFold(stats: EffectiveStats, target: EquipmentId): EffectiveStats {
-  const damage = shownWeaponDamage(stats, target);
+  // A pickup weapon is rated at Power 100 vs Armor 100, whatever hull the table
+  // folds on (Eric 2026-12-11, epic-13 amendment 46); its tier POWER still adds.
+  const damage = shownWeaponDamage({ ...stats, power: CONFIG.index.base }, target);
   if (damage === undefined) return stats;
   const row = { ...stats.equipment[target], damage };
   return { ...stats, equipment: { ...stats.equipment, [target]: row } };
@@ -132,6 +135,26 @@ export function tierTable(lineId: string, cls: ShipClassId = TABLE_HULL): StatTa
   const perColumn = copies.map((k) =>
     equipmentStatRows(target, shownFold(effectiveStats(spec, Array(k).fill(lineId)), target)));
   return pivot(columns, perColumn);
+}
+
+/**
+ * Pure: the DAMAGE `tierTable`'s cells hold, per tier, as numbers (the same
+ * folds), and the hull those numbers are figured against — what the guide
+ * needs to print a hit as a share of a hull (Story 13.7, AC 4). Undefined for
+ * a line with no damage.
+ */
+export function tierDamage(lineId: string, cls: ShipClassId = TABLE_HULL): { damage: number[]; maxHp: number } | undefined {
+  const line = lineOf(lineId);
+  const target = tierTargetOf(line);
+  if (target === undefined) return undefined;
+  const spec = CONFIG.shipClasses[cls];
+  const damage: number[] = [];
+  for (const k of tierCopies(line)) {
+    const d = shownWeaponDamage({ ...effectiveStats(spec, Array(k).fill(lineId)), power: CONFIG.index.base }, target);
+    if (d === undefined) return undefined;
+    damage.push(d);
+  }
+  return { damage, maxHp: effectiveStats(spec).maxHp };
 }
 
 /** The BASE, +1 … +cap columns of a ladder's table, as copy counts. */

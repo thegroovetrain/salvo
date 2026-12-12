@@ -296,7 +296,7 @@ describe('overflow past cap', () => {
   });
 });
 
-// --- countdown reporting (QueueStatusMsg.startsInMs) -------------------------
+// --- countdown reporting (startsInMs) -------------------------
 
 describe('startsInMs', () => {
   it('is null while unarmed and clamped at 0 once the deadline passes', () => {

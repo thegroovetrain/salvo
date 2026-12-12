@@ -3,7 +3,7 @@
 // SHIP —
 //   • RANGE RINGS, "style A": thin crisp white, spacing FOLLOWING ZOOM in round
 //     hectometers (render/rangeRings.ts `viewRingSpacingHm`), each labelled
-//     with its range in hm at the four cardinal points N / S / E / W (world
+//     with its range in km (util/kmText.ts) at the four cardinal points N / S / E / W (world
 //     north = up on screen, as the chart is drawn); they stop at the radar
 //     reach, which is its own DISTINCT ring (phosphor, heavier);
 //   • THE COMPASS (bearing) SCALE — ticks every 5°, longer every 10°, numerals
@@ -31,8 +31,9 @@
 // radar's anchor before this story; they still do).
 
 import { Container, Graphics, Text } from 'pixi.js';
-import { formatHm, hmToU } from '@salvo/shared';
+import { hmToU } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
+import { kmText } from '../util/kmText.js';
 import {
   bearingToAngle,
   compassPlacement,
@@ -195,10 +196,10 @@ export class RadarDisplay {
     this.ringLabels.end();
   }
 
-  /** The ring's range in hm at N / S / E / W, each on a void box. */
+  /** The ring's range in km at N / S / E / W, each on a void box. */
   private labelRing(rU: number, zoom: number, color: number, alpha: number): void {
     const px = 1 / zoom;
-    const text = formatHm(rU); // whole hectometers, the bench's numerals
+    const text = kmText(rU); // kilometers, bare numerals (the unit-free bench register)
     for (const a of CARDINALS) {
       const x = Math.cos(a) * rU;
       const y = Math.sin(a) * rU;

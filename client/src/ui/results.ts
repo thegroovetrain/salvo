@@ -61,7 +61,7 @@ import { applyViewportCap } from './fit.js';
 import type { MatchLogEntry, PersonalScore } from '../score.js';
 import { cssHex, cssRgba, textSafe } from '../util/color.js';
 import { makeLoadoutBlock } from './loadoutBlock.js';
-import { CLASS_DISPLAY_NAMES } from './classSelect.js';
+import { CLASS_DISPLAY_NAMES } from './classNames.js';
 import { fmtBarClock, fmtElapsedClock } from './chromeBar.js';
 
 const RESULTS_ID = 'results-overlay';
@@ -311,7 +311,7 @@ export interface ResultsOwn {
   name: string;
   /** Own ship class — rendered through CLASS_DISPLAY_NAMES. */
   cls: ShipClassId;
-  /** RAW own-relation color (Story 10.4 — render/relationColor.ts); lifted
+  /** RAW own-relation color (Story 10.4 — hullArt/relationColor.ts); lifted
    *  through `textSafe()` here exactly as the kill feed and the chrome bar lift
    *  it. */
   hue: number;

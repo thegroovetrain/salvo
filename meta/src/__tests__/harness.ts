@@ -42,10 +42,15 @@ export function captain(name?: string): HostCaptain {
   return { name, cls: DEFAULT_CLASS_ID, horn: DEFAULT_HORN_ID, shift: DEFAULT_SHIFT };
 }
 
+/** The build the scripted game server announces (fakeLink's announcement). */
+export const SEAT_BUILD = announcement().build;
+/** The protocol version it announces. */
+export const SEAT_PV = announcement().pv;
+
 /** Every captain seated, as a game server with room answers. */
 export function seated(request: FormRequest): FormResult {
   return {
-    ok: true, serverId: 'gs1', address: 'game-1.test:2567', roomId: 'room-1',
+    ok: true, serverId: 'gs1', address: 'game-1.test:2567', build: SEAT_BUILD, pv: SEAT_PV, roomId: 'room-1',
     seats: request.captains.map((_c, i) => seat(i)),
   };
 }

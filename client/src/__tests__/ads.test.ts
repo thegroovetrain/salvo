@@ -13,9 +13,11 @@
 // gtag.js processes `dataLayer` in order and a `default` landing behind the
 // CMP's `update` could reset a returning EEA visitor's granted consent.
 
+import { isServedDocumentPath } from '../ads/servedDocuments.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import {
   adsLoaderTag,
@@ -24,11 +26,11 @@ import {
   consentDefaultsScript,
   injectAdsHead,
   inlineJson,
-  isServedDocumentPath,
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages, type SitePage } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 import { crawlableDocument } from '../seo/crawlable.js';
 import {
   AD_SCRIPT_SRC,
@@ -160,7 +162,7 @@ describe('the build-time head injection', () => {
   });
 
   it('reaches every served document \u2014 the website and the game alike (Eric 2026-12-10)', () => {
-    for (const page of SITE_PAGES) {
+    for (const page of sitePages()) {
       expect(isServedDocumentPath(`/repo${page.sourceSuffix}`), page.key).toBe(true);
       expect(isServedDocumentPath(`C:\\repo${page.sourceSuffix.replace(/\//g, '\\')}`), page.key).toBe(true);
       expect(isServedDocumentPath(page.sourceSuffix.replace(/^\/client\//, '')), page.key).toBe(true);
@@ -186,20 +188,19 @@ describe('the build-time head injection', () => {
 
 describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   const OPTS = { version: '9.9.9', community: [] };
-  const sourceOf = (suffix: string): { abs: string; html: string } => {
-    const abs = join(process.cwd(), suffix.replace(/^\/client\//, ''));
-    return { abs, html: readFileSync(abs, 'utf8') };
-  };
-  const built = (suffix: string, clientId: string): { html: string; injected: boolean } => {
-    const { abs, html } = sourceOf(suffix);
+  // A content page's source is its GENERATED shell, which is on disk only after a
+  // build (Story 13.7); pageSource() makes it the way the build does.
+  const built = (page: SitePage, clientId: string): { html: string; injected: boolean } => {
+    const abs = pageAbs(page);
+    const html = pageSource(page);
     const out = isServedDocumentPath(abs) ? injectAdsHead(html, clientId) : { html, injected: false };
     return { html: crawlableDocument(out.html, abs, OPTS), injected: out.injected };
   };
   const headOf = (html: string): string => html.slice(0, html.indexOf('</head>'));
 
   it('every one of them carries the consent defaults and the loader, in its head, when a client is set', () => {
-    for (const page of SITE_PAGES) {
-      const { html, injected } = built(page.sourceSuffix, CLIENT);
+    for (const page of sitePages()) {
+      const { html, injected } = built(page, CLIENT);
       expect(injected, page.key).toBe(true);
       const head = headOf(html);
       expect(head, page.key).toContain(adsLoaderTag(CLIENT));
@@ -209,17 +210,19 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   });
 
   it('the block is the SAME on a site page as on the game page \u2014 one consent setup', () => {
-    const blockOf = (suffix: string): string => {
-      const head = headOf(built(suffix, CLIENT).html);
+    const blockOf = (page: SitePage): string => {
+      const head = headOf(built(page, CLIENT).html);
       return head.slice(head.indexOf(consentDefaultsScript()), head.indexOf(adsLoaderTag(CLIENT)) + adsLoaderTag(CLIENT).length);
     };
-    const game = blockOf('/client/play/index.html');
-    for (const page of SITE_PAGES) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
+    const gamePage = sitePages().find((p) => p.key === 'game');
+    if (gamePage === undefined) throw new Error('no game page');
+    const game = blockOf(gamePage);
+    for (const page of sitePages()) expect(blockOf(page), page.key).toBe(game);
   });
 
   it('none of them carries anything of it when no client is set', () => {
-    for (const page of SITE_PAGES) {
-      const { html, injected } = built(page.sourceSuffix, '');
+    for (const page of sitePages()) {
+      const { html, injected } = built(page, '');
       expect(injected, page.key).toBe(false);
       expect(html, page.key).not.toContain(AD_SCRIPT_SRC);
       expect(html, page.key).not.toContain(CONSENT_DEFAULTS_MARKER);
@@ -227,8 +230,8 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   });
 
   it('adds no ad unit to any of them', () => {
-    for (const page of SITE_PAGES) {
-      expect(built(page.sourceSuffix, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
+    for (const page of sitePages()) {
+      expect(built(page, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
     }
   });
 });
@@ -1134,7 +1137,7 @@ describe('the results-screen display unit', () => {
     // The structural half of "no ad surface during live play": `presentResults`
     // is the ONE funnel both results openers pass through, so an opener there
     // and nowhere else means the unit cannot exist while the player is alive.
-    const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const main = gameSource();
     expect(main.match(/showResultsAd\(\)/g)).toHaveLength(1);
     const body = /\nfunction presentResults\([^)]*\): void \{([\s\S]*?)\n\}/.exec(main)?.[1] ?? '';
     expect(body).toContain('showResultsAd()');
@@ -1178,7 +1181,7 @@ describe('the vendor stays behind its seam', () => {
     for (const f of FILES) expect(f.body, f.path).not.toContain('8667818947296707');
   });
 
-  it('NO game module imports the ad layer \u2014 main.ts and nothing else', () => {
+  it('NO module outside game/ imports the ad layer', () => {
     // This briefly permitted `analytics/ga.ts` too, for one string: the marker.
     // That inverted the layering (the analytics vendor module depending on the
     // ad layer, and through it on the vendor origin), and one import the other
@@ -1187,7 +1190,10 @@ describe('the vendor stays behind its seam', () => {
     const importers = FILES.filter(
       (f) => !f.path.includes(join('src', 'ads')) && /from '\.{1,2}(\/\.\.)*\/ads\//.test(f.body),
     ).map((f) => f.path.slice(SRC.length + 1));
-    expect(importers).toEqual(['main.ts']);
+    // Since Story 13.5 the game's boot and its ways out live under `game/`
+    // (main.ts is the thin page entry and reaches no ad code itself).
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((p) => !p.startsWith(`game${sep}`))).toEqual([]);
   });
 
   it('the consent marker module is a LEAF \u2014 it imports nothing at all', () => {

@@ -24,6 +24,27 @@ projects:
               - path: /game/*
                 name: X-Robots-Tag
                 value: noindex
+              - path: /lobby/*
+                name: X-Robots-Tag
+                value: noindex
+            # Story 13.5 (R4): a match is /play/<room id> and a lobby /lobby/<code>;
+            # both are one document each. Render applies a rewrite only where no
+            # file matches, so /play/index.html, /lobby/index.html and every
+            # built asset are served as they are.
+            routes:
+              # Story 13.7: the old How to Play pages moved to the guide (301).
+              - type: redirect
+                source: /how-to-play/*
+                destination: /guide/
+              - type: redirect
+                source: /guide/how-to-play/*
+                destination: /guide/
+              - type: rewrite
+                source: /play/*
+                destination: /play/index.html
+              - type: rewrite
+                source: /lobby/*
+                destination: /lobby/index.html
             envVars:
               - key: VITE_META_URL
                 fromService:
@@ -139,6 +160,27 @@ projects:
               - path: /game/*
                 name: X-Robots-Tag
                 value: noindex
+              - path: /lobby/*
+                name: X-Robots-Tag
+                value: noindex
+            # Story 13.5 (R4): a match is /play/<room id> and a lobby /lobby/<code>;
+            # both are one document each. Render applies a rewrite only where no
+            # file matches, so /play/index.html, /lobby/index.html and every
+            # built asset are served as they are.
+            routes:
+              # Story 13.7: the old How to Play pages moved to the guide (301).
+              - type: redirect
+                source: /how-to-play/*
+                destination: /guide/
+              - type: redirect
+                source: /guide/how-to-play/*
+                destination: /guide/
+              - type: rewrite
+                source: /play/*
+                destination: /play/index.html
+              - type: rewrite
+                source: /lobby/*
+                destination: /lobby/index.html
             envVars:
               - key: VITE_META_URL
                 fromService:
@@ -175,8 +217,11 @@ projects:
                   type: keyvalue
                   name: hullcracker-dev-kv
                   property: connectionString
+              # Dev is open to anyone with the URL (Eric 2026-12-11): an empty key
+              # means no door (meta/src/settings.ts `present`). Empty, not deleted,
+              # so Render's earlier generated value cannot linger on the service.
               - key: HC_DEV_KEY
-                generateValue: true
+                value: ""
               - key: HC_PORTAL_ORIGIN
                 value: https://dev.hullcracker.io,https://hullcracker-dev-portal.onrender.com
               - key: HC_REGION

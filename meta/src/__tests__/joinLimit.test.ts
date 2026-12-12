@@ -1,12 +1,12 @@
-// THE QUEUE JOIN'S OWN LIMIT (epic-13 amendment 14 b): `POST /queue/join` is
-// metered per address in a bucket of its own — separate from the match-start
-// bucket (solo + lobby create), counted once for every copy, rolling, and off
+// THE QUEUE JOIN'S OWN LIMIT (epic-13 amendment 14 b): `POST /queue/join` (kind
+// casual) is metered per address in a bucket of its own — separate from the match-start
+// bucket (a Vs AI join + lobby create), counted once for every copy, rolling, and off
 // at 0. Over the in-memory stand-ins: two apps share one set of fakes exactly
 // as two copies share one Redis. Every limit here is the TEST's own small
 // number; the shipped default is only ever read from its export.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROTOCOL_VERSION, type PlayErrorResponse } from '@salvo/shared';
+import { PROTOCOL_VERSION, QUEUE_KIND, type PlayErrorResponse } from '@salvo/shared';
 import { COUNTER_KEYS } from '../countersPort.js';
 import { QUEUE_JOIN_DEFAULT_LIMIT, resolveQueueJoinLimit } from '../createThrottle.js';
 import { world, type World } from './harness.js';
@@ -21,8 +21,10 @@ afterEach(closeAll);
 
 const boot = (w: World, o: HttpOptions = {}): Promise<HttpCopy> => bootHttp(w, { proxyHops: 1, ...o });
 const body = (extra: Record<string, unknown> = {}) => ({ pv: PROTOCOL_VERSION, name: 'ADA', ...extra });
-const join = (copy: HttpCopy, address = ADDRESS): Promise<Response> => post(copy.base, '/queue/join', body(), from(address));
-const solo = (copy: HttpCopy, address = ADDRESS): Promise<Response> => post(copy.base, '/play/solo', body(), from(address));
+const join = (copy: HttpCopy, address = ADDRESS): Promise<Response> =>
+  post(copy.base, '/queue/join', body({ kind: QUEUE_KIND.casual }), from(address));
+const solo = (copy: HttpCopy, address = ADDRESS): Promise<Response> =>
+  post(copy.base, '/queue/join', body({ kind: QUEUE_KIND.vsai }), from(address));
 const create = (copy: HttpCopy, address = ADDRESS): Promise<Response> => post(copy.base, '/lobby/create', body(), from(address));
 
 async function statuses(n: number, ask: (i: number) => Promise<Response>): Promise<number[]> {
@@ -67,7 +69,7 @@ describe('the queue join limit', () => {
     const w = world();
     const copy = await boot(w, { joinLimit: 1 });
     for (const pv of [PROTOCOL_VERSION + 1, undefined]) {
-      const stale = await post(copy.base, '/queue/join', body({ pv }), from(ADDRESS));
+      const stale = await post(copy.base, '/queue/join', body({ pv, kind: QUEUE_KIND.casual }), from(ADDRESS));
       expect(stale.status).toBe(409);
       expect(((await stale.json()) as PlayErrorResponse).kind).toBe('version');
     }

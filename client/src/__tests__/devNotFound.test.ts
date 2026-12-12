@@ -5,12 +5,12 @@ import { describe, it, expect } from 'vitest';
 import { isUnknownPage } from '../seo/devNotFound.js';
 
 // A served tree like the client root / the built dist.
-const FILES = new Set(['/index.html', '/404.html', '/privacy/index.html', '/how-to-play/index.html', '/play/index.html', '/site/hero.webp']);
+const FILES = new Set(['/index.html', '/404.html', '/privacy/index.html', '/guide/index.html', '/guide/weapons/index.html', '/play/index.html', '/site/hero.webp']);
 const isFile = (p: string): boolean => FILES.has(p);
 
 describe('the local 404', () => {
   it('answers an unknown page path with the 404 page', () => {
-    for (const url of ['/guide', '/guide/', '/privacy/extra', '/nope.html', '/scripts', '/guide?x=1', '/%']) {
+    for (const url of ['/leaderboard', '/leaderboard/', '/guide/nope/', '/privacy/extra', '/nope.html', '/scripts', '/leaderboard?x=1', '/%']) {
       expect(isUnknownPage(url, isFile), url).toBe(true);
     }
   });
@@ -21,7 +21,8 @@ describe('the local 404', () => {
       '/index.html',
       '/privacy/',
       '/privacy/index.html',
-      '/how-to-play/?utm_source=x',
+      '/guide/?utm_source=x',
+      '/guide/weapons/',
       '/404.html',
       '/site/hero.webp',
       '/src/site/main.ts',

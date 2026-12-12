@@ -19,14 +19,14 @@ Not on Front (no display unit on Front) or the game page. The in-game results-ca
 
 ## Anatomy
 
-A reserved column `size-ad` wide (300) holding one display unit of 300 × 600, top-aligned with the page title.
+A reserved column `size-ad` wide (160) holding one display unit of 160 × 600, top-aligned with the page title (160 × 600 wide skyscraper since 2026-12-11, epic-13 amendment 51).
 
 ## Sizes
 
 | Property | Token |
 |----------|-------|
 | Column | 300 wide, always reserved |
-| Unit | `size-ad` (300 × 600) |
+| Unit | `size-ad` (160 × 600; 2026-12-11, amendment 51) |
 | Gap to the text column | belongs to each layout (plain frame 80, News 40) |
 
 ## States

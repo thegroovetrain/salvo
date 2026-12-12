@@ -1,4 +1,4 @@
-// Story 10.4 wave 2c — the battleship art (render/hullArt/*): the ported data is
+// Story 10.4 wave 2c — the battleship art (hullArt/* + render/hullArt/pixiArt.ts): the ported data is
 // well-formed for every hull, the turrets sit on the shared stations with a
 // barbette under each, the canvas and DOM art share one shape list, every line
 // follows the relation rule, and a ShipView borrows cached contexts and never
@@ -7,12 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import type { Graphics } from 'pixi.js';
 import { SHIP_CLASS_IDS, U_PER_M, hullSilhouette, turretMounts, turretStation, type Vec2 } from '@salvo/shared';
-import { FEATURES, HOUSES } from '../render/hullArt/data.js';
-import { barbetteRadiusU, hullArt, turretArt, turretDrawOrder, type Prim } from '../render/hullArt/shapes.js';
+import { FEATURES, HOUSES } from '../hullArt/data.js';
+import { barbetteRadiusU, hullArt, turretArt, turretDrawOrder, type Prim } from '../hullArt/shapes.js';
 import { artCacheSize, lineWidthU } from '../render/hullArt/pixiArt.js';
-import { artBox, hullArtSvg, restingPrims, sharedFitPxPerU, svgLineWidth } from '../render/hullArt/svgArt.js';
+import { artBox, hullArtSvg, restingPrims, sharedFitPxPerU, svgLineWidth } from '../hullArt/svgArt.js';
 import { ShipView } from '../render/ships.js';
-import { hullLineColor, relationStroke, relationStyle, type Relation } from '../render/relationColor.js';
+import { hullLineColor, relationStroke, relationStyle, type Relation } from '../hullArt/relationColor.js';
 import { cssHex } from '../util/color.js';
 import { CLIENT_CONFIG } from '../config.js';
 

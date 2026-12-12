@@ -29,6 +29,8 @@
 // replaces `<main>`, and `:has()` follows it.
 
 import { SHIPS } from './links.js';
+import { STAT_BLOCK_CSS } from './picker/statBlock.js';
+import { CONTROL_RULES, LOBBY_RULES_CSS, MODAL_RULES, PLAY_SLOT_RULES } from './playStyles.js';
 import { siteTokenCss } from './tokens.js';
 
 const FRONT = 'body:has(> main[data-page="front"])';
@@ -128,10 +130,9 @@ function setupAndPlay(): string[] {
       'padding:0 calc(var(--space-sm) + var(--space-3xs));background:var(--tint-ghost);border:1px solid var(--edge-outline);' +
       'border-radius:var(--radius-sm);color:var(--color-ink);text-decoration:none;overflow:hidden}',
     '.setup:hover,.setup:focus-visible{border-color:var(--color-ink)}',
-    '.setup-hull{flex:none;display:block;width:56px;height:16px;color:var(--color-phosphor)}',
-    '.setup-hull .hull{display:none;width:100%;height:100%}',
+    '.setup-hull{flex:none;display:flex;align-items:center;justify-content:center;width:56px;height:16px}',
+    '.setup-hull .hull{display:none;flex:none}',
     ...hullRules,
-    '.hull .turrets{fill:var(--color-line-1)}',
     '.setup-text{display:flex;flex-direction:column;min-width:0;line-height:1.2}',
     '.setup-callsign{min-height:1.2em;font:500 var(--text-md)/1.2 var(--font-mono);text-transform:uppercase;' +
       'white-space:nowrap;overflow:hidden;text-overflow:clip}',
@@ -180,10 +181,15 @@ const ICONS = [
 ];
 
 const FOOTER = [
-  '.site-footer{flex:none;display:flex;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
+  // Three columns so the social icons sit at the true center whatever the
+  // widths of the links and the copyright line (no absolute positioning).
+  '.site-footer{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
     'background:var(--color-bar);border-top:1px solid var(--color-line-1)}',
   '.footer-list{display:flex;gap:calc(var(--space-xl) - var(--space-2xs))}',
-  '.footer-copy{margin:0 0 0 auto;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
+  '.footer-copy{margin:0;justify-self:end;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
+  '.footer-social{display:flex;align-items:center;gap:var(--space-lg)}',
+  '.footer-social-link{display:inline-flex;color:var(--color-ink-3)}',
+  '.footer-social-link:hover{color:var(--color-ink)}',
   '.footer-item{display:inline-flex;flex-direction:column;font-size:var(--text-sm);color:var(--color-ink-3);text-decoration:none}',
   // The bold width is reserved up front (AC 2: lighting a link moves nothing).
   '.footer-item::after{content:attr(data-label);font-weight:600;height:0;overflow:hidden;visibility:hidden}',
@@ -193,7 +199,7 @@ const FOOTER = [
 
 /** Front, the scrolling title screen (1.1-front.md, Eric 2026-12-10): the
  *  capture screen up under the see-through bar, then the two sections in one
- *  centered 960 column (Eric 2026-12-10, amendment 32) on `color-page`; the footer ends the page. */
+ *  centered 720 column (Eric 2026-12-11, epic-13 amendment 40, reverting 32) on `color-page`; the footer ends the page. */
 const FRONT_RULES = [
   `${FRONT} .site-bar{background:var(--bar-fade-front);border-bottom-color:transparent}`,
   `${FRONT} .site-bar[data-scrolled]{background:var(--color-bar);border-bottom-color:var(--color-line-1)}`,
@@ -218,7 +224,7 @@ const FRONT_RULES = [
   '.live-n{display:inline-block;min-width:3ch;text-align:right;font-family:var(--font-mono);font-weight:600;' +
     'font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',
   '.front-below{display:flex;flex-direction:column;align-items:center;gap:96px;padding:var(--space-3xl) var(--page-margin) 96px}',
-  '.front-section{width:960px;max-width:100%}',
+  '.front-section{width:720px;max-width:100%}',
   '.sec-label{margin:0 0 var(--space-lg);font:500 var(--text-xs)/1.2 var(--font-mono);letter-spacing:.2em;text-transform:uppercase;color:var(--color-ink-3)}',
   '.front-game h2{margin:0 0 var(--space-lg);text-wrap:balance;font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05}',
   '.front-game p:not(.sec-label){margin:0 0 14px;font-size:var(--text-xl);line-height:1.6;color:var(--color-ink-2)}',
@@ -235,42 +241,101 @@ const FRONT_RULES = [
     'text-decoration:underline;text-underline-offset:3px}',
 ];
 
-/** The plain frame (plain-pages.md § Frame) and its text styles — reading
- *  pages on `color-page`. */
+/** The plain frame (plain-pages.md § Frame): the 720 text column, the 80
+ *  gap and the reserved ad column (160 × 600, amendment 51). */
 const PLAIN = [
   '.plain{flex:1;display:grid;grid-template-columns:720px var(--size-ad-w);column-gap:80px;justify-content:center;' +
     'align-items:start;padding:var(--page-margin) var(--page-margin) var(--space-3xl)}',
   '.plain-text{min-width:0}',
   '.ad-gutter{width:var(--size-ad-w);height:var(--size-ad-h)}',
   '.h-page{margin:0;font-size:var(--title-page);font-weight:800;letter-spacing:-.02em;line-height:1.05;color:var(--color-ink)}',
-  '.plain-text h2{margin:28px 0 var(--space-xs);font-size:var(--text-2xl);font-weight:700;letter-spacing:-.02em;line-height:1.1;color:var(--color-ink)}',
-  '.plain-text p,.plain-text ul{margin:0 0 14px;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}',
-  '.plain-text .h-page+p{margin-top:var(--space-lg)}',
+  '.plain-text>p{margin:var(--space-lg) 0 14px;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}',
+  '.plain-text>p a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}',
   '.plain-text .plain-date{margin:10px 0 28px;font-size:var(--text-sm);line-height:1.5;color:var(--color-ink-3)}',
-  '.plain-text ul{padding-left:22px}',
-  '.plain-text a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}',
-  '.plain-text code{font:500 .9em var(--font-mono);color:var(--color-ink)}',
+  '.plain-text .h-page+.prose{margin-top:var(--space-lg)}',
 ];
 
-/** How to Play's own blocks in the plain frame: entry names with their glyph,
- *  keycaps, stat tables (the guide mock's table look, `guide-pages.html`). */
-const HOW_TO_PLAY = [
-  '.plain-text .entry{display:flex;align-items:center;gap:var(--space-sm);margin:var(--space-lg) 0 6px;' +
-    'font-size:var(--text-xl);font-weight:800;line-height:1.2;color:var(--color-ink)}',
-  '.plain-text .entry svg{flex:none;color:var(--color-phosphor)}',
-  '.keys{border-collapse:collapse;width:100%;margin:0 0 14px}',
-  '.keys td{padding:5px 0;vertical-align:top;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}',
-  '.keys .keys-caps{width:1%;white-space:nowrap;padding-right:var(--space-md)}',
+/** Rendered Markdown (`content/render.ts`) on every reading page: headings,
+ *  body text, lists, links (`link-body`: white, underlined, never phosphor),
+ *  key caps. */
+const PROSE = [
+  '.prose h2{margin:28px 0 var(--space-xs);font-size:var(--text-2xl);font-weight:700;letter-spacing:-.02em;line-height:1.1;color:var(--color-ink)}',
+  '.prose h3{margin:var(--space-lg) 0 6px;font-size:var(--text-xl);font-weight:700;line-height:1.2;color:var(--color-ink)}',
+  '.prose p,.prose ul,.prose ol{margin:0 0 14px;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}',
+  '.prose ul,.prose ol{padding-left:22px}',
+  '.prose li+li{margin-top:6px}',
+  '.prose .lead{max-width:760px}',
+  '.prose a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}',
+  '.prose code{font:500 .9em var(--font-mono);color:var(--color-ink)}',
+  '.prose table:not(.tier-table):not(.pk-table){border-collapse:collapse;margin:0 0 14px;font-size:var(--text-md)}',
+  '.prose table:not(.tier-table):not(.pk-table) :is(th,td){padding:6px 12px;border-bottom:1px solid var(--color-line-1);text-align:left}',
   'kbd{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 6px;margin-right:6px;' +
     'border:1px solid var(--color-line-3);border-radius:var(--radius-sm);font:500 var(--text-xs) var(--font-mono);' +
     'color:var(--color-ink);vertical-align:middle}',
-  '.table-wrap{max-width:100%;overflow-x:auto;margin:0 0 14px}',
-  '.stats{border-collapse:collapse;font-size:var(--text-sm);font-variant-numeric:tabular-nums}',
-  '.stats th,.stats td{padding:6px 12px;white-space:nowrap}',
-  '.stats thead th{font:500 var(--text-xs) var(--font-mono);color:var(--color-ink-3);text-align:right;border-bottom:1px solid var(--color-line-2)}',
-  '.stats tbody th{text-align:left;font-weight:600;color:var(--color-ink-2)}',
-  '.stats td{text-align:right;font-family:var(--font-mono);color:var(--color-ink)}',
-  '.stats tbody tr+tr>*{border-top:1px solid var(--color-line-1)}',
+];
+
+/** The side list (side-list.md): a 3px bar, the current row `tint-row` +
+ *  `color-ink` (N16). The guide's side menu and the News list. */
+const SIDE_LIST = [
+  '.side-list{list-style:none;margin:0;padding:0}',
+  '.side-row{display:block;padding:calc(var(--space-xs) + var(--space-3xs)) calc(var(--space-sm) + var(--space-3xs));' +
+    'border-left:3px solid transparent;font-size:var(--text-lg);font-weight:600;line-height:1.3;color:var(--color-ink-3);text-decoration:none}',
+  'a.side-row:hover{color:var(--color-ink)}',
+  '.side-row[aria-current="page"]{border-left-color:var(--color-phosphor);background:var(--tint-row);color:var(--color-ink)}',
+  '.side-row[data-up="true"]{color:var(--color-ink)}',
+  '.side-kid{padding-left:calc(var(--space-xl) + var(--space-3xs))}',
+  '.side-sub{font-size:var(--text-md);font-weight:500;padding-left:calc(var(--space-xl) + var(--space-3xs))}',
+  '.side-kid+.side-list .side-sub{padding-left:calc(var(--space-2xl) + var(--space-3xs))}',
+];
+
+/** The guide (2.3-guide.md; amendment 51): side menu 240 · content · the
+ *  160 ad column; entries side by side (330 text column, the tier table);
+ *  identical column widths on every tier table; upgrades in a tinted box; the
+ *  ship page's stat block. */
+const GUIDE = [
+  '.guide{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr) var(--size-ad-w);column-gap:40px;align-items:start;' +
+    'padding:40px var(--page-margin) var(--space-3xl)}',
+  '.guide-main{min-width:0}',
+  '.crumb{margin:0 0 10px;font-size:var(--text-sm);color:var(--color-ink-3)}',
+  '.crumb a{color:var(--color-phosphor);text-decoration:none}',
+  '.crumb a:hover{text-decoration:underline;text-underline-offset:3px}',
+  '.guide-body{margin-top:14px}',
+  // The lead's 760 measure for the page's own text too (agent default, flagged
+  // to Eric): entries and tables keep the full column.
+  '.guide-body>:is(p,ul,ol){max-width:760px}',
+  '.entry{display:grid;grid-template-columns:330px minmax(0,1fr);column-gap:var(--space-xl);align-items:start;' +
+    'padding:22px 0;border-top:1px solid var(--color-line-1)}',
+  '.prose .entry-name{display:flex;align-items:center;gap:var(--space-sm);margin:0 0 6px;font-size:var(--text-xl);font-weight:800;line-height:1.2;color:var(--color-ink)}',
+  '.entry-name svg{flex:none;color:var(--color-phosphor)}',
+  '.entry-text p:last-child{margin-bottom:0}',
+  '.tier-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--text-xs);font-variant-numeric:tabular-nums}',
+  '.tier-table thead th:first-child{width:22%}',
+  '.tier-table th,.tier-table td{padding:6px var(--space-xs);vertical-align:top}',
+  '.tier-table thead th{font:500 var(--text-xs) var(--font-mono);color:var(--color-ink-3);text-align:right;border-bottom:1px solid var(--color-line-2)}',
+  '.tier-table tbody th{text-align:left;font-weight:600;color:var(--color-ink-2)}',
+  '.tier-table td{text-align:right;font-family:var(--font-mono);color:var(--color-ink)}',
+  '.tier-table tbody tr+tr>*{border-top:1px solid var(--color-line-1)}',
+  '.upgrades{margin-top:18px;padding:var(--space-2xs) 22px 6px;background:var(--color-surface-1);border:1px solid var(--color-line-2);border-radius:var(--radius-md)}',
+  '.upgrades>.entry:first-of-type{border-top:0}',
+  '.prose .upgrades-h{margin:var(--space-md) 0 var(--space-3xs);font-size:var(--text-lg);font-weight:700;color:var(--color-ink-2)}',
+  '.ship-hull{margin:var(--space-xs) 0 var(--space-lg);color:var(--color-phosphor)}',
+  '.ship-hull svg{display:block;max-width:100%;height:auto}',
+  '.ship-stats{display:grid;grid-template-columns:360px 280px;column-gap:40px;align-items:center;margin-bottom:var(--space-lg)}',
+];
+
+/** The News reader (plain-pages.md § News reader, mock C): the post list
+ *  (300) · the open post (640) · the ad column, 40 gaps, centered. */
+const NEWS = [
+  '.news{flex:1;display:grid;grid-template-columns:300px 640px var(--size-ad-w);column-gap:40px;justify-content:center;align-items:start;' +
+    'padding:40px var(--page-margin) var(--space-3xl)}',
+  '.news-list{max-height:calc(100vh - var(--bar-h) - 80px);overflow-y:auto;overscroll-behavior:contain}',
+  '.news-item{display:flex;flex-direction:column;gap:var(--space-3xs)}',
+  '.news-title{font-size:var(--text-md);font-weight:600}',
+  '.news-meta{font:500 var(--text-xs)/1.4 var(--font-mono);color:var(--color-ink-3)}',
+  '.news-meta b,.news-post-meta b{font-weight:500;color:var(--color-phosphor)}',
+  '.news-post{min-width:0}',
+  '.news-post-meta{margin:0 0 10px;font:500 var(--text-sm)/1.4 var(--font-mono);color:var(--color-ink-3)}',
+  '.h-post{margin:0 0 var(--space-lg);font-size:var(--title-post);font-weight:800;letter-spacing:-.02em;line-height:1.1;color:var(--color-ink)}',
 ];
 
 /** The whole stylesheet: tokens first, then every rule. */
@@ -285,7 +350,15 @@ export function siteCss(): string {
     ...FOOTER,
     ...FRONT_RULES,
     ...PLAIN,
-    ...HOW_TO_PLAY,
+    ...PROSE,
+    ...SIDE_LIST,
+    ...GUIDE,
+    ...STAT_BLOCK_CSS,
+    ...NEWS,
+    ...PLAY_SLOT_RULES,
+    ...MODAL_RULES,
+    ...CONTROL_RULES,
+    ...LOBBY_RULES_CSS,
   ].join('\n');
 }
 

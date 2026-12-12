@@ -1,5 +1,5 @@
 // SOLO VS AI (epic-13 amendments 15 c and 16): a ready match of ONE. `POST
-// /play/solo` answers a TICKET; the captain then waits on the queue's own
+// /queue/join` with kind 'vsai' answers a TICKET; the captain then waits on the queue's own
 // stream and leaves with the queue's own leave. With room the seat is there at
 // once; with none the match waits in the line like every other, and nobody is
 // told it failed. The stream tells a solo no status — there is no count or
@@ -14,18 +14,21 @@ import {
   NAME_MAX,
   PROTOCOL_VERSION,
   QUEUE_EVENT,
+  QUEUE_KIND,
+  QUEUE_STATE,
   isQueueTicket,
   type PlayErrorResponse,
   type QueueJoinResponse,
   type QueueLeaveResponse,
   type QueueSeatEvent,
+  type QueueStateEvent,
 } from '@salvo/shared';
 import { MatchFormer } from '../formMatch.js';
 import { QUEUE_TIMING } from '../queueService.js';
 import { liveServers } from '../registry.js';
 import { announcement, memoryLog, seatsEveryone } from './fakeLink.js';
 import { FakeStream, seat } from './fakeQueue.js';
-import { FAILED, FILL_OFF, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
+import { FAILED, FILL_OFF, SEAT_BUILD, SEAT_PV, captain, metaCopy, queueState, stepLine, stepQueue, world, type World } from './harness.js';
 import { askStream, bootHttp, closeAll, post, readStream, waitFor, type HttpCopy } from './httpHarness.js';
 
 const TICK_MS = 15;
@@ -90,11 +93,11 @@ describe('a solo’s stream', () => {
     await a.settle();
     const stream = new FakeStream();
     await metaCopy(w).queueStreams().attach(ticket, stream);
-    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0) } }]);
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.seat, data: { seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV } }]);
     expect(stream.closed).toBe(true);
   });
 
-  it('with NO room: it stays open and silent — no `failed` — then seats when a server opens', async () => {
+  it('with NO room: it stays open, told once that it waits — no `failed` — then seats when a server opens', async () => {
     const w = world();
     w.servers = [];
     const a = metaCopy(w);
@@ -109,7 +112,7 @@ describe('a solo’s stream', () => {
       await held.settled();
       await stepQueue(a); // the queue's step, grace and all, runs throughout
     }
-    expect(stream.events).toEqual([]);
+    expect(stream.events).toEqual([{ event: QUEUE_EVENT.state, data: { state: QUEUE_STATE.waitingForServer, queuePosition: 1 } }]);
     expect(stream.closed).toBe(false);
     expect(w.former.requests).toHaveLength(0);
 
@@ -117,7 +120,7 @@ describe('a solo’s stream', () => {
     await stepLine(a);
     held.request(true);
     await held.settled();
-    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0) }]);
+    expect(stream.named(QUEUE_EVENT.seat)).toEqual([{ seat: seat(0), build: SEAT_BUILD, pv: SEAT_PV }]);
     expect(stream.named(QUEUE_EVENT.failed)).toEqual([]);
     expect(stream.closed).toBe(true);
   });
@@ -143,10 +146,10 @@ describe('leaving a waiting solo', () => {
     const b = metaCopy(w);
     const ticket = await a.queue.solo(captain('ADA'));
     await a.settle();
-    expect(await b.queue.leave(ticket)).toBe(true);
+    expect(await b.queue.leave(ticket)).toBe('left');
     await b.settle();
     expect(await queueState(w, ticket)).toBe('gone');
-    expect(await b.queue.leave(ticket)).toBe(false);
+    expect(await b.queue.leave(ticket)).toBe('gone');
 
     w.servers = [announcement()];
     for (const copy of [a, b]) await stepLine(copy);
@@ -172,7 +175,7 @@ describe('leaving a waiting solo', () => {
   });
 });
 
-describe('POST /play/solo, over HTTP and the in-memory link', () => {
+describe('POST /queue/join, kind vsai, over HTTP and the in-memory link', () => {
   /** Two copies that ask through the REAL former and read the REAL registry. */
   async function stack(w: World): Promise<{ a: HttpCopy; b: HttpCopy }> {
     const boot = (metaId: string): Promise<HttpCopy> => {
@@ -193,7 +196,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
   }
 
   async function soloVia(copy: HttpCopy, body: Record<string, unknown> = {}): Promise<string> {
-    const res = await post(copy.base, '/play/solo', { pv: PROTOCOL_VERSION, ...body });
+    const res = await post(copy.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.vsai, ...body });
     expect(res.status).toBe(200);
     const answer = (await res.json()) as QueueJoinResponse;
     expect(Object.keys(answer)).toEqual(['ticket']); // a ticket, never a seat
@@ -211,7 +214,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     expect(got.publicAddress).toBe('game-1.test:2567');
     expect(got.sessionId).toBeTruthy();
     await stream.ended;
-    expect(stream.names().filter((n) => n !== QUEUE_EVENT.status)).toEqual([QUEUE_EVENT.seat]);
+    expect(stream.names().filter((n) => n !== QUEUE_EVENT.state)).toEqual([QUEUE_EVENT.seat]);
     // What the game server was asked for: one captain, bot-filled, in the solo mode.
     expect(w.link.pushed).toHaveLength(1);
     expect(w.link.pushed[0].request).toMatchObject({ mode: 'soloVsAi', expectedCaptains: 1, botFill: true });
@@ -224,13 +227,14 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     const ticket = await soloVia(s.a);
     const stream = await readStream(s.b.base, '/queue/stream', ticket);
     await new Promise((r) => setTimeout(r, TICK_MS * 8)); // many steps of both copies' lines
-    expect(stream.names()).toEqual([]);
+    expect(stream.events.map((e) => JSON.parse(e.data) as QueueStateEvent)).toEqual([{ state: QUEUE_STATE.waitingForServer, queuePosition: 1 }]);
     expect(w.link.pushed).toHaveLength(0);
 
     liveServer(w);
     await stream.next(QUEUE_EVENT.seat);
     await stream.ended;
-    expect(stream.names()).toEqual([QUEUE_EVENT.seat]);
+    const said = stream.events.map((e) => (e.event === QUEUE_EVENT.state ? (JSON.parse(e.data) as QueueStateEvent).state : e.event));
+    expect(said).toEqual([QUEUE_STATE.waitingForServer, QUEUE_STATE.allocating, QUEUE_EVENT.seat]);
     expect(w.link.pushed).toHaveLength(1);
   });
 
@@ -255,8 +259,8 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     const w = world();
     liveServer(w);
     const s = await stack(w);
-    for (const body of [{ pv: PROTOCOL_VERSION - 1 }, { name: 'ADA' }]) {
-      const res = await post(s.a.base, '/play/solo', body);
+    for (const body of [{ pv: PROTOCOL_VERSION - 1, kind: QUEUE_KIND.vsai }, { name: 'ADA', kind: QUEUE_KIND.vsai }]) {
+      const res = await post(s.a.base, '/queue/join', body);
       expect(res.status).toBe(409);
       expect(((await res.json()) as PlayErrorResponse).kind).toBe('version');
     }
@@ -269,7 +273,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     liveServer(w);
     const s = await stack(w);
     for (const body of ['{not json', '[1,2,3]']) {
-      const res = await post(s.a.base, '/play/solo', body);
+      const res = await post(s.a.base, '/queue/join', body);
       expect(res.status).toBe(400);
       expect(((await res.json()) as PlayErrorResponse).kind).toBe('bad-request');
     }
@@ -280,7 +284,7 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     const w = world();
     const s = await stack(w);
     w.queueStore.down = true;
-    const res = await post(s.a.base, '/play/solo', { pv: PROTOCOL_VERSION });
+    const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.vsai });
     expect(res.status).toBe(503);
     expect((await res.json()) as PlayErrorResponse).toEqual({ error: FORM_FAILED_ERROR, kind: 'unavailable' });
   });
@@ -314,5 +318,15 @@ describe('POST /play/solo, over HTTP and the in-memory link', () => {
     expect(['meta-a', 'meta-b']).toContain(request.metaId);
     expect(request.mapSeed).toBeUndefined();
     expect(request).not.toHaveProperty('matchOverride');
+  });
+
+  it('has no door of its own: the old POST /play/solo is not found, and nothing is put in line', async () => {
+    const w = world();
+    liveServer(w);
+    const s = await stack(w);
+    const res = await post(s.a.base, '/play/solo', { pv: PROTOCOL_VERSION });
+    expect(res.status).toBe(404);
+    expect(w.line.order()).toEqual([]);
+    expect(w.link.pushed).toHaveLength(0);
   });
 });

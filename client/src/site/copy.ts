@@ -1,9 +1,11 @@
-// THE WEBSITE'S WORDS (Story 13.4). Node-safe, no imports.
+// THE WEBSITE'S WORDS (Story 13.4). Node-safe: no imports but a type.
 //
 // Approved words are marked so; every other string here is a DRAFT from the
 // design specs (or the agent's, where the spec has none) that Eric settles on
 // the rendered page at build (design log 2026-12-07; spec R9). The served
 // markup marks each draft with `DRAFT_MARK` beside it, and nothing else.
+
+import type { QueueState } from '@salvo/shared/metaApi';
 
 /** The HTML comment that marks a draft word in the served markup. */
 export const DRAFT_MARK = '<!-- draft: Eric settles at build -->';
@@ -88,3 +90,94 @@ export const SERVER_UNREADABLE = 'Server status unavailable';
 
 /** A ping that cannot be measured (server-status.md: "—"). */
 export const PING_UNKNOWN = '—';
+
+/** The play slot's queued display (1.1-front.md § `front-top-bar-play`,
+ *  play-slot.md). DRAFT. */
+export const PLAY_SLOT = {
+  /** The X's accessible name. */
+  leave: 'Leave the queue',
+  /** Between the wait and the count on line 2: "00:42 · 3/16" (amendment 39 l). */
+  separator: '·',
+} as const;
+
+/** The queue's words, one per state (epic-13 amendment 39 b): Eric's words,
+ *  verbatim and APPROVED (not drafts). The play slot's top line shows the
+ *  current state's; `QUEUE_ERROR`'s go on the Play dialog's Let's go line
+ *  (39 Q4); `SYNCHRONIZING`'s belong to the game's boarding screen. */
+export const QUEUE_WORDS: Record<QueueState, string> = {
+  QUEUE_JOINING: 'Joining queue...',
+  SEARCHING: 'Searching for match...',
+  EXPANDING_SEARCH: 'Expanding search...',
+  FINALIZING_LOBBY: 'Finalizing lobby...',
+  MATCH_FOUND: 'Match found!',
+  WAITING_FOR_SERVER: 'Awaiting game server...',
+  ALLOCATING_SERVER: 'Allocating server...',
+  CONNECTING: 'Connecting to match...',
+  SYNCHRONIZING: 'Synchronizing game state...',
+  QUEUE_ERROR: 'Matchmaking failed. Please try again.',
+};
+
+/** The Play dialog (2.2-play-dialog.md, split C mock). DRAFTS, except
+ *  `unreachable` and `atSea`: today's words for a Meta API that cannot be reached (the
+ *  game's `connectErrorStatus`), reused verbatim (spec: today's failure
+ *  strings). A refusal shows the response's own `error` words. */
+export const PLAY_DIALOG = {
+  title: 'Play',
+  close: 'Close',
+  matchmaking: 'Matchmaking',
+  privateLobby: 'Private lobby',
+  kind: 'Kind',
+  size: 'Size',
+  kinds: { casual: 'Casual', vsai: 'Vs AI' },
+  sizes: { solo: 'Solo' },
+  go: "Let's go",
+  createLabel: 'Create a lobby',
+  create: 'Create',
+  joinLabel: 'Join by code',
+  join: 'Join',
+  /** A button waiting on the server, in its own box (states.md § Busy). */
+  busy: '…',
+  unreachable: 'CONNECTION FAILED — IS THE SERVER RUNNING ON :2567?',
+  /** Another tab holds the game's session lock (play/seaLock.ts): today's
+   *  words, verbatim (app/sessionLock.ts). */
+  atSea: 'ALREADY AT SEA IN ANOTHER TAB — CLOSE IT TO DEPLOY',
+} as const;
+
+/** The lobby page (3.4-lobby.md, the two-column mock). DRAFTS. */
+export const LOBBY_PAGE = {
+  title: 'Lobby',
+  titleSuffix: ' — Hullcracker.io',
+  codeLabel: 'Lobby code',
+  copyCode: 'Copy lobby code',
+  copyLink: 'Copy invite link',
+  youAreHost: 'You are host',
+  seedLabel: 'Map seed',
+  seedPlaceholder: 'Optional',
+  botFill: 'Bot-fill',
+  start: 'Start now',
+  ready: 'Ready',
+  unready: 'Unready',
+  leave: 'Leave',
+  startHint: '2 captains or bot-fill required',
+  aboard: 'aboard',
+  startsIn: 'Starts in',
+  host: 'Host',
+  emptyBerth: '—',
+  berths: 'Berths',
+  /** A berth's state in text (3.4 § Accessibility). */
+  isReady: 'ready',
+  notReady: 'not ready',
+} as const;
+
+/** The guide's frame words (2.3-guide). The Ships page's own words come from
+ *  its file (client/content/guide/ships.md). DRAFTS. */
+export const GUIDE = {
+  crumb: 'Guide',
+  sideLabel: 'Guide pages',
+} as const;
+
+/** The News reader's list label. DRAFT. */
+export const NEWS_LIST_LABEL = 'All posts';
+
+/** "{Page} — Hullcracker.io" (plain-pages.md / 2.3-guide Page title, draft). */
+export const PAGE_TITLE_SUFFIX = ' — Hullcracker.io';

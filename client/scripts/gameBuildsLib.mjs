@@ -4,9 +4,13 @@
 // gameBuilds.test.ts` drives each branch without a network or a disk.
 //
 // The Portal publishes `/game/builds.json`:
-//   { current: { commit, files: string[] }, previous?: { commit, files } }
+//   { current: { commit, pv, files, preload }, previous?: { commit, pv?, files, preload? } }
 // `files` are paths under `/game/<commit>/`. Kept: the current build and ONE
 // previous one, so a tab opened before a deploy can still load its lazy chunks.
+// `pv` (Story 13.5, revised R2) is the PROTOCOL_VERSION the build was compiled
+// with — the site picks the build whose `pv` equals the seating server's;
+// `preload` is what the site `modulepreload`s while the captain waits. A
+// previous build published before either existed has neither: it still loads.
 
 /**
  * The `ads.txt` check (Eric 2026-12-10: the ad head belongs to the website, so
@@ -30,12 +34,79 @@ function isRelativeFile(f) {
   return typeof f === 'string' && f !== '' && !f.startsWith('/') && !f.includes('\\') && !f.split('/').includes('..');
 }
 
-/** One `{ commit, files }` entry, validated; throws on anything else. */
+/** A protocol version: a positive whole number. */
+function isPv(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0;
+}
+
+/** One `{ commit, files, pv?, preload? }` entry, validated; throws on anything
+ *  else. `pv` and `preload` are optional (a build published before them). */
 export function parseEntry(raw, label) {
   if (raw === null || typeof raw !== 'object') throw new Error(`builds.json: ${label} is not an object`);
   if (typeof raw.commit !== 'string' || !COMMIT_SHAPE.test(raw.commit)) throw new Error(`builds.json: ${label}.commit is not a plain token`);
   if (!Array.isArray(raw.files) || !raw.files.every(isRelativeFile)) throw new Error(`builds.json: ${label}.files is not a list of relative paths`);
-  return { commit: raw.commit, files: [...raw.files] };
+  if (raw.pv !== undefined && !isPv(raw.pv)) throw new Error(`builds.json: ${label}.pv is not a protocol version`);
+  if (raw.preload !== undefined && (!Array.isArray(raw.preload) || !raw.preload.every(isRelativeFile))) {
+    throw new Error(`builds.json: ${label}.preload is not a list of relative paths`);
+  }
+  const entry = { commit: raw.commit, files: [...raw.files] };
+  if (raw.pv !== undefined) entry.pv = raw.pv;
+  if (raw.preload !== undefined) entry.preload = [...raw.preload];
+  return entry;
+}
+
+/** A relative module specifier (`./x.js`, `../x.js`) resolved against the
+ *  directory of `from` (both `/`-separated, relative to the build folder);
+ *  null when it climbs out of the folder. */
+function resolveRelative(from, spec) {
+  const parts = from.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..') {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+const STATIC_IMPORT = /\b(?:from|import)\s*["'](\.{1,2}\/[^"'\n]+)["']/g;
+const DYNAMIC_IMPORT = /\bimport\(\s*["'](\.{1,2}\/[^"'\n]+)["']\s*\)/g;
+
+/** Static (`import"./x.js"`, `from"./x.js"`) and dynamic (`import("./x.js")`)
+ *  relative imports of one emitted module, as written. Bare specifiers are not
+ *  files of the build and are skipped. */
+export function importsOf(source) {
+  const out = [];
+  for (const re of [STATIC_IMPORT, DYNAMIC_IMPORT]) for (const m of source.matchAll(re)) out.push(m[1]);
+  return out;
+}
+
+/** The staged scene (dev and the perf build only, game/stagedScene.ts) is never
+ *  preloaded, nor anything reached only through it. */
+const NEVER_PRELOAD = /(^|\/)stagedScene-[^/]*\.js$/;
+
+/**
+ * What the site preloads for a build (Story 13.5, R2 revised): the closure of
+ * `entry`'s static AND dynamic imports over the emitted JS files — Pixi's
+ * renderer chunks are dynamic and needed the moment the stage is made. `files`
+ * is the build's file list; `readText(path)` returns a file's text. Paths
+ * relative to the build folder, sorted; the entry itself included.
+ */
+export function preloadClosure(entry, files, readText) {
+  const known = new Set(files);
+  const seen = new Set();
+  const walk = [entry];
+  while (walk.length > 0) {
+    const file = walk.pop();
+    if (seen.has(file) || !known.has(file) || !file.endsWith('.js') || NEVER_PRELOAD.test(file)) continue;
+    seen.add(file);
+    for (const spec of importsOf(readText(file))) {
+      const to = resolveRelative(file, spec);
+      if (to !== null) walk.push(to);
+    }
+  }
+  return [...seen].sort();
 }
 
 /** The whole manifest, validated; throws on anything else. */

@@ -42,7 +42,7 @@ Width is set by the layout (full column, full dialog, or a fixed width); a label
 | Focus | visible focus ring |
 | Disabled | 40% opacity, `aria-disabled="true"`, same size (see [States](../feedback/states.md)) |
 | Busy | the label is replaced in the same box (agent default; 2.2 Join) |
-| Armed (danger) | the same box relabels to its confirm word; see [States](../feedback/states.md) two-step confirm |
+| Armed (danger) | Reset: the same box relabels to its confirm word; Abandon: asks in a confirm dialog; see [States](../feedback/states.md) two-step confirm |
 
 ## Accessibility
 

@@ -7,10 +7,10 @@
 // `gtag(...)` command stays parked in `window.dataLayer` to be read.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crawlableDocument } from '../seo/crawlable.js';
-import { SITE_PAGES } from '../seo/site.js';
+import { sitePages } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 import { consentDefaultsScript } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
 import { CONSENT_KEY } from '../analytics/consent.js';
@@ -18,10 +18,9 @@ import { CONSENT_KEY } from '../analytics/consent.js';
 const g = globalThis as unknown as Record<string, unknown>;
 
 function load(key: 'privacy' | 'howToPlay'): void {
-  const page = SITE_PAGES.find((p) => p.key === key);
+  const page = sitePages().find((p) => p.path === (key === 'privacy' ? '/privacy/' : '/guide/'));
   if (page === undefined) throw new Error(key);
-  const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
-  const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
+  const html = crawlableDocument(pageSource(page), pageAbs(page), { version: '9.9.9', community: [] });
   const doc = new DOMParser().parseFromString(html, 'text/html');
   document.head.replaceWith(document.importNode(doc.head, true));
   document.body.replaceWith(document.importNode(doc.body, true));
@@ -79,13 +78,15 @@ describe('a site page cold load', () => {
     load('howToPlay');
     runInjectedHead();
     await bootSite();
-    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'event:page_view']);
+    // `set`: the safe page ahead of every hit (analytics/pageParams.ts).
+    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'set', 'event:page_view']);
   });
 
   it('without the ad head: analytics states the defaults itself, then counts the page', async () => {
     load('howToPlay');
     await bootSite();
-    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'event:page_view']);
+    // `set`: the safe page ahead of every hit (analytics/pageParams.ts).
+    expect(verbs()).toEqual(['consent:default', 'consent:default', 'js', 'config', 'set', 'event:page_view']);
   });
 
   it('a stored ANALYTICS denial is re-asserted at boot and the page is not counted', async () => {

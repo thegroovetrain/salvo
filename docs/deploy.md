@@ -18,7 +18,7 @@ Three separate programs, each its own npm workspace, start file and Docker image
 
 ## How a captain reaches a match
 
-1. The browser asks the Meta API to play: `POST /queue/join`, `POST /play/solo` or a lobby route. It gets a **ticket** (a private id for that captain's wait).
+1. The browser asks the Meta API to play: `POST /queue/join` (its body names the queue: `kind` `casual` or `vsai`) or a lobby route. It gets a **ticket** (a private id for that captain's wait).
 2. The browser opens one **pushed stream** for that ticket (`GET /queue/stream` or `GET /lobby/stream`: server-sent events, read with `fetch` so the dev key rides a header). The Meta API pushes the captain's state down it as it changes (epic-13 amendment 13: pushed live, not polled).
 3. When a match is ready, the Meta API asks a game server to host it, through Redis. The game server creates the match and answers with one **seat** per captain. Each seat names its game server.
 4. The seat arrives down the stream. The browser connects **straight to the game server** the seat names and plays.
@@ -57,7 +57,7 @@ A game server decides for itself whether it takes a NEW match (epic-13 amendment
 | Meta API | `GET /health` → `{ ok, version, build }` | public |
 | Meta API | `GET /liveness/stream` — the live counts and server list, pushed as server-sent events when they change; one per page, the site's only live read (`?c=<tab id>` keeps that tab counted as a home viewer while the stream is open) | public |
 | Meta API | `GET /liveness` — the same payload once, for smokes and operators (`?c=<tab id>` counts a home viewer for 30 s); no browser polls it | public |
-| Meta API | `/play/solo`, `/queue/*`, `/lobby/*` | behind the door (below) |
+| Meta API | `/queue/*`, `/lobby/*` | behind the door (below) |
 | Meta API | `/dev/servers` (every server's whole announcement and the totals), `/dev/host`, `/dev/line`, `/dev/queue`, `/dev/lobbies` | only with `HC_DEV_OPTIONS=1`, and behind the door |
 
 There is no `/metrics` on either program (amendment 14 (a)). The ops numbers are in the logs and in `/dev/servers`.

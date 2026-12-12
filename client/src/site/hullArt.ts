@@ -1,54 +1,36 @@
-// THE SETUP BUTTON'S HULL SILHOUETTES (Story 13.4, T2) — BUILD TIME ONLY.
+// THE SETUP BUTTON'S SHIPS (Story 13.4, T2; Eric 2026-12-11: the game's own
+// ship art, so a cosmetic shows there too) — BUILD TIME ONLY.
 //
-// Each ship's traced outline is the game's own: `hullSilhouette()` (the four
-// traced hulls of `shared/src/sim/hullOutlines.ts`, scaled to the class's
-// real length and beam), with a dot for each main-battery turret at its
-// station. It is written into the served HTML as an inline `<svg>` per ship,
-// so the browser loads nothing to draw it and the page's script can switch
-// ships by attribute (see `site/frame.ts`).
-//
-// Like the picked mock (setup-button-options.html, option B), every hull is
-// drawn in ONE frame sized for the longest and widest of the four, so the
-// silhouettes keep their true relative sizes; `preserveAspectRatio` centers
-// each one in its 56 × 16 box. Hull in `currentColor` (the button sets
-// `color-phosphor`); the turret dots in `color-line-1`.
+// Each ship is the game's own art (`hullArtSvg`, own relation, the hull's
+// Default skin), written into the served HTML as an inline `<svg>` per ship,
+// so the browser loads nothing to draw it and the page's script switches
+// ships by attribute (see `site/frame.ts`). ONE scale fits all four into the
+// button's art box, so the ships keep their true relative sizes; each is
+// centered in the fixed box.
 //
 // Imports VALUES from `@salvo/shared`, so it must never be imported by the
 // browser bundle (`site/main.ts` and what it reaches): it is only for the page
 // builder that runs at build time.
 
-import { CONFIG, hullSilhouette, type ShipClassId } from '@salvo/shared';
+import type { ShipClassId } from '@salvo/shared';
+import { hullArtSvg, sharedBoxPxPerU } from '../hullArt/svgArt.js';
 import { SHIPS } from './links.js';
 
-/** Turret dot radius as a fraction of the hull's beam (the mock's 0.17). */
-const TURRET_R = 0.17;
+/** The button's art box (px) — styles.ts `.setup-hull` holds the same. */
+export const SETUP_HULL_W = 56;
+export const SETUP_HULL_H = 16;
+/** The hull line's screen width here (px): thinner than the menus' default,
+ *  so at this size the line does not swallow the deck. */
+const SETUP_HULL_PX = 1;
 
-const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();
-
-/** The shared frame every hull is drawn in: [x, y, w, h]. */
-function frame(): readonly [number, number, number, number] {
-  const ids = SHIPS.map((s) => s.id);
-  const maxL = Math.max(...ids.map((id) => CONFIG.shipClasses[id].hull.length));
-  const maxB = Math.max(...ids.map((id) => CONFIG.shipClasses[id].hull.beam));
-  return [-maxL / 2 - 2, -maxB / 2 - 1, maxL + 4, maxB + 2];
-}
-
-/** One ship's silhouette as an inline, decorative `<svg>`; `data-hull` names
- *  its class. Bow to the right (the outline's +x). */
+/** One ship as an inline, decorative `<svg>`; `data-hull` names its class.
+ *  Bow to the right. */
 export function hullSvg(id: ShipClassId): string {
-  const cls = CONFIG.shipClasses[id];
-  const pts = hullSilhouette(id)
-    .map((p) => `${fmt(p.x)},${fmt(-p.y)}`)
-    .join(' ');
-  const r = fmt(cls.hull.beam * TURRET_R);
-  // A turret's station is a fraction of length FROM THE BOW; the outline's
-  // origin is the hull's centre with the bow at +x.
-  const dots = cls.battery.turrets
-    .map((t) => `<circle cx="${fmt((0.5 - t.frac) * cls.hull.length)}" cy="0" r="${r}"></circle>`)
-    .join('');
-  return (
-    `<svg class="hull" data-hull="${id}" viewBox="${frame().map(fmt).join(' ')}" ` +
-    `preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">` +
-    `<polygon points="${pts}" fill="currentColor"></polygon><g class="turrets">${dots}</g></svg>`
+  const pxPerU = sharedBoxPxPerU(
+    SHIPS.map((s) => s.id),
+    SETUP_HULL_W,
+    SETUP_HULL_H,
+    SETUP_HULL_PX,
   );
+  return hullArtSvg(id, 'own', { pxPerU, hullPx: SETUP_HULL_PX }).replace('<svg ', '<svg class="hull" aria-hidden="true" focusable="false" ');
 }

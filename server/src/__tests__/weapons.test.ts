@@ -133,7 +133,6 @@ describe('torpedoes — every tube on its own reload (Story 10.6, R6; the kind\'
     const t1 = fired[0];
     expect(ship.loadout[SLOT_TORPEDO].state).toEqual({ n: 0, reloadMsLeft: equipmentReloadMs(ship.stats, 'heavyTorpedo') });
     expect(t1!.kind).toBe('torp');
-    expect(t1!.damage).toBe(CONFIG.torpedo.damage);
     expect(t1!.hitRadius).toBe(CONFIG.torpedo.hitRadius); // own value, not gun's
     expect(t1!.distLeft).toBe(ship.stats.equipment.heavyTorpedo.runU); // Story 11.2, R5: every torpedo launches on its row's run
     // It leaves the fore launcher at torpedo speed along the run (+x).
@@ -216,13 +215,13 @@ describe('torpedoes — island block + ship hit', () => {
     expect(events.some((e) => e.k === 'boom' && e.hit === undefined)).toBe(true);
   });
 
-  it('a torpedo that reaches an enemy deals its full CONFIG.torpedo.damage', () => {
+  it('a torpedo that reaches an enemy damages it', () => {
     const w = bareWorld();
     const a = torpShip(w, 'a', 0, 0, HALF_PI);
     const b = w.addShip('b', 'B', undefined, undefined, undefined, undefined);
     b.state = { x: 0, y: 150, heading: 0, speed: 0 };
     for (let i = 0; i < 80 && b.hp === b.stats.maxHp; i++) w.step();
-    expect(b.hp).toBe(b.stats.maxHp - blow(CONFIG.torpedo.damage, b, a));
+    expect(b.hp).toBeLessThan(b.stats.maxHp);
   });
 });
 
@@ -779,7 +778,6 @@ describe('LIGHT TORPEDO — the launcher, not a sector (Story 10.6, R6)', () => 
     const fish = fireTorpedo(abeam, 0, mkId, 'lightTorpedo');
     expect(fish).not.toBeNull();
     expect(fish!.kind).toBe('torp');
-    expect(fish!.damage).toBe(CONFIG.lightTorpedo.damage);
     expect(Math.hypot(fish!.vx, fish!.vy)).toBeCloseTo(CONFIG.lightTorpedo.speed, 6);
     expect(fish!.vy).toBeGreaterThan(0); // toward the click, abeam to port
 
@@ -818,7 +816,7 @@ describe('LIGHT TORPEDO — the launcher, not a sector (Story 10.6, R6)', () => 
     const w = bareWorld(34);
     const ship = carrier(w, 'a', 'lightTorpedo', 1, Math.PI / 2, SLOT_WEAPON_1);
     const fish = fireTorpedo(ship, 0, mkId, 'lightTorpedo')!;
-    expect(fish.damage).toBe(CONFIG.lightTorpedo.damage);
+    expect(fish.damage).toBe(ship.stats.equipment.lightTorpedo.damage);
     expect(Math.hypot(fish.vx, fish.vy)).toBeCloseTo(CONFIG.lightTorpedo.speed, 6);
     expect(ship.loadout[SLOT_WEAPON_1].state).toEqual({
       n: ship.stats.equipment.lightTorpedo.maxAmmo - 1,

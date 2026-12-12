@@ -60,7 +60,7 @@ const s = { a: null, b: null, address: null, token: null, preDropPos: null, seqA
 
 /** Queue through `copy` and follow the stream from the same copy. */
 async function queueCaptain(copy, name) {
-  const joined = await post(copy, '/queue/join', joinOptions(name));
+  const joined = await post(copy, '/queue/join', { ...joinOptions(name), kind: 'casual' });
   assert(joined.status === 200 && typeof joined.body?.ticket === 'string', `${name}: POST /queue/join on copy ${copy} answered ${joined.status} ${JSON.stringify(joined.body)}`);
   const stream = await follow(copy, '/queue/stream', joined.body.ticket);
   assert(stream.http === 200, `${name}: the queue stream answered ${stream.http}`);
@@ -135,7 +135,7 @@ async function refused(promise) {
 
 async function provePvGate() {
   for (const copy of ['A', 'B']) {
-    const stale = await post(copy, '/queue/join', { name: 'STALE' }); // no pv on purpose
+    const stale = await post(copy, '/queue/join', { kind: 'casual', name: 'STALE' }); // no pv on purpose
     assert(stale.status >= 400 && stale.status < 500, `copy ${copy}: a pv-less join answered ${stale.status}`);
     assert(/refresh/.test(stale.body?.error ?? ''), `copy ${copy}: the pv refusal lacks the refresh sentence (got ${JSON.stringify(stale.body)})`);
   }

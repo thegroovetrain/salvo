@@ -38,7 +38,13 @@
 // disconnect, at a failed/cancelled connect, and — free of charge on the Web
 // Locks path — at tab close.
 
-import type { StatusLine, StatusTone } from '../ui/home.js';
+/** A status line's tone and the line itself: local types since Story 13.5
+ *  retired the game's home (`ui/home.ts`), which used to own them. */
+export type StatusTone = 'info' | 'denied' | 'tertiary';
+export interface StatusLine {
+  text: string;
+  tone: StatusTone;
+}
 
 /** The one well-known lock name. Also the fallback's localStorage key, so the
  *  two backends can never disagree about what is being claimed. */

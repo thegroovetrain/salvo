@@ -21,6 +21,7 @@
 // asserted.
 
 import { describe, it, expect } from 'vitest';
+import { gameSource } from './gameSource.js';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -624,10 +625,7 @@ describe('FLASH SHELLS shares the FOULING SHELL\'s ONE reach dial (Story 10.9, r
 // through its one helper and casts nowhere.
 describe('main.ts reads the primed slot through ONE helper (Story 8.7, ruling 1)', () => {
   it('main.ts ROUTES the primed slot through that helper, and casts nowhere', () => {
-    const src = readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), '../main.ts'),
-      'utf8',
-    );
+    const src = gameSource();
     expect(src).toContain('const primedId = ownWeaponAt(g, slot);');
     expect(src).not.toContain('as EquipmentId');
   });

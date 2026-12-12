@@ -62,7 +62,7 @@ import {
   setHullDissolveSupport,
 } from '../render/hullDissolve.js';
 import { ShipView } from '../render/ships.js';
-import { relationStyle } from '../render/relationColor.js';
+import { relationStyle } from '../hullArt/relationColor.js';
 
 const L = CLIENT_CONFIG.rainLook;
 const OCEAN = 5000;

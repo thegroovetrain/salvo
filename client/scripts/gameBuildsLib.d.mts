@@ -3,6 +3,11 @@
 export interface BuildEntry {
   commit: string;
   files: string[];
+  /** The PROTOCOL_VERSION the build was compiled with; absent on a build
+   *  published before Story 13.5. */
+  pv?: number;
+  /** What the site modulepreloads for it; absent likewise. */
+  preload?: string[];
 }
 
 export interface BuildsManifest {
@@ -25,4 +30,6 @@ export function bringPrevious(opts: {
   writeFile: (pathUnderGameDir: string, bytes: Uint8Array) => Promise<void> | void;
   log: (line: string) => void;
 }): Promise<BuildEntry | undefined>;
+export function importsOf(source: string): string[];
+export function preloadClosure(entry: string, files: readonly string[], readText: (path: string) => string): string[];
 export function adsTxtProblem(facts: { configured: boolean; atRoot: boolean; inGameDir: boolean }): string | null;

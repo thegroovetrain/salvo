@@ -51,7 +51,8 @@
 // ephemeral presence id as `?c=`, and the Meta API keeps it counted while the
 // stream is open — see `presenceId` below.
 
-import { LIVENESS_EVENT, LIVENESS_HEARTBEAT_MS, LIVENESS_STREAM_PATH, LIVENESS_UNAVAILABLE_EVENT, drainSse, type LivenessPayload, type LivenessServer } from '@salvo/shared';
+import type { LivenessPayload, LivenessServer } from '@salvo/shared';
+import { LIVENESS_EVENT, LIVENESS_HEARTBEAT_MS, LIVENESS_STREAM_PATH, LIVENESS_UNAVAILABLE_EVENT, drainSse } from '@salvo/shared/metaApi';
 import { isGameAddress, metaFetch } from './meta.js';
 
 // --- the presence id (Eric ruling 2026-08-18) ---------------------------------
