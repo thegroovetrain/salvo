@@ -29,7 +29,8 @@ import {
   isValidAdsClientId,
 } from '../ads/adsHead.js';
 import { CONSENT_DEFAULTS_MARKER } from '../analytics/consentMarker.js';
-import { sitePages } from '../seo/site.js';
+import { sitePages, type SitePage } from '../seo/site.js';
+import { pageAbs, pageSource } from './pageSource.js';
 import { crawlableDocument } from '../seo/crawlable.js';
 import {
   AD_SCRIPT_SRC,
@@ -187,12 +188,11 @@ describe('the build-time head injection', () => {
 
 describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   const OPTS = { version: '9.9.9', community: [] };
-  const sourceOf = (suffix: string): { abs: string; html: string } => {
-    const abs = join(process.cwd(), suffix.replace(/^\/client\//, ''));
-    return { abs, html: readFileSync(abs, 'utf8') };
-  };
-  const built = (suffix: string, clientId: string): { html: string; injected: boolean } => {
-    const { abs, html } = sourceOf(suffix);
+  // A content page's source is its GENERATED shell, which is on disk only after a
+  // build (Story 13.7); pageSource() makes it the way the build does.
+  const built = (page: SitePage, clientId: string): { html: string; injected: boolean } => {
+    const abs = pageAbs(page);
+    const html = pageSource(page);
     const out = isServedDocumentPath(abs) ? injectAdsHead(html, clientId) : { html, injected: false };
     return { html: crawlableDocument(out.html, abs, OPTS), injected: out.injected };
   };
@@ -200,7 +200,7 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
 
   it('every one of them carries the consent defaults and the loader, in its head, when a client is set', () => {
     for (const page of sitePages()) {
-      const { html, injected } = built(page.sourceSuffix, CLIENT);
+      const { html, injected } = built(page, CLIENT);
       expect(injected, page.key).toBe(true);
       const head = headOf(html);
       expect(head, page.key).toContain(adsLoaderTag(CLIENT));
@@ -210,17 +210,19 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
   });
 
   it('the block is the SAME on a site page as on the game page \u2014 one consent setup', () => {
-    const blockOf = (suffix: string): string => {
-      const head = headOf(built(suffix, CLIENT).html);
+    const blockOf = (page: SitePage): string => {
+      const head = headOf(built(page, CLIENT).html);
       return head.slice(head.indexOf(consentDefaultsScript()), head.indexOf(adsLoaderTag(CLIENT)) + adsLoaderTag(CLIENT).length);
     };
-    const game = blockOf('/client/play/index.html');
-    for (const page of sitePages()) expect(blockOf(page.sourceSuffix), page.key).toBe(game);
+    const gamePage = sitePages().find((p) => p.key === 'game');
+    if (gamePage === undefined) throw new Error('no game page');
+    const game = blockOf(gamePage);
+    for (const page of sitePages()) expect(blockOf(page), page.key).toBe(game);
   });
 
   it('none of them carries anything of it when no client is set', () => {
     for (const page of sitePages()) {
-      const { html, injected } = built(page.sourceSuffix, '');
+      const { html, injected } = built(page, '');
       expect(injected, page.key).toBe(false);
       expect(html, page.key).not.toContain(AD_SCRIPT_SRC);
       expect(html, page.key).not.toContain(CONSENT_DEFAULTS_MARKER);
@@ -229,7 +231,7 @@ describe('the served documents carry the ad head (Eric 2026-12-10)', () => {
 
   it('adds no ad unit to any of them', () => {
     for (const page of sitePages()) {
-      expect(built(page.sourceSuffix, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
+      expect(built(page, CLIENT).html, page.key).not.toContain(`class="${AD_INS_CLASS}`);
     }
   });
 });

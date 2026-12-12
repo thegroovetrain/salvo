@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-11 Discord and Reddit icons in the center of the site footer (cycle 273, 0.20.31, PV 124, epic-13 amendment 56)'
+last_updated: '2026-12-11 ads.test reads content pages through pageSource(): passes on a fresh checkout (no build cycle; 0.20.31, PV 124)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle
