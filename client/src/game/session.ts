@@ -55,7 +55,7 @@ import { ContactStore, SnapshotBuffer } from '../net/snapshots.js';
 import { bindRoom, type RoomUnbind } from '../net/roomBindings.js';
 import { ContactBodies } from '../sim/contactBodies.js';
 import { hideBanner, showBanner } from '../util/banner.js';
-import { SettingsOverlay } from '../ui/settings.js';
+import type { SettingsWindow } from '../settings/window/index.js';
 import { freshScore, respawnArmedIn, scoreAfterReconnect } from '../score.js';
 import { Audio } from '../audio/context.js';
 import { EngineMix } from '../audio/engineMix.js';
@@ -111,7 +111,7 @@ export function buildGame(
   audio: Audio,
   cls: ShipClassId,
   portal: PortalAdapter,
-  settingsOverlay: SettingsOverlay,
+  settingsOverlay: SettingsWindow,
 ): Game {
   const { welcome } = conn;
   // Late-bound: the input callbacks need game state that is assembled just below.

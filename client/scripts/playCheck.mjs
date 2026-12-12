@@ -113,10 +113,10 @@ async function enterSolo(page) {
  *  page must come back to START_PAGE with the site's bar. */
 async function leaveToPort(page) {
   await page.keyboard.press('Escape');
-  const abandon = page.locator('#hc-settings-abandon');
+  const abandon = page.locator('#settings-abandon');
   await abandon.waitFor({ state: 'visible', timeout: 10000 });
   await abandon.click();
-  await abandon.click();
+  await page.locator('#settings-abandon-confirm').click(); // the confirm / deny dialog (amendment 50)
   await pageUntil(
     page,
     (start) => location.pathname === start && document.querySelector('#play-slot')?.dataset.state === 'idle' && !document.documentElement.classList.contains('hc-game'),

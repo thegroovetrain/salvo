@@ -12,7 +12,8 @@
 //      GA4 tag, inert without a measurement id), and the page shown is counted
 //      (one `page_view`; each swap counts its own — Eric 2026-12-10);
 //   3. the frame: the menu, Front's bar turning solid on scroll, the server
-//      tooltip, the setup button (its ship picker is a lazy chunk);
+//      tooltip, the setup button (its ship picker is a lazy chunk), the gear
+//      (the settings window is a lazy chunk, Story 13.6);
 //   4. the page swap, and the running page's own behavior (`starters.ts`);
 //   5. the play flow (Story 13.5, `play/flow.ts`): PLAY's dialog, the queue
 //      across pages, the lobby page's berth, and the game loaded on a seat —
@@ -33,6 +34,7 @@ import { menuEls, startBarScroll, startMenu } from './menu.js';
 import { startFront, startLiveCount } from './live.js';
 import { serverTipEls, startServerTip } from './serverTip.js';
 import { paintSetupButton, startSetupButton } from './setup.js';
+import { startSettingsGear } from './settingsGear.js';
 import { startPlayFlow, type PlayFlow } from './play/flow.js';
 import { runPage, stopPage, type StopPage, type Starters } from './starters.js';
 import { startSwap, type Swapper } from './swap.js';
@@ -80,7 +82,7 @@ export function pageRegion(): HTMLElement | null {
   return document.getElementById('page');
 }
 
-/** The current page's name (`front`, `how-to-play`, `privacy`, `404`). */
+/** The current page's name (`front`, `guide`, `news`, `privacy`, `404`, …: a content page's top-level folder). */
 export function currentPage(): string {
   return pageRegion()?.dataset.page ?? '';
 }
@@ -115,7 +117,7 @@ function boot(): void {
   const tip = serverTipEls();
   if (tip !== null) stops.push(startServerTip(tip));
   paintSetupButton();
-  stops.push(startSetupButton());
+  stops.push(startSetupButton(), startSettingsGear());
   const swap = startSwap({ starters: STARTERS });
   stops.push(() => swap.destroy(), stopPage);
   play = startPlayFlow({ navigate: navigateWith(swap), teardown: () => runStops(stops) });

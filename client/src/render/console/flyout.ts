@@ -82,7 +82,7 @@ export function abilityFlyout(ab: AbilityModel, stats: EffectiveStats, shift: Sh
   return { title: ab.name, lines: rows.map((r) => ({ label: r.label, value: statValueText(r), amber: false })) };
 }
 
-/** Pure: the leading number of a printed value (`+35%`, `13.5S`, `380 hm`), or NaN. */
+/** Pure: the leading number of a printed value (`+35%`, `13.5S`, `38.0 km`), or NaN. */
 function leadingNumber(text: string): number {
   const m = /-?\d+(?:\.\d+)?/.exec(text);
   return m === null ? NaN : Number(m[0]);

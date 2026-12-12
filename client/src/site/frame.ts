@@ -26,21 +26,12 @@
 import { faBars, faChevronRight, faGear, faServer, faUser, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { DEFAULT_CLASS_ID } from '@salvo/shared';
 import { escapeHtml } from '../seo/escape.js';
-import { faIconSvg } from '../seo/socialIcons.js';
-import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
+import { faIconSvg, socialIconSvg } from '../seo/socialIcons.js';
+import type { CommunityLink } from '../ui/communityLinks.js';
 import { hullSvg } from './hullArt.js';
-import {
-  FOOTER,
-  GUIDE_TOPIC_NAMES,
-  MENU,
-  SHIPS,
-  SHIPS_TOPIC,
-  shipHref,
-  topicHref,
-  type FooterKey,
-  type MenuKey,
-  type SiteLink,
-} from './links.js';
+import { isShipPage, isShipsPage, loadContent, type GuidePage } from '../content/manifest.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
+import { FOOTER, MENU, SHIPS, type FooterKey, type MenuKey, type SiteLink } from './links.js';
 
 /** What a page lights: its menu section and/or its footer page. */
 export interface Lit {
@@ -62,16 +53,17 @@ function anchor(link: SiteLink, cls: string, lit = false, extra = ''): string {
   return `<a class="${cls}" href="${escapeHtml(link.href)}"${current(lit)}${extra}>${escapeHtml(link.label)}</a>`;
 }
 
-/** A row that opens a level beside it: a link with the right chevron. Its
+/** A row that opens a level beside it: the right chevron after its words.
+ *  Guide's is a link (to the guide's home); "Ships" is only a label
+ *  (amendment 51 (2)), a button that opens its level and goes nowhere. Its
  *  disclosure state (`aria-expanded`) is the page script's to write: served
  *  without one, since with scripting off the stylesheet opens the level and
  *  nothing would keep a served value true. */
-function opener(link: SiteLink, id: string, controls: string, lit: boolean, role = ''): string {
-  return (
-    `<a class="pop-item" id="${id}" href="${escapeHtml(link.href)}"${current(lit)}${role} aria-haspopup="menu" ` +
-    `aria-controls="${controls}"><span>${escapeHtml(link.label)}</span>` +
-    `${faIconSvg(faChevronRight, CHEVRON_PX)}</a>`
-  );
+function opener(link: SiteLink | string, id: string, controls: string, lit: boolean, role = ''): string {
+  const inner = `<span>${escapeHtml(typeof link === 'string' ? link : link.label)}</span>${faIconSvg(faChevronRight, CHEVRON_PX)}`;
+  const attrs = `id="${id}"${role} aria-haspopup="menu" aria-controls="${controls}"`;
+  if (typeof link === 'string') return `<button type="button" class="pop-item" ${attrs}>${inner}</button>`;
+  return `<a class="pop-item" ${attrs} href="${escapeHtml(link.href)}"${current(lit)}>${inner}</a>`;
 }
 
 /** A level beside its row: a zero-size anchor holding a floating list. `lift`
@@ -83,20 +75,27 @@ function sideLevel(id: string, label: string, items: string, lift: boolean): str
   );
 }
 
-/** The Guide's ten topics; "Ships" carries the four ships beside it. */
+/** One guide page in a dropdown level. */
+function guideItem(page: GuidePage): string {
+  return `<li role="none">${anchor({ label: page.menu, href: page.path }, 'pop-item', false, ' role="menuitem"')}</li>`;
+}
+
+/** The guide's pages (the Markdown files, in menu order); "Ships" sits where
+ *  its first ship sorts and opens the ship pages beside it. */
 function guideTopics(): string {
-  const item = (name: string): string => {
-    const link = { label: name, href: topicHref(name) };
-    if (name !== SHIPS_TOPIC) return `<li role="none">${anchor(link, 'pop-item', false, ' role="menuitem"')}</li>`;
-    const ships = SHIPS.map(
-      (s) => `<li role="none">${anchor({ label: s.name, href: shipHref(s) }, 'pop-item', false, ' role="menuitem"')}</li>`,
-    ).join('');
-    return (
-      `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
-      `${sideLevel('guide-ships-list', SHIPS_TOPIC, ships, true)}</li>`
-    );
-  };
-  return sideLevel('guide-topics', MENU.guide.label, GUIDE_TOPIC_NAMES.map(item).join(''), false);
+  const guide = loadContent().guide;
+  const ships = guide.filter(isShipPage);
+  const items = guide
+    .filter((page) => !isShipPage(page))
+    .map((page) => {
+      if (!isShipsPage(page)) return guideItem(page);
+      const link = { label: page.menu, href: page.path };
+      return (
+        `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
+        `${sideLevel('guide-ships-list', page.menu, ships.map(guideItem).join(''), true)}</li>`
+      );
+    });
+  return sideLevel('guide-topics', MENU.guide.label, items.join(''), false);
 }
 
 /** The menu button and its panel (main-menu.md): Home · Guide (+ its levels) ·
@@ -172,8 +171,9 @@ function playBlock(): string {
   );
 }
 
-/** The right group: server | person · gear. The person icon and the gear are
- *  inert on site pages (ruling 2; AC 8). */
+/** The right group: server | person · gear. The person icon is inert on site
+ *  pages (ruling 2); the gear opens the settings window (Story 13.6,
+ *  `settingsGear.ts`). */
 function barRight(): string {
   return (
     `<div class="bar-right">${serverSlot()}<span class="bar-sep" aria-hidden="true"></span>` +
@@ -204,8 +204,17 @@ function liveCount(): string {
   );
 }
 
-/** The footer: About · Contact · Privacy · Terms. */
-export function siteFooter(lit: Lit): string {
+/** What the build writes into the footer: the game version (root package.json)
+ *  and the community links (`VITE_DISCORD_INVITE` / `VITE_SUBREDDIT`). */
+export interface FooterBuild {
+  version?: string;
+  community?: readonly CommunityLink[];
+}
+
+/** The footer: About · Contact · Privacy · Terms on the left, the Discord and
+ *  Reddit icons in the center (Eric 2026-12-11; none when the build sets none),
+ *  "© year holder · vX.Y.Z" on the right. */
+export function siteFooter(lit: Lit, build: FooterBuild = {}): string {
   const items = (Object.keys(FOOTER) as FooterKey[])
     // `data-label` feeds the invisible bold copy that reserves the lit (600) width,
     // so lighting a link never widens it or moves its neighbors (AC 2).
@@ -213,11 +222,26 @@ export function siteFooter(lit: Lit): string {
     .join('');
   return (
     `<footer class="site-footer"><nav aria-label="Site"><ul class="footer-list">${items}</ul>${DRAFT_MARK}</nav>` +
-    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}</p></footer>`
+    `<div class="footer-social">${(build.community ?? []).map(socialAnchor).join('')}</div>` +
+    `<p class="footer-copy">© ${new Date().getFullYear()} ${escapeHtml(COPYRIGHT_HOLDER)}${versionTag(build.version)}</p></footer>`
   );
 }
 
+/** Off-site, icon-only: a new tab with no handle back; the service name is
+ *  the accessible name (as the old home's bottom bar had it). */
+function socialAnchor(link: CommunityLink): string {
+  return (
+    `<a class="footer-social-link" href="${escapeHtml(link.href)}" target="_blank" rel="noopener noreferrer" ` +
+    `aria-label="${escapeHtml(link.name)}">${socialIconSvg(link.service)}</a>`
+  );
+}
+
+/** " · vX.Y.Z" after the copyright, or nothing when the build gave no version. */
+function versionTag(version?: string): string {
+  return version ? ` · <span class="footer-version">v${escapeHtml(version)}</span>` : '';
+}
+
 /** The whole frame around a page's content: bar, the swap region, footer. */
-export function siteFrame(page: string, lit: Lit, content: string): string {
-  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit)}`;
+export function siteFrame(page: string, lit: Lit, content: string, build?: FooterBuild): string {
+  return `${topBar(lit)}\n  <main id="page" data-page="${escapeHtml(page)}">${content}</main>\n  ${siteFooter(lit, build)}`;
 }

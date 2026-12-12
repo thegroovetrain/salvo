@@ -80,7 +80,7 @@ import {
   type ShipClassId,
 } from '@salvo/shared';
 import { hullPercent } from '../util/hullPercent.js';
-import { DISTANCE_FIELDS, HM_UNIT, hmText, withUnit } from '../util/hmText.js';
+import { DISTANCE_FIELDS, KM_UNIT, kmText, withUnit } from '../util/kmText.js';
 
 /**
  * THE CARD NAMES — catalog v3 §1, Eric's own sheet, verbatim (Story 8.1).
@@ -667,8 +667,8 @@ const FIELD_WORDS: Readonly<Record<string, string>> = {
   // field and a tier step now. `RATE` is the humanizer's own word, spelled out.
   rateMs: 'RATE',
   // The weapon's max travel (`rangeU` — its own TIERED dial since Story 9.8,
-  // ruling 125, stepped by every card of its line; in hectometers since Story
-  // 11.2), printed LAST on the stat tables that carry it (amendment 185). The
+  // ruling 125, stepped by every card of its line; in kilometers since Story
+  // 13.7), printed LAST on the stat tables that carry it (amendment 185). The
   // humanizer would say `RANGE U`; the unit rides `FIELD_UNITS`.
   rangeU: 'RANGE',
   // A torpedo's run (Story 11.2, R5): its total travel, a stat label in
@@ -703,10 +703,10 @@ const FIELD_FMTS: Readonly<Record<string, (v: number) => string>> = {
   // 0.10 s), which the one-decimal `secs` would flatten — two decimals, the
   // trailing zero kept so the ladder reads in one register.
   rateMs: (v) => `${(v / 1000).toFixed(2)} s`,
-  // EVERY DISTANCE prints in HECTOMETERS (Story 11.2, R1 / R18): the reach
-  // and the run whole, an effect radius under 10 hm to one decimal — the one
-  // client printer, util/hmText.ts. The sim keeps the exact u; display only.
-  ...Object.fromEntries([...DISTANCE_FIELDS].map((f) => [f, hmText])),
+  // EVERY DISTANCE prints in KILOMETERS (Story 13.7, amendment 51): two
+  // decimals under 1 km, one from 1 km up — the one client printer,
+  // util/kmText.ts. The sim keeps the exact u; display only.
+  ...Object.fromEntries([...DISTANCE_FIELDS].map((f) => [f, kmText])),
 };
 
 /**
@@ -727,9 +727,9 @@ const FIELD_UNITS: Readonly<Record<string, string>> = {
   // PHOSPHOR's burn is a RATE (Story 8.17, amendment 135(j): `BURN` in hp/s);
   // a bare `5 → 6` would read as a hit, not a per-second burn.
   dps: ' hp/s',
-  // Every distance in hectometers, lowercase like the other unit suffixes
-  // (Story 11.2; RANGE printed ` u` before).
-  ...Object.fromEntries([...DISTANCE_FIELDS].map((f) => [f, HM_UNIT])),
+  // Every distance in kilometers, lowercase like the other unit suffixes
+  // (Story 13.7; hm from Story 11.2, ` u` before that).
+  ...Object.fromEntries([...DISTANCE_FIELDS].map((f) => [f, KM_UNIT])),
 };
 
 /** Pure: a field's trailing unit, or '' for a field that needs none. */
@@ -1094,13 +1094,13 @@ const ABILITY_ROW_SPECS: Readonly<Record<CooldownAbilityId, readonly AbilityRowS
     {
       label: 'CLOUD',
       read: (s) => s.smoke.r1,
-      // In hectometers since Story 11.2 (the one distance printer, hmText).
-      fmt: hmText,
-      unit: HM_UNIT,
+      // In kilometers since Story 13.7 (the one distance printer, kmText).
+      fmt: kmText,
+      unit: KM_UNIT,
       absolute: (s) =>
-        hmText(s.smoke.r0) === '' || hmText(s.smoke.r1) === ''
+        kmText(s.smoke.r0) === '' || kmText(s.smoke.r1) === ''
           ? '' // a non-finite end fails closed to an empty row, never a bare arrow + unit
-          : `${hmText(s.smoke.r0)} ${TIER_ARROW} ${hmText(s.smoke.r1)}${HM_UNIT}`,
+          : `${kmText(s.smoke.r0)} ${TIER_ARROW} ${kmText(s.smoke.r1)}${KM_UNIT}`,
     },
     cooldownSpec('smoke'),
   ],

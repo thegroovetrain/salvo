@@ -29,7 +29,8 @@ import { safeAdapter } from '../portal/safeAdapter.js';
 import { createStage, type Stage } from '../render/stage.js';
 import { hudScale, settings } from '../settings/store.js';
 import { hideResults } from '../ui/results.js';
-import { SettingsOverlay, canAbandon } from '../ui/settings.js';
+import { canAbandon } from '../ui/settings.js';
+import { SettingsWindow } from '../settings/window/index.js';
 import { injectTheme, setUiScaleVar } from '../ui/theme.js';
 import { hideBanner } from '../util/banner.js';
 import { armBackGuard } from './backGuard.js';
@@ -55,7 +56,7 @@ export interface Shell {
   stage: Stage;
   audio: Audio;
   portal: PortalAdapter;
-  settingsOverlay: SettingsOverlay;
+  settingsOverlay: SettingsWindow;
 }
 
 /** The live Game, or null before the session starts. The settings overlay is
@@ -118,13 +119,17 @@ function buildPortal(audioAt: () => Audio | null): PortalAdapter {
   );
 }
 
-/** The settings overlay: the in-match ESC surface, and ABANDON MATCH's home. */
-function buildSettingsOverlay(stage: Stage): SettingsOverlay {
-  return new SettingsOverlay({
+/** The settings window (Story 13.6, the same one the site's gear opens): the
+ *  in-match ESC surface, and ABANDON MATCH's home. */
+function buildSettingsOverlay(stage: Stage, audio: Audio): SettingsWindow {
+  return new SettingsWindow({
     store: settings,
     inMatch: inLiveMatch,
     onAbandon: abandonMatch,
     viewportWidth: () => stage.app.screen.width,
+    // M with focus inside the window: the chokepoint's own mute (a press during
+    // an ad break stays inert, Audio.toggleMute).
+    onMuteKey: () => audio.toggleMute(),
     // THE ONLY IN-PRODUCT ANALYTICS DOOR since Story 7.4 deleted the consent
     // card. `null` means no LOCAL override, which the row renders as ON — under
     // Consent Mode ADVANCED the global default grants analytics, so a player who
@@ -140,7 +145,9 @@ function buildSettingsOverlay(stage: Stage): SettingsOverlay {
         else analytics.denyConsent();
       },
     },
-  });
+    },
+    'match',
+  );
 }
 
 /**
@@ -203,7 +210,7 @@ export async function bootShell(app: HTMLElement): Promise<Shell> {
   unlockAudio(audio);
   // Every stored setting is applied at boot and re-applied on every change.
   setUiScaleVar(hudScale(settings.current, stage.app.screen.width, stage.app.screen.height));
-  return { stage, audio, portal, settingsOverlay: buildSettingsOverlay(stage) };
+  return { stage, audio, portal, settingsOverlay: buildSettingsOverlay(stage, audio) };
 }
 
 /** Throw a built stage away (a mount that failed after building one). */

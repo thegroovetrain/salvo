@@ -168,3 +168,16 @@ export const LOBBY_PAGE = {
   isReady: 'ready',
   notReady: 'not ready',
 } as const;
+
+/** The guide's frame words (2.3-guide). The Ships page's own words come from
+ *  its file (client/content/guide/ships.md). DRAFTS. */
+export const GUIDE = {
+  crumb: 'Guide',
+  sideLabel: 'Guide pages',
+} as const;
+
+/** The News reader's list label. DRAFT. */
+export const NEWS_LIST_LABEL = 'All posts';
+
+/** "{Page} — Hullcracker.io" (plain-pages.md / 2.3-guide Page title, draft). */
+export const PAGE_TITLE_SUFFIX = ' — Hullcracker.io';

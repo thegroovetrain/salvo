@@ -198,11 +198,6 @@ export function scaleTierEnabled(tier: number, viewportW: number): boolean {
   return tier <= 100 || viewportW >= S.scaleGateWidthPx;
 }
 
-/** Pure: the explanatory note for a gated tier ('' when the tier is selectable). */
-export function scaleTierNote(tier: number, viewportW: number): string {
-  return scaleTierEnabled(tier, viewportW) ? '' : `NEEDS A ${S.scaleGateWidthPx}px-WIDE VIEWPORT`;
-}
-
 /**
  * Pure: the effective scale for a viewport — a stored 125% on a narrow window
  * falls back to 100% rather than rendering a HUD that doesn't fit. (The stored

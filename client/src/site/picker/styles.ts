@@ -12,6 +12,8 @@
 // the dropdowns stack their icons over the native `<select>` with a one-cell
 // grid.
 
+import { STAT_BLOCK_CSS } from './statBlock.js';
+
 /** The fixed boxes (px). One size for every ship; nothing reads its content. */
 export const SIZES = {
   /** `window-w` for the ship picker (1040, Eric 2026-12-06). */
@@ -98,23 +100,6 @@ const MAIN = [
   '.pk-ship-name{margin:0;font-size:var(--text-2xl);font-weight:800;line-height:1.1;letter-spacing:-0.01em}',
   '.pk-big{display:flex;align-items:center;justify-content:center}',
   `.pk-stats{display:grid;grid-template-columns:${SIZES.shapeW}px minmax(0,1fr);gap:var(--space-xl);align-items:center}`,
-  '.pk-shape-svg{display:block;width:100%;height:auto;overflow:visible}',
-];
-
-const ART = [
-  '.pk-ring{fill:none;stroke:var(--color-line-2);stroke-width:1}',
-  '.pk-ring-avg{fill:none;stroke:var(--color-line-3);stroke-width:1.5;stroke-dasharray:4 4}',
-  '.pk-shape{fill:var(--tint-shape);stroke:var(--color-phosphor);stroke-width:2.5}',
-  '.pk-shape-label{fill:var(--color-ink-2);font-family:var(--font-sans);font-weight:600;font-size:15px}',
-];
-
-const TABLE = [
-  '.pk-table{justify-self:end;border-collapse:collapse;table-layout:fixed;font-size:var(--text-md)}',
-  '.pk-table th,.pk-table td{padding:0;vertical-align:middle}',
-  '.pk-table th[scope="row"]{text-align:left;font-weight:600;color:var(--color-ink-2)}',
-  '.pk-table td{text-align:right;font-family:var(--font-mono);font-weight:500;font-variant-numeric:tabular-nums;' +
-    'color:var(--color-ink);white-space:nowrap}',
-  '.pk-table .pk-group-head th{text-align:left;font-weight:700;color:var(--color-ink);border-top:1px solid var(--color-line-2)}',
 ];
 
 const FOOT = [
@@ -127,7 +112,7 @@ const FOOT = [
 ];
 
 /** The picker's stylesheet. */
-export const PICKER_CSS = [...SHELL, ...FIELDS, ...MAIN, ...ART, ...TABLE, ...FOOT].join('\n');
+export const PICKER_CSS = [...SHELL, ...FIELDS, ...MAIN, ...STAT_BLOCK_CSS, ...FOOT].join('\n');
 
 const STYLE_ID = 'front-ship-picker-style';
 

@@ -3983,7 +3983,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: RENDER'S 404 STATUS. Render's docs do not say whether a Static Site serves a root `404.html` with status 404. After the first dev deploy: `curl -sI <dev portal>/nope` must answer 404 with the 404 page; write the answer into the spec. Also confirm the dev Portal's self-referencing `HC_PREVIOUS_BUILDS_FROM` (`fromService` on itself) syncs.
   evidence: `render.new.yaml` (both Portals), `client/scripts/gameBuildsLib.mjs`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
-  status: open - low - 2026-12-10
+  status: open - low - 2026-12-10; its first item CLOSED 2026-12-11 by Story 13.7 (`ui/pageMarkup.ts`, `ui/page.ts` and their test `page.test.ts` deleted with the old How to Play / Privacy builders; `grep -rn "ui/page" client/src` finds nothing); the other three stay open
   summary: SITE LEFTOVERS: `ui/pageMarkup.ts` / `ui/page.ts` are used only by a test and a type now that How to Play and Privacy are site pages; the Front capture is only 1400 px wide (a 1920 capture would be sharper); the Guide's Ships side panel sits ~29 px low after the topic list is scrolled in a very short window; Front → PLAY counts one visitor twice for up to 30 s (two tab ids), as the old reload did.
   evidence: `client/src/ui/page.ts`, `client/public/site/`, `client/src/site/styles.ts` (`.pop-side`), `client/src/site/live.ts`.
 
@@ -3999,3 +3999,13 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
 
 ## 2026-12-11 — from cycle 267 (change ship while in a lobby, epic-13 amendment 47)
 - **Option 1: the ship rides the first match message, not the lobby or queue** (Eric: *"Lobby keeping a copy is fine for now, but completely fixing this to resemble closer to 1 should be a deferred task we eventually get to."*). The lobby and the queue stop carrying the ship at all; when the captain lands in the match, the page sends the ship saved in the browser as its first message, and the server launches the ship with it. Needs a PROTOCOL_VERSION bump and touches the join path of every match kind (Casual, Vs AI, private lobby). Today's interim: the lobby keeps a copy of the join options and a re-join (`POST /lobby/join` with the berth's own ticket) replaces it in place (`meta/src/lobbyService.ts` `join` / `refit`; `client/src/site/lobby/page.ts` `SETUP_SAVED`).
+
+## 2026-12-11 — from cycle 271 (Story 13.7 The Content Pages, epic-13 amendment 52)
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-7-the-content-pages.md`
+  status: open - Eric's words - 2026-12-11
+  summary: PRIVACY vs ADSENSE (AC 10 check; the text moved verbatim, nothing changed): Google's required sentences are present (third-party vendors including Google use cookies; Google's advertising cookies; both opt-out addresses). Gaps for Eric: (a) the policy names ads only around matches ("a full-screen ad when you return to port after a match", "a boxed ad beside the score screen") — the reading pages' reserved 160 × 600 column (switched on in 13.8) is not described; (b) "return to port" is the old home's words; (c) the two opt-out addresses are plain text, not links (as on the old page).
+  evidence: `client/content/pages/privacy.md` (sections "Advertising", "Cookies").
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-7-the-content-pages.md`
+  status: open - Eric's words - 2026-12-11
+  summary: CONTENT WORDS ARE DRAFTS (ruling 7): About, Contact, Terms and the four ship pages' paragraphs are filler/agent text; the guide's sentences are today's How to Play words with STALE comments where they no longer hold; the example News post is `draft: true`. Eric edits the files.
+  evidence: `client/content/` (search `STALE` and `<!--`).

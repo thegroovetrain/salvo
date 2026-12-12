@@ -1779,41 +1779,6 @@ export const CLIENT_CONFIG = {
   },
 
   /**
-   * THE STANDARD PAGE CHROME (Story 7.2, Eric ruling R12) — the port's
-   * FULL-PAGE register, as opposed to the modal register above.
-   *
-   * IT HAD NEVER BEEN BUILT. The pattern existed as two sentences and no
-   * component: DESIGN.md:94/:201 ("DOM port chrome … centers at
-   * {spacing.chrome-max-width} max", UX-DR39) and EXPERIENCE.md:37 ("standard
-   * page chrome; ESC/back returns home"). `1100` appears nowhere else in the
-   * client AS A WIDTH — every other occurrence of that number is a z-index rung
-   * — so this is the token's first and only home, and `ui/page.ts` is its only
-   * reader. Nothing may restate it.
-   *
-   * The bed geometry is deliberately the SETTINGS overlay's rather than a new
-   * one: {colors.panel} bed, 1px hairline, {rounded.lg}, `box-sizing:border-box`
-   * beside its own `overflow-y:auto` (amendment 47, the container-fit law).
-   * Story 7.3's How-to-Play page inherits all of it.
-   */
-  page: {
-    /** {spacing.chrome-max-width} — the ratified port-chrome column cap (px). */
-    maxWidthPx: 1100,
-    /** Panel padding (px) — the settings bed's own `panelPad`, restated here
-     *  rather than read across so a page can be re-proportioned without moving
-     *  the settings overlay with it. */
-    pad: 28,
-    /** {rounded.lg} — port chrome goes soft; hard corners stay on the water. */
-    radius: 12,
-    /** Gutter (px) between the panel and the viewport edge. */
-    gutter: 24,
-    /** Vertical rhythm (px) between the page's stacked blocks — {spacing.lg}. */
-    gap: 24,
-    /** The How-to-Play entry glyph box (px) — the retired HUD bar's icon size
-     *  (`hudBar.icon`, deleted in Story 10.10), unchanged. */
-    glyph: 28,
-  },
-
-  /**
    * THE PRIVACY POLICY'S ADDRESS — and, since Story 7.4, nothing else.
    *
    * Story 7.2 shipped a whole consent-card geometry block here (a z-1250 rung,
@@ -1881,11 +1846,6 @@ export const CLIENT_CONFIG = {
      * their call sites, each carrying a pointer back here.
      */
     zIndex: 1050,
-    /** Panel geometry (px) — the DOM port-chrome register (panel bed, 1px
-     *  hairline border, 12px radius, no fullscreen backdrop dim). */
-    panelWidth: 720,
-    panelRadius: 12,
-    panelPad: 28,
     /** Volume slider range (both master and effects are 0..100 integers). */
     volumeMax: 100,
   },

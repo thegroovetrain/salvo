@@ -32,6 +32,13 @@ projects:
             # file matches, so /play/index.html, /lobby/index.html and every
             # built asset are served as they are.
             routes:
+              # Story 13.7: the old How to Play pages moved to the guide (301).
+              - type: redirect
+                source: /how-to-play/*
+                destination: /guide/
+              - type: redirect
+                source: /guide/how-to-play/*
+                destination: /guide/
               - type: rewrite
                 source: /play/*
                 destination: /play/index.html
@@ -161,6 +168,13 @@ projects:
             # file matches, so /play/index.html, /lobby/index.html and every
             # built asset are served as they are.
             routes:
+              # Story 13.7: the old How to Play pages moved to the guide (301).
+              - type: redirect
+                source: /how-to-play/*
+                destination: /guide/
+              - type: redirect
+                source: /guide/how-to-play/*
+                destination: /guide/
               - type: rewrite
                 source: /play/*
                 destination: /play/index.html

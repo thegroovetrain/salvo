@@ -17,8 +17,8 @@
 //     focus leaving closes them at once, the pointer leaving after a grace
 //     (`LEAVE_GRACE_MS`), so a straight move from the row to a lower item of
 //     its level may cross the rows under it; the pointer coming back to the
-//     row or its level within the grace keeps it open; a click on either row
-//     is its link;
+//     row or its level within the grace keeps it open; a click on Guide is
+//     its link, and so is a click on Ships (its page, /guide/ships/);
 //   - in any list Up / Down move and wrap; Right on Guide / Ships opens its
 //     level and focuses its first item; Left in a level closes it and goes
 //     back to its row; Esc closes everything and returns focus to the button.
@@ -78,9 +78,12 @@ export function stepItem(items: readonly HTMLElement[], current: Element | null,
   return items[(from + step + items.length) % items.length];
 }
 
-/** A list's own links (not those of a list nested in it). */
+/** A list's own rows (its links; a button too, should a row ever be one),
+ *  not those of a list nested in it. */
 function linksOf(list: HTMLElement): HTMLElement[] {
-  return [...list.children].map((li) => li.querySelector<HTMLElement>(':scope > a')).filter((a): a is HTMLElement => a !== null);
+  return [...list.children]
+    .map((li) => li.querySelector<HTMLElement>(':scope > a, :scope > button'))
+    .filter((a): a is HTMLElement => a !== null);
 }
 
 /** A level's open state: set at once, or closed after the pointer's grace

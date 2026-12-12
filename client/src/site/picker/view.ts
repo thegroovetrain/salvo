@@ -23,7 +23,8 @@ import {
   type ShipClassId,
 } from '@salvo/shared';
 import { gamePxPerU, hullBox, hullSvg, panelPxPerU, shapeSvg } from './art.js';
-import { maxTurretGroups, shipName, shipSheet, type ShipSheet } from './sheet.js';
+import { shipName, shipSheet } from './sheet.js';
+import { statTableHtml } from './statBlock.js';
 import { SIZES, WINDOW_HEIGHT } from './styles.js';
 
 /** Draft words (1.1-front.md: "Words in the window are drafts"). */
@@ -35,8 +36,6 @@ const WORDS = {
   close: 'Close',
   cancel: 'Cancel',
   confirm: 'Confirm',
-  turrets: 'Turrets',
-  damage: 'Damage',
   ship: 'Ship',
 } as const;
 
@@ -217,23 +216,6 @@ export function buildPicker(): PickerEls {
   return { root, win, name: nm.input, count: nm.count, list, rows, special: sp.select, horn: hn.select, data, close: h.close, cancel: f.cancel, confirm: f.confirm, pxPerU };
 }
 
-function cellRow(label: string, value: string, attr: string): string {
-  return `<tr style="height:${SIZES.tableRowH}px"><th scope="row">${label}</th><td ${attr}>${value}</td></tr>`;
-}
-
-/** The stat table: five stats, Turrets (one row per placement group, padded
- *  to the most groups any ship has, so the table never changes size), Damage. */
-function tableHtml(s: ShipSheet): string {
-  const stats = s.stats.map((r) => cellRow(r.label, String(r.value), `data-stat="${r.id}"`)).join('');
-  const groups = s.turrets.map((g) => cellRow(g.label, g.counts, `data-turrets="${g.facing}"`)).join('');
-  const spare = cellRow('', '', 'data-spare').repeat(maxTurretGroups() - s.turrets.length);
-  const head = `<tr class="pk-group-head" style="height:${SIZES.tableRowH}px"><th colspan="2" scope="rowgroup">${WORDS.turrets}</th></tr>`;
-  const damage = cellRow(WORDS.damage, `${s.damagePct}%/shell`, 'data-damage');
-  return (
-    `<table class="pk-table" style="width:${SIZES.tableW}px"><tbody>${stats}${head}${groups}${spare}${damage}</tbody></table>`
-  );
-}
-
 /** Repaint the detail panel and the list for ship `id`. */
 export function paintShip(els: PickerEls, id: ShipClassId): void {
   for (const [cls, row] of els.rows) {
@@ -247,7 +229,7 @@ export function paintShip(els: PickerEls, id: ShipClassId): void {
     `<h3 class="pk-ship-name">${s.name}</h3>` +
     `<div class="pk-big" style="width:${SIZES.hullW}px;height:${SIZES.hullH}px">` +
     `${hullSvg(id, panelPxPerU(SIZES.hullW, SIZES.hullH))}</div>` +
-    `<div class="pk-stats">${shapeSvg(s.name, s.stats)}${tableHtml(s)}</div>`;
+    `<div class="pk-stats">${shapeSvg(s.name, s.stats)}${statTableHtml(s, { tableW: SIZES.tableW, rowH: SIZES.tableRowH })}</div>`;
 }
 
 /** Repaint the callsign counter ("4/14"), in code points like `sanitizeName`. */

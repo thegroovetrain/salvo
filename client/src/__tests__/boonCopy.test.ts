@@ -22,7 +22,7 @@
 // explanation) rather than breaking the card view.
 
 import { describe, it, expect } from 'vitest';
-import { HM_UNIT, hmText } from '../util/hmText.js';
+import { KM_UNIT, kmText } from '../util/kmText.js';
 import { CATALOG, CONFIG, DEFAULT_CLASS_ID, INDEX_IDS, LINE_IDS, abilityCooldownMs, effectiveStats, type CatalogLine, type HullIndex, type ShipClass } from '@salvo/shared';
 import {
   boonEffectLine,
@@ -55,7 +55,7 @@ const NEUTRAL_HULL: ShipClass = {
 
 /** RANGE's printer (Eric 2026-10-13): whole values whole, else one decimal. */
 /** A distance as the stat tables print it (Story 11.2): the one client printer. */
-const hm = (u: number): string => `${hmText(u)}${HM_UNIT}`;
+const km = (u: number): string => `${kmText(u)}${KM_UNIT}`;
 
 describe('coverage — every catalog line has a name and a kind word', () => {
   it('names every line (never the humanized fallback)', () => {
@@ -142,7 +142,7 @@ describe('the stat tables — one builder for the face and both hovers', () => {
       `${s.equipment.heavyTorpedo.speed}`,
       expect.any(String),
       `${s.equipment.heavyTorpedo.homingTurnRate} rad/s`,
-      hm(s.equipment.heavyTorpedo.runU), // Story 11.2: the fish's RUN, last
+      km(s.equipment.heavyTorpedo.runU), // Story 11.2: the fish's RUN, last
     ]);
   });
 
@@ -161,26 +161,26 @@ describe('the stat tables — one builder for the face and both hovers', () => {
     const naval = text(equipmentStatRows('navalMines', s));
     // After the blast radius, the table's last row.
     expect(naval).toHaveLength(5);
-    expect(naval[3]).toBe(hm(s.equipment.navalMines.blastRadius));
-    expect(naval[4]).toBe(hm(s.equipment.navalMines.triggerRadius));
+    expect(naval[3]).toBe(km(s.equipment.navalMines.blastRadius));
+    expect(naval[4]).toBe(km(s.equipment.navalMines.triggerRadius));
     // The CAPTIVE mine has no blast field: the ring follows DAMAGE (row 2).
     const captive = text(equipmentStatRows('captiveMines', s));
     expect(captive).toHaveLength(5);
-    expect(captive[3]).toBe(hm(s.equipment.captiveMines.triggerRadius));
+    expect(captive[3]).toBe(km(s.equipment.captiveMines.triggerRadius));
   });
 
-  it('prints RANGE (the derived rangeU) LAST, in hectometers (Story 11.2)', () => {
-    expect(text(equipmentStatRows('gun', bare)).at(-1)).toBe(hm(bare.equipment.gun.rangeU));
-    expect(text(equipmentStatRows('flak', bare)).at(-1)).toBe(hm(bare.equipment.flak.rangeU));
+  it('prints RANGE (the derived rangeU) LAST, in kilometers (Story 13.7)', () => {
+    expect(text(equipmentStatRows('gun', bare)).at(-1)).toBe(km(bare.equipment.gun.rangeU));
+    expect(text(equipmentStatRows('flak', bare)).at(-1)).toBe(km(bare.equipment.flak.rangeU));
     // ...and ONCE: since Story 9.8 `rangeU` is also a stat-table field (ruling
     // 125), and the table must not print it mid-row as well as last.
-    const reach = hm(bare.equipment.gun.rangeU);
+    const reach = km(bare.equipment.gun.rangeU);
     expect(text(equipmentStatRows('gun', bare)).filter((v) => v === reach)).toHaveLength(1);
   });
 
   // The "one decimal only when needed" RANGE rule (Story 9.8) retired with
-  // world units (Story 11.2): every distance prints through util/hmText.ts,
-  // whose own contract (hmText.test.ts) holds the whole / one-decimal rule.
+  // world units (Story 11.2): every distance prints through util/kmText.ts,
+  // whose own contract (kmText.test.ts) holds the two-decimal / one-decimal rule.
 
   it('the MACHINE GUN: its shells, and the fire rate to two decimals with the trailing zero kept', () => {
     expect(text(equipmentStatRows('machineGun', bare))).toEqual([
@@ -188,7 +188,7 @@ describe('the stat tables — one builder for the face and both hovers', () => {
       `${CONFIG.machineGun.maxAmmo}`,
       expect.any(String),
       `${(CONFIG.machineGun.rateMs / 1000).toFixed(2)} s`,
-      hm(bare.equipment.machineGun.rangeU),
+      km(bare.equipment.machineGun.rangeU),
     ]);
     const top = effectiveStats(NEUTRAL_HULL, Array<string>(4).fill('machineGun'));
     expect(text(equipmentStatRows('machineGun', top))).toContain(`${(top.equipment.machineGun.rateMs / 1000).toFixed(2)} s`);
@@ -226,7 +226,7 @@ describe('the stat tables — one builder for the face and both hovers', () => {
     const k = bare.smoke;
     expect(text(abilityStatRows('smoke', bare)).slice(0, 2)).toEqual([
       `${k.lifeMs / 1000} S`,
-      `${hmText(k.r0)} → ${hmText(k.r1)}${HM_UNIT}`,
+      `${kmText(k.r0)} → ${kmText(k.r1)}${KM_UNIT}`,
     ]);
     expect(abilityName('repair')).not.toBe(abilityName('smoke'));
   });
