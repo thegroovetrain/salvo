@@ -78,6 +78,7 @@ import {
 import type { PerceptionView } from '../perception.js';
 import type { BotMind, RememberedContact } from './types.js';
 import type { BotProfile } from './profiles.js';
+import type { HitChanceCfg } from './hitChance.js';
 import { effectiveReach, mountedGun } from './doctrine.js';
 import {
   ANON_ASSOC_U,
@@ -190,6 +191,12 @@ export interface BotSituation {
    *  of exactly what a human client is sent). Read ONLY through `ownSightU`
    *  (gate fix F8). Optional = never flashed. */
   dazzledUntil?: number;
+  /** BOT DIFFICULTY TIERS (epic-13 amendment 59, ai/attention.ts): the
+   *  hit-chance dials this bot prices its hit bar and gun band with (its
+   *  tier's BASE scatter) and its reaction gate. Optional = the live
+   *  defaults (Hard). */
+  hitCfg?: HitChanceCfg;
+  reactionMs?: number;
 }
 
 /**
@@ -748,10 +755,12 @@ export function ownLiveMines(mind: BotMind): number {
  * THE REACTION GATE — the single consumer of CONFIG.bots.reactionMs (E2's
  * second competence knob). A track the bot has only just acquired is not yet
  * something it may act on; it must have persisted this long since first
- * acquisition. Retuning difficulty is this one number.
+ * acquisition. Retuning difficulty is this one number. A tiered bot passes
+ * its tier's `reactionMs` (bot difficulty tiers, amendment 59 — the
+ * situation's `reactionMs`; absent = this default, Hard).
  */
-export function isActionable(t: BotTrack, now: number): boolean {
-  return now - t.firstSeenAt >= CONFIG.bots.reactionMs;
+export function isActionable(t: BotTrack, now: number, reactionMs: number = CONFIG.bots.reactionMs): boolean {
+  return now - t.firstSeenAt >= reactionMs;
 }
 
 /**
@@ -889,7 +898,7 @@ export function selectTargetKey(mind: BotMind, sit: BotSituation): string | null
   let best: string | null = null;
   let bestScore = 0;
   for (const [key, t] of mind.contacts) {
-    if (!isActionable(t, sit.now)) continue;
+    if (!isActionable(t, sit.now, sit.reactionMs)) continue;
     const s = scoreTrack(t, sit, all);
     if (s > bestScore) {
       bestScore = s;

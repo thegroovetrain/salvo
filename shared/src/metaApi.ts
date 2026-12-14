@@ -86,6 +86,26 @@ export function isQueueKind(v: unknown): v is QueueKind {
 export interface QueueJoinRequest extends Record<string, unknown> {
   pv: number;
   kind: QueueKind;
+  /** Vs AI only: the bots' difficulty (Eric 2026-12-13, epic-13 amendment
+   *  59). Absent, unknown, or on Casual = ignored; a Vs AI match then gets
+   *  Normal. */
+  difficulty?: BotDifficulty;
+}
+
+/** The bot difficulty tiers (Eric 2026-12-13, epic-13 amendment 59):
+ *    easy    limited attention for everything, and worse aim and reactions
+ *    normal  limited attention for the guns only
+ *    hard    perfect attention: the bot as it was before the tiers */
+export const BOT_DIFFICULTIES = Object.freeze(['easy', 'normal', 'hard'] as const);
+
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+
+/** The tier a Vs AI match gets when none (or a bad one) was asked for. */
+export const DEFAULT_BOT_DIFFICULTY: BotDifficulty = 'normal';
+
+/** True for a bot difficulty tier. */
+export function isBotDifficulty(v: unknown): v is BotDifficulty {
+  return v === 'easy' || v === 'normal' || v === 'hard';
 }
 
 /** `POST /queue/join` — for either kind (the captain is pooled, or their match

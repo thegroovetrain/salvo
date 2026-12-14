@@ -32,7 +32,7 @@
 //            without being left; the running queue's tickets answer asks.
 
 import type { LinkSeat } from '@salvo/shared';
-import { QUEUE_CANCELLABLE, QUEUE_STATE, type QueueKind, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
+import { QUEUE_CANCELLABLE, QUEUE_STATE, type BotDifficulty, type QueueKind, type QueueState, type QueueStateEvent } from '@salvo/shared/metaApi';
 import type { QueuePick } from '../../play/mountContract.js';
 import {
   QueueEnded,
@@ -57,8 +57,9 @@ export interface QueueSeat {
 
 /** The network the queue uses; injected in tests. */
 export interface QueueNet {
-  /** Join the pick's queue (`kind` rides the one join); resolves the ticket. */
-  join(kind: QueueKind, opts: Record<string, unknown>): Promise<string>;
+  /** Join the pick's queue (`kind` rides the one join, and a Vs AI pick's
+   *  `difficulty` with it); resolves the ticket. */
+  join(kind: QueueKind, opts: Record<string, unknown>, difficulty?: BotDifficulty): Promise<string>;
   follow(ticket: string, signal: AbortSignal, onState: (s: QueueStateEvent) => void): Promise<SeatWithBuild>;
   /** Leave a ticket; whether it was sent (no answer: taken as left). */
   leave(ticket: string): Promise<LeaveAnswer> | void;
@@ -240,7 +241,7 @@ export class QueueClient {
   /** One ticket per pick into `tickets`, stopping early once cancelled. */
   private async joinEach(picks: readonly QueuePick[], opts: Record<string, unknown>, tickets: string[]): Promise<void> {
     for (const pick of picks) {
-      tickets.push(await this.net.join(pick.kind, opts));
+      tickets.push(await this.net.join(pick.kind, opts, pick.difficulty));
       if (this.cancelled) return;
     }
   }

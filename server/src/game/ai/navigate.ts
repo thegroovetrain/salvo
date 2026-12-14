@@ -50,6 +50,7 @@ import {
 import { navCacheFor, type NavCache } from '../navCache.js';
 import type { BotMind, BotPosture, BotSelf, BotWorldPort, BotZonePhase } from './types.js';
 import { FOG_COVER_DENSITY } from './cover.js';
+import { mineNoticed } from './attention.js';
 import { ringDeadband, type BotSituation } from './utility.js';
 
 /** Proportional gain turning heading error into rudder —
@@ -225,16 +226,24 @@ export function minePressing(state: ShipState, mine: Vec2): boolean {
 }
 
 /** Summed bias away from every mine the bot CAN SEE (its own are skipped —
- *  an owner never trips its own rack). The view carries the detect gate. */
-export function avoidMines(self: BotSelf, mind: BotMind): number {
+ *  an owner never trips its own rack). The view carries the detect gate. A
+ *  late-noticing tier (bot difficulty tiers, ai/attention.ts mineNoticed)
+ *  skips a mine it has not yet seen for its `threatNoticeMs`; `now` omitted
+ *  = every mine noticed. */
+export function avoidMines(self: BotSelf, mind: BotMind, now?: number): number {
   if (mind.view === null) return 0;
   const kernel = kernelOf(self.state);
   let bias = 0;
   for (const m of mind.view.mines) {
-    if (m.own) continue;
+    if (m.own || !mineNoticedAt(mind, m.id, now)) continue;
     bias += kernel(m.x, m.y, MINE_LOOKAHEAD);
   }
   return bias;
+}
+
+/** Has the mind noticed mine `id` (always, with no clock)? */
+function mineNoticedAt(mind: BotMind, id: string, now: number | undefined): boolean {
+  return now === undefined || mineNoticed(mind, id, now);
 }
 
 /** HULL AVOIDANCE (Story 9.5, amendment 26): every LIVE contact within

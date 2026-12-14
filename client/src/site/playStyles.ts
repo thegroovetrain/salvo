@@ -12,9 +12,13 @@
 // lines: the Meta API's longest refusal must not be cut), and the lobby's
 // host-only boxes are there for everyone.
 
-/** The play pane's height: the taller (Matchmaking: kind, size, Let's go and
- *  its two-line reserved line) with both panes the same. */
-const PANE_H = '304px';
+/** The play pane's height: the taller (Matchmaking: kind, size, difficulty,
+ *  Let's go and its two-line reserved line) with both panes the same. Three
+ *  label+row sections (30.5 + 52, 30.5 + 44, 30.5 + 52), two section gaps
+ *  (22 each) and the action (22 gap + 52 + 4 + 45) come to 406.5: 408
+ *  (the old pane's slack kept). The whole dialog is then 596 tall, under
+ *  1366×768's modal-height cap of 636. */
+const PANE_H = '408px';
 /** 2.2 § Spacing: section gap `space-lg − space-3xs`. */
 const SECTION_GAP = 'calc(var(--space-lg) - var(--space-3xs))';
 /** The play slot's line 2: one `text-lg` line (the timer's), kept when empty. */
@@ -83,7 +87,12 @@ export const MODAL_RULES = [
   `.modal-body{flex:1 1 auto;min-height:0;margin-top:calc(${SECTION_GAP} - var(--space-md));overflow-y:auto;overscroll-behavior:contain}`,
   `.play-pane{display:flex;flex-direction:column;height:${PANE_H}}`,
   '.play-pane[hidden]{display:none}',
-  `.play-pane>.lab+*+.lab,.tick-row+.play-action{margin-top:${SECTION_GAP}}`,
+  // A section a kind does not have (Difficulty off Vs AI): invisible, its
+  // space kept, so the dialog never resizes and Let's go never moves.
+  '.play-pane>[inert]{visibility:hidden}',
+  // Every Matchmaking section after the first (Size, Difficulty) and Let's go
+  // sit one section gap below the row above.
+  `.play-pane>.lab+*+.lab,.tick-row+.play-action,.difficulty-row+.play-action{margin-top:${SECTION_GAP}}`,
   '.play-action+.lab{margin-top:var(--space-md)}',
 ];
 
@@ -106,6 +115,7 @@ export const CONTROL_RULES = [
   '.btn-outline[aria-disabled="true"]:hover{background:none}',
   '.btn[aria-busy="true"]{cursor:progress}',
   '.kind-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs)}',
+  '.difficulty-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-xs)}',
   '.tick-row{display:flex;gap:var(--space-xs)}',
   '.tick{flex:none;display:flex;align-items:center;gap:10px;width:var(--size-tick-w);height:var(--size-tick-h);padding:0 var(--space-sm);' +
     'border:1px solid var(--color-line-3);border-radius:var(--radius-sm);font-size:var(--text-lg);font-weight:600;color:var(--color-ink);cursor:pointer}',

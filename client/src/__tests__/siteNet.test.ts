@@ -47,6 +47,19 @@ describe('the one queue join (Eric 2026-12-11: the kind rides the request)', () 
     expect(sent.map((c) => new URL(c.url).pathname)).toEqual([QUEUE_JOIN_PATH, QUEUE_JOIN_PATH]);
     expect(sent.map((c) => c.body)).toEqual([{ ...opts, kind: 'casual' }, { ...opts, kind: 'vsai' }]);
   });
+
+  it("carries the bots' tier on a Vs AI join only (Casual never sends one)", async () => {
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Promise.resolve(new Response(JSON.stringify({ ticket: 't'.repeat(32) })));
+    });
+    const opts = joinOptions('SASHA', 'iowa', 'hunker');
+    await joinQueueTicket('vsai', opts, 'hard');
+    await joinQueueTicket('casual', opts, 'hard');
+    expect(sent[0]).toEqual({ ...opts, kind: 'vsai', difficulty: 'hard' });
+    expect('difficulty' in sent[1]).toBe(false);
+  });
 });
 
 describe('the seat event', () => {

@@ -6,7 +6,7 @@
  * TYPES AND CONSTANTS ONLY. Both sides import this file; it must never import a
  * value from anything but itself, so the site fence stays clean.
  */
-import type { LinkSeat, QueueKind } from '@salvo/shared';
+import type { BotDifficulty, LinkSeat, QueueKind } from '@salvo/shared';
 
 /** What the site hands the game. `seat`: a fresh seat from the queue, a solo
  *  create or a lobby; `resume`: the `/play/<id>` page after a reload. */
@@ -22,6 +22,9 @@ export interface QueuePick {
   /** The queue's kind — what `POST /queue/join` is sent (QUEUE_KIND). */
   kind: QueueKind;
   size: 'solo';
+  /** Vs AI only: the bots' tier the captain picked (absent on Casual, and on
+   *  a pick stored before tiers — the Meta API then gives Normal). */
+  difficulty?: BotDifficulty;
 }
 
 /** Why `mountGame` rejected, as its `Error.message` — the ones the site's

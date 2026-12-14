@@ -3,6 +3,11 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  125 — 2026-12-13 BOT DIFFICULTY (Eric, epic-13 amendment 59). `POST
+ *  /queue/join`'s body gains an optional `difficulty: 'easy' | 'normal' |
+ *  'hard'` (QueueJoinRequest, BOT_DIFFICULTIES), read for Vs AI only; the
+ *  link's HostMatchRequest gains optional `botDifficulty`. No arena wire or
+ *  client-read CONFIG change. Perception exception count stays SIX.
  *  124 — 2026-12-11 THE LOBBY ROSTER SHOWS EACH SHIP (Eric, epic-13 amendment
  *  47). The lobby stream's `state` roster (LobbyMember) gains `cls`, each
  *  member's ship class from their stored join options; `POST /lobby/join` with
@@ -1227,7 +1232,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 124;
+export const PROTOCOL_VERSION = 125;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

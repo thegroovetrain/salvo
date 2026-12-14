@@ -38,6 +38,7 @@ import {
   TICKET_HEADER,
   isQueueKind,
   isQueueTicket,
+  type BotDifficulty,
   type HostCaptain,
   type PlayErrorKind,
   type PlayErrorResponse,
@@ -45,7 +46,7 @@ import {
   type QueueLeaveResponse,
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
-import { admitCreate, captainFrom, enterBody } from './play.js';
+import { admitCreate, captainFrom, difficultyFrom, enterBody } from './play.js';
 import type { LeaveResult, TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
 
@@ -53,8 +54,9 @@ import { openSse, type SseStream } from './sse.js';
 export interface QueueDoor {
   /** Pool a casual captain; resolves their ticket. */
   join(captain: HostCaptain): Promise<string>;
-  /** Put a Solo vs AI for this captain in line; resolves their ticket. */
-  solo(captain: HostCaptain): Promise<string>;
+  /** Put a Solo vs AI for this captain in line, its bots at `difficulty`
+   *  (absent = the host request's default); resolves their ticket. */
+  solo(captain: HostCaptain, difficulty?: BotDifficulty): Promise<string>;
   leave(ticket: string): Promise<LeaveResult>;
 }
 
@@ -128,10 +130,11 @@ function joinHandler(deps: QueueRouteDeps): Handler {
 }
 
 /** A Vs AI join: a match start — the create throttle, its own refusal — then
- *  the solo in line. Undefined once refused. */
+ *  the solo in line, with the body's bot difficulty if it names a tier (a
+ *  casual join never reads it). Undefined once refused. */
 async function vsaiTicket(req: Request, res: Response, deps: QueueRouteDeps): Promise<string | undefined> {
   const body = await admitCreate(req, res, deps.admitCreate, NOT_A_REQUEST);
-  return body === undefined ? undefined : deps.queue.solo(captainFrom(body));
+  return body === undefined ? undefined : deps.queue.solo(captainFrom(body), difficultyFrom(body));
 }
 
 /** A casual join: the join's own limit — its refusal has the throttle's shape

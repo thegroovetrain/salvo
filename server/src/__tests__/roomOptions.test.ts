@@ -3,7 +3,7 @@
 // Colyseus room needed to exercise every branch.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
+import { BOT_DIFFICULTIES, CONFIG, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
 import {
   DEV_LIST_MAX,
   NAME_MAX,
@@ -449,6 +449,26 @@ describe('sanitizeRoomOptions — the link ticket', () => {
     expect(sanitized.botFill).toBe(true);
     expect(sanitized.mode).toBe('private');
     expect(rejectedKeys).toEqual([]);
+  });
+
+  it('admits a bot tier ONLY with the real ticket; without it the key is dropped and reported', () => {
+    for (const tier of BOT_DIFFICULTIES) {
+      expect(sanitizeRoomOptions({ botDifficulty: tier, linkTicket: linkTicket() }, false).sanitized.botDifficulty).toBe(tier);
+      for (const dev of [false, true]) {
+        for (const ticket of [undefined, 'not-the-ticket']) {
+          const { sanitized, rejectedKeys } = sanitizeRoomOptions({ botDifficulty: tier, linkTicket: ticket }, dev);
+          expect(sanitized.botDifficulty, `${dev} ${ticket}`).toBeUndefined();
+          expect(rejectedKeys, `${dev} ${ticket}`).toContain('botDifficulty');
+        }
+      }
+    }
+  });
+
+  it('a trusted bot tier is still checked: anything but a tier is dropped', () => {
+    for (const junk of ['insane', 'NORMAL', 2, null, {}]) {
+      const opts = { botDifficulty: junk, linkTicket: linkTicket() } as unknown as RoomOptions;
+      expect(sanitizeRoomOptions(opts, false).sanitized.botDifficulty, String(junk)).toBeUndefined();
+    }
   });
 
   it('never echoes the ticket into the sanitized result', () => {

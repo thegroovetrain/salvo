@@ -1,10 +1,12 @@
 // COMBAT-BOT PRIORITY PROFILES (Story 6.4, wave 2) — WHAT a bot wants.
 //
-// THIS IS NOT A DIFFICULTY LADDER (Eric rulings E1/E2, 2026-08-16: *"Each
-// ship should just get 2-3 different 'priority profiles'"*). Every bot in the
-// game sails at ONE competence level — competence is set by exactly two
-// CONFIG knobs, `aimScatterU` (marksmanship) and `reactionMs` (reflexes), and
-// neither appears in this file. What a profile changes is PRIORITY: which
+// A PROFILE IS NOT A DIFFICULTY (Eric rulings E1/E2, 2026-08-16: *"Each
+// ship should just get 2-3 different 'priority profiles'"*). Difficulty is a
+// SEPARATE axis since 2026-12-13 (epic-13 amendment 59, which supersedes the
+// E1/E2 "one competence level" ruling): a bot's tier — Easy / Normal / Hard —
+// sets its attention and competence (CONFIG.bots.tiers, ai/attention.ts over
+// the `aimScatterU` / `gunAimScatterU` / `reactionMs` knobs), and none of
+// that appears in this file. What a profile changes is PRIORITY: which
 // target looks worth chasing, how far out it wants to fight, when it breaks
 // off, and which cards it buys. Two Battleships at identical competence, one
 // `bulwark` and one `siege`, play completely differently and neither is the
