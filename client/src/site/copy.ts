@@ -155,12 +155,20 @@ export const LOBBY_PAGE = {
   youAreHost: 'You are host',
   seedLabel: 'Map seed',
   seedPlaceholder: 'Optional',
-  botFill: 'Bot-fill',
+  autofill: 'Autofill with bots',
+  /** An empty berth, to the host (adds one Normal bot there). */
+  addBot: '+ Add bot',
+  /** A bot's berth (its tier beside it). */
+  bot: 'BOT',
+  /** The × on a berth: "Remove NOVA" / "Remove bot". */
+  remove: 'Remove',
+  /** The tier menu's label: "Bot difficulty". */
+  botTier: 'Bot difficulty',
   start: 'Start now',
   ready: 'Ready',
   unready: 'Unready',
   leave: 'Leave',
-  startHint: '2 captains or bot-fill required',
+  startHint: '2 captains or a bot required',
   aboard: 'aboard',
   startsIn: 'Starts in',
   host: 'Host',

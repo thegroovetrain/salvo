@@ -7,7 +7,7 @@
 //   POST /lobby/create  join options               → { ticket, you }
 //   POST /lobby/join    join options + code        → { ticket, you } | refusal
 //   GET  /lobby/stream  (ticket in a header)       → state* · seat | failed | gone
-//   POST /lobby/ready | /seed | /botfill | /start  → { applied }
+//   POST /lobby/ready | /seed | /bot/fill | /bot/add | /bot/tier | /remove | /start  → { applied }
 //   POST /lobby/leave                              → { left }
 //
 // LOBBY_RULES is today's lobby numbers from `@salvo/shared/lobbyRules`, the
@@ -30,9 +30,10 @@ export interface LobbyEntry {
 }
 
 /** A pushed state as it came off the wire: every field may be missing. */
-export type LobbyStateLike = Partial<Omit<LobbyStateEvent, 'players' | 'phase'>> & {
+export type LobbyStateLike = Partial<Omit<LobbyStateEvent, 'players' | 'phase' | 'bots'>> & {
   phase?: string;
   players?: ReadonlyArray<{ id?: string; name?: string; ready?: boolean; slot?: number; cls?: string }>;
+  bots?: ReadonlyArray<{ id?: string; slot?: number; tier?: string }>;
 };
 
 /** Board a lobby through one of its two doors. A refusal throws a `MetaError`

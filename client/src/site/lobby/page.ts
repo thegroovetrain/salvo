@@ -12,7 +12,8 @@
 //      was lost — the session leaves it first) joins afresh, once; a refusal
 //      (dead, full, started) goes to the front page with the Play dialog open
 //      on Private lobby, the code in its field and the answer on its line
-//      (38 b). A lobby whose start could not form the match stays on the
+//      (38 b) — a captain the host removed lands there too: their stream
+//      ends `gone`, the one re-join is refused REMOVED FROM THE LOBBY. A lobby whose start could not form the match stays on the
 //      page with today's words on the start hint's reserved line, every
 //      control but Leave dead (38 a);
 //   5′. the picker's Confirm while the lobby is open re-joins the berth with
@@ -240,7 +241,10 @@ export function startLobbyPage(
   run.view = new LobbyView(els, {
     ready: (on) => run.session?.send('/lobby/ready', { ready: on }),
     seed: (text) => run.session?.send('/lobby/seed', { text }),
-    botFill: (on) => run.session?.send('/lobby/botfill', { on }),
+    fill: (tier) => run.session?.send('/lobby/bot/fill', { tier }),
+    add: (slot, tier) => run.session?.send('/lobby/bot/add', { slot, tier }),
+    tier: (bot, tier) => run.session?.send('/lobby/bot/tier', { bot, tier }),
+    remove: (id) => run.session?.send('/lobby/remove', { id }),
     start: () => run.session?.send('/lobby/start', {}),
     leave: () => leaveLobby(run),
   });

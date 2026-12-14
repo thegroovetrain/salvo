@@ -3,6 +3,7 @@
 // goes inside `<main id="page">` (`site/frame.ts`).
 
 import { faLink } from '@fortawesome/free-solid-svg-icons';
+import { BOT_DIFFICULTIES } from '@salvo/shared/metaApi';
 import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg } from '../seo/socialIcons.js';
 import { LOBBY_RULES } from '../net/lobbyApi.js';
@@ -14,6 +15,7 @@ import {
   FRONT_UPDATES_LABEL,
   LOBBY_PAGE,
   NOT_FOUND,
+  PLAY_DIALOG,
   TITLE_WORDMARK,
 } from './copy.js';
 import { MENU } from './links.js';
@@ -112,17 +114,31 @@ export function notFoundContent(): string {
 const LINK_GLYPH_PX = 16;
 
 /** One berth: the dot, the callsign (or the empty mark), the "(Host)" slot
- *  right after it, the ship's box on the right (amendment 47). */
+ *  right after it, the bot's tier box, the ship's box on the right
+ *  (amendment 47) and the × box at the end. Every box is served for every
+ *  viewer, so no state moves anything (Eric 2026-12-14). */
 function berth(slot: number): string {
   return (
     `<li class="lobby-berth" data-slot="${slot}" data-state="empty"><span class="berth-dot" aria-hidden="true"></span>` +
     `<span class="berth-name">${escapeHtml(LOBBY_PAGE.emptyBerth)}</span><span class="berth-host"></span>` +
-    `<span class="berth-ship" aria-hidden="true"></span></li>`
+    `<span class="berth-tier"></span><span class="berth-ship" aria-hidden="true"></span><span class="berth-x"></span></li>`
+  );
+}
+
+/** "Autofill with bots": Easy / Normal / Hard. Served `inert` (hidden, its
+ *  space kept); the page script wakes the row for the host. */
+function autofillRow(): string {
+  const buttons = BOT_DIFFICULTIES.map(
+    (d) => `<button type="button" class="btn btn-choice" data-tier="${d}">${escapeHtml(PLAY_DIALOG.difficulties[d])}</button>`,
+  ).join('');
+  return (
+    `<p class="lab lab-autofill" id="lobby-autofill-label">${escapeHtml(LOBBY_PAGE.autofill)}</p>` +
+    `<div class="difficulty-row" id="lobby-autofill" role="group" aria-labelledby="lobby-autofill-label" inert>${buttons}</div>`
   );
 }
 
 /** The left column (3.4 § Left column): code, Copy invite link, the host
- *  line, map seed, bot-fill, Start now / Ready / Leave, the start hint. The
+ *  line, map seed, Autofill with bots, Start now / Ready / Leave, the start hint. The
  *  host-only boxes are served empty; the page script fills each with the
  *  host's control or the read-only value, so every box is there for everyone. */
 function lobbyLeft(): string {
@@ -135,8 +151,7 @@ function lobbyLeft(): string {
     `<p class="reserved reserved-fail" id="lobby-host-line" aria-live="polite"></p>` +
     `<p class="lab" id="lobby-seed-label">${escapeHtml(LOBBY_PAGE.seedLabel)}</p>` +
     `<div class="field-box" id="lobby-seed-box"></div>` +
-    `<div class="switch-box" id="lobby-bot-fill-box"><span id="lobby-bot-fill-label">${escapeHtml(LOBBY_PAGE.botFill)}</span>` +
-    `<span class="switch-slot" id="lobby-bot-fill-slot"></span></div>` +
+    autofillRow() +
     `<div class="lobby-btns"><div class="btn-cell" id="lobby-start-cell"></div>` +
     `<button type="button" class="btn btn-white btn-full" id="lobby-ready">${escapeHtml(LOBBY_PAGE.ready)}</button>` +
     `<button type="button" class="btn btn-outline btn-full" id="lobby-leave">${escapeHtml(LOBBY_PAGE.leave)}</button></div>` +
