@@ -2990,7 +2990,7 @@ export const CONFIG = {
      * The SHAPE above is current; the numbers are not — today's ladder is
      * 5 / 10 / 15 / 20 / 25 hp/s (Eric 2026-12-12, below).
      */
-    // HALVED (Eric 2026-12-12, epic-13 amendment 57, cycle 274): "do 0/5/10/15/20/25
+    // HALVED (Eric 2026-12-12, epic-13 amendment 57, cycle 276): "do 0/5/10/15/20/25
     // hp/sec by stage" — the 0 is the pre-first-close stage (already 0 in
     // stormDpsFor); 200 s to sink in the first ring, 40 s once fully closed.
     // Was 10 / 20 / 30 / 40 / 50 (below).

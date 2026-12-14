@@ -37,8 +37,8 @@ warnings: []
 
 **Execution:**
 - [x] `shared/src/constants.ts` -- set `stormDps: [5, 10, 15, 20, 25]` and record the ruling in the comment -- Eric's numbers.
-- [x] `VERSION`, `package.json` (+ lockfile root version) -- 0.20.31 → 0.20.32 -- one build cycle.
-- [x] `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` -- append amendment 57 under build cycle 274 -- durable ruling home.
+- [x] `VERSION`, `package.json` (+ lockfile root version) -- 0.20.31 → 0.20.34 -- one build cycle.
+- [x] `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` -- append amendment 57 under build cycle 276 -- durable ruling home.
 - [x] `_bmad-output/gds-workflow-status.yaml`, `_bmad-output/implementation-artifacts/sprint-status.yaml` -- one-line stamps -- tracker rule.
 
 **Acceptance Criteria:**
@@ -52,7 +52,7 @@ warnings: []
 
 ## Auto Run Result
 
-- Change: `CONFIG.zone.stormDps` `[10, 20, 30, 40, 50]` → `[5, 10, 15, 20, 25]`; 0.20.32; epic-13 amendment 57; trackers stamped.
+- Change: `CONFIG.zone.stormDps` `[10, 20, 30, 40, 50]` → `[5, 10, 15, 20, 25]`; 0.20.34; epic-13 amendment 57; trackers stamped.
 - Also: zoneSmoke deadline 150 s + three stale comments; one deferred-work entry.
 - Verification: `npm run check:changed` exit 0 — lint 0 errors (6 pre-existing warnings); shared 1400, server 2719, meta 456, client 4615 tests passed.
 - Not run: `server/scripts/zoneSmoke.mjs` (standalone, not in `stack:smokes`); its deadline change is arithmetic only. No batch sims (rule).

@@ -224,6 +224,7 @@ export class ShipView {
    *  motion level's multiplier — `reduced` = a half-strength flash, full length). */
   private flashAmount = 1;
   private fade = 1; // sight fade multiplier (contacts fade in/out over 150ms)
+  private plateShown = false; // this frame's plate drew something (contacts only) — brackets go full alpha
   /** Has this view ever been given a pose (`update()`)? Until it has, `gfx.position`
    *  is Pixi's default (0,0) — a real map coordinate, and the wrong one. */
   private positioned = false;
@@ -466,6 +467,12 @@ export class ShipView {
     return this.dissolve.active;
   }
 
+  /** Per frame (contacts only): did this hull's nameplate draw its name or
+   *  hull bar? While set, `bracketSource` writes alpha 1 (Eric 2026-12-13). */
+  setPlateShown(shown: boolean): void {
+    this.plateShown = shown;
+  }
+
   /** Position + orient the hull from a world pose, applying tint/alpha state. */
   update(x: number, y: number, heading: number): void {
     this.positioned = true;
@@ -479,8 +486,10 @@ export class ShipView {
    * hull's last-applied pose, its drawn LENGTH (u, through the settle's
    * shrink), its relation stroke and the alpha the hull itself draws at
    * (sight fade × settle; under the A+D dissolve filter, which leaves the
-   * container alpha alone, × the grid's mean V) into `out`. False — nothing
-   * written — while the view is hidden or has never been posed.
+   * container alpha alone, × the grid's mean V) into `out` — or alpha 1 while
+   * `setPlateShown(true)`: an enemy whose plate (name or hull bar) is drawn
+   * wears its brackets at full alpha, no exceptions (Eric 2026-12-13). False
+   * — nothing written — while the view is hidden or has never been posed.
    */
   bracketSource(out: BracketSource): boolean {
     if (!this.positioned || !this.gfx.visible) return false;
@@ -489,7 +498,7 @@ export class ShipView {
     out.y = p.y;
     out.lengthU = this.drawnLengthU();
     out.color = this.style.stroke;
-    out.alpha = this.gfx.alpha * (this.dissolve.active ? this.rainMean : 1);
+    out.alpha = this.plateShown ? 1 : this.gfx.alpha * (this.dissolve.active ? this.rainMean : 1);
     return true;
   }
 
