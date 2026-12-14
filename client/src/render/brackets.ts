@@ -10,8 +10,10 @@
 // tick arms `max(bracketTickPx, bracketTickGrowth × half)`, capped at half (the
 // bench's rule). A slight glow in the bracket's own color sits underneath
 // (`chartMarks.glowPx` — the drops.ts precedent of wider, low-alpha passes; no
-// filter). The brackets wear the hull's own alpha (sight fade, the sinking
-// settle, the rain dissolve), so a fading hull's frame fades with it.
+// filter). An enemy whose plate (name or hull bar) is drawn this frame wears
+// its brackets at FULL alpha, no exceptions (Eric 2026-12-13). Otherwise — and
+// always for the own hull — the brackets wear the hull's own alpha (sight fade,
+// the sinking settle, the rain dissolve), so a fading hull's frame fades with it.
 //
 // THE OWN HULL AND EVERY IN-SIGHT HULL — nothing else. A radar paint is not a
 // hull view and never reaches here; a minimum hull size was rejected (Eric).

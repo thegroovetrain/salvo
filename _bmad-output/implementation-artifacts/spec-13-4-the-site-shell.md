@@ -72,6 +72,6 @@ What shipped on the branch:
 
 Checks: client ~4630 tests, server 2709, meta 389, shared 1412 (per-workspace runs during the cycle); review gate Fable + Codex (both flagged the tooltip click; Fable: dev 404, ESLint fence, small items; Codex: malformed fragment) — all fixed with regression tests. Test stack at 4efb4abd: every smoke first try (stack, queue, lobby, solo, liveness, reconnect, match, weapons, failure, door, admission); 404 status and noindex headers; bar boxes identical across pages and sizes in Chromium and Firefox; no Front scroll at 1366×768. Screenshots: `spec-13-4-shots/final/` (untracked, 2.5 MB; the review page carries the ones Eric saw).
 
-Render 404 answer: not in Render's docs; verify on the first dev deploy (`deferred-work.md`). Build retention: current + one previous.
+Render 404 answer: verified on the dev deploy of 9a19f345 (2026-12-10): `/nope` answers HTTP/2 404 with the 404 page; `/play/` and `/game/builds.json` carry `noindex`; the first versioned deploy holds only `current`. Build retention: current + one previous.
 
 Open: site words still draft, the Render 404 check, small leftovers — all in `deferred-work.md`.

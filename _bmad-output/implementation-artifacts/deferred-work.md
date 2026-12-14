@@ -3979,7 +3979,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: SITE WORDS STILL DRAFT: the 404 heading / line / links ("Page not found", "There is nothing at this address.", "Home · The Guide"), the Front and 404 tab titles, the server tooltip's "Servers" and "Server status unavailable", server names "US 1, US 2". Front's lead is only the approved "Last hull floating wins." until Eric gives a second half (amendment 22 (b)).
   evidence: `client/src/site/copy.ts`, `client/index.html`, `client/404.html`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
-  status: open - verify on the first dev deploy - 2026-12-10
+  status: DONE 2026-12-10 - verified on the dev deploy of 9a19f345: `/nope` answers HTTP/2 404 with the 404 page (title "Not found — Hullcracker.io"); `/play/` 200 with `x-robots-tag: noindex`; `/game/builds.json` noindex and holds only `current` (expected on the first versioned deploy)
   summary: RENDER'S 404 STATUS. Render's docs do not say whether a Static Site serves a root `404.html` with status 404. After the first dev deploy: `curl -sI <dev portal>/nope` must answer 404 with the 404 page; write the answer into the spec. Also confirm the dev Portal's self-referencing `HC_PREVIOUS_BUILDS_FROM` (`fromService` on itself) syncs.
   evidence: `render.new.yaml` (both Portals), `client/scripts/gameBuildsLib.mjs`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
@@ -4009,3 +4009,9 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   status: open - Eric's words - 2026-12-11
   summary: CONTENT WORDS ARE DRAFTS (ruling 7): About, Contact, Terms and the four ship pages' paragraphs are filler/agent text; the guide's sentences are today's How to Play words with STALE comments where they no longer hold; the example News post is `draft: true`. Eric edits the files.
   evidence: `client/content/` (search `STALE` and `<!--`).
+
+## 2026-12-10 — from 13.4 (phone layout deferred by Eric)
+- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`
+  status: open - DEFERRED BY ERIC, own design pass + story - 2026-12-10
+  summary: THE SITE HAS NO PHONE LAYOUT, though it was ruled. Eric 2026-12-04 (product brief, design log): desktop-first; reading pages (Front, guide, news, trust pages) also work on phones; the game stays desktop-only. The design pass left the phone layout open (plain-pages Open Q4, 2.3 guide Open Q8, handoff-log row 13 / validation B12) and 13.4 was built desktop-only (DD-001: "the specs are desktop only"; TS-001: "no phone layout is designed"); only the Front spec says the title scales and the sections keep one column. Undesigned: the top bar (menu, wordmark, PLAY block, online count, icons) and the menu at phone width, plus guide / plain-page / News columns. Eric 2026-12-10: "Major oversight, but lets leave it deferred." Next: a WDS design pass rendering phone options for the reading pages and the bar, then its own story.
+  evidence: `design-artifacts/A-Product-Brief/dialog/decisions.md` (Device priority), `design-artifacts/C-UX-Scenarios/00-plain-pages/plain-pages.md` Q4, `design-artifacts/E-Development/deliveries/handoff-log.md` row 13; `client/src/site/styles.ts`.

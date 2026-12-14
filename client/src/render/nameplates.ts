@@ -194,6 +194,11 @@ function paintPixelName(g: Graphics, name: string, color: number): void {
   if (cells.length > 0) g.fill({ color, alpha: 1 });
 }
 
+/** Is any part of the plate visible — the mono name, the pixel name or the hull bar? */
+function plateDrawn(p: Plate): boolean {
+  return p.text.visible || p.bar.visible || (p.pixel !== null && p.pixel.visible);
+}
+
 /**
  * The screen-space plate container: per hull id a Text, a pixel-font Graphics
  * and a bar Graphics, created lazily on resolve and destroyed with the contact
@@ -261,15 +266,21 @@ export class NameplateLayer {
    * text/color churn. An id with neither a latched name nor a known hull step
    * draws nothing; one with a step gets its bar whether or not its name has
    * latched (the name joins above it, the bar never moves).
+   *
+   * Returns whether anything is drawn after placing — the name (mono or
+   * pixel) or the hull bar. The plate is the one authority on what it drew:
+   * a contact whose plate shows wears its corner brackets at full alpha
+   * (render/brackets.ts, Eric 2026-12-13).
    */
-  place(id: string, x: number, bracketTopY: number, alpha: number, look: PlateLook = DEFAULT_LOOK): void {
+  place(id: string, x: number, bracketTopY: number, alpha: number, look: PlateLook = DEFAULT_LOOK): boolean {
     const known = this.plates.get(id);
-    if (!known && look.blocks === null) return;
+    if (!known && look.blocks === null) return false;
     const p = known ?? this.ensure(id);
     const shown = alpha > 0;
     const { barTop, nameBottom } = plateStack(bracketTopY);
     this.placeName(p, x, nameBottom, alpha, shown && p.named, look.zoom);
     this.placeBar(p, x, barTop, alpha, shown && look.blocks !== null, look);
+    return plateDrawn(p);
   }
 
   private placeName(p: Plate, x: number, bottom: number, alpha: number, shown: boolean, zoom: number): void {

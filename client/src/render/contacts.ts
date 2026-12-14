@@ -330,7 +330,11 @@ export class ContactViews {
     // Eric 2026-11-15): the hull still draws there, fading in the haze.
     const covered = this.coverAt(gp.x, gp.y) >= CLIENT_CONFIG.countermeasure.plateHideAlpha;
     const shown = !covered && plateInSight(this.rain, gp.x, gp.y) ? 1 : 0;
-    this.nameplates.place(id, sc.x, sc.y - look.halfPx, fv.fader.alpha * softness(gp.x, gp.y) * shown, look);
+    // An ENEMY's drawn plate (name or bar) puts its corner brackets at full
+    // alpha (Eric 2026-12-13, render/brackets.ts); a hidden one — or an own-
+    // relation contact (a spectator's own id) — leaves them the hull's.
+    const drawn = this.nameplates.place(id, sc.x, sc.y - look.halfPx, fv.fader.alpha * softness(gp.x, gp.y) * shown, look);
+    fv.view.setPlateShown(drawn && fv.relation === 'enemy');
   }
 
   /** Repaint a captain hull (and its plate) if its relation moved — one
