@@ -12,11 +12,13 @@ import type { Request, Response } from 'express';
 import {
   DEFAULT_SHIFT,
   SOLO_CREATE_THROTTLE_ERROR,
+  isBotDifficulty,
   isShiftId,
   protocolVersionError,
   sanitizeClassId,
   sanitizeHornId,
   sanitizeName,
+  type BotDifficulty,
   type HostCaptain,
   type PlayErrorKind,
   type PlayErrorResponse,
@@ -44,6 +46,13 @@ export function captainFrom(body: Bag): HostCaptain {
     horn: sanitizeHornId(body.horn),
     shift: isShiftId(body.shift) ? body.shift : DEFAULT_SHIFT,
   };
+}
+
+/** A Vs AI join's bot difficulty from its body (epic-13 amendment 59): a
+ *  tier, or nothing. Absent, unknown or garbage is simply not carried — never
+ *  a refusal; the host request's own default is what such a match gets. */
+export function difficultyFrom(body: Bag): BotDifficulty | undefined {
+  return isBotDifficulty(body.difficulty) ? body.difficulty : undefined;
 }
 
 function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {

@@ -6,6 +6,7 @@
 // against an in-memory port and a recording matchmaker.
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  BOT_DIFFICULTIES,
   CONFIG,
   DEFAULT_SHIFT,
   LINK_KEYS,
@@ -237,6 +238,15 @@ describe('reading a "host this match" request', () => {
     }
   });
 
+  it('keeps a valid bot tier and drops anything else, never refusing the request over it', () => {
+    for (const tier of BOT_DIFFICULTIES) expect(okRequest({ botDifficulty: tier }).botDifficulty).toBe(tier);
+    for (const junk of [undefined, 'insane', 'HARD', 3, null, { tier: 'easy' }]) {
+      const read = sanitizeHostRequest({ ...request(), botDifficulty: junk });
+      expect(read.kind, String(junk)).toBe('ok');
+      if (read.kind === 'ok') expect(read.request.botDifficulty, String(junk)).toBeUndefined();
+    }
+  });
+
   it('cannot even answer a request with no usable id or asker', () => {
     for (const raw of [undefined, null, 'text', [], { ...request(), id: 'has space' }, { ...request(), metaId: '../x' }, { ...request(), id: undefined }]) {
       expect(sanitizeHostRequest(raw)).toEqual({ kind: 'unreadable' });
@@ -286,6 +296,20 @@ describe('the trusted options path', () => {
   it('never echoes the ticket into the sanitized bag', () => {
     const { sanitized } = sanitizeRoomOptions(createOptionsFor(okRequest()), false);
     expect(JSON.stringify(sanitized)).not.toContain(linkTicket());
+  });
+
+  it('a solo request\'s bot tier reaches the arena under the ticket; no other mode passes one on', () => {
+    const solo: Partial<HostMatchRequest> = { mode: 'soloVsAi', expectedCaptains: 1, captains: [request().captains[0]] };
+    for (const tier of BOT_DIFFICULTIES) {
+      const { sanitized, rejectedKeys } = sanitizeRoomOptions(createOptionsFor(okRequest({ ...solo, botDifficulty: tier })), false);
+      expect(sanitized.botDifficulty).toBe(tier);
+      expect(rejectedKeys).toEqual([]);
+    }
+    expect(sanitizeRoomOptions(createOptionsFor(okRequest(solo)), false).sanitized.botDifficulty).toBeUndefined();
+    for (const mode of ['standard', 'private'] as const) {
+      const bag = createOptionsFor(okRequest({ mode, botFill: true, botDifficulty: BOT_DIFFICULTIES[0] }));
+      expect(bag, mode).not.toHaveProperty('botDifficulty');
+    }
   });
 
   it('solo vs AI is the arena\'s own solo room', () => {

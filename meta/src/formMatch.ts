@@ -30,6 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  DEFAULT_BOT_DIFFICULTY,
   FORM_FAILED_ERROR,
   HOST_REFUSALS,
   LINK_KEYS,
@@ -38,6 +39,7 @@ import {
   PROTOCOL_VERSION,
   isLinkId,
   isRoomRefusal,
+  type BotDifficulty,
   type GameServerAnnouncement,
   type HostCaptain,
   type HostMatchReply,
@@ -51,6 +53,14 @@ import type { MetaLinkPort } from './linkPort.js';
 import type { LogFields } from './log.js';
 import { liveServers } from './registry.js';
 
+/** The host request's bot difficulty (epic-13 amendment 59): a Solo vs AI
+ *  always names one — its join's, else the default; every other mode names
+ *  none, and the game server picks (Casual fill rolls a mix, a private lobby
+ *  gets the default). */
+export function botDifficultyOf(request: FormRequest): Pick<HostMatchRequest, 'botDifficulty'> {
+  return request.mode === 'soloVsAi' ? { botDifficulty: request.botDifficulty ?? DEFAULT_BOT_DIFFICULTY } : {};
+}
+
 export interface FormRequest {
   mode: LinkMatchMode;
   botFill: boolean;
@@ -58,6 +68,9 @@ export interface FormRequest {
   /** A private lobby host's seed text, already cleaned; the game server turns
    *  it into the map seed. */
   seedText?: string;
+  /** Solo vs AI only: its join's bot difficulty, already checked; absent =
+   *  the default. Never sent on any other mode (`askOne`). */
+  botDifficulty?: BotDifficulty;
   /** Already sanitized: nothing a browser sent reaches the link as it came. */
   captains: HostCaptain[];
   /** Dev only: ask this server and no other. */
@@ -304,6 +317,7 @@ export class MatchFormer {
       mode: request.mode,
       mapSeed: request.mapSeed,
       seedText: request.seedText,
+      ...botDifficultyOf(request),
       captains: request.captains,
     };
     // Listen BEFORE asking, so a fast reply always finds its waiter.

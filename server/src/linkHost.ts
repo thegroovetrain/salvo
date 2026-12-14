@@ -24,9 +24,11 @@ import {
   CONFIG,
   LINK_MATCH_MODES,
   LINK_VERSION,
+  isBotDifficulty,
   isLinkId,
   sanitizeClassId,
   sanitizeHornId,
+  type BotDifficulty,
   type HostMatchReply,
   type HostRefusal,
   type LinkMatchMode,
@@ -57,6 +59,9 @@ export interface HostRequest {
   /** A private lobby host's seed text, cleaned; '' = none. Turned into the map
    *  seed here, at host time (linkSeed.ts). */
   seedText: string;
+  /** A Solo vs AI's bot tier (epic-13 amendment 59), when the request named a
+   *  valid one; anything else is dropped (the room's default applies). */
+  botDifficulty: BotDifficulty | undefined;
   captains: HostedCaptain[];
 }
 
@@ -124,6 +129,7 @@ function sanitizeBody(raw: Bag, id: string, metaId: string): HostRequest | undef
     // Shape only; sanitizeRoomOptions owns the value check.
     mapSeed: typeof raw.mapSeed === 'number' ? raw.mapSeed : undefined,
     seedText: linkSeedText(raw.seedText),
+    botDifficulty: isBotDifficulty(raw.botDifficulty) ? raw.botDifficulty : undefined,
     captains,
   };
 }
@@ -142,11 +148,12 @@ export function sanitizeHostRequest(raw: unknown): HostRequestRead {
  * so `sanitizeRoomOptions` admits bot fill, the private mode and a pinned map.
  * `mapSeed` is the seed the request's seed text resolved to, when it had one.
  * Solo vs AI uses the arena's own `solo` flag: it derives the one-captain
- * cohort and the full bot roster itself, exactly as the solo door does today.
+ * cohort and the full bot roster itself, exactly as the solo door does today —
+ * at the request's bot difficulty, the one mode that carries one.
  */
 export function createOptionsFor(request: HostRequest, mapSeed: number | undefined = request.mapSeed): RoomOptions {
   const base: RoomOptions = { linkTicket: linkTicket(), mapSeed };
-  if (request.mode === 'soloVsAi') return { ...base, solo: true };
+  if (request.mode === 'soloVsAi') return { ...base, solo: true, botDifficulty: request.botDifficulty };
   return {
     ...base,
     expectedCaptains: request.captains.length,

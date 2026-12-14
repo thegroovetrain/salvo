@@ -2,6 +2,8 @@
 // match forming and results intake — over the in-memory link, no Redis.
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  BOT_DIFFICULTIES,
+  DEFAULT_BOT_DIFFICULTY,
   FORM_FAILED_ERROR,
   LINK_KEYS,
   LINK_VERSION,
@@ -176,6 +178,21 @@ describe('forming a match', () => {
     expect(link.pushed[0].listKey).toBe(LINK_KEYS.hostRequests('gs1'));
     expect(link.pushed[0].request).toMatchObject({ metaId: 'meta-a', expectedCaptains: 2, mode: 'standard' });
     expect(link.values.has(LINK_KEYS.hostOpen(link.pushed[0].request.id))).toBe(true);
+  });
+
+  it('a Solo vs AI always names its bots’ difficulty — its own, else the default; no other mode ever carries one', async () => {
+    const link = new FakeLink();
+    const gs = announcement({ id: 'gs1' });
+    link.addServer(gs, seatsEveryone(gs));
+    const f = former(link);
+    for (const tier of BOT_DIFFICULTIES) await f.form({ ...SOLO, botDifficulty: tier });
+    await f.form(SOLO);
+    await f.form({ mode: 'standard', botFill: true, botDifficulty: BOT_DIFFICULTIES[0], captains: [CAPTAIN] });
+    await f.form({ mode: 'private', botFill: true, botDifficulty: BOT_DIFFICULTIES[0], captains: [CAPTAIN] });
+    const sent = link.pushed.map((p) => p.request);
+    expect(sent.slice(0, BOT_DIFFICULTIES.length).map((r) => r.botDifficulty)).toEqual([...BOT_DIFFICULTIES]);
+    expect(sent[BOT_DIFFICULTIES.length].botDifficulty).toBe(DEFAULT_BOT_DIFFICULTY);
+    for (const r of sent.slice(BOT_DIFFICULTIES.length + 1)) expect(r).not.toHaveProperty('botDifficulty');
   });
 
   it('either copy can ask, and each gets its own reply', async () => {

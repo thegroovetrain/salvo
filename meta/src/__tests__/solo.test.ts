@@ -10,6 +10,8 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  BOT_DIFFICULTIES,
+  DEFAULT_BOT_DIFFICULTY,
   FORM_FAILED_ERROR,
   NAME_MAX,
   PROTOCOL_VERSION,
@@ -318,6 +320,23 @@ describe('POST /queue/join, kind vsai, over HTTP and the in-memory link', () => 
     expect(['meta-a', 'meta-b']).toContain(request.metaId);
     expect(request.mapSeed).toBeUndefined();
     expect(request).not.toHaveProperty('matchOverride');
+  });
+
+  it('carries the join’s bot difficulty to the game server; absent or unknown is the default, never a refusal', async () => {
+    const w = world();
+    liveServer(w);
+    const s = await stack(w);
+    const asked: { difficulty: unknown; expected: string }[] = [
+      ...BOT_DIFFICULTIES.map((tier) => ({ difficulty: tier, expected: tier })),
+      ...[undefined, 'insane', 'HARD', 42, null, { tier: 'hard' }].map((difficulty) => ({ difficulty, expected: DEFAULT_BOT_DIFFICULTY })),
+    ];
+    for (const [i, { difficulty, expected }] of asked.entries()) {
+      await soloVia(s.a, { difficulty });
+      const { request } = await waitFor(() => w.link.pushed[i], 'the request to cross the link');
+      expect(request.botDifficulty, String(difficulty)).toBe(expected);
+      // The tier rides the match, never the captain.
+      expect(request.captains[0]).not.toHaveProperty('difficulty');
+    }
   });
 
   it('has no door of its own: the old POST /play/solo is not found, and nothing is put in line', async () => {

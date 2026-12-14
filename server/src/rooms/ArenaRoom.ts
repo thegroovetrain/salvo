@@ -55,6 +55,7 @@ import {
   type SanitizedRoomOptions,
   type SpawnPose,
 } from './roomOptions.js';
+import { tierDealerFor, type TierDealer } from './botTiers.js';
 
 const SIM_DT_MS = CONFIG.tick.simDtMs; // 50ms fixed step (20Hz)
 const INTERVAL_MS = 1000 / 60; // setTimestep cadence
@@ -218,6 +219,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * Math.random. (The KIT roll's separate stream left with the kit, Story 10.5.)
    */
   private fleetRng!: Rng;
+  /**
+   * WHICH TIER THE NEXT BOT GETS (epic-13 amendment 59, botTiers.ts): chosen
+   * once per room by its door — solo at the join's tier, private at the
+   * default, a standard fill rolling each bot from the casual mix on its OWN
+   * seeded stream (never fleetRng, whose draws deal the hull order). Only the
+   * per-bot tier crosses into the World; game/ never learns the door.
+   */
+  private botTiers!: TierDealer;
   /** Null only in sandbox mode (dev smokes) — see MatchOverride. */
   private match: Match | null = null;
   private accumulator = 0;
@@ -440,6 +449,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // per room, decorrelated from mapgen/spawn/upgrade streams by a
     // fresh mixing constant.
     this.fleetRng = mulberry32((seed ^ 0xc2b2ae35) >>> 0);
+    this.botTiers = tierDealerFor(sanitized, seed);
     if (!sanitized.matchOverride?.sandbox) {
       this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(sanitized.botFill === true));
     }
@@ -746,7 +756,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       // stream), so the room passes none. (It was one uniform draw per bot off
       // this room's bot-fleet stream from Story 10.4; that stream now carries
       // only the class shuffle above.) Never Math.random.
-      const rec = this.world.addBot(order[i % order.length], undefined);
+      // THE TIER is the room's to deal (botTiers.ts); the World hears only it.
+      const rec = this.world.addBot(order[i % order.length], undefined, undefined, this.botTiers());
       const meta = new PlayerMeta();
       meta.id = rec.id;
       meta.name = rec.name;
