@@ -106,3 +106,17 @@ The hit bar keeps pricing the bot's *skill*, not its momentary error (Story 11.9
 **Commands:**
 - `npm test -w server`, `npm test -w meta`, `npm test -w client`, `npm test -w shared` -- expected: all pass
 - `npm run check:changed` -- expected: lint (complexity ≤ 10) + types + tests pass
+
+## Auto Run Result
+
+Status: done. Cycle 277, 0.20.35, PV 125, epic-13 amendment 59.
+
+**Built:** three bot tiers. Hard = today's bot (and every tierless bot, so the batch-sim harness still measures Hard). Normal = limited attention for its guns: every shot waits for a focus that a new pick must hold `focusSwitchMs` to win (no salvo on the whistle), and its main-battery aim settles from 3x to 1x over `settleMs`; its helm and posture follow the raw pick. Easy = limited attention for everything (target, mines, torpedo cue, mine sweep) plus wider aim and slower reaction. The Play dialog shows a Difficulty row (Easy, Normal, Hard) only under Vs AI, its space kept under Casual; the pick rides the join body through Meta to the game server; Casual fill rolls each bot from `casualMix` on its own seeded stream; private lobbies get Normal.
+
+**Files:** shared (`metaApi.ts` tier type, `link.ts` host field, `index.ts` PV 125, `constants.ts` draft dials + E1/E2 superseded); server `game/ai/attention.ts` (new) + hooks in tactics/battery/doctrine/utility/tacticKit/equipment/navigate/torpedoThreat/types/botDriver, `world.ts` addBot, `rooms/botTiers.ts` (new), `rooms/ArenaRoom.ts`, `rooms/roomOptions.ts`, `linkHost.ts`; meta `play.ts`, `queueRoutes.ts`, `queueService.ts`, `formMatch.ts`; client `site/play/{dialog,storage,flow,queueClient}.ts`, `site/{copy,playStyles}.ts`, `net/queue.ts`, `play/mountContract.ts`, `game/matchContext.ts`; tests beside each; records (amendment 59, design spec 2.2, trackers, 0.20.35).
+
+**Review:** 8 patches applied (2 high), 2 deferred (deferred-work.md), 10 rejected (incl. Normal's settled range equal to Hard's: Eric's draft dial).
+
+**Verification:** `npm run check:changed` twice, exit 0 — lint 0 errors; shared 1400, meta 459, server 2756, client 4632 tests passed.
+
+**Residual risks:** not played in a browser or run against the Compose stack this cycle (headless smokes now meet mixed-tier bots); all timing/mix values are `[DRAFT]`.
