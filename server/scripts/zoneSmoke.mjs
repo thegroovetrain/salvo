@@ -11,7 +11,7 @@
 //      current ring. When the close completes, that revealed ring BECOMES the
 //      current ring (zoneCur*) and zoneNext* zeroes again.
 //   3. OUTSIDE ship (A): parks near the map boundary -> the closing ring
-//      leaves it behind -> HP decays at CONFIG.zone.stormDps (~4 HP/s) ->
+//      leaves it behind -> HP decays at CONFIG.zone.stormDps (the ladder for the current close) ->
 //      eventually SUNK with NO killer (its own `sunk` event carries
 //      by=undefined, and no roster kill is credited to anyone).
 //   4. INSIDE ship (B): chases the LIVE ring center read off the schema
@@ -301,7 +301,10 @@ async function main() {
     // --- 3. A storm-dies outside; no killer, no kill credit ------------------
     a.outsideSamples = [];
     b.outsideSamples = [];
-    await pilotUntil([a, b], setGoals, () => a.sunkSeen, 90000, 'A storm death');
+    // 150 s (was 90 s): at the 5/10/15/20/25 hp/s ladder (Eric 2026-12-12) a
+    // 1000 hp hull parked at the edge sinks at ~t=122 s on 8 s beats — the old
+    // 90 s window (to ~t=122 s) had no margin left.
+    await pilotUntil([a, b], setGoals, () => a.sunkSeen, 150000, 'A storm death');
     // The sunk EVENT rides the frame message; the roster (kills/deaths) rides
     // the schema patch stream (~50ms cadence). Let the patch land before the
     // roster asserts below — without this they race and flake.
@@ -309,7 +312,7 @@ async function main() {
 
     const dps = measuredDps(a.outsideSamples);
     assert(dps !== null, 'A never logged a contiguous outside window');
-    // THE RAMP (Story 9.1, 2026-10-07): the bite is 1/2/3/4/5 hp/s by close, so
+    // THE RAMP (Story 9.1, 2026-10-07): the bite is CONFIG.zone.stormDps[k-1] hp/s by close, so
     // a window that straddles a close averages between two rungs — accept any
     // rate inside the ladder's range (the ramp itself is pinned in zone.test).
     const ladder = CONFIG.zone.stormDps;
