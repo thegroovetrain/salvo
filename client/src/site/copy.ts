@@ -130,6 +130,8 @@ export const PLAY_DIALOG = {
   size: 'Size',
   kinds: { casual: 'Casual', vsai: 'Vs AI' },
   sizes: { solo: 'Solo' },
+  difficulty: 'Difficulty',
+  difficulties: { easy: 'Easy', normal: 'Normal', hard: 'Hard' },
   go: "Let's go",
   createLabel: 'Create a lobby',
   create: 'Create',

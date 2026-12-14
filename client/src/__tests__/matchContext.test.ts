@@ -125,6 +125,14 @@ describe('the queue picks across a reload', () => {
     expect(collapseHandBack(matchContext)).toEqual(QUEUES);
   });
 
+  it("a Vs AI pick keeps its bots' tier across the seat and a reload, so the collapse rejoins with it", () => {
+    const tiered: readonly QueuePick[] = [{ kind: 'vsai', size: 'solo', difficulty: 'hard' }];
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: tiered });
+    matchContext.queues = [];
+    adoptResumeContext();
+    expect(collapseHandBack(matchContext)).toEqual(tiered);
+  });
+
   it('the picks go with the resume token', () => {
     adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
     clearResumeToken();
@@ -138,7 +146,7 @@ describe('the queue picks across a reload', () => {
     adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
     const key = Object.keys(sessionStorage).find((k) => sessionStorage.getItem(k) === JSON.stringify(QUEUES));
     expect(key).toBeDefined();
-    for (const bad of ['not json', '{}', '[{"kind":"ranked","size":"solo"}]', '[{"kind":"vsai","size":"duo"}]', '[null]']) {
+    for (const bad of ['not json', '{}', '[{"kind":"ranked","size":"solo"}]', '[{"kind":"vsai","size":"duo"}]', '[{"kind":"vsai","size":"solo","difficulty":"insane"}]', '[null]']) {
       sessionStorage.setItem(key!, bad);
       adoptResumeContext();
       expect(matchContext.queues, bad).toEqual(RESUME_QUEUES);
