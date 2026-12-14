@@ -62,6 +62,10 @@ export interface HostRequest {
   /** A Solo vs AI's bot tier (epic-13 amendment 59), when the request named a
    *  valid one; anything else is dropped (the room's default applies). */
   botDifficulty: BotDifficulty | undefined;
+  /** A private lobby's bots, one tier each, in berth order (Eric 2026-12-14):
+   *  only the valid tiers, trimmed to the berths the captains leave; absent on
+   *  every other mode and when none survive. */
+  botTiers: BotDifficulty[] | undefined;
   captains: HostedCaptain[];
 }
 
@@ -111,6 +115,14 @@ function sanitizeMode(raw: unknown): LinkMatchMode | undefined {
   return LINK_MATCH_MODES.find((m) => m === raw);
 }
 
+/** A private lobby's bot list: the valid tiers only (anything else is dropped,
+ *  never a refusal), at most the berths `captains` leave; none → undefined. */
+function sanitizeBotTiers(raw: unknown, mode: LinkMatchMode, captains: number): BotDifficulty[] | undefined {
+  if (mode !== 'private' || !Array.isArray(raw)) return undefined;
+  const tiers = raw.filter(isBotDifficulty).slice(0, Math.max(0, CONFIG.map.playerCap - captains));
+  return tiers.length > 0 ? tiers : undefined;
+}
+
 /** The body of a request whose id and asker are already known good. */
 function sanitizeBody(raw: Bag, id: string, metaId: string): HostRequest | undefined {
   const captains = sanitizeCaptains(raw.captains);
@@ -130,6 +142,7 @@ function sanitizeBody(raw: Bag, id: string, metaId: string): HostRequest | undef
     mapSeed: typeof raw.mapSeed === 'number' ? raw.mapSeed : undefined,
     seedText: linkSeedText(raw.seedText),
     botDifficulty: isBotDifficulty(raw.botDifficulty) ? raw.botDifficulty : undefined,
+    botTiers: sanitizeBotTiers(raw.botTiers, mode, captains.length),
     captains,
   };
 }
@@ -147,6 +160,8 @@ export function sanitizeHostRequest(raw: unknown): HostRequestRead {
  * The arena's room-create options for a request, stamped with the link ticket
  * so `sanitizeRoomOptions` admits bot fill, the private mode and a pinned map.
  * `mapSeed` is the seed the request's seed text resolved to, when it had one.
+ * A private lobby's bot list rides as `botTiers` (sanitizeBody keeps it on
+ * private requests only).
  * Solo vs AI uses the arena's own `solo` flag: it derives the one-captain
  * cohort and the full bot roster itself, exactly as the solo door does today —
  * at the request's bot difficulty, the one mode that carries one.
@@ -159,6 +174,7 @@ export function createOptionsFor(request: HostRequest, mapSeed: number | undefin
     expectedCaptains: request.captains.length,
     botFill: request.botFill ? true : undefined,
     mode: request.mode === 'private' ? 'private' : undefined,
+    botTiers: request.botTiers,
   };
 }
 

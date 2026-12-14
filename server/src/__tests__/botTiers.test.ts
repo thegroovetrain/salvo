@@ -2,7 +2,7 @@
 // picker, the seeded dealer, and the door → dealer choice. No room needed.
 import { describe, expect, it } from 'vitest';
 import { BOT_DIFFICULTIES, CONFIG, DEFAULT_BOT_DIFFICULTY, isBotDifficulty, type BotDifficulty } from '@salvo/shared';
-import { mixDealer, pickTier, tierDealerFor, type TierDealer, type TierWeights } from '../rooms/botTiers.js';
+import { listDealer, mixDealer, pickTier, tierDealerFor, type TierDealer, type TierWeights } from '../rooms/botTiers.js';
 
 /** A fine sweep of [0, 1), plus the top edge itself. */
 const DRAWS = [...Array.from({ length: 1000 }, (_, i) => i / 1000), 1 - Number.EPSILON, 1];
@@ -72,15 +72,46 @@ describe('mixDealer', () => {
   });
 });
 
+describe('listDealer', () => {
+  it('hands out the list in order, then the default once it runs out', () => {
+    const list = [...BOT_DIFFICULTIES, ...BOT_DIFFICULTIES];
+    expect(deal(listDealer(list), list.length + 3)).toEqual([...list, ...Array(3).fill(DEFAULT_BOT_DIFFICULTY)]);
+    expect(deal(listDealer([]), 2)).toEqual([DEFAULT_BOT_DIFFICULTY, DEFAULT_BOT_DIFFICULTY]);
+  });
+
+  it('never changes the list it was given, and each dealer keeps its own place', () => {
+    const list = [...BOT_DIFFICULTIES];
+    const copy = [...list];
+    const a = listDealer(list);
+    const b = listDealer(list);
+    a();
+    expect(b()).toBe(list[0]);
+    expect(list).toEqual(copy);
+  });
+});
+
 describe('tierDealerFor — the room’s door picks the dealer', () => {
   it('Solo vs AI: every bot at the join’s tier; none named is the default', () => {
     for (const tier of BOT_DIFFICULTIES) expect(new Set(deal(tierDealerFor({ solo: true, botDifficulty: tier }, 9), 30))).toEqual(new Set([tier]));
     expect(new Set(deal(tierDealerFor({ solo: true }, 9), 30))).toEqual(new Set([DEFAULT_BOT_DIFFICULTY]));
   });
 
-  it('a private lobby: every bot at the default, even under a stray tier', () => {
+  it('a private lobby with no list: every bot at the default, even under a stray tier', () => {
     const dealer = tierDealerFor({ mode: 'private', botDifficulty: BOT_DIFFICULTIES[0] }, 9, only(BOT_DIFFICULTIES[0]));
     expect(new Set(deal(dealer, 30))).toEqual(new Set([DEFAULT_BOT_DIFFICULTY]));
+  });
+
+  it('a private lobby with a list: the host\'s tiers, in berth order', () => {
+    const list = [...BOT_DIFFICULTIES].reverse();
+    expect(deal(tierDealerFor({ mode: 'private', botTiers: list }, 9, only(BOT_DIFFICULTIES[0])), list.length)).toEqual(list);
+  });
+
+  it('a list on any other door is ignored', () => {
+    const list = [BOT_DIFFICULTIES[0]];
+    for (const tier of BOT_DIFFICULTIES) {
+      expect(new Set(deal(tierDealerFor({ solo: true, botDifficulty: tier, botTiers: list }, 9), 5))).toEqual(new Set([tier]));
+      expect(new Set(deal(tierDealerFor({ botTiers: list }, 9, only(tier)), 5))).toEqual(new Set([tier]));
+    }
   });
 
   it('a standard (Casual) fill: each bot rolls from the mix, deterministically for the map seed', () => {

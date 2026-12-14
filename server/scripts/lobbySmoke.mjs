@@ -27,8 +27,8 @@
 //      pushed their own seat, and the code answers "match started" while it
 //      lingers. Both board ONE arena holding exactly the two captains (bot fill
 //      off), on the map the host's seed text names.
-//   4. A LONE HOST, BOT FILL, START NOW — bot fill on (POSTed to the other
-//      copy), START NOW arms a forced countdown (never an instant start), a
+//   4. A LONE HOST, BOT AUTOFILL, START NOW — the host's autofill (POSTed to
+//      the other copy) puts a bot in every empty berth, START NOW arms a forced countdown (never an instant start), a
 //      seat when it ends, an arena filled to the cap.
 //   5. THE LAST SEAT, UNDER A RUSH — cap + 2 captains join one lobby through
 //      both copies at the same instant: the lobby holds exactly the cap, and
@@ -200,6 +200,12 @@ const seatOf = (m) => m.stream?.seats[0] ?? null;
 const allSee = (members, test, label, ms = 5000) =>
   until(() => members.every((m) => state(m) !== null && test(state(m))), ms, label);
 
+/** Every berth held: the captains plus the bots make the cap, on distinct slots. */
+const fillsEveryBerth = (s) =>
+  Array.isArray(s.bots) &&
+  s.players.length + s.bots.length === CAP &&
+  new Set([...s.players, ...s.bots].map((x) => x.slot)).size === CAP;
+
 /** POST one control as `m` through `copy`; resolves whether it was applied. */
 async function act(copy, path, m, extra = {}) {
   const res = await post(copy, path, { ticket: m.ticket, ...extra });
@@ -289,7 +295,7 @@ async function stepControls({ h, g }) {
   const before = JSON.stringify(state(h));
   const ignored = [
     await act('A', '/lobby/seed', g, { text: 'mine' }),
-    await act('B', '/lobby/botfill', g, { on: true }),
+    await act('B', '/lobby/bot/fill', g, { tier: 'normal' }),
     await act('A', '/lobby/start', g),
   ];
   assert(ignored.every((x) => x === false), `a guest's host-only controls were applied: ${ignored}`);
@@ -343,10 +349,11 @@ async function stepStart({ h, g, code }) {
 async function stepLoneHost() {
   const { h } = await host('B', 'SOLO');
   assert((await act('B', '/lobby/start', h)) === false, 'a lone host with bot fill off could start');
-  assert(await act('A', '/lobby/botfill', h, { on: true }), 'the bot fill was not applied');
+  assert(await act('A', '/lobby/bot/fill', h, { tier: 'normal' }), 'the bot autofill was not applied');
   assert(await act('B', '/lobby/start', h), 'START NOW was not applied');
   const s = await until(() => (state(h).countdownEndT > 0 ? state(h) : null), 3000, 'START NOW arming the countdown');
-  assert(s.forced === true && s.botFill === true, 'the forced countdown or the bot fill is missing from the pushed state');
+  assert(s.forced === true, 'the forced countdown is missing from the pushed state');
+  assert(fillsEveryBerth(s), `the autofill left berths empty: ${s.players.length} captains + ${s.bots?.length} bots`);
   const endT = s.countdownEndT;
   const armedMs = endT - Date.now();
   assert(armedMs > COUNT_MS - 2000, `START NOW armed only ${armedMs}ms — it must be the full countdown, never an instant start`);
@@ -358,7 +365,7 @@ async function stepLoneHost() {
   await until(() => roster(h) === CAP, 15000, `the arena's roster reaching ${CAP}`);
   const lag = seatLag(h, endT);
   await leaveQuietly(h);
-  return `a lone host could not start with bot fill off; bot fill on (A) + START NOW (B) armed a forced ~${Math.round(armedMs / 1000)} s countdown; the seat came ${lag}ms after it; the arena held ${CAP} (one captain + ${CAP - 1} bots)`;
+  return `a lone host could not start with no bots; an autofill (A) to the cap + START NOW (B) armed a forced ~${Math.round(armedMs / 1000)} s countdown; the seat came ${lag}ms after it; the arena held ${CAP} (one captain + ${CAP - 1} bots)`;
 }
 
 async function stepRush() {
@@ -395,8 +402,9 @@ async function stepLeaveAndDrop({ h, members, code }) {
   await post('B', '/lobby/leave', { ticket: h.ticket });
   staying = staying.filter((m) => m !== h);
   await allSee(staying, (s) => s.hostId === next.you, 'the longest-present captain becoming host');
-  assert(await act('A', '/lobby/botfill', next, { on: true }), 'the new host’s control was not applied');
-  assert((await act('A', '/lobby/botfill', staying[1], { on: false })) === false, 'a captain who is not the new host could set bot fill');
+  assert((await act('A', '/lobby/bot/fill', staying[1], { tier: 'normal' })) === false, 'a captain who is not the new host could autofill bots');
+  assert(await act('A', '/lobby/bot/fill', next, { tier: 'normal' }), 'the new host’s control was not applied');
+  await allSee(staying, fillsEveryBerth, 'every member seeing the new host’s bots fill the empty berths');
 
   const ghost = staying.at(-1);
   ghost.stream.close(); // the tab is gone: no leave, just a closed stream
@@ -412,7 +420,7 @@ async function stepLeaveAndDrop({ h, members, code }) {
   await Promise.all(watchers.map((m) => post(m.via, '/lobby/leave', { ticket: m.ticket })));
   await until(async () => (await join('B', code, 'LATE')).refused?.body?.error === LOBBY_REFUSAL.none, 5000, 'the emptied lobby’s code naming no lobby');
   await until(async () => (await aboard('A')) === 0 && (await aboard('B')) === 0, 5000, 'both copies counting nobody aboard');
-  return `a leave POSTed to the copy not holding the stream ended it with \`gone\` and all ${CAP - 1} others saw it; the host left and the longest-present captain became host (their bot fill applied, another captain's ignored); a closed stream stayed aboard ${GRACE_MS - 3000}ms into the ${GRACE_MS}ms grace and was gone by ${droppedAfter}ms (ticket: 404); once the rest left, the code named no lobby and both copies counted 0 aboard`;
+  return `a leave POSTed to the copy not holding the stream ended it with \`gone\` and all ${CAP - 1} others saw it; the host left and the longest-present captain became host (their autofill applied, another captain's ignored); a closed stream stayed aboard ${GRACE_MS - 3000}ms into the ${GRACE_MS}ms grace and was gone by ${droppedAfter}ms (ticket: 404); once the rest left, the code named no lobby and both copies counted 0 aboard`;
 }
 
 // --- the real screens ------------------------------------------------------------

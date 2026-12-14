@@ -4,7 +4,8 @@
 // the room (Story 6.5's boundary).
 //
 //   Solo vs AI      every bot at the join's tier (absent = the default)
-//   private lobby   every bot at the default, until the lobby has a choice
+//   private lobby   the host's list, in berth order (Eric 2026-12-14); the
+//                   default once the list runs out, or with no list at all
 //   standard fill   (Casual) each bot rolls its own tier off CONFIG.bots.casualMix,
 //                   on a seeded stream of its own — never the fleet stream,
 //                   whose draws deal the hull order.
@@ -58,9 +59,17 @@ export function mixDealer(seed: number, weights: TierWeights): TierDealer {
   return () => pickTier(weights, rng.next());
 }
 
+/** A dealer that hands out `tiers` in order, then the default once they run
+ *  out (the room never builds more than the list, so that is only a safe
+ *  floor). Pure apart from its own cursor; never touches `tiers`. */
+export function listDealer(tiers: readonly BotDifficulty[]): TierDealer {
+  let next = 0;
+  return () => tiers[next++] ?? DEFAULT_BOT_DIFFICULTY;
+}
+
 /** The room's dealer, chosen by its door (see the header). */
 export function tierDealerFor(
-  door: Pick<SanitizedRoomOptions, 'solo' | 'mode' | 'botDifficulty'>,
+  door: Pick<SanitizedRoomOptions, 'solo' | 'mode' | 'botDifficulty' | 'botTiers'>,
   seed: number,
   weights: TierWeights = CONFIG.bots.casualMix,
 ): TierDealer {
@@ -68,6 +77,6 @@ export function tierDealerFor(
     const tier = door.botDifficulty ?? DEFAULT_BOT_DIFFICULTY;
     return () => tier;
   }
-  if (door.mode === 'private') return () => DEFAULT_BOT_DIFFICULTY;
+  if (door.mode === 'private') return listDealer(door.botTiers ?? []);
   return mixDealer(seed, weights);
 }
