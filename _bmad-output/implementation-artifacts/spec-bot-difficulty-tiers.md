@@ -16,7 +16,7 @@ warnings: ['oversized']
 
 **Problem:** Vs AI bots are far too deadly: they take in the whole fogged picture every tick (every contact's heading, the best target, every mine) and land main-battery hits from 134–172 hm, where a player has to zoom far out and lose aim to even see both ships. Eric (2026-12-13) wants today's bots kept as the hardest tier and easier opponents added.
 
-**Approach:** Three tiers, Eric's rulings verbatim: **Hard** = Perfect Attention (today's bot, unchanged). **Normal** = Limited Attention for GUNS ONLY. **Easy** = Limited Attention for EVERYTHING plus "just worse" (wider aim error, slower reaction). Limited Attention = one focused target; acquiring or switching focus costs a delay; main-battery aim starts wide on a new focus and tightens the longer it stays; so no instant salvo at the whistle. The player picks the tier for Vs AI in the Play dialog (layout A: a third "Difficulty" row, always present, greyed and not pickable under Casual). Casual bot fill rolls each bot's tier from a weighted mix (mostly Normal). Private lobbies get Normal until the lobby session adds its own choice.
+**Approach:** Three tiers, Eric's rulings verbatim: **Hard** = Perfect Attention (today's bot, unchanged). **Normal** = Limited Attention for GUNS ONLY. **Easy** = Limited Attention for EVERYTHING plus "just worse" (wider aim error, slower reaction). Limited Attention = one focused target; acquiring or switching focus costs a delay; main-battery aim starts wide on a new focus and tightens the longer it stays; so no instant salvo at the whistle. The player picks the tier for Vs AI in the Play dialog (layout A: a third "Difficulty" row, VISIBLE ONLY under Vs AI; under other kinds its space stays reserved and empty). Casual bot fill rolls each bot's tier from a weighted mix (mostly Normal). Private lobbies get Normal until the lobby session adds its own choice.
 
 ## Boundaries & Constraints
 
@@ -31,7 +31,7 @@ warnings: ['oversized']
 | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |----------|--------------|---------------------------|----------------|
 | Vs AI pick | Dialog Vs AI + Easy, Let's go | `POST /queue/join {kind:'vsai', difficulty:'easy'}`; every bot in that match is Easy | — |
-| Casual | Dialog Casual | Difficulty row greyed (`aria-disabled`), not sent; bot fill rolls each bot from the mix | — |
+| Casual | Dialog Casual | Difficulty row hidden (space kept), not sent; bot fill rolls each bot from the mix | — |
 | Old stored pick | localStorage pick without difficulty | Loads with Normal | fails closed as today |
 | Bad body | `difficulty:'insane'` or on Casual | treated as absent → Vs AI gets Normal | no error |
 | Requeue | "Again" after a Vs AI match | rejoins with the same difficulty | — |
@@ -63,7 +63,7 @@ warnings: ['oversized']
 - [ ] `ai/navigate.ts`, `ai/torpedoThreat.ts` -- Easy only: a mine or torpedo counts only once it has been seen `threatNoticeMs` -- Easy's "everything"
 - [ ] `meta/src/play.ts`, `queueRoutes.ts`, `queueService.ts`, `formMatch.ts` -- keep a valid `difficulty` on a vsai captain; host request carries `botDifficulty` for soloVsAi only -- the wire
 - [ ] `server/src/linkHost.ts`, `rooms/roomOptions.ts`, `rooms/ArenaRoom.ts` -- sanitize (trusted link only); solo → that tier (default normal); standard bot fill → per-bot roll from `casualMix` on a new seeded stream; private → normal -- room picks per bot; `game/` never learns the door
-- [ ] `client/src/site/{copy,playStyles}.ts`, `site/play/{dialog,storage,flow}.ts`, `net/queue.ts`, `play/mountContract.ts` -- layout A row (`queue-modal-difficulty`, btn-choice ×3, `aria-disabled` under Casual), pane height raised so every kind/tab stays one size; pick saved with back-compat; body sends `difficulty` for vsai; requeue keeps it
+- [ ] `client/src/site/{copy,playStyles}.ts`, `site/play/{dialog,storage,flow}.ts`, `net/queue.ts`, `play/mountContract.ts` -- layout A row (`queue-modal-difficulty`, btn-choice ×3, hidden with space kept under Casual), pane height raised so every kind/tab stays one size; pick saved with back-compat; body sends `difficulty` for vsai; requeue keeps it
 - [ ] tests beside each touched module -- behaviors in the matrix + attention helpers (gate holds then switches, factor tightens monotonically, hard is identity, mix roll deterministic and always a valid tier)
 - [ ] `2.2-play-dialog.md` Decisions row + Difficulty section; `epic-13-context-amendments.md` amendment 59 (cycle 277); `VERSION`/`package.json` 0.20.35; both trackers one-line stamps -- records
 
@@ -76,6 +76,8 @@ warnings: ['oversized']
 - Given the dialog at 1366×768, when switching Casual ↔ Vs AI ↔ Private lobby, then the dialog box keeps one size.
 
 ## Spec Change Log
+
+- 2026-12-13, Eric in chat mid-build: the Difficulty row is not visible under Casual (or future Ranked), only under Vs AI. Intent and matrix amended from "greyed, not pickable" to "hidden, space kept". KEEP: the row's space stays reserved so the dialog never resizes and Let's go never moves.
 
 ## Review Triage Log
 
