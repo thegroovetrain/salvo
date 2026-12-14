@@ -153,6 +153,21 @@ describe('HullBrackets — on every hull in sight at every zoom, in the relation
     expect(tints).toContainEqual([0xff3355, expect.closeTo(0.5, 9)]);
   });
 
+  it('a dimmed hull whose plate is drawn brackets at full alpha; without it, at the hull`s alpha (Eric 2026-12-13)', () => {
+    const { own, brackets, layer } = setup();
+    const enemy = new ShipView({ stroke: 0xff3355, fill: null }, DEFAULT_CLASS_ID);
+    enemy.update(0, 0, 0);
+    enemy.setFade(0.5);
+    const enemyAlpha = (): number => shownBrackets(layer).find((c) => c.tint === 0xff3355)!.alpha;
+    enemy.setPlateShown(true);
+    brackets.render(own, [enemy], zoomFor(10));
+    expect(enemyAlpha()).toBe(1);
+    enemy.setPlateShown(false);
+    brackets.render(own, [enemy], zoomFor(10));
+    expect(enemyAlpha()).toBeCloseTo(enemy.gfx.alpha, 9);
+    expect(enemyAlpha()).toBeLessThan(1);
+  });
+
   it('a hidden or never-posed hull gets no bracket', () => {
     const { own, brackets } = setup();
     own.gfx.visible = false;
