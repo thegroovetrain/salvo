@@ -5,8 +5,8 @@
 // lobbyService.test.ts) and the Colyseus room's own tests.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG } from '@salvo/shared';
-import { LobbyPolicy, cleanSeedText, mintCode, normalizeCode } from '../lobby.js';
+import { CONFIG, LOBBY_RULES } from '@salvo/shared';
+import { LobbyPolicy, cleanSeedText, mintCode, normalizeCode, type LobbyPolicySnapshot } from '../lobby.js';
 
 const T0 = 1_800_000_000_000;
 const COUNT = CONFIG.lobby.countdownMs;
@@ -23,12 +23,24 @@ function readyAll(p: LobbyPolicy, now = T0): void {
   for (const id of p.captains.keys()) p.onReady(id, true, now);
 }
 
+const LAST = LOBBY_RULES.berths - 1;
+
+/** The host adds one Normal bot in the last berth. */
+function addOneBot(p: LobbyPolicy, now = T0): boolean {
+  return p.addBot(p.hostId, LAST, 'normal', now);
+}
+
+/** The host removes every bot. */
+function dropBots(p: LobbyPolicy, now = T0): void {
+  for (const id of [...p.bots.keys()]) p.removeBot(p.hostId, id, now);
+}
+
 
 describe('LobbyPolicy — eligibility (ruling 2)', () => {
-  it('1 captain without bot-fill is NOT eligible; 2 captains are; 1 with bot-fill is', () => {
+  it('1 captain without a bot is NOT eligible; 2 captains are; 1 with a bot is', () => {
     const p = lobby(1);
     expect(p.startEligible()).toBe(false);
-    p.onBotFill('a', true, T0);
+    addOneBot(p);
     expect(p.startEligible()).toBe(true);
     expect(lobby(2).startEligible()).toBe(true);
     expect(new LobbyPolicy().startEligible()).toBe(false);
@@ -42,17 +54,17 @@ describe('LobbyPolicy — eligibility (ruling 2)', () => {
     expect(p.countdownEndT).toBe(T0 + 500 + COUNT);
   });
 
-  it('all ready but NOT eligible (lone host, bot-fill off) never arms', () => {
+  it('all ready but NOT eligible (lone host, no bots) never arms', () => {
     const p = lobby(1);
     p.onReady('a', true, T0);
     expect(p.countdownEndT).toBe(0);
     expect(p.evaluate(T0 + COUNT * 3)).toBe('idle');
   });
 
-  it('turning bot-fill on for an all-ready lone host is a fresh all-ready moment: it arms', () => {
+  it('a bot for an all-ready lone host is a fresh all-ready moment: it arms (bots are always ready)', () => {
     const p = lobby(1);
     p.onReady('a', true, T0);
-    p.onBotFill('a', true, T0 + 1000);
+    addOneBot(p, T0 + 1000);
     expect(p.countdownEndT).toBe(T0 + 1000 + COUNT);
   });
 
@@ -91,20 +103,20 @@ describe('LobbyPolicy — what stops the count', () => {
     expect(p.countdownEndT).toBe(0);
   });
 
-  it('bot-fill OFF that leaves a lone captain ineligible cancels a running count', () => {
+  it('removing the last bot, leaving a lone captain ineligible, cancels a running count', () => {
     const p = lobby(1);
-    p.onBotFill('a', true, T0);
+    addOneBot(p);
     p.onReady('a', true, T0);
     expect(p.countdownEndT).toBeGreaterThan(0);
-    p.onBotFill('a', false, T0 + 2000);
+    dropBots(p, T0 + 2000);
     expect(p.countdownEndT).toBe(0);
   });
 
-  it('bot-fill off with 2 aboard leaves an eligible count alone', () => {
+  it('removing bots with 2 aboard leaves an eligible count alone', () => {
     const p = lobby(2);
-    p.onBotFill('a', true, T0);
+    addOneBot(p);
     readyAll(p);
-    p.onBotFill('a', false, T0 + 2000);
+    dropBots(p, T0 + 2000);
     expect(p.countdownEndT).toBe(T0 + COUNT);
   });
 });
@@ -184,16 +196,17 @@ describe('LobbyPolicy — host (ruling 6)', () => {
     expect(p.hostId).toBe('c');
   });
 
-  it('non-host bot-fill is dropped; force start needs host AND eligibility', () => {
+  it('a non-host bot change is dropped; force start needs host AND eligibility', () => {
     const p = lobby(1);
     p.onJoin('b', 'B');
-    p.onBotFill('b', true, T0);
-    expect(p.botFill).toBe(false);
+    expect(p.fillBots('b', 'hard', T0)).toBe(false);
+    expect(p.addBot('b', LAST, 'hard', T0)).toBe(false);
+    expect(p.bots.size).toBe(0);
     expect(p.forceStart('b', T0)).toBe(false);
     expect(p.forceStart('a', T0)).toBe(true);
     const solo = lobby(1);
-    expect(solo.forceStart('a', T0)).toBe(false); // 2 CAPTAINS OR BOT-FILL REQUIRED
-    solo.onBotFill('a', true, T0);
+    expect(solo.forceStart('a', T0)).toBe(false); // 2 CAPTAINS, OR 1 AND A BOT, REQUIRED
+    addOneBot(solo);
     expect(solo.forceStart('a', T0)).toBe(true);
   });
 
@@ -288,7 +301,7 @@ describe('LobbyPolicy — START NOW arms a forced countdown', () => {
     expect(p.forced).toBe(true);
   });
 
-  it('forced is cancelled by lost eligibility: 2 -> 1 with bot-fill off', () => {
+  it('forced is cancelled by lost eligibility: 2 -> 1 with no bots', () => {
     const p = lobby(2);
     p.forceStart('a', T0);
     p.onLeave('b', T0 + 3000);
@@ -297,11 +310,11 @@ describe('LobbyPolicy — START NOW arms a forced countdown', () => {
     expect(p.evaluate(T0 + COUNT)).toBe('idle');
   });
 
-  it('forced is cancelled by lost eligibility: bot-fill turned off with 1 aboard', () => {
+  it('forced is cancelled by lost eligibility: the last bot removed with 1 aboard', () => {
     const p = lobby(1);
-    p.onBotFill('a', true, T0);
+    addOneBot(p);
     expect(p.forceStart('a', T0)).toBe(true);
-    p.onBotFill('a', false, T0 + 2000);
+    dropBots(p, T0 + 2000);
     expect(p.countdownEndT).toBe(0);
     expect(p.forced).toBe(false);
   });
@@ -332,7 +345,7 @@ describe('LobbyPolicy — START NOW arms a forced countdown', () => {
     expect(p.forced).toBe(false);
   });
 
-  it('ineligible START NOW is dropped (lone host, bot-fill off)', () => {
+  it('ineligible START NOW is dropped (lone host, no bots)', () => {
     const p = lobby(1);
     expect(p.forceStart('a', T0)).toBe(false);
     expect(p.countdownEndT).toBe(0);
@@ -400,7 +413,7 @@ describe('LobbyPolicy — kept in Redis between actions', () => {
   it('a restored snapshot decides exactly as the policy it was taken from', () => {
     const p = lobby(3);
     p.onLeave('b', T0); // a hole in the grid, and a join sequence past the count
-    p.onBotFill('a', true, T0);
+    addOneBot(p);
     readyAll(p);
     const copy = LobbyPolicy.restore(JSON.parse(JSON.stringify(p.snapshot())));
     expect(copy.snapshot()).toEqual(p.snapshot());
@@ -411,5 +424,87 @@ describe('LobbyPolicy — kept in Redis between actions', () => {
     p.onLeave('a', T0);
     expect(copy.hostId).toBe(p.hostId);
     expect(copy.evaluate(T0 + COUNT)).toBe(p.evaluate(T0 + COUNT));
+  });
+});
+
+describe('LobbyPolicy — the host\'s bots (Eric 2026-12-14)', () => {
+  it('autofill puts a bot of the tier in EVERY empty berth, around the captains', () => {
+    const p = lobby(3);
+    p.onLeave('b', T0); // slot 1 is a hole
+    expect(p.fillBots('a', 'hard', T0)).toBe(true);
+    expect(p.bots.size).toBe(LOBBY_RULES.berths - 2);
+    const held = [...p.captains.values()].map((c) => c.slot).concat([...p.bots.values()].map((b) => b.slot));
+    expect(new Set(held).size).toBe(LOBBY_RULES.berths);
+    expect([...p.bots.values()].every((b) => b.tier === 'hard')).toBe(true);
+    expect(p.fillBots('a', 'easy', T0)).toBe(false); // nothing left to fill
+  });
+
+  it('autofill fills around bots already there, leaving them as they were', () => {
+    const p = lobby(1);
+    p.addBot('a', 5, 'easy', T0);
+    p.fillBots('a', 'hard', T0);
+    expect(p.botsInSlotOrder().find((b) => b.slot === 5)?.tier).toBe('easy');
+    expect(p.bots.size).toBe(LOBBY_RULES.berths - 1);
+  });
+
+  it('add takes only an empty whole berth in range', () => {
+    const p = lobby(2); // slots 0, 1
+    expect(p.addBot('a', 7, 'normal', T0)).toBe(true);
+    expect(p.botsInSlotOrder()).toEqual([expect.objectContaining({ slot: 7, tier: 'normal' })]);
+    for (const bad of [7, 1, -1, LOBBY_RULES.berths, 2.5, Number.NaN]) {
+      expect(p.addBot('a', bad, 'normal', T0), String(bad)).toBe(false);
+    }
+    expect(p.bots.size).toBe(1);
+  });
+
+  it('a joiner takes the lowest berth neither a captain nor a bot holds', () => {
+    const p = lobby(1); // slot 0
+    p.addBot('a', 1, 'normal', T0);
+    p.addBot('a', 3, 'normal', T0);
+    expect(p.onJoin('z', 'Z').slot).toBe(2);
+    expect(p.onJoin('y', 'Y').slot).toBe(4);
+  });
+
+  it('tier changes in place; remove empties the berth; unknown bots and non-hosts are refused', () => {
+    const p = lobby(2);
+    p.addBot('a', 9, 'normal', T0);
+    const [bot] = p.botsInSlotOrder();
+    expect(p.setBotTier('b', bot.id, 'easy', T0)).toBe(false);
+    expect(p.setBotTier('a', 'nobody', 'easy', T0)).toBe(false);
+    expect(p.setBotTier('a', bot.id, 'easy', T0)).toBe(true);
+    expect(p.botsInSlotOrder()).toEqual([{ id: bot.id, slot: 9, tier: 'easy' }]);
+    expect(p.removeBot('b', bot.id, T0)).toBe(false);
+    expect(p.removeBot('a', bot.id, T0)).toBe(true);
+    expect(p.removeBot('a', bot.id, T0)).toBe(false);
+    expect(p.bots.size).toBe(0);
+  });
+
+  it('bot ids are unique and never shaped like a captain id (base64url)', () => {
+    const p = lobby(1);
+    p.addBot('a', 4, 'normal', T0);
+    const [first] = p.botsInSlotOrder();
+    p.removeBot('a', first.id, T0);
+    p.addBot('a', 4, 'normal', T0);
+    const [second] = p.botsInSlotOrder();
+    expect(second.id).not.toBe(first.id);
+    for (const id of [first.id, second.id]) expect(id).not.toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+
+  it('bots survive the snapshot; an old snapshot with no bots (and a botFill switch) restores with none', () => {
+    const p = lobby(1);
+    p.fillBots('a', 'easy', T0);
+    const copy = LobbyPolicy.restore(JSON.parse(JSON.stringify(p.snapshot())) as LobbyPolicySnapshot);
+    expect(copy.snapshot()).toEqual(p.snapshot());
+    copy.removeBot('a', copy.botsInSlotOrder()[0].id, T0);
+    p.removeBot('a', p.botsInSlotOrder()[0].id, T0);
+    copy.addBot('a', 1, 'hard', T0);
+    p.addBot('a', 1, 'hard', T0);
+    expect(copy.snapshot()).toEqual(p.snapshot()); // the same next bot id on both
+
+    const { bots: _b, botSeq: _s, ...bare } = lobby(1).snapshot();
+    const old = LobbyPolicy.restore({ ...bare, botFill: true } as LobbyPolicySnapshot);
+    expect(old.bots.size).toBe(0);
+    expect(old.startEligible()).toBe(false);
+    expect(old.snapshot()).not.toHaveProperty('botFill');
   });
 });

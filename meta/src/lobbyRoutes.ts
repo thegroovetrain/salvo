@@ -6,10 +6,16 @@
 //                         → { ticket, you }, or a refusal whose `error` is the
 //                         words the join window shows (kind `lobby`). With the
 //                         caller's own `ticket` for that open lobby: a RE-JOIN,
-//                         the seat's join options replaced in place (amend. 47)
+//                         the seat's join options replaced in place (amend. 47).
+//                         A caller the host removed is refused (403)
 //   POST /lobby/ready     body: { ticket, ready }      → { applied }
 //   POST /lobby/seed      body: { ticket, text }       → { applied }  (host)
-//   POST /lobby/botfill   body: { ticket, on }         → { applied }  (host)
+//   POST /lobby/bot/fill  body: { ticket, tier }       → { applied }  (host)
+//   POST /lobby/bot/add   body: { ticket, slot, tier } → { applied }  (host)
+//   POST /lobby/bot/tier  body: { ticket, bot, tier }  → { applied }  (host)
+//   POST /lobby/remove    body: { ticket, id }         → { applied }  (host;
+//                         a bot, or a captain — never the host — who is
+//                         then refused if they try to join again)
 //   POST /lobby/start     body: { ticket }             → { applied }  (host)
 //   POST /lobby/leave     body: { ticket }             → { left }
 //   GET  /lobby/stream    header TICKET_HEADER: the ticket (never the URL)
@@ -27,14 +33,22 @@
 //
 // NOTHING A BROWSER SENDS REACHES A LOBBY AS IT CAME: the join options go
 // through the same sanitizers as every other door (`captainFrom`), the code
-// through `normalizeCode`, the seed text through `cleanSeedText`.
+// through `normalizeCode`, the seed text through `cleanSeedText`, a bot tier
+// through `isBotDifficulty`.
+//
+// THE CALLER'S ADDRESS (`req.ip`, the create throttle's rule) is handed to
+// create and join only so a removal can ban it; the service keeps its hash,
+// never the address.
 
 import type { RequestHandler, Router } from 'express';
 import express from 'express';
 import {
   LOBBY_REFUSAL,
+  isBotDifficulty,
   isLobbyTicket,
+  type BotDifficulty,
   type HostCaptain,
+  type LobbyRefusal,
   type LobbyActionResponse,
   type LobbyEnterResponse,
   type LobbyLeaveResponse,
@@ -47,11 +61,14 @@ import { openSse, type SseStream } from './sse.js';
 
 /** The slice of LobbyService the routes use. */
 export interface LobbyDoor {
-  create(captain: HostCaptain): Promise<LobbyEnterResponse>;
-  join(code: unknown, captain: HostCaptain, held?: string): Promise<LobbyJoinResult>;
+  create(captain: HostCaptain, ip?: string): Promise<LobbyEnterResponse>;
+  join(code: unknown, captain: HostCaptain, held?: string, ip?: string): Promise<LobbyJoinResult>;
   ready(ticket: string, ready: boolean): Promise<LobbyActionResult>;
   seed(ticket: string, text: unknown): Promise<LobbyActionResult>;
-  botFill(ticket: string, on: boolean): Promise<LobbyActionResult>;
+  fillBots(ticket: string, tier: BotDifficulty): Promise<LobbyActionResult>;
+  addBot(ticket: string, slot: number, tier: BotDifficulty): Promise<LobbyActionResult>;
+  setBotTier(ticket: string, bot: string, tier: BotDifficulty): Promise<LobbyActionResult>;
+  remove(ticket: string, id: string): Promise<LobbyActionResult>;
   startNow(ticket: string): Promise<LobbyActionResult>;
   leave(ticket: string): Promise<boolean>;
 }
@@ -81,8 +98,14 @@ function createHandler(lobbies: LobbyDoor, gate: CreateGate): Handler {
   return async (req, res) => {
     // The protocol gate, then the create throttle (play.ts).
     const body = await admitCreate(req, res, gate, NOT_A_REQUEST);
-    if (body !== undefined) res.json(await lobbies.create(captainFrom(body)));
+    if (body !== undefined) res.json(await lobbies.create(captainFrom(body), req.ip));
   };
+}
+
+/** A join refusal's HTTP status: no such lobby 404, removed 403, else 409. */
+function refusalStatus(refusal: LobbyRefusal): number {
+  if (refusal === LOBBY_REFUSAL.none) return 404;
+  return refusal === LOBBY_REFUSAL.removed ? 403 : 409;
 }
 
 function joinHandler(lobbies: LobbyDoor): Handler {
@@ -92,8 +115,8 @@ function joinHandler(lobbies: LobbyDoor): Handler {
     // A member's own ticket beside the code is a re-join: their seat's join
     // options are updated in place (epic-13 amendment 47).
     const held = isLobbyTicket(body.ticket) ? body.ticket : undefined;
-    const joined = await lobbies.join(body.code, captainFrom(body), held);
-    if (!joined.ok) return refuse(res, joined.refusal === LOBBY_REFUSAL.none ? 404 : 409, 'lobby', joined.refusal);
+    const joined = await lobbies.join(body.code, captainFrom(body), held, req.ip);
+    if (!joined.ok) return refuse(res, refusalStatus(joined.refusal), 'lobby', joined.refusal);
     const aboard: LobbyEnterResponse = { ticket: joined.ticket, you: joined.you };
     res.json(aboard);
   };
@@ -127,6 +150,20 @@ const textAt = (key: string) => (body: Bag): string | undefined => {
   return typeof v === 'string' ? v : undefined;
 };
 
+const tierAt = (body: Bag): BotDifficulty | undefined => (isBotDifficulty(body.tier) ? body.tier : undefined);
+
+/** A bot add: a numeric `slot` (the policy decides whether it is an empty
+ *  berth) and a tier. */
+const slotAndTier = (body: Bag): { slot: number; tier: BotDifficulty } | undefined => {
+  const tier = tierAt(body);
+  return typeof body.slot === 'number' && tier !== undefined ? { slot: body.slot, tier } : undefined;
+};
+
+const botAndTier = (body: Bag): { bot: string; tier: BotDifficulty } | undefined => {
+  const tier = tierAt(body);
+  return typeof body.bot === 'string' && tier !== undefined ? { bot: body.bot, tier } : undefined;
+};
+
 function leaveHandler(lobbies: LobbyDoor): Handler {
   return async (req, res) => {
     const ticket: unknown = isBag(req.body) ? req.body.ticket : undefined;
@@ -157,7 +194,10 @@ export function lobbyRouter(deps: LobbyRouteDeps): Router {
   router.post('/join', guarded(joinHandler(lobbies)));
   router.post('/ready', guarded(actionHandler(booleanAt('ready'), (ticket, ready) => lobbies.ready(ticket, ready))));
   router.post('/seed', guarded(actionHandler(textAt('text'), (ticket, text) => lobbies.seed(ticket, text))));
-  router.post('/botfill', guarded(actionHandler(booleanAt('on'), (ticket, on) => lobbies.botFill(ticket, on))));
+  router.post('/bot/fill', guarded(actionHandler(tierAt, (ticket, tier) => lobbies.fillBots(ticket, tier))));
+  router.post('/bot/add', guarded(actionHandler(slotAndTier, (ticket, v) => lobbies.addBot(ticket, v.slot, v.tier))));
+  router.post('/bot/tier', guarded(actionHandler(botAndTier, (ticket, v) => lobbies.setBotTier(ticket, v.bot, v.tier))));
+  router.post('/remove', guarded(actionHandler(textAt('id'), (ticket, id) => lobbies.remove(ticket, id))));
   router.post('/start', guarded(actionHandler(() => true, (ticket) => lobbies.startNow(ticket))));
   router.post('/leave', guarded(leaveHandler(lobbies)));
   router.get('/stream', guarded(streamHandler(streams)));

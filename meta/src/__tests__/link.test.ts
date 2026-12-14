@@ -195,6 +195,21 @@ describe('forming a match', () => {
     for (const r of sent.slice(BOT_DIFFICULTIES.length + 1)) expect(r).not.toHaveProperty('botDifficulty');
   });
 
+  it('a private lobby’s bot list is sent as given; no other mode ever carries one', async () => {
+    const link = new FakeLink();
+    const gs = announcement({ id: 'gs1' });
+    link.addServer(gs, seatsEveryone(gs));
+    const f = former(link);
+    const tiers = [BOT_DIFFICULTIES[0], BOT_DIFFICULTIES[2], BOT_DIFFICULTIES[2]];
+    await f.form({ mode: 'private', botFill: false, botTiers: tiers, captains: [CAPTAIN, CAPTAIN] });
+    await f.form({ mode: 'private', botFill: false, captains: [CAPTAIN, CAPTAIN] });
+    await f.form({ ...SOLO, botTiers: tiers });
+    await f.form({ mode: 'standard', botFill: true, botTiers: tiers, captains: [CAPTAIN] });
+    const sent = link.pushed.map((p) => p.request);
+    expect(sent[0]).toMatchObject({ mode: 'private', botFill: false, botTiers: tiers });
+    for (const r of sent.slice(1)) expect(r).not.toHaveProperty('botTiers');
+  });
+
   it('either copy can ask, and each gets its own reply', async () => {
     const link = new FakeLink();
     const gs = announcement({ id: 'gs1' });

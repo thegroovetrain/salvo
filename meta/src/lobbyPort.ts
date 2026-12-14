@@ -82,6 +82,10 @@ export interface LobbySeatRecord {
   /** Sanitized at the door; `name` is always set (the CAPTAIN-n fallback is
    *  resolved at join, so the lobby's roster name IS the arena's). */
   captain: HostCaptain;
+  /** SHA-256 (hex) of the address the captain boarded from, when it had one
+   *  (`throttleAddress`): what a removal bans (Eric 2026-12-14). Never the
+   *  address itself, and never pushed to anyone. */
+  addrHash?: string;
 }
 
 /** A lobby, whole — the `json` of its Redis record. */
@@ -96,6 +100,10 @@ export interface LobbyRecord {
   policy: LobbyPolicySnapshot;
   /** In join order. */
   seats: LobbySeatRecord[];
+  /** The address hashes of the captains the host removed: a join from one is
+   *  refused (LOBBY_REFUSAL.removed) while the lobby lives. Absent = none
+   *  (a lobby stored before removals existed, or nobody removed yet). */
+  removed?: string[];
 }
 
 /** A record as read: its version beside it. */

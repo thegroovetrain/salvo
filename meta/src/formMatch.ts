@@ -61,6 +61,12 @@ export function botDifficultyOf(request: FormRequest): Pick<HostMatchRequest, 'b
   return request.mode === 'soloVsAi' ? { botDifficulty: request.botDifficulty ?? DEFAULT_BOT_DIFFICULTY } : {};
 }
 
+/** The host request's bot list: a private lobby's own, when it has bots;
+ *  every other mode sends none. */
+export function botTiersFor(request: FormRequest): Pick<HostMatchRequest, 'botTiers'> {
+  return request.mode === 'private' && request.botTiers !== undefined ? { botTiers: request.botTiers } : {};
+}
+
 export interface FormRequest {
   mode: LinkMatchMode;
   botFill: boolean;
@@ -71,6 +77,9 @@ export interface FormRequest {
   /** Solo vs AI only: its join's bot difficulty, already checked; absent =
    *  the default. Never sent on any other mode (`askOne`). */
   botDifficulty?: BotDifficulty;
+  /** Private lobby only: the host's bots' tiers in berth order (Eric
+   *  2026-12-14). Never sent on any other mode (`askOne`). */
+  botTiers?: BotDifficulty[];
   /** Already sanitized: nothing a browser sent reaches the link as it came. */
   captains: HostCaptain[];
   /** Dev only: ask this server and no other. */
@@ -318,6 +327,7 @@ export class MatchFormer {
       mapSeed: request.mapSeed,
       seedText: request.seedText,
       ...botDifficultyOf(request),
+      ...botTiersFor(request),
       captains: request.captains,
     };
     // Listen BEFORE asking, so a fast reply always finds its waiter.

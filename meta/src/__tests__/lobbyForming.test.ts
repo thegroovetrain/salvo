@@ -129,7 +129,8 @@ describe('the frozen roster', () => {
     const before = JSON.stringify(recordOf(w, made.members[0].ticket));
     expect(await a.lobbies.leave(made.members[1].ticket)).toBe(false);
     expect(await a.lobbies.ready(made.members[1].ticket, false)).toBe(false);
-    expect(await a.lobbies.botFill(made.members[0].ticket, true)).toBe(false);
+    expect(await a.lobbies.fillBots(made.members[0].ticket, 'hard')).toBe(false);
+    expect(await a.lobbies.remove(made.members[0].ticket, made.members[1].you)).toBe(false);
     expect(JSON.stringify(recordOf(w, made.members[0].ticket))).toBe(before);
     expect(await lobbyTicket(w, made.members[1].ticket)).toBe('forming');
 

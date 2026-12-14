@@ -5,7 +5,7 @@
 //
 // EVERY COPY RUNS THIS; ANY COPY CAN DO ANY PART OF IT.
 //
-//   an action      (join, ready, seed, bot fill, start, leave) READS the lobby,
+//   an action      (join, ready, seed, bots, remove, start, leave) READS the lobby,
 //                  rebuilds the policy from it, asks the policy, and WRITES the
 //                  new lobby back only if nobody else wrote in between — else
 //                  it does the same again from the new lobby (lobbyPort.ts).
@@ -33,19 +33,22 @@
 // it is gone. A form that really failed ends the lobby at once. While it waits
 // for room it lives for as long as any member's stream is open (lobbyPort.ts).
 
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
   CONFIG,
   DEFAULT_CLASS_ID,
   LOBBY_REFUSAL,
+  LOBBY_RULES,
   sanitizeClassId,
+  type BotDifficulty,
   type HostCaptain,
   type LobbyEnterResponse,
   type LobbyMember,
   type LobbyRefusal,
   type LobbyStateEvent,
 } from '@salvo/shared';
-import { LobbyPolicy, cleanSeedText, mintCode, normalizeCode } from './lobby.js';
+import { throttleAddress } from './createThrottle.js';
+import { LobbyPolicy, botsOf, cleanSeedText, mintCode, normalizeCode } from './lobby.js';
 import { LOBBY_TIMING, type LobbyLog, type LobbyTiming } from './lobbyForming.js';
 import {
   LOBBY_KEYS,
@@ -53,6 +56,7 @@ import {
   type LobbyRecord,
   type LobbySeatRecord,
   type StoredLobby,
+  type WriteResult,
 } from './lobbyPort.js';
 import { withLock, type PushPort } from './pushPort.js';
 
@@ -101,13 +105,52 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'unknown';
 }
 
-/** Why a captain cannot board this lobby, in the old resolve route's order;
- *  null = they can. Pure. */
-export function joinRefusal(lobby: StoredLobby | null): LobbyRefusal | null {
+/** A seat with its address hash, when there is one. */
+function withAddress(seat: LobbySeatRecord, addrHash: string | undefined): LobbySeatRecord {
+  return addrHash === undefined ? seat : { ...seat, addrHash };
+}
+
+/** The `removed` a host's removal of `seat` leaves the lobby with; nothing
+ *  when it is not a removal or the seat has no address hash. */
+function bannedPatch(record: LobbyRecord, seat: LobbySeatRecord, ban: boolean): Partial<LobbyRecord> {
+  if (!ban || seat.addrHash === undefined) return {};
+  return { removed: [...(record.removed ?? []), seat.addrHash] };
+}
+
+function leaveEvent(how: { absentMs?: number; ban?: boolean }): string {
+  if (how.ban === true) return 'lobby.removed';
+  return how.absentMs === undefined ? 'lobby.leave' : 'lobby.dropped';
+}
+
+/** The ban key of a caller's address (Eric 2026-12-14): SHA-256 hex of the
+ *  address the create throttle counts (`throttleAddress`), so the raw address
+ *  is never stored; undefined when there is no usable address. Pure. */
+export function addressHash(ip: string | undefined): string | undefined {
+  const address = throttleAddress(ip);
+  return address === null ? undefined : createHash('sha256').update(address).digest('hex');
+}
+
+/** Why a captain cannot board this lobby, in the old resolve route's order
+ *  with the ban before full; null = they can. `addrHash` is the joiner's
+ *  (`addressHash`). Pure. */
+export function joinRefusal(lobby: StoredLobby | null, addrHash?: string): LobbyRefusal | null {
   if (lobby === null) return LOBBY_REFUSAL.none;
-  if (lobby.record.phase !== 'open') return LOBBY_REFUSAL.started;
-  if (lobby.record.seats.length >= CONFIG.map.playerCap) return LOBBY_REFUSAL.full;
+  const { record } = lobby;
+  if (record.phase !== 'open') return LOBBY_REFUSAL.started;
+  if (addrHash !== undefined && (record.removed ?? []).includes(addrHash)) return LOBBY_REFUSAL.removed;
+  // Bots hold their berths: a lobby the host filled with bots is full.
+  if (record.seats.length + botsOf(record.policy).length >= LOBBY_RULES.berths) return LOBBY_REFUSAL.full;
   return null;
+}
+
+/** Whom the host's × names: a bot, another captain's seat, or nobody it may
+ *  remove (`byId` is not the host, the id is the host's own, or unknown). Pure. */
+export function removalTarget(record: LobbyRecord, byId: string, id: string): 'bot' | LobbySeatRecord | null {
+  const { hostId } = record.policy;
+  if (byId !== hostId) return null;
+  if (botsOf(record.policy).some((b) => b.id === id)) return 'bot';
+  if (id === hostId) return null;
+  return record.seats.find((s) => s.id === id) ?? null;
 }
 
 /** The seat a re-join's `held` ticket names in this OPEN lobby, if any. Pure. */
@@ -127,7 +170,7 @@ export function lobbyState(record: LobbyRecord, you: string): LobbyStateEvent {
     you,
     hostId: record.policy.hostId,
     seedText: record.seedText,
-    botFill: record.policy.botFill,
+    bots: botsOf(record.policy).map((b) => ({ id: b.id, slot: b.slot, tier: b.tier })).sort((a, b) => a.slot - b.slot),
     countdownEndT: record.policy.countdownEndT,
     forced: record.policy.forced,
     phase: record.phase,
@@ -198,8 +241,9 @@ export class LobbyService {
 
   // --- the doors ----------------------------------------------------------------
 
-  /** A new lobby, its creator aboard as host (already sanitized). */
-  async create(captain: HostCaptain): Promise<LobbyEnterResponse> {
+  /** A new lobby, its creator aboard as host (already sanitized). `ip` is the
+   *  caller's address (`req.ip`); only its hash is kept. */
+  async create(captain: HostCaptain, ip?: string): Promise<LobbyEnterResponse> {
     const { store, log } = this.deps;
     const lobbyId = newId();
     const you = newId();
@@ -213,7 +257,7 @@ export class LobbyService {
       const record: LobbyRecord = {
         id: lobbyId, code, phase: 'open', seedText: '', joins: 1,
         policy: policy.snapshot(),
-        seats: [{ id: you, ticket, captain: named }],
+        seats: [withAddress({ id: you, ticket, captain: named }, addressHash(ip))],
       };
       if (await store.create({ record, ticket, ttlMs: this.timing.recordTtlMs })) {
         log.info('lobby.create', { lobbyId });
@@ -229,13 +273,17 @@ export class LobbyService {
    * already names a seat in this open lobby is a RE-JOIN (Eric 2026-12-11,
    * epic-13 amendment 47: the ship changed in the picker while in the lobby):
    * that seat's stored join options are replaced in place and nothing else
-   * changes — same seat, ready mark, host, ticket and `you`.
+   * changes — same seat, ready mark, host, ticket and `you`. `ip` is the
+   * caller's address (`req.ip`): a fresh join from an address the host
+   * removed is refused (a re-join names a seat, which a removed captain no
+   * longer has).
    */
-  async join(rawCode: unknown, captain: HostCaptain, held?: string): Promise<LobbyJoinResult> {
+  async join(rawCode: unknown, captain: HostCaptain, held?: string, ip?: string): Promise<LobbyJoinResult> {
     const code = normalizeCode(rawCode);
     if (code === null) return { ok: false, refusal: LOBBY_REFUSAL.none };
     const you = newId();
     const ticket = newTicket();
+    const addrHash = addressHash(ip);
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const { lobby } = await this.deps.store.readByCode(code);
       const seat = heldSeat(lobby, held);
@@ -243,9 +291,9 @@ export class LobbyService {
         if (await this.refit(lobby, seat, captain)) return { ok: true, ticket: seat.ticket, you: seat.id };
         continue;
       }
-      const refusal = joinRefusal(lobby);
+      const refusal = joinRefusal(lobby, addrHash);
       if (lobby === null || refusal !== null) return { ok: false, refusal: refusal ?? LOBBY_REFUSAL.none };
-      if (await this.board(lobby, { id: you, ticket, captain })) return { ok: true, ticket, you };
+      if (await this.board(lobby, withAddress({ id: you, ticket, captain }, addrHash))) return { ok: true, ticket, you };
     }
     throw new Error('the lobby kept changing under the join');
   }
@@ -316,13 +364,39 @@ export class LobbyService {
     });
   }
 
-  /** Host only: fill the empty seats with bots. */
-  botFill(ticket: string, on: boolean): Promise<LobbyActionResult> {
-    return this.act(ticket, ({ policy, id, nowMs }) => {
-      if (id !== policy.hostId) return false;
-      policy.onBotFill(id, on, nowMs);
-      return {};
-    });
+  /** Host only: a bot of `tier` in every empty berth. */
+  fillBots(ticket: string, tier: BotDifficulty): Promise<LobbyActionResult> {
+    return this.act(ticket, ({ policy, id, nowMs }) => (policy.fillBots(id, tier, nowMs) ? {} : false));
+  }
+
+  /** Host only: one bot of `tier` in the empty berth `slot`. */
+  addBot(ticket: string, slot: number, tier: BotDifficulty): Promise<LobbyActionResult> {
+    return this.act(ticket, ({ policy, id, nowMs }) => (policy.addBot(id, slot, tier, nowMs) ? {} : false));
+  }
+
+  /** Host only: a bot's tier, in place. */
+  setBotTier(ticket: string, bot: string, tier: BotDifficulty): Promise<LobbyActionResult> {
+    return this.act(ticket, ({ policy, id, nowMs }) => (policy.setBotTier(id, bot, tier, nowMs) ? {} : false));
+  }
+
+  /**
+   * Host only, × on a berth: a bot leaves its berth; a captain (never the
+   * host) is taken out exactly as their own LEAVE would (their stream hears
+   * `gone`; host and count are re-decided) AND their address is banned from
+   * this lobby (Eric 2026-12-14).
+   */
+  async remove(ticket: string, id: string): Promise<LobbyActionResult> {
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+      const at = await this.locate(ticket);
+      if (at === 'gone') return 'gone';
+      if (at === 'forming' || at.lobby.record.phase !== 'open') return false;
+      const target = removalTarget(at.lobby.record, at.seat.id, id);
+      if (target === null) return false;
+      if (target === 'bot') return this.act(ticket, ({ policy, id: by, nowMs }) => (policy.removeBot(by, id, nowMs) ? {} : false));
+      const wrote = await this.writeLeave(at.lobby, at.nowMs, target, { ban: true });
+      if (wrote === 'ok') return true;
+    }
+    throw new Error('the lobby kept changing under the removal');
   }
 
   /** Host only, and only while a start is legal: ARM the forced countdown.
@@ -381,30 +455,47 @@ export class LobbyService {
    * last captain out ends the lobby and releases its code.
    */
   private async depart(ticket: string, absentMs: number | undefined): Promise<boolean> {
-    const { store, log } = this.deps;
+    const { store } = this.deps;
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const at = await this.locate(ticket);
       if (typeof at === 'string') {
         await store.forget(ticket);
         return false;
       }
-      const { record, v } = at.lobby;
-      const policy = LobbyPolicy.restore(record.policy);
-      policy.onLeave(at.seat.id, at.nowMs);
-      const seats = record.seats.filter((s) => s.ticket !== ticket);
-      const next: LobbyRecord | null = seats.length === 0 ? null : { ...record, policy: policy.snapshot(), seats };
-      const wrote = await store.write({
-        lobbyId: record.id, expectV: v, record: next, ttlMs: this.timing.recordTtlMs,
-        remove: [ticket], onlyIfAbsentMs: absentMs,
-      });
+      const wrote = await this.writeLeave(at.lobby, at.nowMs, at.seat, { absentMs });
       if (wrote === 'present') return false; // they came back while the drop was being decided
-      if (wrote !== 'ok') continue;
-      log.info(absentMs === undefined ? 'lobby.leave' : 'lobby.dropped', { lobbyId: record.id, aboard: seats.length });
-      if (next === null) log.info('lobby.end', { lobbyId: record.id, phase: record.phase });
-      await this.changed();
-      return true;
+      if (wrote === 'ok') return true;
     }
     return false;
+  }
+
+  /**
+   * One captain's leave, written in one compare-and-set against the version
+   * read: the policy's leave, the seat and the ticket gone (the last captain
+   * out ends the lobby). `absentMs` makes it a presence drop; `ban` (a host's
+   * removal) adds the seat's address hash to the lobby's `removed`.
+   */
+  private async writeLeave(
+    lobby: StoredLobby,
+    nowMs: number,
+    seat: LobbySeatRecord,
+    how: { absentMs?: number; ban?: boolean },
+  ): Promise<WriteResult> {
+    const { record, v } = lobby;
+    const policy = LobbyPolicy.restore(record.policy);
+    policy.onLeave(seat.id, nowMs);
+    const seats = record.seats.filter((s) => s.ticket !== seat.ticket);
+    const next: LobbyRecord | null =
+      seats.length === 0 ? null : { ...record, ...bannedPatch(record, seat, how.ban === true), policy: policy.snapshot(), seats };
+    const wrote = await this.deps.store.write({
+      lobbyId: record.id, expectV: v, record: next, ttlMs: this.timing.recordTtlMs,
+      remove: [seat.ticket], onlyIfAbsentMs: how.absentMs,
+    });
+    if (wrote !== 'ok') return wrote;
+    this.deps.log.info(leaveEvent(how), { lobbyId: record.id, aboard: seats.length });
+    if (next === null) this.deps.log.info('lobby.end', { lobbyId: record.id, phase: record.phase });
+    await this.changed();
+    return 'ok';
   }
 
   /** Something a member would see moved: tell every copy, and make sure this
