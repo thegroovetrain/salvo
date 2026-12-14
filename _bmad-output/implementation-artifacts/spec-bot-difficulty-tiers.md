@@ -2,7 +2,8 @@
 title: 'Bot difficulty tiers: Easy, Normal, Hard (limited attention)'
 type: 'feature'
 created: '2026-12-13'
-status: 'ready-for-dev'
+status: 'in-progress'
+baseline_revision: '97c3cf87'
 review_loop_iteration: 0
 context:
   - '{project-root}/design-artifacts/C-UX-Scenarios/02-rory-queues-ranked/2.2-play-dialog/2.2-play-dialog.md'
