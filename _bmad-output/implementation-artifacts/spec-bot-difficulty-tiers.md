@@ -2,7 +2,7 @@
 title: 'Bot difficulty tiers: Easy, Normal, Hard (limited attention)'
 type: 'feature'
 created: '2026-12-13'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: '97c3cf87'
 review_loop_iteration: 0
 context:
@@ -56,16 +56,16 @@ warnings: ['oversized']
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `shared/src/metaApi.ts`, `shared/src/link.ts`, `shared/src/index.ts` -- difficulty type + guard, optional join/host fields, PV 125 -- one contract both sides import
-- [ ] `shared/src/constants.ts` -- replace the E1/E2 paragraph with the tier ruling; add `bots.tiers.{normal,easy}` (`focusSwitchMs`, `settleMs`, `settleScatterMult`, `scatterMult`, `reactionMs`, `threatNoticeMs`, Easy only >0) and `bots.casualMix` weights, all `[DRAFT]` -- dials Eric tunes
-- [ ] `server/src/game/ai/attention.ts` (+ `types.ts`, `botDriver.ts`, `world.ts`) -- `BotMind.difficulty` (absent = hard) + focus seats reset per life; pure helpers: `focusGate` (pending key must hold `focusSwitchMs` before it becomes the focus; from empty at the whistle too), `aimFactor(age)` (settleScatterMult → 1 over `settleMs`) × tier `scatterMult`, `reactionMsOf`, `threatNoticed(firstSeen, now)` -- the attention model
-- [ ] `ai/tactics.ts`, `battery.ts`, `doctrine.ts`, `utility.ts`, `tacticKit.ts` -- target = gated focus; held unit scatter scaled by `aimFactor` at use; hit bar and band priced at the tier's base scatter (quantized, memo-safe) through a per-bot hit cfg on `BotSituation`; Easy's `aimScatterU` × `scatterMult`; reaction per tier -- guns attention (Normal + Easy)
-- [ ] `ai/navigate.ts`, `ai/torpedoThreat.ts` -- Easy only: a mine or torpedo counts only once it has been seen `threatNoticeMs` -- Easy's "everything"
-- [ ] `meta/src/play.ts`, `queueRoutes.ts`, `queueService.ts`, `formMatch.ts` -- keep a valid `difficulty` on a vsai captain; host request carries `botDifficulty` for soloVsAi only -- the wire
-- [ ] `server/src/linkHost.ts`, `rooms/roomOptions.ts`, `rooms/ArenaRoom.ts` -- sanitize (trusted link only); solo → that tier (default normal); standard bot fill → per-bot roll from `casualMix` on a new seeded stream; private → normal -- room picks per bot; `game/` never learns the door
-- [ ] `client/src/site/{copy,playStyles}.ts`, `site/play/{dialog,storage,flow}.ts`, `net/queue.ts`, `play/mountContract.ts` -- layout A row (`queue-modal-difficulty`, btn-choice ×3, hidden with space kept under Casual), pane height raised so every kind/tab stays one size; pick saved with back-compat; body sends `difficulty` for vsai; requeue keeps it
-- [ ] tests beside each touched module -- behaviors in the matrix + attention helpers (gate holds then switches, factor tightens monotonically, hard is identity, mix roll deterministic and always a valid tier)
-- [ ] `2.2-play-dialog.md` Decisions row + Difficulty section; `epic-13-context-amendments.md` amendment 59 (cycle 277); `VERSION`/`package.json` 0.20.35; both trackers one-line stamps -- records
+- [x] `shared/src/metaApi.ts`, `shared/src/link.ts`, `shared/src/index.ts` -- difficulty type + guard, optional join/host fields, PV 125 -- one contract both sides import
+- [x] `shared/src/constants.ts` -- replace the E1/E2 paragraph with the tier ruling; add `bots.tiers.{normal,easy}` (`focusSwitchMs`, `settleMs`, `settleScatterMult`, `scatterMult`, `reactionMs`, `threatNoticeMs`, Easy only >0) and `bots.casualMix` weights, all `[DRAFT]` -- dials Eric tunes
+- [x] `server/src/game/ai/attention.ts` (+ `types.ts`, `botDriver.ts`, `world.ts`) -- `BotMind.difficulty` (absent = hard) + focus seats reset per life; pure helpers: `focusGate` (pending key must hold `focusSwitchMs` before it becomes the focus; from empty at the whistle too), `aimFactor(age)` (settleScatterMult → 1 over `settleMs`) × tier `scatterMult`, `reactionMsOf`, `threatNoticed(firstSeen, now)` -- the attention model
+- [x] `ai/tactics.ts`, `battery.ts`, `doctrine.ts`, `utility.ts`, `tacticKit.ts` -- target = gated focus; held unit scatter scaled by `aimFactor` at use; hit bar and band priced at the tier's base scatter (quantized, memo-safe) through a per-bot hit cfg on `BotSituation`; Easy's `aimScatterU` × `scatterMult`; reaction per tier -- guns attention (Normal + Easy)
+- [x] `ai/navigate.ts`, `ai/torpedoThreat.ts` -- Easy only: a mine or torpedo counts only once it has been seen `threatNoticeMs` -- Easy's "everything"
+- [x] `meta/src/play.ts`, `queueRoutes.ts`, `queueService.ts`, `formMatch.ts` -- keep a valid `difficulty` on a vsai captain; host request carries `botDifficulty` for soloVsAi only -- the wire
+- [x] `server/src/linkHost.ts`, `rooms/roomOptions.ts`, `rooms/ArenaRoom.ts` -- sanitize (trusted link only); solo → that tier (default normal); standard bot fill → per-bot roll from `casualMix` on a new seeded stream; private → normal -- room picks per bot; `game/` never learns the door
+- [x] `client/src/site/{copy,playStyles}.ts`, `site/play/{dialog,storage,flow}.ts`, `net/queue.ts`, `play/mountContract.ts` -- layout A row (`queue-modal-difficulty`, btn-choice ×3, hidden with space kept under Casual), pane height raised so every kind/tab stays one size; pick saved with back-compat; body sends `difficulty` for vsai; requeue keeps it
+- [x] tests beside each touched module -- behaviors in the matrix + attention helpers (gate holds then switches, factor tightens monotonically, hard is identity, mix roll deterministic and always a valid tier)
+- [x] `2.2-play-dialog.md` Decisions row + Difficulty section; `epic-13-context-amendments.md` amendment 59 (cycle 277); `VERSION`/`package.json` 0.20.35; both trackers one-line stamps -- records
 
 **Acceptance Criteria:**
 - Given a Normal bot with a visible target at the whistle, when the match goes live, then it does not fire before `focusSwitchMs` has passed.
