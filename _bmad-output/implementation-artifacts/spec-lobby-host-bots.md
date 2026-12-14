@@ -1,0 +1,106 @@
+---
+title: 'Private lobby: host-managed bots (autofill, add, tier, remove) and removing players'
+type: 'feature'
+created: '2026-12-14'
+status: 'in-progress'
+baseline_revision: '20270051f7d8f485625de3ecf66cf8cc67cfa9e8'
+review_loop_iteration: 0
+context:
+  - '{project-root}/design-artifacts/C-UX-Scenarios/03-sasha-opens-a-lobby/3.4-lobby/3.4-lobby.md'
+  - '{project-root}/_bmad-output/implementation-artifacts/spec-bot-difficulty-tiers.md'
+warnings: ['oversized']
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** A private lobby has one Bot-fill switch, so a host can only fill every empty berth with Normal bots, and only when the match starts. Eric (2026-12-14) wants the host to build the lobby: choose bots of each difficulty, change them, take them out, and also remove players.
+
+**Approach:** Bots become lobby members that hold berths. Each bot has an id, a slot and a tier (easy|normal|hard). The host can **autofill** every empty berth with one tier, **add** one Normal bot to a chosen empty berth, **change** a bot's tier from a small menu on its berth, and **remove** a bot or a player with ×. A removed player can't rejoin that lobby. The game server builds exactly the listed bots with their tiers. The look is the one Eric approved: https://claude.ai/artifact/S1t2SyPiaKaAj93GiNrYk7 (screens 1–4). His one change: the left label reads **"Autofill with bots"**.
+
+## Boundaries & Constraints
+
+**Always:**
+- Fixed geometry: nothing resizes or shifts. Every berth's tier box and × cell exist in the served markup for every viewer. The non-host sees the autofill row as an empty reserved space (`visibility:hidden`), the bot tiers as plain text, and no ×.
+- The tier menu sits in normal layout flow, under its button, with a negative bottom margin so it overlays the berths below. No absolute positioning. It closes on a pick, on Esc, or on a click outside.
+- Only the host may manage bots or remove anyone, and only while the phase is `open`. The host can never remove themselves.
+- A start is legal with 2 or more captains, or with 1 captain and at least 1 bot. The count line shows captains + bots out of 16.
+- Bots are always ready. A bot change re-checks the countdown the way today's `onBotFill` does: a count that is no longer legal stops; an all-ready lobby that becomes legal arms.
+- Bots hold their berths. `joinRefusal` treats `seats + bots >= 16` as LOBBY FULL. A joiner takes the lowest slot that neither a captain nor a bot holds.
+- A removal is today's leave (`depart`) plus a ban recorded on the lobby. The ban is a SHA-256 hash of the joiner's address (`throttleAddress(req.ip)`), stored on the seat record when the joiner boards. A join or create-join from a banned address is refused with `LOBBY_REFUSAL.removed` ('REMOVED FROM THE LOBBY'), checked before full. No raw address ever goes into the lobby record or the pushed state.
+- Older stored lobby records with no `bots` load as `bots: []`. Their `botFill` is dropped.
+- The queue's own bot fill (`HC_QUEUE_BOT_FILL`, `queueFill.ts`, `/dev/host` `botFill`) is untouched.
+- Copy is draft words; Eric settles them at build time.
+- Every new function stays at complexity 10 or below.
+- PROTOCOL_VERSION goes 125 → 126. LINK_VERSION is unchanged because the new link field is optional.
+
+**Block If:** the build needs a rule Eric has not given, beyond the rulings written here.
+
+**Never:**
+- No change to bot AI, tiers' dials, the Play dialog, or the in-match UI.
+- A host cannot choose a bot's ship. The game server picks it, as today.
+- A captain who never arrives (a no-show) is not replaced by a bot. The `fillNoShows` bot fill stays only for the queue's `botFill`.
+- No new HTTP error codes beyond the refusal.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected | Error handling |
+|---|---|---|---|
+| Autofill | host, `POST /lobby/bot/fill {tier:'hard'}`, 3 captains + 2 bots | 11 new Hard bots in every empty slot; 16/16 | non-host / not open → `applied:false` |
+| Add | host, `POST /lobby/bot/add {slot:7, tier:'normal'}`, slot 7 empty | Normal bot at slot 7 | slot taken / out of 0..15 / bad tier → `applied:false` |
+| Tier | host, `POST /lobby/bot/tier {bot, tier:'easy'}` | that bot becomes Easy, same slot | unknown bot → `applied:false` |
+| Remove bot | host, `POST /lobby/remove {id: botId}` | bot gone, berth empty | — |
+| Remove player | host, `POST /lobby/remove {id: captainId}` | captain departs, their stream gets `gone`, their address is banned | id == host → `applied:false` |
+| Removed rejoins | banned address, `POST /lobby/join` | 403 `{kind:'lobby', error:'REMOVED FROM THE LOBBY'}` | — |
+| Kicked client | stream `gone` → page re-joins once → refused | front page, Play dialog lobby tab shows the refusal (today's `deadInvite`) | — |
+| Full by bots | 2 captains + 14 bots, newcomer joins | LOBBY FULL | — |
+| Start legality | 1 captain + 1 bot | Start now lit | 1 captain + 0 bots → dim + hint |
+| Formed | 2 captains + bots [easy, hard, hard] | host request `botTiers:['easy','hard','hard']`, `botFill:false`; game server builds 3 bots of those tiers | server trims the list to `playerCap - expectedCaptains`; anything but a tier is dropped |
+
+</intent-contract>
+
+## Code Map
+
+- `shared/src/metaApi.ts` -- route header; `LobbyBot`, the bot/remove request types; `LobbyStateEvent.bots` replaces `botFill`; `LOBBY_REFUSAL.removed`
+- `shared/src/link.ts` -- `HostMatchRequest.botTiers?: BotDifficulty[]` (private only)
+- `shared/src/index.ts` -- PROTOCOL_VERSION 126 + history line
+- `meta/src/lobby.ts` -- `LobbyPolicy`: `bots`, `botSeq`; slot sharing, eligibility, and the add, fill, tier and remove-bot methods
+- `meta/src/lobbyPort.ts` -- the seat record's `addrHash`; the lobby record's `removed: string[]`
+- `meta/src/lobbyService.ts` -- the actions, the kick, the ban in `joinRefusal` and `join`, `lobbyState`
+- `meta/src/lobbyRoutes.ts` -- routes; pass `req.ip` into create and join; 403 for `removed`
+- `meta/src/lobbyForming.ts` -- `freeze` carries `botTiers` (in slot order)
+- `meta/src/formMatch.ts` -- `FormRequest.botTiers`; `askOne` forwards it for private
+- `server/src/linkHost.ts`, `server/src/rooms/roomOptions.ts`, `server/src/rooms/botTiers.ts`, `server/src/rooms/ArenaRoom.ts` -- sanitize, trusted-key list, list dealer, build the bots, `doorMinHumans`
+- `client/src/net/lobbyApi.ts` -- `LobbyStateLike.bots`
+- `client/src/site/pages.ts` -- served markup: the autofill row in place of the switch box; each berth's tier and × cells
+- `client/src/site/lobby/view.ts` (+ a new `client/src/site/lobby/berths.ts` if view.ts passes about 500 LOC) -- paint, the menu, actions
+- `client/src/site/lobby/page.ts` -- wire the new actions
+- `client/src/site/copy.ts`, `client/src/site/playStyles.ts` -- words and styles
+- `server/scripts/lobbySmoke.mjs` -- bot routes in place of `/lobby/botfill`
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `shared/src/{metaApi,link,index}.ts` -- the contract above; PV 126 -- the one contract both sides import
+- [ ] `meta/src/{lobby,lobbyPort,lobbyService,lobbyRoutes,lobbyForming,formMatch}.ts` + tests -- the policy, the actions, the kick and ban, the refusal, and `botTiers` on the host request -- the Meta API side
+- [ ] `server/src/{linkHost.ts,rooms/roomOptions.ts,rooms/botTiers.ts,rooms/ArenaRoom.ts}` + tests -- `botTiers` sanitized (trusted link only, tiers only, trimmed to the cap). For private: a list dealer; `buildBotFleet(botTiers.length)`; `doorMinHumans` is 1 when bots are listed; no-shows are not filled -- the game server builds the listed bots
+- [ ] `client/src/{net/lobbyApi.ts,site/pages.ts,site/lobby/view.ts,site/lobby/page.ts,site/copy.ts,site/playStyles.ts}` + `siteLobby.test.ts` -- the approved look (screens 1–4); the actions -- the page
+- [ ] `server/scripts/lobbySmoke.mjs` -- swap `/lobby/botfill` for `/lobby/bot/fill` and assert `bots` -- the smoke still covers a bot-filled lobby
+- [ ] records -- the `3.4-lobby.md` Decisions row + sections (bot berths, autofill, remove); the design-log row; a new epic-13 amendment (its number is picked at PR time); CHANGELOG; VERSION/package.json 0.20.36; one-line stamps in both trackers -- records
+
+**Acceptance Criteria:**
+- Given the host at 1366×768, when they autofill, add, open a tier menu, or remove, then no box on the page changes size or moves.
+- Given a non-host member, when the host changes bots, then their berths show the bots and tiers as text, with no controls.
+- Given a removed player, when they open the invite link again, then they land on the front page with "REMOVED FROM THE LOBBY" in the Play dialog's lobby tab.
+- Given a formed lobby with bots, when the game server hosts it, then the match has exactly those bots with those tiers.
+
+## Design Notes
+
+Kicked-client flow needs no new stream event. The kick removes the ticket, so the stream says `gone`. The page already re-joins once on `gone`, and the ban refuses that re-join, which already routes to `deadInvite` with the refusal words. Bot ids are minted by the Meta API, e.g. `b<botSeq>`, and must not collide with captain public ids.
+
+## Verification
+
+**Commands:**
+- `npm test -w shared`, `npm test -w meta`, `npm test -w server`, `npm test -w client` -- expected: all pass
+- `npm run check:changed` -- expected: lint (complexity ≤ 10), types and tests pass

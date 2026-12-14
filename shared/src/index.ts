@@ -3,6 +3,12 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  126 — 2026-12-14 HOST-MANAGED LOBBY BOTS (Eric, epic-13 amendment TBD).
+ *  The lobby's Bot-fill switch is gone: `POST /lobby/botfill` is replaced by
+ *  `/lobby/bot/fill`, `/lobby/bot/add`, `/lobby/bot/tier` and `/lobby/remove`
+ *  (bots and players); LobbyStateEvent drops `botFill` and gains `bots`
+ *  (LobbyBot: id, slot, tier); LOBBY_REFUSAL gains `removed`. The link's
+ *  HostMatchRequest gains optional `botTiers`. No arena wire change.
  *  125 — 2026-12-13 BOT DIFFICULTY (Eric, epic-13 amendment 59). `POST
  *  /queue/join`'s body gains an optional `difficulty: 'easy' | 'normal' |
  *  'hard'` (QueueJoinRequest, BOT_DIFFICULTIES), read for Vs AI only; the
@@ -1232,7 +1238,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 125;
+export const PROTOCOL_VERSION = 126;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

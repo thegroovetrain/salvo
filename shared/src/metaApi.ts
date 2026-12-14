@@ -22,7 +22,10 @@
 //   POST /lobby/join     body: LobbyJoinRequest (code + options) → LobbyEnterResponse
 //   POST /lobby/ready    body: LobbyReadyRequest                 → LobbyActionResponse
 //   POST /lobby/seed     body: LobbySeedRequest   (host only)    → LobbyActionResponse
-//   POST /lobby/botfill  body: LobbyBotFillRequest (host only)   → LobbyActionResponse
+//   POST /lobby/bot/fill body: LobbyBotFillRequest (host only)   → LobbyActionResponse
+//   POST /lobby/bot/add  body: LobbyBotAddRequest  (host only)   → LobbyActionResponse
+//   POST /lobby/bot/tier body: LobbyBotTierRequest (host only)   → LobbyActionResponse
+//   POST /lobby/remove   body: LobbyRemoveRequest  (host only)   → LobbyActionResponse
 //   POST /lobby/start    body: LobbyTicketRequest (host only)    → LobbyActionResponse
 //   POST /lobby/leave    body: LobbyTicketRequest                → LobbyLeaveResponse
 //   GET  /lobby/stream   server-sent events (LOBBY_EVENT); the ticket in
@@ -209,8 +212,11 @@ export const LOBBY_REFUSAL = {
   none: 'NO SUCH LOBBY',
   /** The lobby's match has formed; the code is dead. */
   started: 'MATCH STARTED',
-  /** Every seat is taken. */
+  /** Every berth is taken (captains and bots). */
   full: 'LOBBY FULL',
+  /** The host removed this caller from the lobby; they cannot come back
+   *  while it lives (Eric 2026-12-14). */
+  removed: 'REMOVED FROM THE LOBBY',
 } as const;
 
 export type LobbyRefusal = (typeof LOBBY_REFUSAL)[keyof typeof LOBBY_REFUSAL];
@@ -247,8 +253,27 @@ export interface LobbySeedRequest extends LobbyTicketRequest {
   text: string;
 }
 
+/** Autofill: a bot of `tier` in EVERY empty berth (Eric 2026-12-14). */
 export interface LobbyBotFillRequest extends LobbyTicketRequest {
-  on: boolean;
+  tier: BotDifficulty;
+}
+
+/** "+ Add bot": one bot of `tier` in the empty berth `slot`. */
+export interface LobbyBotAddRequest extends LobbyTicketRequest {
+  slot: number;
+  tier: BotDifficulty;
+}
+
+/** A bot's tier changed in place from its berth's menu. */
+export interface LobbyBotTierRequest extends LobbyTicketRequest {
+  bot: string;
+  tier: BotDifficulty;
+}
+
+/** ×: remove a bot, or a captain (never the host). `id` is the public id
+ *  the pushed state lists them under. A removed captain cannot rejoin. */
+export interface LobbyRemoveRequest extends LobbyTicketRequest {
+  id: string;
 }
 
 /** An action's answer. `applied` is false when the lobby ignored it — a host
@@ -279,6 +304,15 @@ export interface LobbyMember {
   cls: ShipClassId;
 }
 
+/** One bot in a berth (Eric 2026-12-14): the host's, always ready. Its ship
+ *  and callsign are picked by the game server when the match starts. */
+export interface LobbyBot {
+  /** Public, minted by the Meta API; never equal to a captain's id. */
+  id: string;
+  slot: number;
+  tier: BotDifficulty;
+}
+
 /**
  * The lobby as its screen shows it — pushed whole, to every member, whenever
  * anything in it changes.
@@ -291,7 +325,8 @@ export interface LobbyStateEvent {
   hostId: string;
   /** The host's seed text as typed; '' = a random map. */
   seedText: string;
-  botFill: boolean;
+  /** The host's bots, each in its berth. */
+  bots: LobbyBot[];
   /** Epoch ms (the Meta API's Redis clock) the countdown ends at; 0 = none. */
   countdownEndT: number;
   /** The running countdown was started by the host's start, and runs
