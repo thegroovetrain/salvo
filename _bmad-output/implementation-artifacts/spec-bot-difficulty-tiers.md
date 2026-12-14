@@ -2,7 +2,8 @@
 title: 'Bot difficulty tiers: Easy, Normal, Hard (limited attention)'
 type: 'feature'
 created: '2026-12-13'
-status: 'in-review'
+status: 'done'
+final_revision: '343f2d22'
 baseline_revision: '97c3cf87'
 review_loop_iteration: 0
 context:
