@@ -120,19 +120,19 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v !== '';
 }
 
-/** A queue pick as the contract shapes it (kind + size that exist; a
- *  difficulty, if any, a real tier on a Vs AI pick — one stored without it
- *  is still a pick). */
+/** A queue pick as the contract shapes it: a kind + size that exist. The
+ *  difficulty never fails a pick (a stray or missing one is dropped by the
+ *  copy, review E7: one odd field never throws a whole stored list away). */
 export function isQueuePick(v: unknown): v is QueuePick {
   if (!isRecord(v)) return false;
   const kind = v.kind as QueueKind;
-  if (!QUEUE_KINDS.includes(kind) || !KIND_SIZES[kind].includes(v.size as QueueSize)) return false;
-  return v.difficulty === undefined || (kind === 'vsai' && isBotDifficulty(v.difficulty));
+  return QUEUE_KINDS.includes(kind) && KIND_SIZES[kind].includes(v.size as QueueSize);
 }
 
-/** A copy of a valid pick with exactly the contract's fields. */
+/** A copy of a valid pick with exactly the contract's fields: the tier kept
+ *  only on a Vs AI pick that carries a real one. */
 function queuePickCopy(p: QueuePick): QueuePick {
-  return p.difficulty === undefined ? { kind: p.kind, size: p.size } : { kind: p.kind, size: p.size, difficulty: p.difficulty };
+  return p.kind === 'vsai' && isBotDifficulty(p.difficulty) ? { kind: p.kind, size: p.size, difficulty: p.difficulty } : { kind: p.kind, size: p.size };
 }
 
 function picksOf(v: unknown): QueuePick[] | null {

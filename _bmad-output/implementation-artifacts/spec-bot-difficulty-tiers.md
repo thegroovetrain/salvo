@@ -81,6 +81,22 @@ warnings: ['oversized']
 
 ## Review Triage Log
 
+### 2026-12-13 — Review pass
+- intent_gap: 0
+- bad_spec: 0
+- patch: 8: (high 2, medium 3, low 3)
+- defer: 2: (medium 1, low 1)
+- reject: 10: (medium 2, low 8)
+- addressed_findings:
+  - `[high]` `[patch]` Normal's focus gate drove the helm and posture too (B1, E3, B12) — Normal now steers at the raw pick (`mind.targetKey`) and aims every shot at its focus (`gunKeyOf`/`gunTargetOf`); Easy's target is its focus.
+  - `[high]` `[patch]` Two near-equal picks trading places every deliberation never matured into a focus (E1) — the switch clock now runs from the first deliberation the pick differed from the focus.
+  - `[medium]` `[patch]` One empty deliberation threw a settled focus away (B3) — a null pick keeps a live focus.
+  - `[medium]` `[patch]` A mine flickering out of an Easy bot's view restarted its notice clock (B4, E4) — mines are remembered first/last seen for `contactMemoryMs`.
+  - `[medium]` `[patch]` A stray or null difficulty on a stored pick threw the whole stored list away (E7) — the tier is dropped, the pick kept (storage.ts, matchContext.ts).
+  - `[low]` `[patch]` Easy's secondaries swept mines its helm had not noticed (E5) — the sweep filters by `mineNoticed`.
+  - `[low]` `[patch]` A hit-chance cfg object per bot per situation (B10) — cached per dial set.
+  - `[low]` `[patch]` "fish" for a torpedo and British "Behaviour" (B11) — fixed in torpedoThreat.ts and botAttention.test.ts.
+
 ## Design Notes
 
 The hit bar keeps pricing the bot's *skill*, not its momentary error (Story 11.9's rule: "the bot knows its skill, not its own error"). So during settle the bar uses the tier's base scatter while the real wobble is wider, and early shots miss more. That is the intent, and it keeps `barRangeU`'s memo bounded (one entry per tier). Torpedo threat today only feeds the HUNKER cue; there is no torpedo-dodging steering, so Easy's torpedo blindness acts there and nowhere else (no new steering is invented).

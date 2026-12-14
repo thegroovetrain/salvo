@@ -75,7 +75,7 @@ import { ownReachU, type BotSituation, type BotTrack } from './utility.js';
 import { reachOf } from './doctrine.js';
 import { hullLengthU } from './navigate.js';
 import { shotHitChance, type HitChanceCfg } from './hitChance.js';
-import { batteryScatterScale } from './attention.js';
+import { batteryScatterScale, gunKeyOf, mineNoticed } from './attention.js';
 import { distTo, leadPoint, overLandReaches, scatterOffset, stamped, type EquipmentTactic, type Shot, type TacticContext } from './tacticKit.js';
 
 /** The bot's held aim for the main battery: bearing + distance from the hull
@@ -101,7 +101,7 @@ export interface BatteryAim {
  *  batteryScatterScale) widens the HELD offset at use — a tiered bot's
  *  settling aim — and never draws; 1 (Hard) leaves it untouched. */
 export function heldScatter(mind: BotMind, range: number, scale = 1): Vec2 {
-  const key = mind.targetKey;
+  const key = gunKeyOf(mind); // the key the guns aim at (Normal: its focus)
   let unit = mind.batteryScatter;
   if (unit === undefined || unit === null || mind.batteryScatterKey !== key) {
     unit = scatterOffset(1, mind.rng, CONFIG.bots.gunAimScatterU);
@@ -332,6 +332,13 @@ export interface SecondariesPlan {
  *  off keeps quiet — a sweep's stream would give it away. */
 const QUIET_POSTURES: readonly BotPosture[] = ['hold', 'hide', 'disengage'];
 
+/** The mines in view the bot has NOTICED (an Easy bot sweeps only what its
+ *  helm also sees — ai/attention.ts mineNoticed; every other tier: all). */
+function noticedMines(mind: BotMind, now: number): NonNullable<BotMind['view']>['mines'] {
+  const all = mind.view?.mines ?? [];
+  return all.filter((m) => mineNoticed(mind, m.id, now));
+}
+
 /**
  * PLAN THE SECONDARIES for this tick — the burst discipline (stepped here,
  * once) and the sweep pick. A resting battery sweeps nothing (the
@@ -341,7 +348,7 @@ const QUIET_POSTURES: readonly BotPosture[] = ['hold', 'hide', 'disengage'];
  */
 export function planSecondaries(self: BotSelf, mind: BotMind, sit: BotSituation, t: BotTrack | null, posture: BotPosture): SecondariesPlan {
   const ready = secondariesReady(self, mind);
-  const mines = ready && !QUIET_POSTURES.includes(posture) ? mind.view?.mines ?? [] : [];
+  const mines = ready && !QUIET_POSTURES.includes(posture) ? noticedMines(mind, sit.now) : [];
   const mine = mines.length === 0 ? null : sweepPick(self, sit, mines, targetInBatteryReach(sit, t));
   mind.sweep = mine === null ? null : { x: mine.x, y: mine.y, at: sit.now };
   return { ready, sweep: mine === null ? null : { x: mine.x, y: mine.y } };

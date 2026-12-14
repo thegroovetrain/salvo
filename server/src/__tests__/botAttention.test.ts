@@ -1,5 +1,5 @@
 // BOT DIFFICULTY TIERS — THE ATTENTION MODEL (epic-13 amendment 59,
-// ai/attention.ts). Behaviour only: every dial is read from CONFIG, never
+// ai/attention.ts). Behavior only: every dial is read from CONFIG, never
 // restated. Hard (and a tierless bot) is the bot as it was; Normal and Easy
 // act on one FOCUS that costs `focusSwitchMs` to acquire or switch, their
 // main-battery aim settles over `settleMs`, and Easy notices mines and
@@ -13,6 +13,8 @@ import {
   attendTo,
   batteryScatterScale,
   gateFocus,
+  gunKeyOf,
+  attentionCoversAll,
   hitCfgOf,
   mineNoticed,
   noteMines,
@@ -57,6 +59,24 @@ function contact(over: Partial<RememberedContact> = {}): RememberedContact {
 
 const alive = (): boolean => true;
 
+describe("Normal's limited attention is its guns only", () => {
+  it('Normal aims every shot at its focus while its helm keeps the raw pick; Easy and Hard aim where they steer', () => {
+    const normal = mkMind('normal');
+    normal.targetKey = 'B';
+    normal.focusKey = 'A';
+    expect(gunKeyOf(normal)).toBe('A');
+    expect(attentionCoversAll(normal)).toBe(false);
+    const easy = mkMind('easy');
+    easy.targetKey = 'B';
+    easy.focusKey = 'A';
+    expect(gunKeyOf(easy)).toBe('B');
+    expect(attentionCoversAll(easy)).toBe(true);
+    const hard = mkMind('hard');
+    hard.targetKey = 'B';
+    expect(gunKeyOf(hard)).toBe('B');
+  });
+});
+
 describe('the focus gate — one focus, switching costs focusSwitchMs', () => {
   const SW = NORMAL.focusSwitchMs;
 
@@ -89,17 +109,29 @@ describe('the focus gate — one focus, switching costs focusSwitchMs', () => {
     expect(gateFocus(s, 'B', t1 + 2 * SW, SW, alive)).toBe('B');
   });
 
-  it('a focus whose track is gone drops to no focus; no pick at all drops it at once', () => {
+  it('a focus whose track is gone drops to no focus, and re-acquiring costs the switch again', () => {
     const s = seats();
     gateFocus(s, 'A', 0, SW, alive);
     gateFocus(s, 'A', SW, SW, alive);
     expect(gateFocus(s, 'B', SW + 50, SW, (k) => k !== 'A')).toBeNull();
+    expect(s.focusKey).toBeNull();
+  });
+
+  it('a deliberation with no pick returns no target but keeps a live focus (and its settled aim)', () => {
     const t = seats();
     gateFocus(t, 'A', 0, SW, alive);
     gateFocus(t, 'A', SW, SW, alive);
     expect(gateFocus(t, null, SW + 50, SW, alive)).toBeNull();
-    // and re-acquiring costs the switch again
-    expect(gateFocus(t, 'A', SW + 100, SW, alive)).toBeNull();
+    expect(gateFocus(t, 'A', SW + 100, SW, alive)).toBe('A');
+    expect(t.focusSince).toBe(SW);
+  });
+
+  it('two near-equal picks trading places every deliberation still mature into a focus', () => {
+    const s = seats();
+    const step = 250;
+    let out: string | null = null;
+    for (let now = 0; now <= SW + step; now += step) out = gateFocus(s, now % (2 * step) === 0 ? 'B' : 'C', now, SW, alive);
+    expect(out === 'B' || out === 'C').toBe(true);
   });
 
   it('attendTo on a tiered mind gates the pick; a pruned or sunk focus is dropped', () => {
@@ -232,15 +264,29 @@ describe('Easy — threats noticed late', () => {
     expect(avoidMines(self, easy, t0 + EASY.threatNoticeMs)).toBe(bias);
   });
 
-  it('a mine that leaves view is forgotten: seen again, it is new', () => {
+  it('a mine flickering out of view keeps its clock; one gone past contact memory is new again', () => {
     const m = mkMind('easy');
     m.view = emptyView({ mines: [mineAhead] });
     noteMines(m, 0);
     m.view = emptyView();
-    noteMines(m, EASY.threatNoticeMs);
+    noteMines(m, DT);
     m.view = emptyView({ mines: [mineAhead] });
-    noteMines(m, EASY.threatNoticeMs + DT);
-    expect(mineNoticed(m, mineAhead.id, EASY.threatNoticeMs + DT)).toBe(false);
+    noteMines(m, EASY.threatNoticeMs);
+    expect(mineNoticed(m, mineAhead.id, EASY.threatNoticeMs)).toBe(true);
+    const gone = EASY.threatNoticeMs + CONFIG.bots.contactMemoryMs + DT;
+    m.view = emptyView();
+    noteMines(m, gone);
+    m.view = emptyView({ mines: [mineAhead] });
+    noteMines(m, gone + DT);
+    expect(mineNoticed(m, mineAhead.id, gone + DT)).toBe(false);
+  });
+
+  it("an Easy bot's secondaries never sweep a mine its helm has not noticed yet", () => {
+    const m = mkMind('easy');
+    m.view = emptyView({ mines: [mineAhead] });
+    noteMines(m, 0);
+    expect(mineNoticed(m, mineAhead.id, 0)).toBe(false);
+    expect(mineNoticed(mkMind('hard'), mineAhead.id, 0)).toBe(true);
   });
 
   it('an inbound torpedo counts only once it has been seen threatNoticeMs; Hard counts it at once', () => {
@@ -249,11 +295,11 @@ describe('Easy — threats noticed late', () => {
     const speed = 30;
     // far enough out that it is still inside the hunker line after the notice delay
     const x0 = HUNKER_TORPEDO_U - 10;
-    const fish: GameEvent = { k: 'torp', id: 't1', x: x0, y: 0, vx: -speed, vy: 0, t: 0 };
+    const torp: GameEvent = { k: 'torp', id: 't1', x: x0, y: 0, vx: -speed, vy: 0, t: 0 };
     const easy = mkMind('easy');
     const hard = mkMind(undefined);
     for (const m of [easy, hard]) {
-      m.view = emptyView({ events: [fish] });
+      m.view = emptyView({ events: [torp] });
       noteTorpedoes(m, self, 0);
     }
     expect(torpedoInbound(self, hard, 0)).toBe(true);

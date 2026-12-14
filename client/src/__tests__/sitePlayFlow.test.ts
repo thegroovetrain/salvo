@@ -210,16 +210,18 @@ describe('what the play flow keeps', () => {
     expect(picksFor({ kind: 'casual', sizes: ['solo'], difficulty: 'easy' })).toEqual([CASUAL]);
   });
 
-  it("a stored queue or hand-back keeps a Vs AI pick's tier; one without it is still a pick; a bad tier is not", () => {
+  it("a stored queue or hand-back keeps a Vs AI pick's tier; one without it is still a pick; a bad or stray tier is dropped, never the pick", () => {
     const hard: QueuePick = { ...VSAI, difficulty: 'hard' };
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([hard]));
     expect(takeRequeue()).toEqual([hard]);
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
     expect(takeRequeue()).toEqual([VSAI]);
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...VSAI, difficulty: 'insane' }]));
-    expect(takeRequeue()).toBeNull();
+    expect(takeRequeue()).toEqual([VSAI]);
     sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...CASUAL, difficulty: 'hard' }]));
-    expect(takeRequeue()).toBeNull();
+    expect(takeRequeue()).toEqual([CASUAL]);
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...VSAI, difficulty: null }]));
+    expect(takeRequeue()).toEqual([VSAI]);
     saveQueue({ tickets: ['t-1'], picks: [hard], startedAt: 1 });
     expect(loadQueue()?.picks).toEqual([hard]);
   });

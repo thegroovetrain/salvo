@@ -133,7 +133,7 @@ import { slotAppetite, tacticFor } from './tacticRegistry.js';
 import { chooseCooldownAbility } from './abilities.js';
 import { distTo, leadPoint, shotReaches, type Shot, type TacticContext } from './tacticKit.js';
 import { noteTorpedoes } from './torpedoThreat.js';
-import { attendTo, hitCfgOf, noteMines, reactionMsOf } from './attention.js';
+import { attendTo, attentionCoversAll, gunKeyOf, hitCfgOf, noteMines, reactionMsOf } from './attention.js';
 import { batteryAim, planSecondaries, secTarget, turretPoseOf, type SecondariesPlan } from './battery.js';
 import { openArcBearing } from './arcs.js';
 import { gunBand, kiteHoldOf, ownLitZones, selfIdOf } from './doctrine.js';
@@ -1019,7 +1019,9 @@ function stampNextPose(self: BotSelf, mind: BotMind, now: number, helm: Helm): v
  * turn radius INSIDE the rim rather than exactly on it.
  */
 function deliberateNow(self: BotSelf, mind: BotMind, sit: BotSituation, port: BotWorldPort): void {
-  mind.targetKey = attendTo(mind, selectTargetKey(mind, sit), sit.now); // a tiered bot's FOCUS (ai/attention.ts); Hard: the pick
+  const pick = selectTargetKey(mind, sit);
+  const focus = attendTo(mind, pick, sit.now); // a tiered bot's FOCUS (ai/attention.ts); Hard: the pick
+  mind.targetKey = attentionCoversAll(mind) ? focus : pick; // Normal: the helm keeps the raw pick, its guns the focus (gunTargetOf)
   refreshSupplyGoal(self, mind, sit, port);
   mind.posture = choosePosture(sit, resolveTarget(mind), mind.posture, postureInputs(mind, port));
 }
@@ -1063,6 +1065,14 @@ function resolveTarget(mind: BotMind): BotTrack | null {
   return mind.targetKey === null ? null : mind.contacts.get(mind.targetKey) ?? null;
 }
 
+/** The track every SHOT aims at (bot difficulty tiers): Normal's focus,
+ *  resolved like the target; everyone else's target itself. */
+function gunTargetOf(mind: BotMind, target: BotTrack | null): BotTrack | null {
+  const key = gunKeyOf(mind);
+  if (key === mind.targetKey) return target;
+  return key === null ? null : mind.contacts.get(key) ?? null;
+}
+
 /** Where the bot points when it is not shooting — at its target if it has one,
  *  else straight ahead. Aim is only consumed by a firing/priming tick, but a
  *  coherent value keeps the input stream honest. */
@@ -1088,12 +1098,13 @@ export const COMBAT_BRAIN: BotBrain = {
     const posture = mind.posture;
     const helm = helmFor(self, mind, port, sit, target, posture, deliberate);
     stampNextPose(self, mind, port.now, helm);
-    const plan = planSecondaries(self, mind, sit, target, posture); // before the shot: a sweep holds the battery's click
-    const shot = chooseShot(self, mind, port, sit, target, posture);
+    const guns = gunTargetOf(mind, target); // Normal: its FOCUS (ai/attention.ts); else the target
+    const plan = planSecondaries(self, mind, sit, guns, posture); // before the shot: a sweep holds the battery's click
+    const shot = chooseShot(self, mind, port, sit, guns, posture);
     return {
       throttle: helm.throttle,
       rudder: helm.rudder,
-      ...triggerOf(self, mind, sit, target, shot, plan),
+      ...triggerOf(self, mind, sit, guns, shot, plan),
       act: chooseAct(self, mind, port, sit, target, posture),
       spendChoice: deliberate ? chooseSpend(sit.profile, spendStateOf(self), undefined, mind.spendRng) : null,
     };

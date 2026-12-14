@@ -35,7 +35,7 @@
 // `pendingKey`, `pendingSince`, `mineSeenAt`). No rng, no `world.js`.
 
 import { CONFIG, type BotDifficulty } from '@salvo/shared';
-import type { BotMind } from './types.js';
+import type { BotMind, MineSighting } from './types.js';
 import { liveHitChanceCfg, type HitChanceCfg } from './hitChance.js';
 
 /** One limited-attention tier's dials (`CONFIG.bots.tiers.<tier>`). */
@@ -74,33 +74,34 @@ function setFocus(s: FocusSeats, key: string | null, now: number): void {
   clearPending(s);
 }
 
-/** Note `pick` as the pending switch (its clock starts on its first
- *  deliberation as the pick); true once it has held `switchMs`. */
+/** Note `pick` as the pending switch. The clock runs from the first
+ *  deliberation the pick DIFFERED from the focus, whichever key it names —
+ *  two near-equal targets trading places every deliberation still mature
+ *  (review E1); true once the bot has wanted a change for `switchMs`, and
+ *  the latest pick is the one taken. */
 function pendingMatured(s: FocusSeats, pick: string, now: number, switchMs: number): boolean {
-  if (s.pendingKey !== pick) {
-    s.pendingKey = pick;
-    s.pendingSince = now;
-  }
+  if (s.pendingKey === null || s.pendingKey === undefined) s.pendingSince = now;
+  s.pendingKey = pick;
   return now - (s.pendingSince ?? now) >= switchMs;
 }
 
 /**
  * THE FOCUS GATE, one deliberation: the selector's raw `pick` in, the FOCUS
  * out. `alive(key)` says whether a key's track is still a target at all (in
- * the store and not sunk). No pick drops everything at once; a dead focus
- * drops to no focus (a pending pick keeps its clock); a pick that differs
- * from the focus becomes it only after it has been the pick for `switchMs`
- * (from no focus too). Writes the seats.
+ * the store and not sunk). A dead focus drops to no focus (a pending pick
+ * keeps its clock); no pick returns no target but KEEPS a live focus; a pick
+ * that differs from the focus becomes it only after the bot has wanted a
+ * change for `switchMs` (from no focus too). Writes the seats.
  */
 export function gateFocus(s: FocusSeats, pick: string | null, now: number, switchMs: number, alive: (key: string) => boolean): string | null {
-  if (pick === null) {
-    setFocus(s, null, now);
-    return null;
-  }
   const focus = s.focusKey ?? null;
   if (focus !== null && !alive(focus)) {
     s.focusKey = null;
     s.focusSince = now;
+  }
+  if (pick === null) {
+    clearPending(s); // the focus is KEPT (review B3): one empty deliberation never throws a settled aim away
+    return null;
   }
   if (pick === s.focusKey) {
     clearPending(s);
@@ -121,6 +122,17 @@ export function attendTo(mind: BotMind, pick: string | null, now: number): strin
     const t = mind.contacts.get(key);
     return t !== undefined && !t.sunk;
   });
+}
+
+/** Does the mind's attention limit EVERYTHING (Easy), not just its guns? */
+export function attentionCoversAll(mind: Pick<BotMind, 'difficulty'>): boolean {
+  return mind.difficulty === 'easy';
+}
+
+/** The key every SHOT aims at: Normal's focus (its guns are limited, its
+ *  helm is not); everyone else's target. */
+export function gunKeyOf(mind: Pick<BotMind, 'difficulty' | 'targetKey' | 'focusKey'>): string | null {
+  return mind.difficulty === 'normal' ? mind.focusKey ?? null : mind.targetKey;
 }
 
 /** The SETTLE FACTOR at `focusAgeMs` of focus: `settleScatterMult` on a
@@ -159,8 +171,19 @@ export function hitCfgOf(mind: Pick<BotMind, 'difficulty'>): HitChanceCfg | unde
   const tier = tierOf(mind);
   if (tier === null) return undefined;
   const live = liveHitChanceCfg();
-  return { ...live, gunAimScatterU: live.gunAimScatterU * tier.scatterMult };
+  const gunAimScatterU = live.gunAimScatterU * tier.scatterMult;
+  const hit = HIT_CFG_CACHE.find((c) => c.dispersion === live.dispersion && c.aimScatterRefU === live.aimScatterRefU && c.gunAimScatterU === gunAimScatterU);
+  if (hit !== undefined) return hit;
+  const cfg = { ...live, gunAimScatterU };
+  HIT_CFG_CACHE.push(cfg);
+  if (HIT_CFG_CACHE.length > 8) HIT_CFG_CACHE.shift();
+  return cfg;
 }
+
+/** The few tier cfgs in use, reused so a tiered bot builds no object per
+ *  situation (review B10); bounded, a harness arm that moves a dial just
+ *  adds one. */
+const HIT_CFG_CACHE: HitChanceCfg[] = [];
 
 /** Has a threat first seen at `firstSeenAt` been NOTICED by `now`? Always
  *  for Hard and for a tier with no notice delay. */
@@ -175,26 +198,27 @@ function noticesLate(mind: Pick<BotMind, 'difficulty'>): boolean {
 }
 
 /**
- * THE MINE FIRST-SEEN TABLE, one folded view: every hostile mine in view
- * keeps the server ms it was first seen; a mine no longer in view is
- * forgotten (seen again, it is new). Only kept by a mind that notices late.
+ * THE MINE TABLE, one folded view: every hostile mine in view keeps the
+ * server ms it was FIRST seen and the ms it was LAST seen. A mine out of view
+ * is remembered for `CONFIG.bots.contactMemoryMs` (mines do not move — a mine
+ * flickering at the edge of sight keeps its clock, review B4/E4), then
+ * forgotten. Only kept by a mind that notices late.
  */
 export function noteMines(mind: BotMind, now: number): void {
   if (mind.view === null || !noticesLate(mind)) return;
-  const seen = mind.mineSeenAt ?? new Map<string, number>();
+  const seen = mind.mineSeenAt ?? new Map<string, MineSighting>();
   mind.mineSeenAt = seen;
-  const inView = new Set<string>();
   for (const m of mind.view.mines) {
     if (m.own) continue;
-    inView.add(m.id);
-    if (!seen.has(m.id)) seen.set(m.id, now);
+    const had = seen.get(m.id);
+    seen.set(m.id, { first: had?.first ?? now, last: now });
   }
-  for (const id of seen.keys()) if (!inView.has(id)) seen.delete(id);
+  for (const [id, sighting] of seen) if (now - sighting.last > CONFIG.bots.contactMemoryMs) seen.delete(id);
 }
 
-/** Has the bot noticed the mine `id` by `now`? A mine with no first-seen
- *  record is brand new (not yet noticed) — for a mind that notices late. */
+/** Has the bot noticed the mine `id` by `now`? A mine with no record is
+ *  brand new (not yet noticed) — for a mind that notices late. */
 export function mineNoticed(mind: BotMind, id: string, now: number): boolean {
   const tier = tierOf(mind);
-  return threatNoticed(mind.mineSeenAt?.get(id) ?? now, now, tier);
+  return threatNoticed(mind.mineSeenAt?.get(id)?.first ?? now, now, tier);
 }

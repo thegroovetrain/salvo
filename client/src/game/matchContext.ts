@@ -114,14 +114,13 @@ export function loadLastReturnTo(): string {
 }
 
 /** One stored pick, exactly as the mount contract types it, or null. A Vs AI
- *  pick keeps its bots' tier (the collapse requeue re-joins with it); one
- *  stored without it is still a pick. */
+ *  pick keeps its bots' tier (the collapse requeue re-joins with it); a
+ *  missing or stray tier is dropped, never fails the pick (review E7). */
 function parsePick(raw: unknown): QueuePick | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const { kind, size, difficulty } = raw as Record<string, unknown>;
   if ((kind !== 'casual' && kind !== 'vsai') || size !== 'solo') return null;
-  if (difficulty === undefined) return { kind, size };
-  return kind === 'vsai' && isBotDifficulty(difficulty) ? { kind, size, difficulty } : null;
+  return kind === 'vsai' && isBotDifficulty(difficulty) ? { kind, size, difficulty } : { kind, size };
 }
 
 /** The stored picks: a JSON list of valid picks, or null for anything else. */

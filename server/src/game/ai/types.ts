@@ -701,14 +701,14 @@ export interface BotMind {
    *  server ms it became the focus (its aim settles from then). */
   focusKey?: string | null;
   focusSince?: number;
-  /** The selector's pick that is not (yet) the focus, and the server ms it
-   *  first became the pick — it becomes the focus after the tier's
-   *  `focusSwitchMs`. */
+  /** The selector's latest pick that is not (yet) the focus, and the server
+   *  ms the pick first differed from the focus — the pick becomes the focus
+   *  once that has lasted the tier's `focusSwitchMs`. */
   pendingKey?: string | null;
   pendingSince?: number;
-  /** A late-noticing tier's hostile mines in view, by id → the server ms
-   *  each was first seen (pruned when out of view). */
-  mineSeenAt?: Map<string, number>;
+  /** A late-noticing tier's hostile mines, by id → when each was first and
+   *  last seen (forgotten `contactMemoryMs` after its last sight). */
+  mineSeenAt?: Map<string, MineSighting>;
 }
 
 /** One remembered torpedo (ai/torpedoThreat.ts): its last revealed kinematics
@@ -828,4 +828,11 @@ export interface BotBrain {
    * rather than a combatant.
    */
   decideHeld(self: BotSelf, mind: BotMind, port: BotWorldPort, deliberate?: boolean): BotDecision;
+}
+
+/** When a bot first and last saw one hostile mine (ai/attention.ts
+ *  noteMines — kept only by a tier that notices threats late). */
+export interface MineSighting {
+  first: number;
+  last: number;
 }
