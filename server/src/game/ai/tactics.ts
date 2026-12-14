@@ -133,6 +133,7 @@ import { slotAppetite, tacticFor } from './tacticRegistry.js';
 import { chooseCooldownAbility } from './abilities.js';
 import { distTo, leadPoint, shotReaches, type Shot, type TacticContext } from './tacticKit.js';
 import { noteTorpedoes } from './torpedoThreat.js';
+import { attendTo, hitCfgOf, noteMines, reactionMsOf } from './attention.js';
 import { batteryAim, planSecondaries, secTarget, turretPoseOf, type SecondariesPlan } from './battery.js';
 import { openArcBearing } from './arcs.js';
 import { gunBand, kiteHoldOf, ownLitZones, selfIdOf } from './doctrine.js';
@@ -238,6 +239,10 @@ export function situationOf(self: BotSelf, mind: BotMind, port: BotWorldPort): B
     ownLitZones: ownLitZones(mind.view?.litZones, selfIdOf(self), port.now),
     departing: departingNow(self, mind, port),
     dazzledUntil: self.dazzledUntil ?? 0, // the bot's own flash mark (gate fix F8 — ownSightU)
+    // Bot difficulty tiers (amendment 59, ai/attention.ts): the tier's hit
+    // dials and reaction gate; both undefined (the live defaults) for Hard.
+    hitCfg: hitCfgOf(mind),
+    reactionMs: reactionMsOf(mind),
   };
 }
 
@@ -603,7 +608,7 @@ export function approachPoint(profile: BotProfile, t: BotTrack, sit?: Pick<BotSi
  *  the target's class (Story 11.9 R4). The beam-on orbit is ai/navigate.ts
  *  bandOrbit. */
 function bandBearing(self: BotSelf, sit: BotSituation, t: BotTrack): number {
-  const band = pullBand(gunBand(sit.profile, sit.stats, sit.gunId, false, t.cls), readyShotReaches(self, sit.stats));
+  const band = pullBand(gunBand(sit.profile, sit.stats, sit.gunId, false, t.cls, sit.hitCfg), readyShotReaches(self, sit.stats));
   return bandOrbit(self.state, approachPoint(sit.profile, t, sit), band);
 }
 
@@ -686,7 +691,7 @@ function postureBearing(
 /** KITE / SHADOW: the hold off ai/doctrine.ts kiteHoldOf — a main-battery
  *  hull at its bar standoff for the target's class (Story 11.9 R6). */
 function kiteFor(self: BotSelf, sit: BotSituation, target: BotTrack): number {
-  const k = kiteHoldOf(sit.stats, sit.gunId, target.cls, ownReachU(sit));
+  const k = kiteHoldOf(sit.stats, sit.gunId, target.cls, ownReachU(sit), sit.hitCfg);
   return kiteBearing(self.state, plotAt(sit, target), k.reachU, k.holdU);
 }
 
@@ -839,7 +844,7 @@ function helmFor(
   const want = desiredBearing(ctx, self, port, sit, target, posture, stage, escaping);
   const track = clampUnit(angleDiff(self.state.heading, want) * RUDDER_GAIN);
   const avoid =
-    avoidIslands(self, ctx.nav.grid, want) + avoidMines(self, mind) + boundaryBias(self.state, port.map.radius)
+    avoidIslands(self, ctx.nav.grid, want) + avoidMines(self, mind, port.now) + boundaryBias(self.state, port.map.radius)
     + avoidHulls(self, mind, posture);
   const base = escaping ? baseThrottle(posture) : Math.min(baseThrottle(posture), crateThrottle(self, mind, port, target, posture));
   const damped = entryDamped(self, mind, port, want, deliberate);
@@ -947,6 +952,7 @@ function ingest(self: BotSelf, mind: BotMind, port: BotWorldPort): void {
   mind.lastSweep = self.sweepAngle;
   // Story 8.15, amendment 115: the seen-torpedo table (HUNKER's (was DAMAGE CUT until Story 9.9) inbound trigger).
   noteTorpedoes(mind, self, port.now);
+  noteMines(mind, port.now); // a late-noticing tier's first-seen table (ai/attention.ts)
   // Story 12.4: the crates seen in the supply goal's circle (Eric
   // 2026-11-19, "Remember if it's not expensive").
   if (mind.supplyGoal) noteSupplyCrates(mind.supplyGoal, (mind.supplyCrates ??= []), mind.view.drops, self.state, port.map.islands);
@@ -1013,7 +1019,7 @@ function stampNextPose(self: BotSelf, mind: BotMind, now: number, helm: Helm): v
  * turn radius INSIDE the rim rather than exactly on it.
  */
 function deliberateNow(self: BotSelf, mind: BotMind, sit: BotSituation, port: BotWorldPort): void {
-  mind.targetKey = selectTargetKey(mind, sit);
+  mind.targetKey = attendTo(mind, selectTargetKey(mind, sit), sit.now); // a tiered bot's FOCUS (ai/attention.ts); Hard: the pick
   refreshSupplyGoal(self, mind, sit, port);
   mind.posture = choosePosture(sit, resolveTarget(mind), mind.posture, postureInputs(mind, port));
 }

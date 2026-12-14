@@ -34,6 +34,7 @@ import type {
   ZoneRing,
   CONFIG,
   BoonOffer,
+  BotDifficulty,
   EffectiveStats,
   LoadoutSlot,
   SecondariesHeat,
@@ -689,6 +690,25 @@ export interface BotMind {
    * or absent seat = not sweeping.
    */
   sweep?: { x: number; y: number; at: number } | null;
+  // -------------------------------------------------------------------------
+  // THE ATTENTION SEATS (bot difficulty tiers, epic-13 amendment 59 —
+  // ai/attention.ts is their only writer; reset per life).
+  // -------------------------------------------------------------------------
+  /** The bot's tier, stamped at enroll. Absent (or 'hard') = perfect
+   *  attention: the bot as it was. */
+  difficulty?: BotDifficulty;
+  /** A tiered bot's FOCUS (the `contacts` key `targetKey` carries) and the
+   *  server ms it became the focus (its aim settles from then). */
+  focusKey?: string | null;
+  focusSince?: number;
+  /** The selector's pick that is not (yet) the focus, and the server ms it
+   *  first became the pick — it becomes the focus after the tier's
+   *  `focusSwitchMs`. */
+  pendingKey?: string | null;
+  pendingSince?: number;
+  /** A late-noticing tier's hostile mines in view, by id → the server ms
+   *  each was first seen (pruned when out of view). */
+  mineSeenAt?: Map<string, number>;
 }
 
 /** One remembered torpedo (ai/torpedoThreat.ts): its last revealed kinematics
@@ -700,6 +720,10 @@ export interface SeenTorpedo {
   vy: number;
   t: number;
   own: boolean;
+  /** Server ms the bot first saw this fish (bot difficulty tiers: a
+   *  late-noticing tier counts it only after `threatNoticeMs`). Optional so
+   *  a hand-built record may omit it. */
+  seenAt?: number;
 }
 
 /**

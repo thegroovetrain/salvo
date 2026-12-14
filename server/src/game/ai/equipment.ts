@@ -584,7 +584,7 @@ function sensorFlareTarget(ctx: TacticContext): BotTrack | null {
   let best: BotTrack | null = null;
   let bestD = Infinity;
   for (const t of tracksOf(ctx.mind)) {
-    if (t.live || !isActionable(t, sit.now)) continue;
+    if (t.live || !isActionable(t, sit.now, sit.reactionMs)) continue;
     if (sit.now - t.seenAt < floorMs) continue;
     const d = distTo(sit, t);
     if (d <= sight || d > sit.stats.equipment.starShells.rangeU) continue;

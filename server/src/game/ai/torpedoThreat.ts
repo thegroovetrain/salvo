@@ -22,6 +22,7 @@
 
 import { CONFIG, SHIP_CLASS_IDS, hullSilhouette, polygonMaxRadius, type GameEvent } from '@salvo/shared';
 import type { BotMind, BotSelf, SeenTorpedo } from './types.js';
+import { threatNoticed, tierOf } from './attention.js';
 
 /** u — Eric's number (amendment 115, 2026-09-29): an inbound enemy torpedo
  *  closer than this, on a collision line, is a HUNKER trigger. */
@@ -75,15 +76,16 @@ function ownLaunch(self: BotSelf, e: SeenTorpedo): boolean {
   return d <= OWN_LAUNCH_U && receding(self, e, e.vx, e.vy);
 }
 
-/** Fold one event into the table. */
-function foldTorpEvent(torps: Map<string, SeenTorpedo>, self: BotSelf, e: GameEvent): void {
+/** Fold one event into the table (`now` stamps a NEW fish's first sight —
+ *  bot difficulty tiers, ai/attention.ts). */
+function foldTorpEvent(torps: Map<string, SeenTorpedo>, self: BotSelf, e: GameEvent, now: number): void {
   if (e.k === 'boom') {
     if (e.id !== undefined) torps.delete(e.id);
     return;
   }
   if (e.k !== 'torp' && e.k !== 'torpU') return;
   const prev = torps.get(e.id);
-  const next: SeenTorpedo = { x: e.x, y: e.y, vx: e.vx, vy: e.vy, t: e.t, own: false };
+  const next: SeenTorpedo = { x: e.x, y: e.y, vx: e.vx, vy: e.vy, t: e.t, own: false, seenAt: prev?.seenAt ?? now };
   next.own = prev !== undefined ? prev.own : ownLaunch(self, next);
   torps.set(e.id, next);
 }
@@ -96,7 +98,7 @@ export function noteTorpedoes(mind: BotMind, self: BotSelf, now: number): void {
   if (mind.view === null) return;
   const torps = mind.torps ?? new Map<string, SeenTorpedo>();
   mind.torps = torps;
-  for (const e of mind.view.events) foldTorpEvent(torps, self, e);
+  for (const e of mind.view.events) foldTorpEvent(torps, self, e, now);
   for (const [id, f] of torps) if (expired(f, now)) torps.delete(id);
 }
 
@@ -113,9 +115,12 @@ function threatens(self: BotSelf, f: SeenTorpedo, now: number): boolean {
   return Math.abs(rx * f.vy - ry * f.vx) / speed <= COLLISION_RADIUS_U;
 }
 
-/** Any remembered enemy torpedo inbound on this hull within 150 u? */
+/** Any remembered enemy torpedo inbound on this hull within 150 u? A
+ *  late-noticing tier (bot difficulty tiers, ai/attention.ts) counts a fish
+ *  only once it has seen it for its `threatNoticeMs`. */
 export function torpedoInbound(self: BotSelf, mind: BotMind, now: number): boolean {
   if (mind.torps === undefined || mind.torps === null) return false;
-  for (const f of mind.torps.values()) if (threatens(self, f, now)) return true;
+  const tier = tierOf(mind);
+  for (const f of mind.torps.values()) if (threatens(self, f, now) && threatNoticed(f.seenAt ?? now, now, tier)) return true;
   return false;
 }

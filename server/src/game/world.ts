@@ -131,6 +131,7 @@ import {
   type PickRefusal,
   type SecondariesState,
   type ShiftId,
+  type BotDifficulty,
   type TurretState,
   type Weights,
   type BoonOffer,
@@ -2826,10 +2827,12 @@ export class World {
    * not a profile was forced. A forced profile governs the hull (each row is
    * hull-bound), so callers pass the profile alone.
    */
-  addBot(hull: ShipClassId | undefined, profile: AnyProfileId | undefined, shift?: ShiftId): ShipRecord {
+  addBot(hull: ShipClassId | undefined, profile: AnyProfileId | undefined, shift?: ShiftId, difficulty?: BotDifficulty): ShipRecord {
     this.botSeq += 1;
     const id = `bot-${this.botSeq}`;
-    const enrolled = this.bots.enroll(id, hull, profile);
+    // THE DIFFICULTY (epic-13 amendment 59): the room's pick for this bot,
+    // stamped on its mind; absent = Hard (the bot as it was).
+    const enrolled = this.bots.enroll(id, hull, profile, difficulty);
     // THE SHIFT (Story 10.12, Eric 2026-11-11, R5): the controller deals it
     // at enrollment, weighted by the bot's personality (ai/profiles.ts
     // rollShift); a caller's explicit `shift` FORCES one instead (the
