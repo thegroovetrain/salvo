@@ -381,6 +381,19 @@ describe('the plate stack without a name, and the pixel name`s centre (12.3 revi
     expect(kids.filter(isGraphics).every((g) => !g.visible)).toBe(true);
   });
 
+  it('place() reports whether it drew: name, bar only, nothing, alpha 0 (Eric 2026-12-13)', () => {
+    const named = new NameplateLayer(stubLayer());
+    named.set('a', 'ACE', 0x1);
+    expect(named.place('a', 200, 300, 0.3, { halfPx: 20, zoom: MONO_ZOOM, blocks: null }), 'name, no bar').toBe(true);
+    expect(named.place('a', 200, 300, 0, { halfPx: 20, zoom: MONO_ZOOM, blocks: 3 }), 'alpha 0').toBe(false);
+
+    const barOnly = new NameplateLayer(stubLayer());
+    expect(barOnly.place('b', 200, 300, 1, { halfPx: 20, zoom: MONO_ZOOM, blocks: 3 }), 'bar only').toBe(true);
+
+    const empty = new NameplateLayer(stubLayer());
+    expect(empty.place('c', 200, 300, 1, { halfPx: 20, zoom: MONO_ZOOM, blocks: null }), 'nothing to draw').toBe(false);
+  });
+
   it('a decomposed name (base letter + combining mark) is centred on its folded width', () => {
     const { layer, kids } = keepingLayer();
     const plates = new NameplateLayer(layer);

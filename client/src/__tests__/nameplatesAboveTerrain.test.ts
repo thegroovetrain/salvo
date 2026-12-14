@@ -612,3 +612,43 @@ describe('a nameplate beyond the class-and-name sight is hidden', () => {
     expect(far.plate.visible).toBe(false);
   });
 });
+
+// Eric 2026-12-13: an enemy whose plate (name or hull bar) is drawn wears its
+// corner brackets at FULL alpha, no exceptions; a hidden plate leaves them the
+// hull's own alpha (render/brackets.ts).
+describe('a contact whose plate is drawn brackets at full alpha', () => {
+  const camera = { worldToScreen: (p: { x: number; y: number }) => ({ x: p.x, y: p.y }), zoom: MONO_ZOOM };
+  const plateFrame = { nameOf: (): string | null => 'RIVAL', camera };
+  const SIGHT = CONFIG.vision.sight;
+  const eye = { frame: null, smoke: [], sightU: SIGHT, hullSightU: CONFIG.vision.hullSight, x: 0, y: 0 };
+  const dim = (): number => 0.4; // a feathered hull: hull and plate both dimmed
+
+  const bracketOf = (x: number, relation: 'own' | 'enemy' = 'enemy') => {
+    const views = new ContactViews(new Container(), new NameplateLayer(stubLayer()));
+    const store = new ContactStore();
+    store.pushFrame(0, [{ id: 'f1', x, y: 0, heading: 0, speed: 0, cls: 'bismarck' }]);
+    views.render(store, 0, 0, 16, () => relation, plateFrame, dim, eye);
+    const [view] = [...views.shipViews()];
+    const out = { x: 0, y: 0, lengthU: 0, color: 0, alpha: 0 };
+    expect(view.bracketSource(out)).toBe(true);
+    return { alpha: out.alpha, hullAlpha: view.gfx.alpha };
+  };
+
+  it('a dimmed hull with its plate drawn brackets at exactly 1', () => {
+    const near = bracketOf(SIGHT * 0.5);
+    expect(near.hullAlpha, 'premise: the hull itself is dimmed').toBeLessThan(1);
+    expect(near.alpha).toBe(1);
+  });
+
+  it('a hull beyond the name sight (plate hidden) keeps the hull`s alpha', () => {
+    const far = bracketOf(SIGHT * 1.2);
+    expect(far.hullAlpha, 'premise: the hull itself is dimmed').toBeLessThan(1);
+    expect(far.alpha).toBeCloseTo(far.hullAlpha, 9);
+  });
+
+  it('an own-relation contact keeps the hull`s alpha even with its plate drawn', () => {
+    const own = bracketOf(SIGHT * 0.5, 'own');
+    expect(own.hullAlpha, 'premise: the hull itself is dimmed').toBeLessThan(1);
+    expect(own.alpha).toBeCloseTo(own.hullAlpha, 9);
+  });
+});
