@@ -7,7 +7,8 @@
  *  The lobby's Bot-fill switch is gone: `POST /lobby/botfill` is replaced by
  *  `/lobby/bot/fill`, `/lobby/bot/add`, `/lobby/bot/tier` and `/lobby/remove`
  *  (bots and players); LobbyStateEvent drops `botFill` and gains `bots`
- *  (LobbyBot: id, slot, tier); LOBBY_REFUSAL gains `removed`. The link's
+ *  (LobbyBot: id, slot, tier); LOBBY_REFUSAL gains `removed`; LOBBY_EVENT gains `removed`; lobby
+ *  create/join bodies carry an optional random `browser` id (the removal ban). The link's
  *  HostMatchRequest gains optional `botTiers`. No arena wire change.
  *  125 — 2026-12-13 BOT DIFFICULTY (Eric, epic-13 amendment 59). `POST
  *  /queue/join`'s body gains an optional `difficulty: 'easy' | 'normal' |

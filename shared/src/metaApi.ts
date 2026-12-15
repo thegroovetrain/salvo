@@ -229,6 +229,10 @@ export function isLobbyRefusal(v: unknown): v is LobbyRefusal {
  *  `cls`, `horn`, `shift`). */
 export interface LobbyJoinRequest {
   code: string;
+  /** This browser's random lobby id (also on `/lobby/create`): what a host's
+   *  removal bans, so the removed browser cannot rejoin (Eric 2026-12-14).
+   *  Never an address. */
+  browser?: string;
   [option: string]: unknown;
 }
 
@@ -343,12 +347,15 @@ export interface LobbyStateEvent {
  *   seat    LobbySeatEvent — the match formed; the stream then ends
  *   failed  LobbyFailedEvent — the match could not be formed; the stream ends
  *   gone    the ticket is no longer aboard a lobby; the stream ends
+ *   removed the host removed this captain; they cannot rejoin from this
+ *           browser while the lobby lives (Eric 2026-12-14); the stream ends
  */
 export const LOBBY_EVENT = {
   state: 'state',
   seat: 'seat',
   failed: 'failed',
   gone: 'gone',
+  removed: 'removed',
 } as const;
 
 export type LobbySeatEvent = QueueSeatEvent;
