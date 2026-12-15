@@ -5,7 +5,7 @@
 //
 //   freeze    held → asking, with a deadline. The arena is asked for exactly
 //             what the old room asked: the captains in join order, a PRIVATE
-//             match, the host's bots' tiers in berth order (no bot fill), and
+//             match, the host's bots' tiers in berth order, and
 //             the host's seed TEXT when there
 //             is one — the game server turns the text into the map seed (the
 //             Meta API holds no game code and never generates a map).
@@ -24,7 +24,7 @@
 import { CONFIG } from '@salvo/shared';
 import type { FormRequest, FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
-import { botsOf } from './lobby.js';
+import { botsOf, legacyBotFill } from './lobby.js';
 import { LOBBY_KEYS, type LobbyPort, type LobbyRecord, type LobbySeatRecord } from './lobbyPort.js';
 import type { LogFields } from './log.js';
 import type { PushPort } from './pushPort.js';
@@ -93,6 +93,21 @@ export function botTiersOf(record: LobbyRecord): Pick<FormRequest, 'botTiers'> {
   return bots.length === 0 ? {} : { botTiers: bots.map((b) => b.tier) };
 }
 
+/**
+ * The host request's bot fields. ROLLING-DEPLOY SAFE: `botFill` is true
+ * whenever the lobby has bots, beside their `botTiers` — a game server from
+ * before the list (PV 126) reads only `botFill` and fills with its default
+ * bots rather than stranding a lone host; a current one builds exactly the
+ * list and ignores `botFill` for a private room carrying one. A lobby stored
+ * before the list that started on the old Bot-fill switch (`legacyBotFill`)
+ * still asks for bot fill. Pure.
+ */
+export function botFieldsOf(record: LobbyRecord): Pick<FormRequest, 'botFill' | 'botTiers'> {
+  const tiers = botTiersOf(record);
+  const botFill = tiers.botTiers !== undefined || legacyBotFill(record.policy);
+  return { botFill, ...tiers };
+}
+
 export class LobbyMatches implements LineSource {
   private readonly timing: LobbyTiming;
 
@@ -109,9 +124,7 @@ export class LobbyMatches implements LineSource {
     return {
       request: {
         mode: 'private',
-        // The host's bots ARE the bots: nothing pads the empty berths.
-        botFill: false,
-        ...botTiersOf(record),
+        ...botFieldsOf(record),
         seedText: record.seedText === '' ? undefined : record.seedText,
         captains: seated.map((s) => s.captain),
       },

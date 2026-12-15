@@ -451,7 +451,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.fleetRng = mulberry32((seed ^ 0xc2b2ae35) >>> 0);
     this.botTiers = tierDealerFor(sanitized, seed);
     if (!sanitized.matchOverride?.sandbox) {
-      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(sanitized.botFill === true));
+      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(ArenaRoom.fillsNoShows(sanitized)));
     }
     // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
     // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
@@ -684,6 +684,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const listed = ArenaRoom.listedBots(sanitized);
     if (listed > 0) return listed;
     return sanitized.botFill ? CONFIG.map.playerCap - (sanitized.expectedCaptains ?? 1) : 0;
+  }
+
+  /** A captain who never boards is replaced by a bot only in a bot-filled
+   *  room WITHOUT a listed fleet: a private lobby's list is the host's whole
+   *  fleet even when the request also says `botFill` (the rolling-deploy
+   *  shape the Meta API sends, lobbyForming.ts `botFieldsOf`). */
+  private static fillsNoShows(sanitized: SanitizedRoomOptions): boolean {
+    return sanitized.botFill === true && ArenaRoom.listedBots(sanitized) === 0;
   }
 
   /** The listing tag for the census: which door formed this room. */

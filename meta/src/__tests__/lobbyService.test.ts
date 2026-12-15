@@ -17,7 +17,7 @@ import {
   SHIP_CLASS_IDS,
   type LobbyStateEvent,
 } from '@salvo/shared';
-import { LOBBY_TIMING, addressHash, joinRefusal, type LobbyJoinResult } from '../lobbyService.js';
+import { LOBBY_TIMING, banned, browserHash, joinRefusal, type LobbyJoinResult } from '../lobbyService.js';
 import type { LobbyStreams } from '../lobbyStreams.js';
 import { FakeStream, seat } from './fakeQueue.js';
 import { SEAT_BUILD, SEAT_PV, captain, metaCopy, stepLobbies, world } from './harness.js';
@@ -370,8 +370,9 @@ describe('the start', () => {
     await stepLobbies(copy);
     const [request] = w.former.requests;
     expect(request.mode).toBe('private');
-    // The host's bots ARE the bots: their tiers in berth order, no padding.
-    expect(request.botFill).toBe(false);
+    // The host's bots ARE the bots: their tiers in berth order. `botFill`
+    // rides along only for a game server from before the list.
+    expect(request.botFill).toBe(true);
     expect(request.botTiers).toEqual(['easy', 'hard', 'hard']);
     expect(request.mapSeed).toBeUndefined();
     expect(request.captains).toEqual([captain('HOST'), { ...captain('GUEST'), shift: pick }]);
@@ -608,8 +609,9 @@ describe('the pushed state', () => {
 });
 
 describe('the host\'s bots and removals (Eric 2026-12-14)', () => {
-  const HERE = '203.0.113.7';
-  const THERE = '198.51.100.9';
+  const HERE = 'host-browser-id-0001';
+  const THERE = 'guest-browser-id-0002';
+  const ELSEWHERE = 'other-browser-id-0003';
 
   it('a bot change is applied for the host only, and pushed to every member as bots in slot order', async () => {
     const w = world();
@@ -673,7 +675,7 @@ describe('the host\'s bots and removals (Eric 2026-12-14)', () => {
     expect(await copy.lobbies.startNow(host.ticket)).toBe(true);
   });
 
-  it('the host removes a captain: their stream hears `gone`, and their address cannot join again — another can', async () => {
+  it('the host removes a captain: their stream hears `removed`, and neither their browser nor their ticket can join again', async () => {
     const w = world();
     const copy = metaCopy(w);
     const streams = copy.lobbyStreams();
@@ -687,22 +689,75 @@ describe('the host\'s bots and removals (Eric 2026-12-14)', () => {
 
     expect(await copy.lobbies.remove(host.ticket, guest.you)).toBe(true);
     await pushed(streams);
-    expect(guestStream.named(LOBBY_EVENT.gone)).toHaveLength(1);
+    expect(guestStream.named(LOBBY_EVENT.removed)).toHaveLength(1);
+    expect(guestStream.named(LOBBY_EVENT.gone)).toHaveLength(0);
     expect(lastState(hostStream).players.map((p) => p.id)).toEqual([host.you]);
+    // A stream opened later for the removed ticket hears `removed` too.
+    expect(await streams.lookup(guest.ticket)).toBe(true);
+    const late = new FakeStream();
+    await streams.attach(guest.ticket, late);
+    expect(late.named(LOBBY_EVENT.removed)).toHaveLength(1);
 
-    // The page's one re-join on `gone`, with its dead ticket: refused.
+    // The same browser, with or without the removed ticket: refused.
     expect(await copy.lobbies.join(code, captain('GUEST'), guest.ticket, THERE)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
     expect(await copy.lobbies.join(code, captain('GUEST'), undefined, THERE)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
-    expect((await copy.lobbies.join(code, captain('OTHER'), undefined, '198.51.100.10')).ok).toBe(true);
-    // No raw address in the record or on the wire.
+    // The removed ticket from another browser (or none): refused.
+    expect(await copy.lobbies.join(code, captain('GUEST'), guest.ticket, ELSEWHERE)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
+    expect(await copy.lobbies.join(code, captain('GUEST'), guest.ticket)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
+    // Another browser without the ticket boards.
+    expect((await copy.lobbies.join(code, captain('OTHER'), undefined, ELSEWHERE)).ok).toBe(true);
+    // No raw browser id in the record or on the wire, nor its hash on the wire.
     const stored = JSON.stringify(recordOf(w, host.ticket));
     const wire = JSON.stringify(hostStream.events);
     for (const raw of [HERE, THERE]) {
       expect(stored).not.toContain(raw);
       expect(wire).not.toContain(raw);
     }
-    expect(wire).not.toContain(addressHash(THERE));
+    expect(wire).not.toContain(browserHash(THERE));
     await streams.stop();
+  });
+
+  it('the ban is the browser, never the address: a removed captain\'s address boards from another browser', async () => {
+    const w = world();
+    const copy = metaCopy(w);
+    const host = await copy.lobbies.create(captain('HOST'), HERE);
+    const { code } = recordOf(w, host.ticket);
+    // The routes hand the service nothing but the body's browser id: two
+    // browsers behind one address are simply two browsers here.
+    const guest = await boarded(copy.lobbies.join(code, captain('GUEST'), undefined, THERE));
+    expect(await copy.lobbies.remove(host.ticket, guest.you)).toBe(true);
+    expect((await copy.lobbies.join(code, captain('ROOMMATE'), undefined, ELSEWHERE)).ok).toBe(true);
+    // A captain with no browser id has nothing to ban but their ticket.
+    const bare = await boarded(copy.lobbies.join(code, captain('BARE')));
+    expect(await copy.lobbies.remove(host.ticket, bare.you)).toBe(true);
+    expect(await copy.lobbies.join(code, captain('BARE'), bare.ticket)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
+    expect(recordOf(w, host.ticket).removed).toEqual([browserHash(THERE)]);
+  });
+
+  it('a re-join refreshes the seat\'s browser: a removal then bans the browser it came from last', async () => {
+    const w = world();
+    const copy = metaCopy(w);
+    const host = await copy.lobbies.create(captain('HOST'), HERE);
+    const { code } = recordOf(w, host.ticket);
+    const guest = await boarded(copy.lobbies.join(code, captain('GUEST'), undefined, THERE));
+    const again = await copy.lobbies.join(code, captain('GUEST'), guest.ticket, ELSEWHERE);
+    expect(again).toEqual({ ok: true, ticket: guest.ticket, you: guest.you });
+    expect(await copy.lobbies.remove(host.ticket, guest.you)).toBe(true);
+    expect(await copy.lobbies.join(code, captain('GUEST'), undefined, ELSEWHERE)).toEqual({ ok: false, refusal: LOBBY_REFUSAL.removed });
+    expect((await copy.lobbies.join(code, captain('GUEST'), undefined, THERE)).ok).toBe(true);
+  });
+
+  it('the removed list is deduped and keeps only the newest, capped', () => {
+    const cap = LOBBY_RULES.berths * 4;
+    let list: string[] | undefined;
+    for (let i = 0; i < cap + 3; i++) list = banned(list, `h${i}`);
+    expect(list).toHaveLength(cap);
+    expect(list?.[0]).toBe('h3');
+    expect(list?.at(-1)).toBe(`h${cap + 2}`);
+    const again = banned(list, 'h5');
+    expect(again).toHaveLength(cap);
+    expect(again.filter((h) => h === 'h5')).toHaveLength(1);
+    expect(again.at(-1)).toBe('h5');
   });
 
   it('the host can never remove themself, and nobody else can remove anyone', async () => {
@@ -718,7 +773,7 @@ describe('the host\'s bots and removals (Eric 2026-12-14)', () => {
   });
 
   it('the ban is checked after a started lobby and before a full one', () => {
-    const hash = addressHash(THERE);
+    const hash = browserHash(THERE);
     const record = (phase: 'open' | 'started', seats: number) => ({
       v: 1,
       record: {
@@ -727,14 +782,19 @@ describe('the host\'s bots and removals (Eric 2026-12-14)', () => {
         seats: Array.from({ length: seats }, (_v, i) => ({ id: `s${i}`, ticket: `t${i}`, captain: captain(`C${i}`) })),
       },
     });
-    expect(joinRefusal(record('started', 1), hash)).toBe(LOBBY_REFUSAL.started);
-    expect(joinRefusal(record('open', LOBBY_RULES.berths), hash)).toBe(LOBBY_REFUSAL.removed);
-    expect(joinRefusal(record('open', LOBBY_RULES.berths), addressHash(HERE))).toBe(LOBBY_REFUSAL.full);
-    expect(joinRefusal(record('open', 1), undefined)).toBeNull();
+    expect(joinRefusal(record('started', 1), { browserHash: hash })).toBe(LOBBY_REFUSAL.started);
+    expect(joinRefusal(record('open', LOBBY_RULES.berths), { browserHash: hash })).toBe(LOBBY_REFUSAL.removed);
+    expect(joinRefusal(record('open', LOBBY_RULES.berths), { removedFrom: 'L' })).toBe(LOBBY_REFUSAL.removed);
+    expect(joinRefusal(record('open', LOBBY_RULES.berths), { browserHash: browserHash(HERE) })).toBe(LOBBY_REFUSAL.full);
+    expect(joinRefusal(record('open', 1), { removedFrom: 'OTHER' })).toBeNull();
+    expect(joinRefusal(record('open', 1))).toBeNull();
   });
 
-  it('an address the create throttle cannot use is never banned', () => {
-    expect(addressHash(undefined)).toBeUndefined();
-    expect(addressHash(HERE)).toMatch(/^[0-9a-f]{64}$/);
+  it('only a well-formed browser id is a ban key; anything else is simply absent', () => {
+    expect(browserHash(HERE)).toMatch(/^[0-9a-f]{64}$/);
+    expect(browserHash(HERE)).not.toBe(browserHash(THERE));
+    for (const raw of [undefined, null, 7, '', 'short', 'x'.repeat(65), 'has spaces in it here', '203.0.113.7']) {
+      expect(browserHash(raw)).toBeUndefined();
+    }
   });
 });

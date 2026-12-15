@@ -253,21 +253,34 @@ describe('the members’ actions', () => {
     expect((await left.json()) as LobbyLeaveResponse).toEqual({ left: false });
   });
 
-  it('the host removes a captain: their stream ends with `gone`, and their join again is refused with 403', async () => {
+  it('the host removes a captain: their stream ends with `removed`; their browser and their ticket are refused with 403, another browser from the same address is not', async () => {
     const s = await stack();
     const { host, hostStream, code } = await hosted(s);
-    const guest = await joinVia(s.b, code, 'GUEST');
+    const GUEST_BROWSER = 'guest-browser-id-0002';
+    const joined = await post(s.b.base, '/lobby/join', { pv: PROTOCOL_VERSION, code, name: 'GUEST', browser: GUEST_BROWSER });
+    expect(joined.status).toBe(200);
+    const guest = (await joined.json()) as LobbyEnterResponse;
     const guestStream = await streamVia(s.a, guest.ticket);
     await guestStream.state((x) => x.players.length === 2, 'a roster of two');
     expect(await act(s.b, '/lobby/remove', { ticket: host.ticket, id: host.you })).toEqual({ applied: false });
     expect(await act(s.b, '/lobby/remove', { ticket: host.ticket, id: guest.you })).toEqual({ applied: true });
-    await guestStream.next(LOBBY_EVENT.gone);
+    await guestStream.next(LOBBY_EVENT.removed);
     await guestStream.ended;
+    expect(guestStream.events.some((e) => e.event === LOBBY_EVENT.gone)).toBe(false);
     await hostStream.state((x) => x.players.length === 1, 'a roster of one');
-    // The page's one re-join on `gone` — from the same address.
-    const again = await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'GUEST', code, ticket: guest.ticket });
-    expect(again.status).toBe(403);
-    expect((await again.json()) as PlayErrorResponse).toEqual({ kind: 'lobby', error: LOBBY_REFUSAL.removed });
+    const refused = async (body: Record<string, unknown>): Promise<void> => {
+      const again = await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'GUEST', code, ...body });
+      expect(again.status).toBe(403);
+      expect((await again.json()) as PlayErrorResponse).toEqual({ kind: 'lobby', error: LOBBY_REFUSAL.removed });
+    };
+    // The same browser, with or without its removed ticket; the ticket alone.
+    await refused({ browser: GUEST_BROWSER, ticket: guest.ticket });
+    await refused({ browser: GUEST_BROWSER });
+    await refused({ ticket: guest.ticket });
+    // Every test request comes from the same address: another browser boards.
+    expect((await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'ROOMMATE', code, browser: 'other-browser-id-0003' })).status).toBe(200);
+    // A malformed browser id is no browser id, never an error.
+    expect((await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'ODD', code, browser: 'bad id!' })).status).toBe(200);
   });
 
   it('a leave POSTed to one copy ends the stream held by the other with `gone`, and the host passes on', async () => {

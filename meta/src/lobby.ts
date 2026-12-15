@@ -67,11 +67,23 @@ export interface LobbyPolicySnapshot {
   bots?: LobbyBot[];
   /** The next bot id's number. Absent as `bots` is. */
   botSeq?: number;
+  /** LEGACY (before PV 126): the old Bot-fill switch. Never written now and
+   *  never carried by `restore`/`snapshot`, so an open lobby loses it on its
+   *  next write; read only by `legacyBotFill`, for a lobby that had already
+   *  started when the bots shipped. */
+  botFill?: boolean;
 }
 
 /** A stored policy's bots, an old record's none. Pure. */
 export function botsOf(snapshot: LobbyPolicySnapshot): LobbyBot[] {
   return snapshot.bots ?? [];
+}
+
+/** A lobby stored before PV 126 that had the old Bot-fill switch on and has
+ *  no bots of the new kind: its match must still be bot-filled (it may have
+ *  started on the switch alone). Pure. */
+export function legacyBotFill(snapshot: LobbyPolicySnapshot): boolean {
+  return snapshot.botFill === true && botsOf(snapshot).length === 0;
 }
 
 /** A bot's public id. Captain ids are base64url (lobbyService.ts, `newId`),
@@ -142,8 +154,10 @@ export class LobbyPolicy {
   }
 
   /** A captain boards. The first one is host. Cancels a running all-ready
-   *  count; a forced count carries the newcomer along. */
+   *  count; a forced count carries the newcomer along. Throws when no berth
+   *  is free — the adapter's full check (`joinRefusal`) is the real guard. */
   onJoin(id: string, name: string): LobbyCaptain {
+    if (this.freeSlots().length === 0) throw new Error('lobby full: no free berth');
     const captain: LobbyCaptain = { id, name, ready: false, joinSeq: this.seq++, slot: this.lowestFreeSlot() };
     this.captains.set(id, captain);
     if (this.hostId === '') this.hostId = id;
@@ -264,13 +278,10 @@ export class LobbyPolicy {
     return [...this.captains.values()].sort((a, b) => a.slot - b.slot);
   }
 
-  /** The lowest slot neither a captain aboard nor a bot holds (a leave's
-   *  slot is reused). */
+  /** The lowest berth neither a captain aboard nor a bot holds (a leave's
+   *  slot is reused). Only called with a berth free (`onJoin`). */
   private lowestFreeSlot(): number {
-    const taken = this.takenSlots();
-    let slot = 0;
-    while (taken.has(slot)) slot += 1;
-    return slot;
+    return this.freeSlots()[0] ?? LOBBY_RULES.berths;
   }
 
   private takenSlots(): Set<number> {

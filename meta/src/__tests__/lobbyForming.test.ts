@@ -9,7 +9,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { CONFIG, FORM_FAILED_ERROR, LOBBY_EVENT, LOBBY_REFUSAL, type LobbyStateEvent } from '@salvo/shared';
-import { seatedCaptains } from '../lobbyForming.js';
+import { botFieldsOf, seatedCaptains } from '../lobbyForming.js';
+import type { LobbyRecord } from '../lobbyPort.js';
 import { lineMember } from '../linePort.js';
 import { LOBBY_TIMING } from '../lobbyService.js';
 import type { LobbyStreams } from '../lobbyStreams.js';
@@ -368,5 +369,26 @@ describe('forming and its outcomes', () => {
     await b.lobbyStreams().attach(members[1].ticket, other);
     expect(other.named(LOBBY_EVENT.failed)).toHaveLength(1);
     expect(other.named(LOBBY_EVENT.seat)).toHaveLength(0);
+  });
+});
+
+describe('the bot fields a started lobby asks for (rolling-deploy safe)', () => {
+  const record = (policy: Partial<LobbyRecord['policy']>): LobbyRecord => ({
+    id: 'L', code: 'ABCDEF', phase: 'started', seedText: '', joins: 1, seats: [],
+    policy: { hostId: 'h', countdownEndT: 0, forced: false, seq: 1, captains: [], ...policy },
+  });
+
+  it('a lobby with bots asks for bot fill AND lists their tiers in berth order', () => {
+    const bots = [{ id: 'bot.2', slot: 7, tier: 'hard' as const }, { id: 'bot.1', slot: 2, tier: 'easy' as const }];
+    expect(botFieldsOf(record({ bots, botSeq: 2 }))).toEqual({ botFill: true, botTiers: ['easy', 'hard'] });
+  });
+
+  it('a lobby with no bots asks for none', () => {
+    expect(botFieldsOf(record({ bots: [], botSeq: 0 }))).toEqual({ botFill: false });
+  });
+
+  it('a lobby stored before the list that started on the old Bot-fill switch still asks for bot fill, with no list', () => {
+    expect(botFieldsOf(record({ botFill: true }))).toEqual({ botFill: true });
+    expect(botFieldsOf(record({ botFill: false }))).toEqual({ botFill: false });
   });
 });

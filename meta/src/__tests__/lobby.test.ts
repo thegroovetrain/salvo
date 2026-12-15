@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { CONFIG, LOBBY_RULES } from '@salvo/shared';
-import { LobbyPolicy, cleanSeedText, mintCode, normalizeCode, type LobbyPolicySnapshot } from '../lobby.js';
+import { LobbyPolicy, cleanSeedText, legacyBotFill, mintCode, normalizeCode, type LobbyPolicySnapshot } from '../lobby.js';
 
 const T0 = 1_800_000_000_000;
 const COUNT = CONFIG.lobby.countdownMs;
@@ -506,5 +506,22 @@ describe('LobbyPolicy — the host\'s bots (Eric 2026-12-14)', () => {
     expect(old.bots.size).toBe(0);
     expect(old.startEligible()).toBe(false);
     expect(old.snapshot()).not.toHaveProperty('botFill');
+  });
+
+  it('reads the legacy Bot-fill switch only for a stored snapshot with no bots', () => {
+    const { bots: _b, botSeq: _s, ...bare } = lobby(1).snapshot();
+    expect(legacyBotFill({ ...bare, botFill: true })).toBe(true);
+    expect(legacyBotFill(bare)).toBe(false);
+    const p = lobby(1);
+    p.addBot('a', 3, 'easy', T0);
+    expect(legacyBotFill({ ...p.snapshot(), botFill: true })).toBe(false);
+  });
+
+  it('a join with every berth held throws rather than seating past the berths', () => {
+    const p = lobby(1);
+    p.fillBots('a', 'easy', T0);
+    expect(() => p.onJoin('late', 'LATE')).toThrow();
+    expect(p.captains.size).toBe(1);
+    expect(p.botsInSlotOrder().every((b) => b.slot < LOBBY_RULES.berths)).toBe(true);
   });
 });

@@ -7,6 +7,8 @@
 //                      version moves. (The countdown is an end time, so
 //                      nothing has to be pushed while it runs.)
 //   outcome            `seat` or `failed`, then the stream ends
+//   removed            `removed` (the host removed this captain), then the
+//                      stream ends
 //   gone               `gone`, then the stream ends
 //
 // The once-a-second read is also what keeps each captain aboard "seen", and
@@ -115,6 +117,7 @@ export class LobbyStreams {
       const failed: LobbyFailedEvent = { error: FORM_FAILED_ERROR };
       return { event: LOBBY_EVENT.failed, data: failed };
     }
+    if (mark.kind === 'removed') return { event: LOBBY_EVENT.removed, data: {} };
     const lobby = mark.kind === 'gone' ? undefined : attendance.lobbies.get(mark.lobbyId);
     const seat = lobby?.record.seats.find((s) => s.ticket === ticket);
     if (lobby === undefined || seat === undefined) return { event: LOBBY_EVENT.gone, data: {} };

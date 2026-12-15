@@ -24,6 +24,7 @@ import {
   CONFIG,
   LINK_MATCH_MODES,
   LINK_VERSION,
+  DEFAULT_BOT_DIFFICULTY,
   isBotDifficulty,
   isLinkId,
   sanitizeClassId,
@@ -115,11 +116,14 @@ function sanitizeMode(raw: unknown): LinkMatchMode | undefined {
   return LINK_MATCH_MODES.find((m) => m === raw);
 }
 
-/** A private lobby's bot list: the valid tiers only (anything else is dropped,
- *  never a refusal), at most the berths `captains` leave; none → undefined. */
+/** A private lobby's bot list: one bot per entry, an unknown tier read as
+ *  the default (never dropped, never a refusal — the host asked for a bot
+ *  there), at most the berths `captains` leave; none → undefined. */
 function sanitizeBotTiers(raw: unknown, mode: LinkMatchMode, captains: number): BotDifficulty[] | undefined {
   if (mode !== 'private' || !Array.isArray(raw)) return undefined;
-  const tiers = raw.filter(isBotDifficulty).slice(0, Math.max(0, CONFIG.map.playerCap - captains));
+  const tiers = raw
+    .slice(0, Math.max(0, CONFIG.map.playerCap - captains))
+    .map((t: unknown) => (isBotDifficulty(t) ? t : DEFAULT_BOT_DIFFICULTY));
   return tiers.length > 0 ? tiers : undefined;
 }
 

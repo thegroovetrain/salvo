@@ -7,7 +7,9 @@
 //                         words the join window shows (kind `lobby`). With the
 //                         caller's own `ticket` for that open lobby: a RE-JOIN,
 //                         the seat's join options replaced in place (amend. 47).
-//                         A caller the host removed is refused (403)
+//                         A caller the host removed is refused (403): by the
+//                         body's `browser` id (also read on create), or by
+//                         the removed ticket they present
 //   POST /lobby/ready     body: { ticket, ready }      → { applied }
 //   POST /lobby/seed      body: { ticket, text }       → { applied }  (host)
 //   POST /lobby/bot/fill  body: { ticket, tier }       → { applied }  (host)
@@ -20,7 +22,7 @@
 //   POST /lobby/leave     body: { ticket }             → { left }
 //   GET  /lobby/stream    header TICKET_HEADER: the ticket (never the URL)
 //                         → server-sent events: `state`, `seat`, `failed`,
-//                         `gone` (shared/src/metaApi.ts)
+//                         `removed`, `gone` (shared/src/metaApi.ts)
 //
 // Any copy answers any of them: nothing here is kept in this process but the
 // open stream itself (lobbyStreams.ts).
@@ -36,9 +38,10 @@
 // through `normalizeCode`, the seed text through `cleanSeedText`, a bot tier
 // through `isBotDifficulty`.
 //
-// THE CALLER'S ADDRESS (`req.ip`, the create throttle's rule) is handed to
-// create and join only so a removal can ban it; the service keeps its hash,
-// never the address.
+// THE BROWSER ID (`browser` on the create/join body, Eric 2026-12-14: "Block
+// the browser") is handed to create and join as it came, only so a removal can
+// ban it; the service keeps the hash of a well-formed one and ignores anything
+// else. Nothing address-based is kept for the ban.
 
 import type { RequestHandler, Router } from 'express';
 import express from 'express';
@@ -61,8 +64,8 @@ import { openSse, type SseStream } from './sse.js';
 
 /** The slice of LobbyService the routes use. */
 export interface LobbyDoor {
-  create(captain: HostCaptain, ip?: string): Promise<LobbyEnterResponse>;
-  join(code: unknown, captain: HostCaptain, held?: string, ip?: string): Promise<LobbyJoinResult>;
+  create(captain: HostCaptain, browser?: unknown): Promise<LobbyEnterResponse>;
+  join(code: unknown, captain: HostCaptain, held?: string, browser?: unknown): Promise<LobbyJoinResult>;
   ready(ticket: string, ready: boolean): Promise<LobbyActionResult>;
   seed(ticket: string, text: unknown): Promise<LobbyActionResult>;
   fillBots(ticket: string, tier: BotDifficulty): Promise<LobbyActionResult>;
@@ -98,7 +101,7 @@ function createHandler(lobbies: LobbyDoor, gate: CreateGate): Handler {
   return async (req, res) => {
     // The protocol gate, then the create throttle (play.ts).
     const body = await admitCreate(req, res, gate, NOT_A_REQUEST);
-    if (body !== undefined) res.json(await lobbies.create(captainFrom(body), req.ip));
+    if (body !== undefined) res.json(await lobbies.create(captainFrom(body), body.browser));
   };
 }
 
@@ -115,7 +118,7 @@ function joinHandler(lobbies: LobbyDoor): Handler {
     // A member's own ticket beside the code is a re-join: their seat's join
     // options are updated in place (epic-13 amendment 47).
     const held = isLobbyTicket(body.ticket) ? body.ticket : undefined;
-    const joined = await lobbies.join(body.code, captainFrom(body), held, req.ip);
+    const joined = await lobbies.join(body.code, captainFrom(body), held, body.browser);
     if (!joined.ok) return refuse(res, refusalStatus(joined.refusal), 'lobby', joined.refusal);
     const aboard: LobbyEnterResponse = { ticket: joined.ticket, you: joined.you };
     res.json(aboard);

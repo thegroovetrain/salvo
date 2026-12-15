@@ -47,7 +47,6 @@ import {
   type LobbyRefusal,
   type LobbyStateEvent,
 } from '@salvo/shared';
-import { throttleAddress } from './createThrottle.js';
 import { LobbyPolicy, botsOf, cleanSeedText, mintCode, normalizeCode } from './lobby.js';
 import { LOBBY_TIMING, type LobbyLog, type LobbyTiming } from './lobbyForming.js';
 import {
@@ -105,16 +104,27 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'unknown';
 }
 
-/** A seat with its address hash, when there is one. */
-function withAddress(seat: LobbySeatRecord, addrHash: string | undefined): LobbySeatRecord {
-  return addrHash === undefined ? seat : { ...seat, addrHash };
+/** A seat carrying `browserHash` (the current request's), or none. */
+function withBrowser(seat: LobbySeatRecord, browserHash: string | undefined): LobbySeatRecord {
+  const next: LobbySeatRecord = { ...seat, browserHash };
+  if (browserHash === undefined) delete next.browserHash;
+  return next;
+}
+
+/** How many removed browsers a lobby remembers; the oldest drop off first. */
+const BANNED_CAP = LOBBY_RULES.berths * 4;
+
+/** The `removed` list with `hash` added: deduped, newest last, capped at
+ *  BANNED_CAP (oldest dropped). Pure. */
+export function banned(list: readonly string[] | undefined, hash: string): string[] {
+  return [...(list ?? []).filter((h) => h !== hash), hash].slice(-BANNED_CAP);
 }
 
 /** The `removed` a host's removal of `seat` leaves the lobby with; nothing
- *  when it is not a removal or the seat has no address hash. */
+ *  when it is not a removal or the seat has no browser hash. */
 function bannedPatch(record: LobbyRecord, seat: LobbySeatRecord, ban: boolean): Partial<LobbyRecord> {
-  if (!ban || seat.addrHash === undefined) return {};
-  return { removed: [...(record.removed ?? []), seat.addrHash] };
+  if (!ban || seat.browserHash === undefined) return {};
+  return { removed: banned(record.removed, seat.browserHash) };
 }
 
 function leaveEvent(how: { absentMs?: number; ban?: boolean }): string {
@@ -122,22 +132,39 @@ function leaveEvent(how: { absentMs?: number; ban?: boolean }): string {
   return how.absentMs === undefined ? 'lobby.leave' : 'lobby.dropped';
 }
 
-/** The ban key of a caller's address (Eric 2026-12-14): SHA-256 hex of the
- *  address the create throttle counts (`throttleAddress`), so the raw address
- *  is never stored; undefined when there is no usable address. Pure. */
-export function addressHash(ip: string | undefined): string | undefined {
-  const address = throttleAddress(ip);
-  return address === null ? undefined : createHash('sha256').update(address).digest('hex');
+/** A well-formed browser id: the random id the page keeps for lobbies. */
+const BROWSER_ID = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** The ban key of a create/join body's `browser` (Eric 2026-12-14, "Block
+ *  the browser"): SHA-256 hex of a well-formed id, so the id itself is never
+ *  stored; undefined for anything else (absent or malformed is never an
+ *  error). Pure. */
+export function browserHash(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !BROWSER_ID.test(raw)) return undefined;
+  return createHash('sha256').update(raw).digest('hex');
+}
+
+/** Who is asking to board: their browser's hash (`browserHash`), and the
+ *  lobby id their presented ticket was removed from, if it was. */
+export interface Joiner {
+  browserHash?: string;
+  removedFrom?: string;
+}
+
+/** The host removed this joiner from `record`: by browser, or by the ticket
+ *  they hold. Pure. */
+function isBanned(record: LobbyRecord, who: Joiner): boolean {
+  if (who.removedFrom === record.id) return true;
+  return who.browserHash !== undefined && (record.removed ?? []).includes(who.browserHash);
 }
 
 /** Why a captain cannot board this lobby, in the old resolve route's order
- *  with the ban before full; null = they can. `addrHash` is the joiner's
- *  (`addressHash`). Pure. */
-export function joinRefusal(lobby: StoredLobby | null, addrHash?: string): LobbyRefusal | null {
+ *  with the ban before full; null = they can. Pure. */
+export function joinRefusal(lobby: StoredLobby | null, who: Joiner = {}): LobbyRefusal | null {
   if (lobby === null) return LOBBY_REFUSAL.none;
   const { record } = lobby;
   if (record.phase !== 'open') return LOBBY_REFUSAL.started;
-  if (addrHash !== undefined && (record.removed ?? []).includes(addrHash)) return LOBBY_REFUSAL.removed;
+  if (isBanned(record, who)) return LOBBY_REFUSAL.removed;
   // Bots hold their berths: a lobby the host filled with bots is full.
   if (record.seats.length + botsOf(record.policy).length >= LOBBY_RULES.berths) return LOBBY_REFUSAL.full;
   return null;
@@ -241,9 +268,9 @@ export class LobbyService {
 
   // --- the doors ----------------------------------------------------------------
 
-  /** A new lobby, its creator aboard as host (already sanitized). `ip` is the
-   *  caller's address (`req.ip`); only its hash is kept. */
-  async create(captain: HostCaptain, ip?: string): Promise<LobbyEnterResponse> {
+  /** A new lobby, its creator aboard as host (already sanitized). `browser`
+   *  is the body's raw browser id; only its hash is kept (`browserHash`). */
+  async create(captain: HostCaptain, browser?: unknown): Promise<LobbyEnterResponse> {
     const { store, log } = this.deps;
     const lobbyId = newId();
     const you = newId();
@@ -257,7 +284,7 @@ export class LobbyService {
       const record: LobbyRecord = {
         id: lobbyId, code, phase: 'open', seedText: '', joins: 1,
         policy: policy.snapshot(),
-        seats: [withAddress({ id: you, ticket, captain: named }, addressHash(ip))],
+        seats: [withBrowser({ id: you, ticket, captain: named }, browserHash(browser))],
       };
       if (await store.create({ record, ticket, ttlMs: this.timing.recordTtlMs })) {
         log.info('lobby.create', { lobbyId });
@@ -273,29 +300,37 @@ export class LobbyService {
    * already names a seat in this open lobby is a RE-JOIN (Eric 2026-12-11,
    * epic-13 amendment 47: the ship changed in the picker while in the lobby):
    * that seat's stored join options are replaced in place and nothing else
-   * changes — same seat, ready mark, host, ticket and `you`. `ip` is the
-   * caller's address (`req.ip`): a fresh join from an address the host
-   * removed is refused (a re-join names a seat, which a removed captain no
-   * longer has).
+   * changes — same seat, ready mark, host, ticket and `you` — except the
+   * seat's browser hash, which becomes this request's. `browser` is the
+   * body's raw browser id: a fresh join from a browser the host removed is
+   * refused, and so is one presenting a ticket the host removed (a re-join
+   * names a seat, which a removed captain no longer has).
    */
-  async join(rawCode: unknown, captain: HostCaptain, held?: string, ip?: string): Promise<LobbyJoinResult> {
+  async join(rawCode: unknown, captain: HostCaptain, held?: string, browser?: unknown): Promise<LobbyJoinResult> {
     const code = normalizeCode(rawCode);
     if (code === null) return { ok: false, refusal: LOBBY_REFUSAL.none };
     const you = newId();
     const ticket = newTicket();
-    const addrHash = addressHash(ip);
+    const who: Joiner = { browserHash: browserHash(browser), removedFrom: await this.removedFrom(held) };
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const { lobby } = await this.deps.store.readByCode(code);
       const seat = heldSeat(lobby, held);
       if (lobby !== null && seat !== undefined) {
-        if (await this.refit(lobby, seat, captain)) return { ok: true, ticket: seat.ticket, you: seat.id };
+        if (await this.refit(lobby, withBrowser(seat, who.browserHash), captain)) return { ok: true, ticket: seat.ticket, you: seat.id };
         continue;
       }
-      const refusal = joinRefusal(lobby, addrHash);
+      const refusal = joinRefusal(lobby, who);
       if (lobby === null || refusal !== null) return { ok: false, refusal: refusal ?? LOBBY_REFUSAL.none };
-      if (await this.board(lobby, withAddress({ id: you, ticket, captain }, addrHash))) return { ok: true, ticket, you };
+      if (await this.board(lobby, withBrowser({ id: you, ticket, captain }, who.browserHash))) return { ok: true, ticket, you };
     }
     throw new Error('the lobby kept changing under the join');
+  }
+
+  /** The lobby a held ticket's captain was removed from, if it was. */
+  private async removedFrom(held: string | undefined): Promise<string | undefined> {
+    if (held === undefined) return undefined;
+    const { mark } = await this.deps.store.readByTicket(held);
+    return mark.kind === 'removed' ? mark.lobbyId : undefined;
   }
 
   /** A new captain's seat, written in one compare-and-set against the version
@@ -320,7 +355,8 @@ export class LobbyService {
   }
 
   /** A member's re-join: their seat keeps everything but the new join options
-   *  (callsign included, on the roster too); the new roster is pushed. One compare-and-set write against the
+   *  (callsign included, on the roster too) and `seat`'s browser hash (the
+   *  re-join's own, already set by the caller); the new roster is pushed. One compare-and-set write against the
    *  version just read, as every other lobby change; false when another copy
    *  wrote in between (read again). */
   private async refit(lobby: StoredLobby, seat: LobbySeatRecord, captain: HostCaptain): Promise<boolean> {
@@ -381,9 +417,10 @@ export class LobbyService {
 
   /**
    * Host only, × on a berth: a bot leaves its berth; a captain (never the
-   * host) is taken out exactly as their own LEAVE would (their stream hears
-   * `gone`; host and count are re-decided) AND their address is banned from
-   * this lobby (Eric 2026-12-14).
+   * host) is taken out exactly as their own LEAVE would (host and count are
+   * re-decided) AND their browser is banned from this lobby (Eric
+   * 2026-12-14): their ticket is marked `removed`, so their stream hears
+   * `removed` and a join presenting it is refused too.
    */
   async remove(ticket: string, id: string): Promise<LobbyActionResult> {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
@@ -473,7 +510,8 @@ export class LobbyService {
    * One captain's leave, written in one compare-and-set against the version
    * read: the policy's leave, the seat and the ticket gone (the last captain
    * out ends the lobby). `absentMs` makes it a presence drop; `ban` (a host's
-   * removal) adds the seat's address hash to the lobby's `removed`.
+   * removal) adds the seat's browser hash to the lobby's `removed` and marks
+   * the ticket `removed` for the usual mark time.
    */
   private async writeLeave(
     lobby: StoredLobby,
@@ -490,6 +528,7 @@ export class LobbyService {
     const wrote = await this.deps.store.write({
       lobbyId: record.id, expectV: v, record: next, ttlMs: this.timing.recordTtlMs,
       remove: [seat.ticket], onlyIfAbsentMs: how.absentMs,
+      removedTtlMs: how.ban === true ? this.timing.markTtlMs : undefined,
     });
     if (wrote !== 'ok') return wrote;
     this.deps.log.info(leaveEvent(how), { lobbyId: record.id, aboard: seats.length });

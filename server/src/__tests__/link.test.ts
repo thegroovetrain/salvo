@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BOT_DIFFICULTIES,
+  DEFAULT_BOT_DIFFICULTY,
   CONFIG,
   DEFAULT_SHIFT,
   LINK_KEYS,
@@ -247,12 +248,14 @@ describe('reading a "host this match" request', () => {
     }
   });
 
-  it('a private lobby\'s bot list keeps only valid tiers, in order, never refusing the request over it', () => {
+  it('a private lobby\'s bot list keeps one bot per entry, in order (an unknown tier is the default), never refusing the request over it', () => {
     const tiers = [...BOT_DIFFICULTIES];
+    const D = DEFAULT_BOT_DIFFICULTY;
     expect(okRequest({ mode: 'private', botTiers: tiers }).botTiers).toEqual(tiers);
     const read = sanitizeHostRequest({ ...request({ mode: 'private' }), botTiers: ['insane', tiers[0], 3, null, tiers[1]] });
-    expect(read.kind === 'ok' && read.request.botTiers).toEqual([tiers[0], tiers[1]]);
-    for (const junk of [[], ['insane'], 'easy', 3, null, { 0: tiers[0] }]) {
+    expect(read.kind === 'ok' && read.request.botTiers).toEqual([D, tiers[0], D, D, tiers[1]]);
+    expect(okRequest({ mode: 'private', botTiers: ['insane'] as never }).botTiers).toEqual([D]);
+    for (const junk of [[], 'easy', 3, null, { 0: tiers[0] }]) {
       const r = sanitizeHostRequest({ ...request({ mode: 'private' }), botTiers: junk });
       expect(r.kind, String(junk)).toBe('ok');
       if (r.kind === 'ok') expect(r.request.botTiers, JSON.stringify(junk)).toBeUndefined();

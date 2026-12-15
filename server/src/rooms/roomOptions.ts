@@ -8,6 +8,7 @@
 import {
   CONFIG,
   DEFAULT_SHIFT,
+  DEFAULT_BOT_DIFFICULTY,
   isBotDifficulty,
   isShiftId,
   mapRadius,
@@ -343,8 +344,9 @@ export interface RoomOptions extends JoinOptions {
    *  it. Ticket-gated like botFill; anything but a tier is dropped. */
   botDifficulty?: BotDifficulty;
   /** A PRIVATE LOBBY's bots, one tier each, in berth order (Eric 2026-12-14):
-   *  the room builds exactly these. Ticket-gated like botFill; non-tiers are
-   *  dropped and the list is trimmed to the berths the captains leave. */
+   *  the room builds exactly these. Ticket-gated like botFill; an unknown tier
+   *  is read as the default and the list is trimmed to the berths the captains
+   *  leave. */
   botTiers?: BotDifficulty[];
   /** The server-private LINK ticket (linkTicket.ts, Story 13.3): the bag was
    *  built by the link's "host this match" handler — the only trusted bag.
@@ -436,12 +438,13 @@ function admitPrivateKeys(
   return {};
 }
 
-/** A trusted bag's bot list: the valid tiers only, at most the berths the
- *  (clamped) captain count leaves; none → undefined. */
+/** A trusted bag's bot list: one bot per entry, an unknown tier read as the
+ *  default, at most the berths the (clamped) captain count leaves; none →
+ *  undefined. */
 function sanitizeBotTiers(raw: unknown, expectedCaptains: unknown): BotDifficulty[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const room = CONFIG.map.playerCap - (sanitizeExpectedCaptains(expectedCaptains) ?? 1);
-  const tiers = raw.filter(isBotDifficulty).slice(0, Math.max(0, room));
+  const tiers = raw.slice(0, Math.max(0, room)).map((t: unknown) => (isBotDifficulty(t) ? t : DEFAULT_BOT_DIFFICULTY));
   return tiers.length > 0 ? tiers : undefined;
 }
 

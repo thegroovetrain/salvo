@@ -31,6 +31,7 @@ import { encodeOutcome } from './queuePort.js';
 
 const I = LOBBY_MARK_PREFIX.aboard;
 const F = LOBBY_MARK_PREFIX.forming;
+const R = LOBBY_MARK_PREFIX.removed;
 const L = LINE_PREFIX.lobby;
 
 /** Redis's clock in whole ms, and a number written the way a score is read. */
@@ -77,13 +78,14 @@ return { int(now()), mark, v, json }`;
 
 /** KEYS lobby, seen, due
  *  ARGV lobbyId, expectV, json | '' (end), ttlMs, dueAt | '', onlyIfAbsentMs | '',
- *       codePrefix, ticketPrefix, addCount, added tickets..., removed tickets...
+ *       codePrefix, ticketPrefix, addCount, removedTtlMs | '',
+ *       added tickets..., removed tickets...
  *  → 'ok' | 'moved' | 'present' */
 const WRITE = `${PRELUDE}
 local v = redis.call('HGET', KEYS[1], 'v')
 if not v or v ~= ARGV[2] then return 'moved' end
 local t = now()
-local firstRemoved = 10 + tonumber(ARGV[9])
+local firstRemoved = 11 + tonumber(ARGV[9])
 if ARGV[6] ~= '' then
   for i = firstRemoved, #ARGV do
     local seen = redis.call('ZSCORE', KEYS[2], ARGV[i])
@@ -91,12 +93,16 @@ if ARGV[6] ~= '' then
   end
 end
 local codeKey = ARGV[7] .. (redis.call('HGET', KEYS[1], 'code') or '')
-for i = 10, firstRemoved - 1 do
+for i = 11, firstRemoved - 1 do
   redis.call('SET', ARGV[8] .. ARGV[i], '${I}' .. ARGV[1], 'PX', ARGV[4])
   redis.call('ZADD', KEYS[2], int(t), ARGV[i])
 end
 for i = firstRemoved, #ARGV do
-  redis.call('DEL', ARGV[8] .. ARGV[i])
+  if ARGV[10] == '' then
+    redis.call('DEL', ARGV[8] .. ARGV[i])
+  else
+    redis.call('SET', ARGV[8] .. ARGV[i], '${R}' .. ARGV[1], 'PX', ARGV[10])
+  end
   redis.call('ZREM', KEYS[2], ARGV[i])
 end
 if ARGV[3] == '' then
@@ -344,7 +350,8 @@ export function createLobbyPort(commands: Redis): LobbyPort {
         WRITE, 3, lobbyKey(change.lobbyId), K.seen, K.due,
         change.lobbyId, String(change.expectV), change.record === null ? '' : JSON.stringify(change.record),
         String(change.ttlMs), change.record === null ? '' : dueOf(change.record), absent === undefined ? '' : String(absent),
-        K.codePrefix, K.ticketPrefix, String(added.length), ...added, ...(change.remove ?? []),
+        K.codePrefix, K.ticketPrefix, String(added.length),
+        change.removedTtlMs === undefined ? '' : String(change.removedTtlMs), ...added, ...(change.remove ?? []),
       );
       return reply as WriteResult;
     },

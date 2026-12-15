@@ -554,6 +554,22 @@ describe('private arenas — the lobby-formed room', () => {
     expect((r as unknown as { disconnect: ReturnType<typeof vi.fn> }).disconnect).not.toHaveBeenCalled();
   });
 
+  it('ROLLING-DEPLOY SHAPE: a list beside botFill builds exactly the list, and a no-show is still NOT replaced', () => {
+    const r = privateRoom({ botTiers: LISTED, botFill: true, expectedCaptains: 3 });
+    expect(bots(r)).toHaveLength(LISTED.length);
+    expect(minHumansOf(r)).toBe(1);
+    join(r, 'host'); // the other two never board
+    step(r, Math.ceil(BOARDING_GRACE_MS / DT) + 4);
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(LISTED.length);
+  });
+
+  it('a legacy bot-filled private request (botFill, no list) still fills the berths the cohort leaves', () => {
+    const r = privateRoom({ botFill: true, expectedCaptains: 2 });
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 2);
+    expect(minHumansOf(r)).toBe(1);
+  });
+
   it('a list beyond the berths the captains leave is trimmed', () => {
     const many = Array.from({ length: CONFIG.map.playerCap }, () => BOT_DIFFICULTIES[0]);
     expect(bots(privateRoom({ botTiers: many, expectedCaptains: 4 }))).toHaveLength(CONFIG.map.playerCap - 4);
