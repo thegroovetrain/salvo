@@ -6,7 +6,7 @@
 //
 //   POST /lobby/create  join options               → { ticket, you }
 //   POST /lobby/join    join options + code        → { ticket, you } | refusal
-//   GET  /lobby/stream  (ticket in a header)       → state* · seat | failed | gone
+//   GET  /lobby/stream  (ticket in a header)       → state* · seat | failed | gone | removed
 //   POST /lobby/ready | /seed | /bot/fill | /bot/add | /bot/tier | /remove | /start  → { applied }
 //   POST /lobby/leave                              → { left }
 //
@@ -57,12 +57,16 @@ export function joinLobbyTicket(code: string, opts: Record<string, unknown>): Pr
 
 /** How a followed lobby ended without a seat: `failed` (the match could not be
  *  formed; `error` its words), `over` (gone, unknown ticket, aborted — a
- *  definitive end) or `lost` (a dropped transport that could not be got back:
- *  the Meta API may still hold the berth, so whoever gives it up leaves it). */
+ *  definitive end), `removed` (the host removed this captain; this browser
+ *  cannot come back while the lobby lives) or `lost` (a dropped transport that
+ *  could not be got back: the Meta API may still hold the berth, so whoever
+ *  gives it up leaves it). */
+export type LobbyEndKind = 'failed' | 'over' | 'removed' | 'lost';
+
 export class LobbyEnded extends Error {
-  readonly kind: 'failed' | 'over' | 'lost';
+  readonly kind: LobbyEndKind;
   readonly error: string;
-  constructor(kind: 'failed' | 'over' | 'lost', error = '') {
+  constructor(kind: LobbyEndKind, error = '') {
     super(error === '' ? `lobby ${kind}` : error);
     this.name = 'LobbyEnded';
     this.kind = kind;
@@ -95,6 +99,7 @@ function lobbyEvent(e: SseEvent, onState: (state: LobbyStateLike) => void): Seat
     throw new LobbyEnded('failed', typeof error === 'string' ? error : '');
   }
   if (e.event === LOBBY_EVENT.gone) throw new LobbyEnded('over');
+  if (e.event === LOBBY_EVENT.removed) throw new LobbyEnded('removed');
   return undefined;
 }
 

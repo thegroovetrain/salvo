@@ -17,7 +17,9 @@
 //                                   from it (amendment 39 m)
 // and the loader's: `playFailed` (today's words: the game could not load or the
 // seat could not be used), for the Play dialog's Let's go line (38 a).
-// localStorage — the Play dialog's last pick (row 15).
+// localStorage — the Play dialog's last pick (row 15), and this browser's
+// random lobby id (`LOBBY_BROWSER_KEY`: what a host's removal bans, Eric
+// 2026-12-14; sent on every lobby create and join, never anywhere else).
 
 import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY, isBotDifficulty, type BotDifficulty } from '@salvo/shared/metaApi';
 import { PLAY_STORAGE, type QueuePick } from '../../play/mountContract.js';
@@ -31,6 +33,9 @@ export const SITE_PLAY_STORAGE = {
 
 /** The Play dialog's last pick (localStorage). */
 export const LAST_PICK_KEY = 'hullcracker.playPick';
+
+/** This browser's random lobby id (localStorage). */
+export const LOBBY_BROWSER_KEY = 'hullcracker.lobbyBrowser';
 
 export type QueueKind = QueuePick['kind'];
 export type QueueSize = QueuePick['size'];
@@ -278,4 +283,44 @@ export function saveLastPick(p: PlayPick): void {
  *  the bots' tier (so a requeue re-joins with it), a Casual one none. */
 export function picksFor(p: PlayPick): QueuePick[] {
   return p.sizes.map((size) => (p.kind === 'vsai' ? { kind: p.kind, size, difficulty: p.difficulty } : { kind: p.kind, size }));
+}
+
+// --- this browser's lobby id -----------------------------------------------------------
+
+/** 16 random bytes as base64url: 22 characters. */
+const BROWSER_ID_BYTES = 16;
+const BROWSER_ID_SHAPE = /^[A-Za-z0-9_-]{22,}$/;
+
+/** The id for this page's life when localStorage is blocked or broken. */
+let sessionBrowserId: string | null = null;
+
+function newBrowserId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(BROWSER_ID_BYTES));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** This browser's random lobby id: made once and kept in localStorage; when
+ *  storage fails, one in-memory id for this page's life. */
+export function lobbyBrowserId(): string {
+  const store = local();
+  let kept: string | null = null;
+  try {
+    kept = store?.getItem(LOBBY_BROWSER_KEY) ?? null;
+  } catch {
+    // blocked storage: the in-memory id below
+  }
+  if (kept !== null && BROWSER_ID_SHAPE.test(kept)) return kept;
+  const id = sessionBrowserId ?? newBrowserId();
+  sessionBrowserId = id;
+  try {
+    store?.setItem(LOBBY_BROWSER_KEY, id);
+  } catch {
+    // blocked storage: this page keeps the in-memory id
+  }
+  return id;
+}
+
+/** A lobby create / join body: the join options and this browser's id. */
+export function withLobbyBrowser(opts: Record<string, unknown>): Record<string, unknown> {
+  return { ...opts, browser: lobbyBrowserId() };
 }

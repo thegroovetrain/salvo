@@ -3,17 +3,23 @@
 // every viewer — dot, callsign, "(Host)", the bot's tier, the ship, the × —
 // so no state moves anything; this only fills them.
 //
-// The host sees "+ Add bot" on an empty berth (the whole berth adds one Normal
-// bot), a bot's tier as a menu button with its short list (Easy / Normal /
-// Hard) and a × on every bot and every captain but themselves. Everyone else
+// The host sees "+ Add bot" on an empty berth (only that button adds one
+// Normal bot: a click elsewhere on the berth — say the second click of a
+// double-click on a × that repainted to an empty berth — adds nothing), a
+// bot's tier as a menu button with its short list (Easy / Normal / Hard) and a
+// × on every bot and every captain but themselves. Everyone else
 // sees the tier as text and no controls. Bots are always ready. Once the lobby
 // is not open (formed, or the start failed) every control is dead.
 //
 // The tier menu sits in the flow under its button; a negative bottom margin
 // (playStyles.ts) lets it lie over the berths below without moving them. It
-// closes on a pick, on Esc, on a click outside, and when a state takes its bot
-// (or the lobby) away. One open at a time. No optimistic state: an action is
-// sent, and the berths repaint on the pushed state.
+// closes on a pick, on Esc, on a click outside (that click ONLY closes it: it
+// adds, removes or opens nothing), on focus leaving its cell, and when a state
+// takes its bot (or the lobby) away. One open at a time. No optimistic state:
+// an action is sent, and the berths repaint on the pushed state.
+//
+// Focus: a pushed state that rebuilds the cell holding focus puts focus on the
+// rebuilt cell's button, else on the berth's nearest control — never on body.
 
 import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY, type BotDifficulty } from '@salvo/shared/metaApi';
 import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
@@ -68,15 +74,47 @@ export class Berths {
   private menu: string | null = null;
   private art: BerthArt | null = null;
 
-  private readonly onDocClick = (e: MouseEvent): void => {
-    if (this.menu === null) return;
-    // The path as dispatched: the clicked button may have been repainted away.
-    const cell = this.openCell();
-    if (cell !== null && e.composedPath().includes(cell)) return;
+  /** A press outside the open menu closed it: its click is swallowed. */
+  private swallow = false;
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Capture: a press outside the open menu closes it before anything else
+   *  sees the press (and marks its click to be swallowed). */
+  private readonly onDocPress = (e: Event): void => {
+    this.swallow = false;
+    if (this.menu === null || this.inOpenCell(e)) return;
+    this.swallow = true;
     this.close(false);
   };
 
+  /** Capture: a click outside the open menu (or the click of a press that
+   *  closed it) only closes it — it never reaches a control. */
+  private readonly onDocClick = (e: MouseEvent): void => {
+    const outside = this.menu !== null && !this.inOpenCell(e);
+    if (!this.swallow && !outside) return;
+    this.swallow = false;
+    e.stopPropagation();
+    e.preventDefault();
+    if (this.menu !== null) this.close(false);
+  };
+
+  /** Focus left the open menu's cell for another element: close it, once the
+   *  focus has landed (a repaint's own focus moves stay inside the cell). */
+  private readonly onFocusOut = (e: FocusEvent): void => {
+    const to = e.relatedTarget;
+    const cell = this.openCell();
+    if (cell === null || !(to instanceof Node) || cell.contains(to)) return;
+    const menu = this.menu;
+    if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    this.focusTimer = setTimeout(() => {
+      this.focusTimer = null;
+      const now = this.openCell();
+      if (this.menu === menu && now !== null && !now.contains(document.activeElement)) this.close(false);
+    }, 0);
+  };
+
   private readonly onKey = (e: KeyboardEvent): void => {
+    this.swallow = false;
     if (this.menu === null) return;
     if (e.key === 'Escape') {
       e.preventDefault(); // the menu takes this Esc; the page's Leave does not
@@ -92,7 +130,9 @@ export class Berths {
     private readonly actions: BerthActions,
   ) {
     lis.forEach((li, i) => li.addEventListener('click', (e) => this.onClick(i, e)));
-    document.addEventListener('click', this.onDocClick);
+    document.addEventListener('pointerdown', this.onDocPress, true);
+    document.addEventListener('click', this.onDocClick, true);
+    document.addEventListener('focusout', this.onFocusOut);
     document.addEventListener('keydown', this.onKey);
   }
 
@@ -121,8 +161,12 @@ export class Berths {
   }
 
   stop(): void {
-    document.removeEventListener('click', this.onDocClick);
+    document.removeEventListener('pointerdown', this.onDocPress, true);
+    document.removeEventListener('click', this.onDocClick, true);
+    document.removeEventListener('focusout', this.onFocusOut);
     document.removeEventListener('keydown', this.onKey);
+    if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    this.focusTimer = null;
   }
 
   private repaint(): void {
@@ -138,14 +182,15 @@ export class Berths {
     return this.occ.some((o) => o.kind === 'bot' && o.b.id === this.menu);
   }
 
-  /** The host's click on a berth (anywhere on an empty one adds a bot). */
+  /** The host's click on a berth: only a control acts. */
   private onClick(slot: number, e: MouseEvent): void {
     const o = this.occ[slot];
     if (o === undefined || !this.controlsLive()) return;
     const t = actOf(e.target);
     const act = t?.dataset.act ?? '';
-    if (o.kind === 'empty') this.actions.add(slot);
-    else if (act === 'remove') this.actions.remove(o.kind === 'bot' ? o.b.id : o.p.id);
+    if (o.kind === 'empty') {
+      if (act === 'add') this.actions.add(slot);
+    } else if (act === 'remove') this.actions.remove(o.kind === 'bot' ? o.b.id : o.p.id);
     else if (o.kind === 'bot') this.onBotAct(act, o.b, t);
   }
 
@@ -176,6 +221,13 @@ export class Berths {
   private openSlot(): number | null {
     const o = this.occ.find((x) => x.kind === 'bot' && x.b.id === this.menu);
     return o?.kind === 'bot' ? o.b.slot : null;
+  }
+
+  /** The event's path (as dispatched: its target may since be repainted
+   *  away) runs through the open menu's cell. */
+  private inOpenCell(e: Event): boolean {
+    const cell = this.openCell();
+    return cell !== null && e.composedPath().includes(cell);
   }
 
   private openCell(): HTMLElement | null {
@@ -253,7 +305,7 @@ function paintX(li: HTMLElement, id: string | null, who: string, live: boolean):
     setText(li, '.berth-x', '');
     return;
   }
-  setCell(li, '.berth-x', `x:${id}:${live}`, (c) => {
+  setCell(li, '.berth-x', `x:${id}:${who}:${live}`, (c) => {
     const x = control('berth-xbtn', '×', 'remove', !live);
     x.setAttribute('aria-label', `${LOBBY_PAGE.remove} ${who}`);
     c.replaceChildren(x);
@@ -305,12 +357,27 @@ function span(className: string, text: string): HTMLSpanElement {
   return s;
 }
 
-/** Fill a cell only when what it shows changed (a menu keeps its focus). */
+/** Fill a cell only when what it shows changed (a menu keeps its focus). A
+ *  cell that held focus hands it on (`refocus`): never to body. */
 function setCell(li: HTMLElement, selector: string, sig: string, fill: (cell: HTMLElement) => void): void {
   const cell = li.querySelector<HTMLElement>(selector);
   if (cell === null || cell.dataset.sig === sig) return;
+  const held = cell.contains(document.activeElement);
   cell.dataset.sig = sig;
   fill(cell);
+  if (held && !cell.contains(document.activeElement)) refocus(li, cell);
+}
+
+/** Focus the rebuilt cell's button, else the berth's nearest control, else
+ *  the berth itself. */
+function refocus(li: HTMLElement, cell: HTMLElement): void {
+  const to = cell.querySelector<HTMLElement>('button') ?? li.querySelector<HTMLElement>('button');
+  if (to !== null) {
+    to.focus();
+    return;
+  }
+  li.tabIndex = -1;
+  li.focus();
 }
 
 function setText(li: HTMLElement, selector: string, text: string): void {

@@ -5,10 +5,9 @@
 // not open, and a removed captain's way back to the front page. Contracts
 // only: no copy or ruled number.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { LOBBY_REFUSAL, type BotDifficulty } from '@salvo/shared/metaApi';
-import { LobbyEnded, type LobbyStateLike } from '../net/lobbyApi.js';
-import { MetaError } from '../net/meta.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { LOBBY_EVENT, LOBBY_REFUSAL, encodeSseEvent, type BotDifficulty } from '@salvo/shared/metaApi';
+import { LobbyEnded, followLobby, type LobbyStateLike } from '../net/lobbyApi.js';
 import { PLAY_DIALOG } from '../site/copy.js';
 import { startLobbyPage } from '../site/lobby/page.js';
 import { forgetSession } from '../site/lobby/session.js';
@@ -98,11 +97,11 @@ describe("the host's view", () => {
     expect(inBerth(4, '.berth-xbtn')).toBeNull();
   });
 
-  it('autofill, Add bot (the button or anywhere on the berth), a tier pick and × send their paths; nothing changes until the state comes', async () => {
+  it('autofill, Add bot, a tier pick and × send their paths; nothing changes until the state comes', async () => {
     await open(mixed());
     autofill('hard').click();
     (inBerth(4, '.berth-add') as HTMLElement).click();
-    berth(5).click();
+    (inBerth(5, '.berth-add') as HTMLElement).click();
     tierBtn(2).click();
     (menus()[0].querySelector('[data-tier="hard"]') as HTMLElement).click();
     (inBerth(2, '.berth-xbtn') as HTMLElement).click();
@@ -132,6 +131,8 @@ describe("the host's view", () => {
     const items = [...menus()[0].querySelectorAll('[role="menuitemradio"]')];
     expect(items).toHaveLength(3);
     expect(items.filter((i) => i.getAttribute('aria-checked') === 'true').map((i) => (i as HTMLElement).dataset.tier)).toEqual(['easy']);
+    tierBtn(3).click(); // outside the open menu: only closes it
+    expect(menus()).toHaveLength(0);
     tierBtn(3).click();
     expect(menus()).toHaveLength(1);
     expect(inBerth(3, '[role="menu"]')).not.toBeNull();
@@ -218,13 +219,105 @@ describe("a guest's view", () => {
 });
 
 describe('a removed captain', () => {
-  it('lands on the front page with the refusal handed to the Play dialog (the one re-join is refused)', async () => {
+  it("lands on the front page at once with the removal handed to the Play dialog, never re-joining", async () => {
     await open(asGuest());
-    net.refuseJoin = new MetaError(LOBBY_REFUSAL.removed);
-    net.end(TICKET, new LobbyEnded('over'));
+    net.end(TICKET, new LobbyEnded('removed'));
     await flush();
-    expect(net.joins).toEqual(['KRAKEN']);
+    expect(net.joins).toEqual([]);
     expect(flow.calls).toContain('navigate:/:true');
     expect(takeInviteFailure()).toEqual({ code: 'KRAKEN', error: LOBBY_REFUSAL.removed });
+  });
+
+  it("the stream's removed event ends the follow as a removal", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(encodeSseEvent(LOBBY_EVENT.removed, {})));
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })));
+    try {
+      const err = await followLobby(TICKET, new AbortController().signal, () => undefined).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(LobbyEnded);
+      expect((err as LobbyEnded).kind).toBe('removed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('review fixes (2026-12-14)', () => {
+  const later = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+  it('C3: only the Add bot button adds; a click elsewhere on an empty berth (a double-click on × repainting) adds nothing', async () => {
+    await open(mixed());
+    const x = inBerth(2, '.berth-xbtn') as HTMLElement;
+    x.click();
+    net.push(TICKET, mixed({ bots: [bot('b2', 3, 'hard')] })); // b1 gone: berth 2 empty under the pointer
+    (inBerth(2, '.berth-x') as HTMLElement).click();
+    berth(2).click();
+    (inBerth(2, '.berth-name') as HTMLElement).click();
+    await flush();
+    expect(net.sent).toEqual([{ path: '/lobby/remove', body: { id: 'b1' } }]);
+  });
+
+  it('C4: with a menu open, a click outside only closes it — no add, remove or open', async () => {
+    await open(mixed());
+    for (const outside of [() => inBerth(4, '.berth-add'), () => inBerth(1, '.berth-xbtn'), () => inBerth(2, '.berth-xbtn'), () => tierBtn(3)]) {
+      tierBtn(2).click();
+      expect(menus()).toHaveLength(1);
+      (outside() as HTMLElement).click();
+      expect(menus()).toHaveLength(0);
+    }
+    await flush();
+    expect(net.sent).toEqual([]);
+    (inBerth(4, '.berth-add') as HTMLElement).click(); // closed: the next click acts
+    await flush();
+    expect(net.sent).toHaveLength(1);
+  });
+
+  it('C4: a press outside closes the menu and swallows its click', async () => {
+    await open(mixed());
+    tierBtn(2).click();
+    const add = inBerth(4, '.berth-add') as HTMLElement;
+    add.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menus()).toHaveLength(0);
+    add.click();
+    await flush();
+    expect(net.sent).toEqual([]);
+  });
+
+  it('C5: a pushed state rebuilding the focused cell keeps focus on a control in the berth, never body', async () => {
+    await open(mixed());
+    tierBtn(2).focus();
+    net.push(TICKET, mixed({ bots: [bot('b1', 2, 'normal'), bot('b2', 3, 'hard')] })); // b1's tier cell rebuilt
+    expect(document.activeElement).toBe(tierBtn(2));
+    (inBerth(2, '.berth-xbtn') as HTMLElement).focus();
+    net.push(TICKET, mixed({ bots: [bot('b2', 3, 'hard')] })); // b1 gone: its × cell emptied
+    expect(document.activeElement).not.toBe(document.body);
+    expect(berth(2).contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(inBerth(2, '.berth-add'));
+  });
+
+  it('C5: the tier menu closes when focus leaves its cell, not while it moves inside', async () => {
+    await open(mixed());
+    tierBtn(2).click();
+    const items = [...menus()[0].querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    items[1].focus();
+    await later();
+    expect(menus()).toHaveLength(1);
+    (inBerth(1, '.berth-xbtn') as HTMLElement).focus();
+    await later();
+    expect(menus()).toHaveLength(0);
+    expect(document.activeElement).toBe(inBerth(1, '.berth-xbtn'));
+    await flush();
+    expect(net.sent).toEqual([]);
+  });
+
+  it("C6: the ×'s label follows a captain's rename", async () => {
+    await open(mixed());
+    net.push(TICKET, mixed({ players: [{ id: 'me', name: 'SASHA', ready: true, slot: 0 }, { id: 'nova', name: 'ORION', ready: false, slot: 1 }] }));
+    const label = inBerth(1, '.berth-xbtn')?.getAttribute('aria-label') ?? '';
+    expect(label).toContain('ORION');
+    expect(label).not.toContain('NOVA');
   });
 });
