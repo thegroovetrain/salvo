@@ -2,7 +2,7 @@
 title: 'Private lobby: host-managed bots (autofill, add, tier, remove) and removing players'
 type: 'feature'
 created: '2026-12-14'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: '20270051f7d8f485625de3ecf66cf8cc67cfa9e8'
 review_loop_iteration: 0
 context:
@@ -28,7 +28,7 @@ warnings: ['oversized']
 - A start is legal with 2 or more captains, or with 1 captain and at least 1 bot. The count line shows captains + bots out of 16.
 - Bots are always ready. A bot change re-checks the countdown the way today's `onBotFill` does: a count that is no longer legal stops; an all-ready lobby that becomes legal arms.
 - Bots hold their berths. `joinRefusal` treats `seats + bots >= 16` as LOBBY FULL. A joiner takes the lowest slot that neither a captain nor a bot holds.
-- A removal is today's leave (`depart`) plus a ban recorded on the lobby. The ban is a SHA-256 hash of the joiner's address (`throttleAddress(req.ip)`), stored on the seat record when the joiner boards. A join or create-join from a banned address is refused with `LOBBY_REFUSAL.removed` ('REMOVED FROM THE LOBBY'), checked before full. No raw address ever goes into the lobby record or the pushed state.
+- A removal is today's leave (`depart`) plus a ban recorded on the lobby. **The ban is on the BROWSER (Eric 2026-12-14, after review):** each browser sends a random lobby id (`browser`) on create and join; the seat keeps its SHA-256 hash, and a removal adds it to the lobby's `removed` list. A join from a banned browser is refused with `LOBBY_REFUSAL.removed` ('REMOVED FROM THE LOBBY'), checked before full. The removed captain's stream gets `LOBBY_EVENT.removed` and their page goes to the front page with those words. No address is used.
 - Older stored lobby records with no `bots` load as `bots: []`. Their `botFill` is dropped.
 - The queue's own bot fill (`HC_QUEUE_BOT_FILL`, `queueFill.ts`, `/dev/host` `botFill`) is untouched.
 - Copy is draft words; Eric settles them at build time.
@@ -51,9 +51,9 @@ warnings: ['oversized']
 | Add | host, `POST /lobby/bot/add {slot:7, tier:'normal'}`, slot 7 empty | Normal bot at slot 7 | slot taken / out of 0..15 / bad tier → `applied:false` |
 | Tier | host, `POST /lobby/bot/tier {bot, tier:'easy'}` | that bot becomes Easy, same slot | unknown bot → `applied:false` |
 | Remove bot | host, `POST /lobby/remove {id: botId}` | bot gone, berth empty | — |
-| Remove player | host, `POST /lobby/remove {id: captainId}` | captain departs, their stream gets `gone`, their address is banned | id == host → `applied:false` |
-| Removed rejoins | banned address, `POST /lobby/join` | 403 `{kind:'lobby', error:'REMOVED FROM THE LOBBY'}` | — |
-| Kicked client | stream `gone` → page re-joins once → refused | front page, Play dialog lobby tab shows the refusal (today's `deadInvite`) | — |
+| Remove player | host, `POST /lobby/remove {id: captainId}` | captain departs, their stream gets `removed`, their browser is banned | id == host → `applied:false` |
+| Removed rejoins | banned browser, `POST /lobby/join` | 403 `{kind:'lobby', error:'REMOVED FROM THE LOBBY'}` | — |
+| Kicked client | stream `removed` | front page, Play dialog lobby tab shows the refusal (today's `deadInvite`) | — |
 | Full by bots | 2 captains + 14 bots, newcomer joins | LOBBY FULL | — |
 | Start legality | 1 captain + 1 bot | Start now lit | 1 captain + 0 bots → dim + hint |
 | Formed | 2 captains + bots [easy, hard, hard] | host request `botTiers:['easy','hard','hard']`, `botFill:false`; game server builds 3 bots of those tiers | server trims the list to `playerCap - expectedCaptains`; anything but a tier is dropped |
@@ -97,7 +97,7 @@ warnings: ['oversized']
 
 ## Design Notes
 
-Kicked-client flow needs no new stream event. The kick removes the ticket, so the stream says `gone`. The page already re-joins once on `gone`, and the ban refuses that re-join, which already routes to `deadInvite` with the refusal words. Bot ids are minted by the Meta API, e.g. `b<botSeq>`, and must not collide with captain public ids.
+A kicked captain's stream gets `removed` and the page goes straight to `deadInvite` with the refusal words (a `gone` + re-join route showed NO SUCH LOBBY for most captains). Bot ids are minted by the Meta API, e.g. `b<botSeq>`, and must not collide with captain public ids.
 
 ## Verification
 
