@@ -42,7 +42,7 @@ Build hullcracker.io as a real, crawlable, AdSense-approvable website around the
 ## Cross-Story Dependencies
 
 - 13.5 builds on 13.3's services and 13.4's shell; until 13.5 landed, PLAY went to the game client at `/play/`. The game must stay playable at every merge.
-- 13.6 Settings, 13.7 Content Pages (Guide, News, About, Contact, Terms) and 13.8 Approval follow; the ad column stays reserved and empty until 13.8. Ranked and the leaderboard wait for a player count (Epic 14).
+- 13.6 Settings, 13.7 Content Pages (Guide, News, About, Contact, Terms) and 13.8 Approval follow; the ad column stays reserved and empty until 13.8. Ranked and the leaderboard wait for a player count (Epic 15).
 
 ## Ratified Amendments (durable — survives recompiles)
 

@@ -20,7 +20,7 @@ test_environment:
   window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
   browsers: ["Chromium", "Firefox"]
   test_data:
-    - "a guest browser and a signed-in browser (when 14.2 exists)"
+    - "a guest browser and a signed-in browser (when 15.2 exists)"
     - "two browsers for a lobby (host and guest)"
 
 happy_path:

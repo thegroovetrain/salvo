@@ -119,7 +119,7 @@ technical_requirements:
       purpose: "the after-match break on a black marble"
       required: true
   data_models:
-    - name: "Setup (per browser today; per account later, 14.3)"
+    - name: "Setup (per browser today; per account later, 15.3)"
       fields: ["callsign", "ship", "Special", "horn"]
     - name: "Last Play pick"
       fields: ["kind", "ticked sizes"]

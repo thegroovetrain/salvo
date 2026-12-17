@@ -1,5 +1,5 @@
 # generated: 2026-07-17
-# last_updated: 2026-12-14 (cycle 278: private lobby host-managed bots + remove players (0.20.36, PV 126, epic-13 amendment 60; spec-lobby-host-bots.md))
+# last_updated: 2026-12-17 (correct-course: Epic 14 Game Servers on Vultr inserted, the Account is Epic 15; sprint-change-proposal-2026-12-17.md)
 # project: Hullcracker.io
 # project_key: NOKEY
 # tracking_system: file-system
@@ -391,28 +391,33 @@ development_status:
   13-3-settings-redesigned: cancelled  # 2026-12-01 folded into 13-2-the-site-designed / 13-6-settings
   13-4-publisher-approval: cancelled  # 2026-12-01 renumbered 13-8-publisher-approval
   13-2-the-site-designed: done  # 2026-12-07 MERGED PR #402 WDS website design Phases 1-4 (design-artifacts/; docs only, no build cycle); Epic 13/14 AC conflicts in design-artifacts/E-Development/deliveries/handoff-log.md
-  13-3-three-services: review  # 2026-12-09 PR #405 merged; production on the new stack (PRs #409-#414), 0.20.17, PV 118, amendments 13-19; the capacity run (AC 3) is still open
+  13-3-three-services: review  # 2026-12-09 PR #405 merged; production on the new stack (PRs #409-#414), 0.20.17, PV 118, amendments 13-19; the capacity run (AC 3) is still open -> 14-3
   13-4-the-site-shell: done  # 2026-12-10 MERGED PR #418 (cycle 260, 0.20.18, PV 119, epic-13 amendments 20-34; spec-13-4-the-site-shell.md)
   13-5-the-play-flow: done  # 2026-12-11 cycle 264, 0.20.22, PV 121, epic-13 amendments 38–40 → spec-13-5-the-play-flow.md
   13-6-settings: review  # 2026-12-11 built (cycle 268, 0.20.26, PV 124, amendment 48; spec-13-6-settings.md); 2026-12-11 story created (13-6-settings.md); was: DD-003: one settings window everywhere (gear + Esc), side tabs; no site settings page
   13-7-the-content-pages: review  # 2026-12-11 built (cycle 271, 0.20.29, PV 124, amendments 51-54; spec-13-7-the-content-pages.md); cycle 272 0.20.30 game-build fix (amendment 55); 2026-12-11 story created (13-7-the-content-pages.md; epic-13 amendment 51: eight Markdown guide pages, all content in Markdown, ad column 160x600); was: DD-004: the Guide (10 topics + 4 ships), News reader (Markdown), About, Contact, Privacy, Terms; km in the game; no leaderboard scaffold
   13-8-publisher-approval: backlog  # was 13-4; resubmit; production CMP + interstitial smoke (Epic 7 debt); ad distance from PLAY checked before a display unit is switched on
   epic-13-retrospective: optional
-  epic-14: backlog  # 2026-12-07 correct-course (sprint-change-proposal-2026-12-07.md, epic-13 amendment 11): 14-2 client clauses follow DD-005, 14-13 deferred, account pages designed before 14-4/14-6/14-7; 2026-12-01: re-pointed at the Meta API (14-1/14-2/14-6/14-7), +14-13 the leaderboard; 2026-11-20: +14-12 reading the match data (was 12-2), store built whole by 14-1; 2026-11-08 correct-course: was epic-13, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): was epic-10 from 2026-10-06; shifted right, text kept whole; 14-1 inherits the Epic 12 store
-  14-1-the-account-store-foundation: backlog  # floor story
-  14-2-sign-in-with-google-or-discord: backlog
-  14-3-two-state-settings-and-profile: backlog
-  14-4-the-ship-screen: backlog  # was 9-4-the-ship-and-deck-screen (deck column deleted 2026-09-21)
-  14-5-named-decks-and-the-pre-queue-gate: cancelled  # 2026-09-21 correct-course: no decks exist
-  14-6-tokens-xp-and-unlocks: backlog  # was 9-6-tokens-xp-and-per-copy-unlocks (lines whole + guns + hulls, 2026-09-21)
-  14-7-match-history-and-the-admin-console: backlog
-  14-12-reading-the-match-data: backlog  # was 12-2 (2026-11-20); built after 14-7, before 14-8
-  14-13-the-leaderboard: deferred  # 2026-12-07 Eric: ranked queues and leaderboards wait for a player count (epic-13 amendment 11); was: backlog — 2026-12-01; accounts only; after 14-7
-  14-8-delete-my-account: backlog
-  14-9-key-rebinding: backlog
-  14-10-the-privacy-paragraph: backlog
-  14-11-design-and-doc-reconciliation: backlog  # Epics 8-14 (was 8-10, 8-9)
+  epic-14: backlog  # 2026-12-17 correct-course (sprint-change-proposal-2026-12-17.md, epic-14 amendment 1): game servers on Vultr; before launch, before accounts
+  14-1-finish-the-games-then-stop: backlog
+  14-2-dev-on-vultr: backlog
+  14-3-production-on-vultr: backlog  # carries the capacity run (was 13-3 AC 3)
   epic-14-retrospective: optional
+  epic-15: backlog  # 2026-12-17 was epic-14 (text whole); 2026-12-07 correct-course (sprint-change-proposal-2026-12-07.md, epic-13 amendment 11): 15-2 client clauses follow DD-005, 15-13 deferred, account pages designed before 15-4/15-6/15-7; 2026-12-01: re-pointed at the Meta API (15-1/15-2/15-6/15-7), +15-13 the leaderboard; 2026-11-20: +15-12 reading the match data (was 12-2), store built whole by 15-1; 2026-11-08 correct-course: was epic-13, shifted right, text whole; 2026-10-25 correct-course (sprint-change-proposal-2026-10-25.md): was epic-10 from 2026-10-06; shifted right, text kept whole; 15-1 inherits the Epic 12 store
+  15-1-the-account-store-foundation: backlog  # floor story
+  15-2-sign-in-with-google-or-discord: backlog
+  15-3-two-state-settings-and-profile: backlog
+  15-4-the-ship-screen: backlog  # was 9-4-the-ship-and-deck-screen (deck column deleted 2026-09-21)
+  15-5-named-decks-and-the-pre-queue-gate: cancelled  # 2026-09-21 correct-course: no decks exist
+  15-6-tokens-xp-and-unlocks: backlog  # was 9-6-tokens-xp-and-per-copy-unlocks (lines whole + guns + hulls, 2026-09-21)
+  15-7-match-history-and-the-admin-console: backlog
+  15-12-reading-the-match-data: backlog  # was 12-2 (2026-11-20); built after 15-7, before 15-8
+  15-13-the-leaderboard: deferred  # 2026-12-07 Eric: ranked queues and leaderboards wait for a player count (epic-13 amendment 11); was: backlog — 2026-12-01; accounts only; after 15-7
+  15-8-delete-my-account: backlog
+  15-9-key-rebinding: backlog
+  15-10-the-privacy-paragraph: backlog
+  15-11-design-and-doc-reconciliation: backlog  # Epics 8-15 (was 8-10, 8-9)
+  epic-15-retrospective: optional
 
 # action_items — one line per entry. Rationale, evidence and "what will bite the next
 # agent" live in epic-N-context-amendments.md, deferred-work.md and the retros.
