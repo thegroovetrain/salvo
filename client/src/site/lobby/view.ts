@@ -1,12 +1,13 @@
 // THE LOBBY PAGE'S PAINT (Story 13.5; 3.4-lobby.md, the picked two-column mock).
 // Today's lobby (cycle 167, ui/lobbyModal.ts) moved onto a page: the code
 // (a click copies its six letters), Copy invite link, the "You are host" line
-// (when the role passes to this captain), the map seed and bot-fill (the
-// host's controls; everyone else sees the values read-only IN THE SAME
-// BOXES), Start now (host only; dim with the hint while not allowed, dim once
+// (when the role passes to this captain), the map seed and Autofill with bots
+// (the host's controls; everyone else sees the seed read-only IN THE SAME
+// BOX and the autofill row's space empty), Start now (host only; dim with the hint while not allowed, dim once
 // forced; a non-host's box stays empty), Ready / Unready, Leave (and Esc);
 // right, "N/16 aboard", the countdown, sixteen sticky berths (each with its
-// captain's ship on the right, amendment 47).
+// captain's ship on the right, amendment 47; bots and the host's bot and
+// remove controls in `berths.ts`, Eric 2026-12-14).
 //
 // Every box is in the served markup (site/pages.ts `lobbyContent`); this only
 // fills them, so no state changes the size of anything. Once the lobby has
@@ -15,19 +16,14 @@
 // words on the start hint's reserved line, 38 a).
 
 import { LOBBY_RULES } from '@salvo/shared/lobbyRules';
+import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY, type BotDifficulty } from '@salvo/shared/metaApi';
 import { clampSeedText, type LobbyStateLike } from '../../net/lobbyApi.js';
 import { LOBBY_PAGE } from '../copy.js';
 import { elapsedMmSs } from '../play/slot.js';
+import { Berths, occupants, tierOf, type LobbyBotSeat, type LobbyMember } from './berths.js';
 import type { BerthArt } from './shipArt.js';
 
-export interface LobbyMember {
-  id: string;
-  name: string;
-  ready: boolean;
-  slot: number;
-  /** Their ship class as pushed ('' when none came). */
-  cls: string;
-}
+export type { LobbyBotSeat, LobbyMember };
 
 /** The plain fold of a pushed state. */
 export interface LobbyModel {
@@ -35,7 +31,7 @@ export interface LobbyModel {
   you: string;
   hostId: string;
   seedText: string;
-  botFill: boolean;
+  bots: LobbyBotSeat[];
   countdownEndT: number;
   forced: boolean;
   open: boolean;
@@ -48,7 +44,7 @@ export function lobbyModel(s: LobbyStateLike): LobbyModel {
     you: s.you ?? '',
     hostId: s.hostId ?? '',
     seedText: s.seedText ?? '',
-    botFill: s.botFill === true,
+    bots: (s.bots ?? []).map((b, i) => ({ id: b.id ?? '', slot: b.slot ?? -1 - i, tier: tierOf(b.tier) })),
     countdownEndT: s.countdownEndT ?? 0,
     forced: s.forced === true,
     open: s.phase !== 'started',
@@ -64,9 +60,10 @@ export function myReady(m: LobbyModel): boolean {
   return m.players.some((p) => p.id === m.you && p.ready);
 }
 
-/** Today's rule 2: a start is legal with two captains aboard, or bot-fill on. */
+/** A start is legal with two captains aboard, or one and a bot (Eric
+ *  2026-12-14). */
 export function startEligible(m: LobbyModel): boolean {
-  return m.players.length >= 2 || m.botFill;
+  return m.players.length >= 2 || (m.players.length >= 1 && m.bots.length >= 1);
 }
 
 /** Start now forces the countdown: lit with no count and during an all-ready
@@ -93,7 +90,14 @@ export function inviteLink(code: string, origin: string = location.origin): stri
 export interface LobbyActions {
   ready(on: boolean): void;
   seed(text: string): void;
-  botFill(on: boolean): void;
+  /** Autofill: a bot of `tier` in every empty berth. */
+  fill(tier: BotDifficulty): void;
+  /** "+ Add bot": one bot of `tier` in the empty berth `slot`. */
+  add(slot: number, tier: BotDifficulty): void;
+  /** A bot's tier, changed from its berth's menu. */
+  tier(bot: string, tier: BotDifficulty): void;
+  /** ×: a bot or a captain (never the host) leaves. */
+  remove(id: string): void;
   start(): void;
   leave(): void;
 }
@@ -104,7 +108,7 @@ interface Els {
   copyLink: HTMLButtonElement;
   hostLine: HTMLElement;
   seedBox: HTMLElement;
-  botFillSlot: HTMLElement;
+  autofill: HTMLElement;
   startCell: HTMLElement;
   ready: HTMLButtonElement;
   leave: HTMLButtonElement;
@@ -120,14 +124,14 @@ function byId<T extends HTMLElement>(root: ParentNode, id: string): T | null {
 
 /** The lobby page's boxes in `main`, or null when any is missing. */
 export function lobbyEls(main: ParentNode): Els | null {
-  const ids = ['lobby-code', 'lobby-copy-link', 'lobby-host-line', 'lobby-seed-box', 'lobby-bot-fill-slot', 'lobby-start-cell',
+  const ids = ['lobby-code', 'lobby-copy-link', 'lobby-host-line', 'lobby-seed-box', 'lobby-autofill', 'lobby-start-cell',
     'lobby-ready', 'lobby-leave', 'lobby-start-hint', 'lobby-count', 'lobby-countdown'] as const;
   const found = ids.map((id) => byId(main, id));
   if (found.some((e) => e === null)) return null;
-  const [code, copyLink, hostLine, seedBox, botFillSlot, startCell, ready, leave, hint, count, countdown] = found as HTMLElement[];
+  const [code, copyLink, hostLine, seedBox, autofill, startCell, ready, leave, hint, count, countdown] = found as HTMLElement[];
   const berths = [...main.querySelectorAll<HTMLElement>('.lobby-berth')];
   return {
-    code: code as HTMLButtonElement, copyLink: copyLink as HTMLButtonElement, hostLine, seedBox, botFillSlot, startCell,
+    code: code as HTMLButtonElement, copyLink: copyLink as HTMLButtonElement, hostLine, seedBox, autofill, startCell,
     ready: ready as HTMLButtonElement, leave: leave as HTMLButtonElement, hint, count, countdown, berths,
   };
 }
@@ -141,16 +145,9 @@ function copyText(text: string): void {
   void navigator.clipboard?.writeText(text).catch(() => undefined);
 }
 
-/** The bot-fill switch: the host's (a button) or a read-only one. */
-function makeSwitch(host: boolean): HTMLElement {
-  const sw = document.createElement(host ? 'button' : 'span');
-  sw.id = 'lobby-bot-fill';
-  sw.className = host ? 'switch' : 'switch switch-ro';
-  sw.setAttribute('role', 'switch');
-  sw.setAttribute('aria-labelledby', 'lobby-bot-fill-label');
-  if (host) (sw as HTMLButtonElement).type = 'button';
-  else sw.setAttribute('aria-readonly', 'true');
-  return sw;
+/** The autofill row's buttons, by tier (served in the markup). */
+function autofillButtons(row: HTMLElement): HTMLElement[] {
+  return [...row.querySelectorAll<HTMLElement>('button[data-tier]')];
 }
 
 function makeSeedInput(): HTMLInputElement {
@@ -197,12 +194,10 @@ export class LobbyView {
   private seedTimer: ReturnType<typeof setTimeout> | null = null;
   private seedSent: string | null = null;
   private wantReady: boolean | null = null;
-  private wantBotFill: boolean | null = null;
   private handedOff = false;
   private deadlineAt: number | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
-  /** The roster's ship art, once its chunk has loaded (amendment 47). */
-  private art: BerthArt | null = null;
+  private readonly berths: Berths;
 
   constructor(
     private readonly els: Els,
@@ -213,6 +208,12 @@ export class LobbyView {
     els.copyLink.addEventListener('click', () => this.model !== null && copyText(inviteLink(this.model.code)));
     els.ready.addEventListener('click', () => this.toggleReady());
     els.leave.addEventListener('click', () => actions.leave());
+    for (const b of autofillButtons(els.autofill)) b.addEventListener('click', () => this.autofill(b.dataset.tier));
+    this.berths = new Berths(els.berths, {
+      add: (slot) => actions.add(slot, DEFAULT_BOT_DIFFICULTY),
+      tier: (bot, tier) => actions.tier(bot, tier),
+      remove: (id) => actions.remove(id),
+    });
     import('./shipArt.js')
       .then((m) => this.takeArt(m.berthArt(window.innerWidth, window.innerHeight)))
       .catch((err: unknown) => console.error('[site] the roster ship art could not be loaded', err));
@@ -221,14 +222,7 @@ export class LobbyView {
   /** The ship art is here: every berth's ship box takes the one size, then the
    *  roster is painted again with its ships. */
   takeArt(art: BerthArt): void {
-    this.art = art;
-    for (const li of this.els.berths) {
-      const ship = li.querySelector<HTMLElement>('.berth-ship');
-      if (ship === null) continue;
-      ship.style.width = `${art.box.w}px`;
-      ship.style.height = `${art.box.h}px`;
-    }
-    if (this.model !== null) this.paintRoster(this.model);
+    this.berths.setArt(art);
   }
 
   /** Show the code before the first state (from the URL). */
@@ -263,8 +257,8 @@ export class LobbyView {
     const start = this.els.startCell.firstElementChild as HTMLElement | null;
     if (start !== null) setOff(start, true);
     setOff(this.els.ready, true);
-    const sw = this.els.botFillSlot.firstElementChild as HTMLElement | null;
-    if (sw !== null && this.role === 'host') setOff(sw, true);
+    for (const b of autofillButtons(this.els.autofill)) setOff(b, true);
+    if (this.model !== null) this.paintRoster(this.model);
     if (this.seedInput !== null) this.seedInput.disabled = true;
     this.els.hint.textContent = words;
   }
@@ -275,6 +269,7 @@ export class LobbyView {
     this.tick = null;
     if (this.seedTimer !== null) clearTimeout(this.seedTimer);
     this.seedTimer = null;
+    this.berths.stop();
   }
 
   // --- the host's boxes ---------------------------------------------------------------
@@ -283,13 +278,10 @@ export class LobbyView {
     const role = host ? 'host' : 'guest';
     if (role === this.role) return;
     this.role = role;
-    this.wantBotFill = null;
     if (this.seedTimer !== null) clearTimeout(this.seedTimer);
     this.seedInput = host ? this.wireSeed(makeSeedInput()) : null;
     this.els.seedBox.replaceChildren(this.seedInput ?? makeSeedValue());
-    const sw = makeSwitch(host);
-    if (host) sw.addEventListener('click', () => this.flipBotFill());
-    this.els.botFillSlot.replaceChildren(sw);
+    this.els.autofill.toggleAttribute('inert', !host);
     if (host) {
       const start = makeStart();
       start.addEventListener('click', () => {
@@ -322,29 +314,19 @@ export class LobbyView {
     return input;
   }
 
-  private shownBotFill(): boolean {
-    return this.wantBotFill ?? this.model?.botFill ?? false;
-  }
-
-  private flipBotFill(): void {
-    const m = this.model;
-    if (m === null || !m.open) return;
-    const next = !this.shownBotFill();
-    this.wantBotFill = next;
-    this.actions.botFill(next);
-    this.paintOptions(m);
+  /** Autofill: sent as is; the berths fill on the pushed state. */
+  private autofill(tier: string | undefined): void {
+    const t = BOT_DIFFICULTIES.find((d) => d === tier);
+    if (t === undefined || this.role !== 'host' || this.model?.open !== true) return;
+    this.actions.fill(t);
   }
 
   private paintOptions(m: LobbyModel): void {
-    if (this.wantBotFill === m.botFill) this.wantBotFill = null;
-    const sw = this.els.botFillSlot.firstElementChild as HTMLElement | null;
-    sw?.setAttribute('aria-checked', String(this.shownBotFill()));
-    if (sw !== null) setOff(sw, this.role === 'host' && !m.open);
+    for (const b of autofillButtons(this.els.autofill)) setOff(b, this.role === 'host' && !m.open);
     this.paintSeed(m);
-    const intended = { ...m, botFill: this.shownBotFill() };
     const start = this.els.startCell.firstElementChild as HTMLElement | null;
-    if (start !== null) setOff(start, !startEnabled(intended));
-    this.els.hint.textContent = this.role === 'host' && m.open && !startEligible(intended) ? LOBBY_PAGE.startHint : '';
+    if (start !== null) setOff(start, !startEnabled(m));
+    this.els.hint.textContent = this.role === 'host' && m.open && !startEligible(m) ? LOBBY_PAGE.startHint : '';
   }
 
   /** The host's field (left alone while typed in), or the read-only value. */
@@ -377,11 +359,11 @@ export class LobbyView {
     this.paintReady();
   }
 
-  /** Each captain at the server's sticky slot; the rest stay empty. */
+  /** Each captain and bot at the server's sticky slot; the rest stay empty. */
   private paintRoster(m: LobbyModel): void {
-    this.els.count.textContent = aboardLine(m.players.length);
-    const bySlot = new Map(m.players.map((p) => [p.slot, p]));
-    this.els.berths.forEach((li, i) => paintBerth(li, bySlot.get(i), m.hostId, this.art));
+    this.els.count.textContent = aboardLine(m.players.length + m.bots.length);
+    const occ = occupants(m.players, m.bots, this.els.berths.length);
+    this.berths.paint(occ, { host: isHost(m), live: m.open, hostId: m.hostId });
   }
 
   private paintCountdown(): void {
@@ -406,37 +388,4 @@ export class LobbyView {
       this.tick = null;
     }
   }
-}
-
-/** One berth: the dot, the callsign, "(Host)" right after it, the ship on the
- *  right (amendment 47; none for an empty berth); its state in text for
- *  readers. `art` null: the ship art has not loaded yet. */
-export function paintBerth(li: HTMLElement, p: LobbyMember | undefined, hostId: string, art: BerthArt | null = null): void {
-  paintShip(li, p?.cls ?? '', art);
-  if (p === undefined) {
-    li.dataset.state = 'empty';
-    setText(li, '.berth-name', LOBBY_PAGE.emptyBerth);
-    setText(li, '.berth-host', '');
-    li.removeAttribute('aria-label');
-    return;
-  }
-  const isHostBerth = p.id === hostId;
-  li.dataset.state = p.ready ? 'ready' : 'waiting';
-  setText(li, '.berth-name', p.name);
-  setText(li, '.berth-host', isHostBerth ? `(${LOBBY_PAGE.host})` : '');
-  const words = [p.name, p.ready ? LOBBY_PAGE.isReady : LOBBY_PAGE.notReady, ...(isHostBerth ? [LOBBY_PAGE.host] : [])];
-  li.setAttribute('aria-label', words.join(', '));
-}
-
-function setText(li: HTMLElement, selector: string, text: string): void {
-  const el = li.querySelector(selector);
-  if (el !== null) el.textContent = text;
-}
-
-/** The berth's ship box: drawn again only when the class changes. */
-function paintShip(li: HTMLElement, cls: string, art: BerthArt | null): void {
-  const box = li.querySelector<HTMLElement>('.berth-ship');
-  if (box === null || art === null || box.dataset.class === cls) return;
-  box.dataset.class = cls;
-  box.innerHTML = cls === '' ? '' : art.svg(cls);
 }

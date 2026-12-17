@@ -4019,3 +4019,11 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
 - source_spec: `_bmad-output/implementation-artifacts/spec-storm-dps-halved.md`
   summary: Storm-damage docs drift — the GDD (gdd.md:224, 442-446), epics.md:86-87 and docs/key-decisions.md:37, 49 still state "4 hp/s, no damage ramp" or "1 → 5 hp/s" and the ~17:30 match-length ceiling; today's ladder is 5/10/15/20/25 hp/s (epic-13 amendment 57), so a full 1000 hp hull outlives full closure by 40 s plus heals.
   evidence: cycle-274 Blind Hunter review; drift predates the change (the 10.3 ×10 re-rule never reached these docs), docs are Eric-downstream so not edited unasked.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-bot-difficulty-tiers.md`
+  summary: A Normal/Easy bot focused on an anonymous radar track (`a:x:y`) loses that focus when the same hull is sighted (retireTwins re-keys it to the roster id), so it pays the focus switch delay and restarts its aim settle against the ship it was already on.
+  evidence: cycle-277 Edge Case Hunter; server/src/game/ai/utility.ts retireTwins + ai/attention.ts attendTo alive check. Only costs one extra switch delay; carrying a focus across the re-key needs a same-hull match rule.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-bot-difficulty-tiers.md`
+  summary: Dev and smoke rooms can no longer pin bot tiers — `botDifficulty` is admitted only with a link ticket, so a direct solo room gets Normal and a bot-filled standard room rolls the casual mix; headless smokes that used to meet all-Hard bots now meet mixed ones, and there is no dev option to try Easy or Hard locally without the Meta API.
+  evidence: cycle-277 Blind + Edge Case Hunters; server/src/rooms/roomOptions.ts (trusted-only admit), server/src/rooms/botTiers.ts tierDealerFor. Not run against the stack this cycle; a `HC_DEV_OPTIONS` tier key would be an unasked gate (Eric's call).

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot difficulty in Play</title>
+<meta name="claude:search" content="Three layout options for adding an Easy, Normal, Hard bot difficulty choice to a game's Play dialog. Each option shows the dialog with Casual picked and with Vs AI picked, side by side, in a dark website style with green accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d10;--ink:#fff;--ink2:#C9CED6;--ink3:#A4ABB6;--ph:#00FF88}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+header,section{padding:32px max(5vw,16px) 8px;max-width:1240px}
+h1{margin:0 0 8px;font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em}
+h2{margin:0 0 4px;font-size:24px}
+p.d{margin:0 0 16px;color:var(--ink2);max-width:76ch}
+.pair{display:flex;flex-wrap:wrap;gap:24px}
+.st{display:grid;gap:8px}
+.st small{color:var(--ink3);font-size:14px;font-weight:600}
+.dlg{width:min(520px,100%);background:#0d1013;border:1px solid #333a42;border-radius:10px;padding:24px 28px;display:grid;gap:16px}
+.hd{display:flex;justify-content:space-between;align-items:center}
+.hd b{font-size:24px;font-weight:800}
+.x{display:grid;place-items:center;width:40px;height:40px;border:1px solid rgba(255,255,255,.3);border-radius:4px;font-size:18px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #2a323b}
+.tabs span{display:grid;place-items:center;height:52px;font-weight:800;font-size:18px;color:var(--ink3);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:#fff;border-bottom-color:var(--ph)}
+.pane{height:340px;display:grid;gap:14px;align-content:start}
+.lbl{margin:0;font-size:15px;font-weight:600;color:var(--ink3)}
+.lbl.off{color:#4a525c}
+.seg{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:6px}
+.seg span{display:grid;place-items:center;height:48px;border:1px solid #3a434d;border-radius:4px;font-weight:700;font-size:17px;color:var(--ink2);text-align:center;line-height:1.1}
+.seg span.on{border-color:var(--ph);color:#fff;background:rgba(0,255,136,.1)}
+.seg.off span{color:#4a525c;border-color:#22282f}
+.slot{height:48px;display:flex;align-items:center}
+.tick{display:flex;align-items:center;gap:10px;height:44px;font-weight:600;font-size:17px}
+.tick i{display:grid;place-items:center;width:22px;height:22px;border-radius:4px;background:var(--ph);color:#00140a;font-style:normal;font-size:14px;font-weight:800}
+.go{display:grid;place-items:center;height:52px;border-radius:4px;background:var(--ph);color:#00140a;font-weight:700;font-size:18px}
+footer{padding:16px max(5vw,16px) 48px;color:var(--ink3);font-size:14px;max-width:80ch}
+</style>
+</head>
+<body>
+<header>
+<h1>Where the bot difficulty goes</h1>
+<p class="d">The Play dialog's Matchmaking tab, with the Easy · Normal · Hard choice added three ways. The dialog keeps one fixed size in every state. Each option is shown with Casual picked, then Vs AI picked.</p>
+</header>
+<div id="opts"></div>
+<footer>Draft words: "Difficulty", "Easy", "Normal", "Hard", and in C "AI Easy" and so on. Normal is picked the first time; after that, your last pick.</footer>
+<script>
+{
+  const seg=(items,on,cls='')=>`<div class="seg ${cls}" style="--n:${items.length}">${items.map(t=>`<span class="${t===on?'on':''}">${t}</span>`).join('')}</div>`;
+  const size='<p class="lbl">Size</p><div class="slot"><label class="tick"><i>✓</i>Solo</label></div>';
+  const D=['Easy','Normal','Hard'];
+  const dlg=body=>`<div class="dlg"><div class="hd"><b>Play</b><span class="x">✕</span></div><div class="tabs"><span class="on">Matchmaking</span><span>Private lobby</span></div><div class="pane">${body}<div class="go">Let's go</div></div></div>`;
+  const O=[
+    {h:'A · A third row, always there',d:'Kind, Size, then Difficulty. Under Casual the Difficulty row stays in place, greyed out and not pickable, so nothing moves when you switch kinds.',
+     c:seg(['Casual','Vs AI'],'Casual').replace(/^/,'<p class="lbl">Kind</p>')+size+'<p class="lbl off">Difficulty</p>'+seg(D,'',' off'),
+     v:'<p class="lbl">Kind</p>'+seg(['Casual','Vs AI'],'Vs AI')+size+'<p class="lbl">Difficulty</p>'+seg(D,'Normal')},
+    {h:'B · Size becomes Difficulty',d:'Vs AI is Solo only, so under Vs AI the Size row turns into the Difficulty row in the same spot and at the same height. Casual looks exactly like today.',
+     c:'<p class="lbl">Kind</p>'+seg(['Casual','Vs AI'],'Casual')+size,
+     v:'<p class="lbl">Kind</p>'+seg(['Casual','Vs AI'],'Vs AI')+'<p class="lbl">Difficulty</p>'+seg(D,'Normal')},
+    {h:'C · Difficulty in the Kind row',d:'Four kinds in one row: Casual and the three AI difficulties. One click picks both. No new row.',
+     c:'<p class="lbl">Kind</p>'+seg(['Casual','AI Easy','AI Normal','AI Hard'],'Casual')+size,
+     v:'<p class="lbl">Kind</p>'+seg(['Casual','AI Easy','AI Normal','AI Hard'],'AI Normal')+size}
+  ];
+  document.getElementById('opts').innerHTML=O.map(o=>`<section><h2>${o.h}</h2><p class="d">${o.d}</p><div class="pair"><div class="st"><small>Casual picked</small>${dlg(o.c)}</div><div class="st"><small>Vs AI picked</small>${dlg(o.v)}</div></div></section>`).join('');
+}
+</script>
+</body>
+</html>

@@ -2,14 +2,19 @@
 // .md). A 520-wide modal over the page, one height on both tabs:
 //   Matchmaking   Kind: Casual · Vs AI (exactly one picked; no Ranked —
 //                 amendment 11 c) · Size: one 140 × 44 tick per size the kind
-//                 has (Solo today; the last ticked can't be unticked) · Let's go
+//                 has (Solo today; the last ticked can't be unticked) ·
+//                 Difficulty: Easy · Normal · Hard (exactly one picked; shown
+//                 ONLY under Vs AI — under any other kind the label and row
+//                 are hidden and inert but keep their space, so the dialog
+//                 keeps one size and Let's go never moves; layout A, Eric
+//                 2026-12-13) · Let's go
 //   Private lobby Create · Join by code (a 6-letter field + Join)
 // Every button keeps its box: a failure fills the reserved line under it
 // (38 a: the dialog stays open, today's words), Join shows busy in its own box.
 // One door at a time: while Let's go, Create or Join is in flight, a press on
 // any door is ignored (one place at a time — a queue ticket and a lobby berth
 // never both come out of one dialog).
-// Opens on Matchmaking at the last pick (Casual · Solo the first time), with
+// Opens on Matchmaking at the last pick (Casual · Solo · Normal the first time), with
 // focus on the open tab; Tab stays inside; Esc or X closes and focus goes back
 // to PLAY. The page under it is dimmed from the top bar down.
 //
@@ -17,7 +22,16 @@
 
 import { LOBBY_RULES, isWellFormedCode, normalizeCode } from '../../net/lobbyApi.js';
 import { PLAY_DIALOG } from '../copy.js';
-import { KIND_SIZES, QUEUE_KINDS, loadLastPick, type PlayPick, type QueueKind, type QueueSize } from './storage.js';
+import {
+  DIFFICULTIES,
+  KIND_SIZES,
+  QUEUE_KINDS,
+  loadLastPick,
+  type BotDifficulty,
+  type PlayPick,
+  type QueueKind,
+  type QueueSize,
+} from './storage.js';
 
 /** What the dialog asks of the flow. Each resolves null when it went through
  *  (the dialog then closes or the page moves on), or the failure's words. */
@@ -50,6 +64,7 @@ export const DIALOG_IDS = {
   lobby: 'play-lobby',
   kind: 'queue-modal-kind',
   size: 'queue-modal-size',
+  difficulty: 'queue-modal-difficulty',
   go: 'queue-modal-go',
   goError: 'queue-modal-error',
   create: 'play-lobby-create',
@@ -120,6 +135,9 @@ interface Parts {
   panes: Record<DialogTab, HTMLElement>;
   kinds: Map<QueueKind, HTMLButtonElement>;
   sizes: HTMLElement;
+  difficulties: Map<BotDifficulty, HTMLButtonElement>;
+  /** The Difficulty label and its row: hidden (space kept) unless Vs AI. */
+  difficultySection: HTMLElement[];
   go: HTMLButtonElement;
   goError: HTMLElement;
   create: HTMLButtonElement;
@@ -173,11 +191,20 @@ function makeMatchmaking(p: Partial<Parts>): HTMLElement {
     p.kinds.set(k, b);
   }
   p.sizes = group(DIALOG_IDS.size, 'tick-row', PLAY_DIALOG.size);
+  const difficulties = group(DIALOG_IDS.difficulty, 'difficulty-row', PLAY_DIALOG.difficulty);
+  p.difficulties = new Map();
+  for (const d of DIFFICULTIES) {
+    const b = button('btn btn-choice', PLAY_DIALOG.difficulties[d]);
+    b.dataset.difficulty = d;
+    difficulties.appendChild(b);
+    p.difficulties.set(d, b);
+  }
   p.go = button('btn btn-primary btn-full', PLAY_DIALOG.go, DIALOG_IDS.go);
   p.goError = reservedLine(DIALOG_IDS.goError);
   const action = el('div', 'play-action');
   action.append(p.go, p.goError);
-  root.append(label(PLAY_DIALOG.kind), kinds, label(PLAY_DIALOG.size), p.sizes, action);
+  p.difficultySection = [label(PLAY_DIALOG.difficulty), difficulties];
+  root.append(label(PLAY_DIALOG.kind), kinds, label(PLAY_DIALOG.size), p.sizes, ...p.difficultySection, action);
   return root;
 }
 
@@ -239,7 +266,7 @@ function makeParts(): Parts {
 
 /** Every focusable part, in order (the Tab ring). */
 function focusables(dialog: HTMLElement): HTMLElement[] {
-  return [...dialog.querySelectorAll<HTMLElement>('button, input')].filter((e) => !e.closest('[hidden]'));
+  return [...dialog.querySelectorAll<HTMLElement>('button, input')].filter((e) => !e.closest('[hidden], [inert]'));
 }
 
 export class PlayDialog {
@@ -270,9 +297,9 @@ export class PlayDialog {
     this.parts.tabs[this.tab].focus();
   }
 
-  /** The current pick (kind + ticked sizes). */
+  /** The current pick (kind + ticked sizes + the bots' tier). */
   get current(): PlayPick {
-    return { kind: this.pick.kind, sizes: [...this.pick.sizes] };
+    return { kind: this.pick.kind, sizes: [...this.pick.sizes], difficulty: this.pick.difficulty };
   }
 
   /** Close: remove it, give focus back to what opened it. Idempotent. */
@@ -305,6 +332,7 @@ export class PlayDialog {
     p.tabs.matchmaking.addEventListener('click', () => this.showTab('matchmaking'));
     p.tabs.lobby.addEventListener('click', () => this.showTab('lobby'));
     for (const [k, b] of p.kinds) b.addEventListener('click', () => this.pickKind(k));
+    for (const [d, b] of p.difficulties) b.addEventListener('click', () => this.pickDifficulty(d));
     p.go.addEventListener('click', () => void this.press(p.go, p.goError, () => this.actions.go(this.current)));
     p.create.addEventListener('click', () => void this.press(p.create, p.createError, () => this.actions.create()));
     p.code.addEventListener('input', () => this.onCodeInput());
@@ -344,14 +372,35 @@ export class PlayDialog {
   private pickKind(kind: QueueKind): void {
     if (kind === this.pick.kind) return;
     const have = KIND_SIZES[kind];
-    this.pick = { kind, sizes: [have[0]] }; // picking a kind never ticks anything in another
+    // picking a kind never ticks anything in another, and never changes the tier
+    this.pick = { kind, sizes: [have[0]], difficulty: this.pick.difficulty };
     this.parts.goError.textContent = '';
     this.paintPick();
+  }
+
+  /** Pick the bots' tier: Vs AI only (under any other kind the row is hidden). */
+  private pickDifficulty(difficulty: BotDifficulty): void {
+    if (this.pick.kind !== 'vsai' || difficulty === this.pick.difficulty) return;
+    this.pick = { ...this.pick, sizes: [...this.pick.sizes], difficulty };
+    this.paintDifficulty();
   }
 
   private paintPick(): void {
     for (const [k, b] of this.parts.kinds) b.setAttribute('aria-pressed', String(k === this.pick.kind));
     this.parts.sizes.replaceChildren(...KIND_SIZES[this.pick.kind].map((s) => this.tick(s)));
+    this.paintDifficulty();
+  }
+
+  /** The tier row: the stored tier pressed; shown only under Vs AI —
+   *  otherwise hidden and inert (not focusable, not read) with its space kept. */
+  private paintDifficulty(): void {
+    const shown = this.pick.kind === 'vsai';
+    for (const [d, b] of this.parts.difficulties) b.setAttribute('aria-pressed', String(d === this.pick.difficulty));
+    for (const e of this.parts.difficultySection) {
+      e.toggleAttribute('inert', !shown);
+      if (shown) e.removeAttribute('aria-hidden');
+      else e.setAttribute('aria-hidden', 'true');
+    }
   }
 
   /** One size tick: a checkbox in a label covering the whole 140 × 44 box. */
@@ -374,7 +423,7 @@ export class PlayDialog {
     const rest = this.pick.sizes.filter((s) => s !== size);
     const sizes = on ? [...rest, size] : rest;
     if (sizes.length === 0) return;
-    this.pick = { kind: this.pick.kind, sizes: KIND_SIZES[this.pick.kind].filter((s) => sizes.includes(s)) };
+    this.pick = { ...this.pick, sizes: KIND_SIZES[this.pick.kind].filter((s) => sizes.includes(s)) };
   }
 
   // --- pressing a button that asks the server ------------------------------------------

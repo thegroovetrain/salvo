@@ -17,8 +17,11 @@
 //                                   from it (amendment 39 m)
 // and the loader's: `playFailed` (today's words: the game could not load or the
 // seat could not be used), for the Play dialog's Let's go line (38 a).
-// localStorage — the Play dialog's last pick (row 15).
+// localStorage — the Play dialog's last pick (row 15), and this browser's
+// random lobby id (`LOBBY_BROWSER_KEY`: what a host's removal bans, Eric
+// 2026-12-14; sent on every lobby create and join, never anywhere else).
 
+import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY, isBotDifficulty, type BotDifficulty } from '@salvo/shared/metaApi';
 import { PLAY_STORAGE, type QueuePick } from '../../play/mountContract.js';
 
 /** The site's own sessionStorage keys. */
@@ -31,12 +34,18 @@ export const SITE_PLAY_STORAGE = {
 /** The Play dialog's last pick (localStorage). */
 export const LAST_PICK_KEY = 'hullcracker.playPick';
 
+/** This browser's random lobby id (localStorage). */
+export const LOBBY_BROWSER_KEY = 'hullcracker.lobbyBrowser';
+
 export type QueueKind = QueuePick['kind'];
 export type QueueSize = QueuePick['size'];
 
 export const QUEUE_KINDS: readonly QueueKind[] = ['casual', 'vsai'];
 /** The sizes each kind has today (only the sizes that exist; Solo). */
 export const KIND_SIZES: Readonly<Record<QueueKind, readonly QueueSize[]>> = { casual: ['solo'], vsai: ['solo'] };
+/** The bots' tiers the Vs AI kind offers (Easy · Normal · Hard). */
+export const DIFFICULTIES: readonly BotDifficulty[] = BOT_DIFFICULTIES;
+export type { BotDifficulty };
 
 export interface StoredQueue {
   tickets: string[];
@@ -54,14 +63,16 @@ export interface InviteFailure {
   error: string;
 }
 
-/** The dialog's pick: one kind, its ticked sizes. */
+/** The dialog's pick: one kind, its ticked sizes, and the Vs AI bots' tier
+ *  (kept whatever the kind: switching kind never changes it). */
 export interface PlayPick {
   kind: QueueKind;
   sizes: QueueSize[];
+  difficulty: BotDifficulty;
 }
 
-/** Casual · Solo: the first time (row 15). */
-export const FIRST_PICK: PlayPick = { kind: 'casual', sizes: ['solo'] };
+/** Casual · Solo, Normal: the first time (row 15). */
+export const FIRST_PICK: PlayPick = { kind: 'casual', sizes: ['solo'], difficulty: DEFAULT_BOT_DIFFICULTY };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -114,16 +125,24 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v !== '';
 }
 
-/** A queue pick as the contract shapes it (kind + size that exist). */
+/** A queue pick as the contract shapes it: a kind + size that exist. The
+ *  difficulty never fails a pick (a stray or missing one is dropped by the
+ *  copy, review E7: one odd field never throws a whole stored list away). */
 export function isQueuePick(v: unknown): v is QueuePick {
   if (!isRecord(v)) return false;
   const kind = v.kind as QueueKind;
   return QUEUE_KINDS.includes(kind) && KIND_SIZES[kind].includes(v.size as QueueSize);
 }
 
+/** A copy of a valid pick with exactly the contract's fields: the tier kept
+ *  only on a Vs AI pick that carries a real one. */
+function queuePickCopy(p: QueuePick): QueuePick {
+  return p.kind === 'vsai' && isBotDifficulty(p.difficulty) ? { kind: p.kind, size: p.size, difficulty: p.difficulty } : { kind: p.kind, size: p.size };
+}
+
 function picksOf(v: unknown): QueuePick[] | null {
   if (!Array.isArray(v) || v.length === 0 || !v.every(isQueuePick)) return null;
-  return v.map((p) => ({ kind: p.kind, size: p.size }));
+  return v.map(queuePickCopy);
 }
 
 // --- the running queue -----------------------------------------------------------
@@ -243,22 +262,65 @@ export function takeInviteFailure(): InviteFailure | null {
 
 // --- the dialog's last pick -----------------------------------------------------------
 
-/** The last pick, or Casual · Solo (the first time, or a pick that no longer
- *  exists). Sizes keep only those the kind has; none left → its first. */
+/** The last pick, or Casual · Solo · Normal (the first time, or a pick that
+ *  no longer exists). Sizes keep only those the kind has; none left → its
+ *  first. A pick stored before tiers (or with an unknown one) gets Normal. */
 export function loadLastPick(): PlayPick {
   const v = readJson(local(), LAST_PICK_KEY);
   if (!isRecord(v) || !QUEUE_KINDS.includes(v.kind as QueueKind)) return { ...FIRST_PICK, sizes: [...FIRST_PICK.sizes] };
   const kind = v.kind as QueueKind;
   const have = KIND_SIZES[kind];
   const sizes = Array.isArray(v.sizes) ? have.filter((s) => (v.sizes as unknown[]).includes(s)) : [];
-  return { kind, sizes: sizes.length > 0 ? sizes : [have[0]] };
+  const difficulty = isBotDifficulty(v.difficulty) ? v.difficulty : DEFAULT_BOT_DIFFICULTY;
+  return { kind, sizes: sizes.length > 0 ? sizes : [have[0]], difficulty };
 }
 
 export function saveLastPick(p: PlayPick): void {
   writeJson(local(), LAST_PICK_KEY, p);
 }
 
-/** The queues a pick joins: one per ticked size (R6). */
+/** The queues a pick joins: one per ticked size (R6); a Vs AI one carries
+ *  the bots' tier (so a requeue re-joins with it), a Casual one none. */
 export function picksFor(p: PlayPick): QueuePick[] {
-  return p.sizes.map((size) => ({ kind: p.kind, size }));
+  return p.sizes.map((size) => (p.kind === 'vsai' ? { kind: p.kind, size, difficulty: p.difficulty } : { kind: p.kind, size }));
+}
+
+// --- this browser's lobby id -----------------------------------------------------------
+
+/** 16 random bytes as base64url: 22 characters. */
+const BROWSER_ID_BYTES = 16;
+const BROWSER_ID_SHAPE = /^[A-Za-z0-9_-]{22,}$/;
+
+/** The id for this page's life when localStorage is blocked or broken. */
+let sessionBrowserId: string | null = null;
+
+function newBrowserId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(BROWSER_ID_BYTES));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** This browser's random lobby id: made once and kept in localStorage; when
+ *  storage fails, one in-memory id for this page's life. */
+export function lobbyBrowserId(): string {
+  const store = local();
+  let kept: string | null = null;
+  try {
+    kept = store?.getItem(LOBBY_BROWSER_KEY) ?? null;
+  } catch {
+    // blocked storage: the in-memory id below
+  }
+  if (kept !== null && BROWSER_ID_SHAPE.test(kept)) return kept;
+  const id = sessionBrowserId ?? newBrowserId();
+  sessionBrowserId = id;
+  try {
+    store?.setItem(LOBBY_BROWSER_KEY, id);
+  } catch {
+    // blocked storage: this page keeps the in-memory id
+  }
+  return id;
+}
+
+/** A lobby create / join body: the join options and this browser's id. */
+export function withLobbyBrowser(opts: Record<string, unknown>): Record<string, unknown> {
+  return { ...opts, browser: lobbyBrowserId() };
 }

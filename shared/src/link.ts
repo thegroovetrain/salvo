@@ -22,6 +22,8 @@
 //                                           `meta`: one copy takes each entry
 //               hc:result:<matchId>:seen    set once per match id (de-dupe)
 
+import type { BotDifficulty } from './metaApi.js';
+
 /** Bumped when a link message changes shape; either side drops what it does
  *  not understand. */
 export const LINK_VERSION = 1;
@@ -159,6 +161,14 @@ export interface HostMatchRequest {
    *  GAME SERVER turns it into the map seed (hash, test-generate, suffix
    *  retry): the Meta API holds no game code and never generates a map. */
   seedText?: string;
+  /** Solo vs AI only: the tier every bot gets (epic-13 amendment 59). Absent
+   *  on every other mode: the game server picks (Casual fill rolls a mix,
+   *  a private lobby gets Normal). An optional field: LINK_VERSION unchanged. */
+  botDifficulty?: BotDifficulty;
+  /** Private lobby only: the host's bots, one tier each, in berth order
+   *  (Eric 2026-12-14). The game server builds exactly these. Absent = no
+   *  bots. An optional field: LINK_VERSION unchanged. */
+  botTiers?: BotDifficulty[];
   captains: HostCaptain[];
 }
 

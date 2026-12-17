@@ -7,7 +7,7 @@
 // ready match of one, and a ready match waits for a game server with room. Both
 // knock on the ONE join; the queue's kind rides the request (Eric 2026-12-11).
 //
-//   POST /queue/join  { …options, kind } → a ticket: who this captain is to the wait
+//   POST /queue/join  { …options, kind[, difficulty] } → a ticket: who this captain is to the wait
 //   GET  /queue/stream                  → server-sent events: state / seat / failed / gone
 //                                         (the ticket rides a header, never the URL)
 //   POST /queue/leave                   → CANCEL — never refused (amendment 39 j)
@@ -26,6 +26,7 @@ import {
   QUEUE_EVENT,
   QUEUE_STATE,
   isQueueTicket,
+  type BotDifficulty,
   type QueueJoinRequest,
   type QueueJoinResponse,
   type QueueKind,
@@ -103,12 +104,13 @@ export function seatEventOf(data: string): SeatWithBuild | null {
   };
 }
 
-/** Join the `kind` queue with the join options; resolves the ticket. Throws a
+/** Join the `kind` queue with the join options (and, for Vs AI only, the
+ *  bots' `difficulty` — Casual never sends one); resolves the ticket. Throws a
  *  `MetaError` (net/meta.ts) on a refusal (its message is the response's `error`, verbatim),
  *  whatever `fetch` throws when the Meta API cannot be reached, and a plain
  *  `Error` when the answer carries no ticket (the matchmaking failed). */
-export async function joinQueueTicket(kind: QueueKind, opts: Record<string, unknown>): Promise<string> {
-  const body = { ...opts, kind } as QueueJoinRequest;
+export async function joinQueueTicket(kind: QueueKind, opts: Record<string, unknown>, difficulty?: BotDifficulty): Promise<string> {
+  const body = (kind === 'vsai' && difficulty !== undefined ? { ...opts, kind, difficulty } : { ...opts, kind }) as QueueJoinRequest;
   const ticket = ((await metaPost(QUEUE_JOIN_PATH, body)) as Partial<QueueJoinResponse> | undefined)?.ticket;
   if (!isQueueTicket(ticket)) throw new Error('the queue returned no ticket');
   return ticket;

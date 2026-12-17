@@ -74,7 +74,8 @@ import type { BotMind, BotPosture, BotSelf } from './types.js';
 import { ownReachU, type BotSituation, type BotTrack } from './utility.js';
 import { reachOf } from './doctrine.js';
 import { hullLengthU } from './navigate.js';
-import { shotHitChance } from './hitChance.js';
+import { shotHitChance, type HitChanceCfg } from './hitChance.js';
+import { batteryScatterScale, gunKeyOf, mineNoticed } from './attention.js';
 import { distTo, leadPoint, overLandReaches, scatterOffset, stamped, type EquipmentTactic, type Shot, type TacticContext } from './tacticKit.js';
 
 /** The bot's held aim for the main battery: bearing + distance from the hull
@@ -96,16 +97,18 @@ export interface BatteryAim {
  *  through the approach never carries a long-range error into a short-range
  *  shot). KEYED to the target it was drawn for (gate S4): a different target
  *  key — the bot switched before clicking — redraws. The same target draws
- *  nothing. */
-export function heldScatter(mind: BotMind, range: number): Vec2 {
-  const key = mind.targetKey;
+ *  nothing. `scale` (bot difficulty tiers, ai/attention.ts
+ *  batteryScatterScale) widens the HELD offset at use — a tiered bot's
+ *  settling aim — and never draws; 1 (Hard) leaves it untouched. */
+export function heldScatter(mind: BotMind, range: number, scale = 1): Vec2 {
+  const key = gunKeyOf(mind); // the key the guns aim at (Normal: its focus)
   let unit = mind.batteryScatter;
   if (unit === undefined || unit === null || mind.batteryScatterKey !== key) {
     unit = scatterOffset(1, mind.rng, CONFIG.bots.gunAimScatterU);
     mind.batteryScatter = unit;
     mind.batteryScatterKey = key;
   }
-  return { x: unit.x * range, y: unit.y * range };
+  return { x: unit.x * range * scale, y: unit.y * range * scale };
 }
 
 /** Does this hull carry a battery at all (a self-read)? */
@@ -117,7 +120,7 @@ function hasBattery(self: BotSelf): boolean {
 export function batteryAim(self: BotSelf, mind: BotMind, sit: BotSituation, t: BotTrack): BatteryAim | null {
   if (!hasBattery(self)) return null;
   const lead = leadPoint(sit, t, CONFIG.mainBattery.shellSpeed);
-  const off = heldScatter(mind, Math.hypot(lead.x - sit.x, lead.y - sit.y));
+  const off = heldScatter(mind, Math.hypot(lead.x - sit.x, lead.y - sit.y), batteryScatterScale(mind, sit.now));
   const point = { x: lead.x + off.x, y: lead.y + off.y };
   const aimDist = Math.hypot(point.x - sit.x, point.y - sit.y);
   return { aim: bearing(self.state, point), aimDist, point, leadBearing: bearing(self.state, lead) };
@@ -152,9 +155,11 @@ export function readyOnTarget(self: BotSelf, aim: Pick<BatteryAim, 'aim' | 'aimD
  *  its aspect read off the UNWOBBLED lead bearing (Codex review: the held
  *  offset is the bot's own error, which it does not know), the range the
  *  held aim distance from the hull centre? It applies in every posture and
- *  inside an own lit zone (the lit lift is about reach, not accuracy). */
-export function clearsHitBar(t: BotTrack, a: Pick<BatteryAim, 'aimDist' | 'leadBearing'>): boolean {
-  return shotHitChance(t, a.leadBearing, a.aimDist) >= CONFIG.bots.hitBar;
+ *  inside an own lit zone (the lit lift is about reach, not accuracy).
+ *  `cfg` is a tiered bot's dials at its tier's BASE scatter (the situation's
+ *  `hitCfg`, ai/attention.ts — never the settling one); absent = live. */
+export function clearsHitBar(t: BotTrack, a: Pick<BatteryAim, 'aimDist' | 'leadBearing'>, cfg?: HitChanceCfg): boolean {
+  return shotHitChance(t, a.leadBearing, a.aimDist, cfg) >= CONFIG.bots.hitBar;
 }
 
 /** The main battery's shot: a click on the held aim when it is legal (reach,
@@ -169,7 +174,7 @@ function batterySolve(ctx: TacticContext): Shot | null {
   const reach = reachOf(ctx, 'mainBattery');
   if (a.aimDist > reach.maxU && !reach.litExempt(a.point)) return null;
   if (!overLandReaches(ctx.self, ctx.sit, a.point)) return null; // high ground, not the coastline (epic-11 amendment 8)
-  if (!clearsHitBar(t, a)) return null; // Story 11.9: hold — the held scatter is kept (no redraw)
+  if (!clearsHitBar(t, a, ctx.sit.hitCfg)) return null; // Story 11.9: hold — the held scatter is kept (no redraw)
   if (!readyOnTarget(ctx.self, a, turretPoseOf(ctx.self, ctx.mind, ctx.sit.now))) return null;
   ctx.mind.batteryScatter = null; // a fresh scatter for the next salvo
   return stamped(ctx, 'mainBattery', { aim: a.aim, aimDist: a.aimDist, slot: ctx.slot });
@@ -327,6 +332,13 @@ export interface SecondariesPlan {
  *  off keeps quiet — a sweep's stream would give it away. */
 const QUIET_POSTURES: readonly BotPosture[] = ['hold', 'hide', 'disengage'];
 
+/** The mines in view the bot has NOTICED (an Easy bot sweeps only what its
+ *  helm also sees — ai/attention.ts mineNoticed; every other tier: all). */
+function noticedMines(mind: BotMind, now: number): NonNullable<BotMind['view']>['mines'] {
+  const all = mind.view?.mines ?? [];
+  return all.filter((m) => mineNoticed(mind, m.id, now));
+}
+
 /**
  * PLAN THE SECONDARIES for this tick — the burst discipline (stepped here,
  * once) and the sweep pick. A resting battery sweeps nothing (the
@@ -336,7 +348,7 @@ const QUIET_POSTURES: readonly BotPosture[] = ['hold', 'hide', 'disengage'];
  */
 export function planSecondaries(self: BotSelf, mind: BotMind, sit: BotSituation, t: BotTrack | null, posture: BotPosture): SecondariesPlan {
   const ready = secondariesReady(self, mind);
-  const mines = ready && !QUIET_POSTURES.includes(posture) ? mind.view?.mines ?? [] : [];
+  const mines = ready && !QUIET_POSTURES.includes(posture) ? noticedMines(mind, sit.now) : [];
   const mine = mines.length === 0 ? null : sweepPick(self, sit, mines, targetInBatteryReach(sit, t));
   mind.sweep = mine === null ? null : { x: mine.x, y: mine.y, at: sit.now };
   return { ready, sweep: mine === null ? null : { x: mine.x, y: mine.y } };

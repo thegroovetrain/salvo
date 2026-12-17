@@ -39,6 +39,7 @@ import type { BotMind, BotPosture, BotSelf, BotWorldPort } from './types.js';
 import { isActionable, lineBlocked, ownSightU, plotAt, tracksOf, type BotSituation, type BotTrack } from './utility.js';
 import type { BotProfile } from './profiles.js';
 import { torpedoInbound } from './torpedoThreat.js';
+import { scatterMultOf } from './attention.js';
 import { TRACK_PERSIST_MS, trackVelocity } from './plot.js';
 import { mountedReachOf } from './doctrine.js';
 import { torpedoReadyOnTarget } from './torpedoMount.js';
@@ -212,8 +213,8 @@ export function leadPoint(sit: BotSituation, t: BotTrack, speed: number): Vec2 {
  * CONFIG.bots.aimScatterU scaled by range, applied BEFORE any legality check.
  * The mind's rng feeds this and nothing else.
  */
-function scatter(p: Vec2, sit: BotSituation, rng: Rng): Vec2 {
-  const o = scatterOffset(Math.hypot(p.x - sit.x, p.y - sit.y), rng);
+function scatter(p: Vec2, sit: BotSituation, rng: Rng, scatterU: number): Vec2 {
+  const o = scatterOffset(Math.hypot(p.x - sit.x, p.y - sit.y), rng, scatterU);
   return { x: p.x + o.x, y: p.y + o.y };
 }
 
@@ -230,7 +231,8 @@ export function scatterOffset(range: number, rng: Rng, scatterU: number = CONFIG
 
 /** The scattered lead solution for one weapon against one track. */
 export function aimPoint(mind: BotMind, sit: BotSituation, t: BotTrack, speed: number): Vec2 {
-  return scatter(leadPoint(sit, t, speed), sit, mind.rng);
+  // The tier's standing multiple (bot difficulty tiers, ai/attention.ts — 1 for Hard).
+  return scatter(leadPoint(sit, t, speed), sit, mind.rng, CONFIG.bots.aimScatterU * scatterMultOf(mind));
 }
 
 /**
@@ -316,7 +318,7 @@ export function nearestLiveInSight(ctx: TacticContext, keep: (t: BotTrack) => bo
   let bestD = Infinity;
   const sight = ownSightU(ctx.sit);
   for (const t of tracksOf(ctx.mind)) {
-    if (!t.live || !isActionable(t, ctx.sit.now) || !keep(t)) continue;
+    if (!t.live || !isActionable(t, ctx.sit.now, ctx.sit.reactionMs) || !keep(t)) continue;
     const d = distTo(ctx.sit, t);
     if (d > sight) continue;
     if (d < bestD) {
@@ -363,8 +365,8 @@ export function burstOnLiveContact(ctx: TacticContext, rangeU: number, target: B
 /** Is this track a HOSTILE worth a defensive press: a captain (an unclassed
  *  paint is assumed a captain), not a wreck, past the reaction gate, and LIVE
  *  or refreshed within one base sweep revolution (a fresh paint)? */
-export function isFreshHostile(t: BotTrack, now: number): boolean {
-  if (t.sunk || !isActionable(t, now)) return false;
+export function isFreshHostile(t: BotTrack, now: number, reactionMs?: number): boolean {
+  if (t.sunk || !isActionable(t, now, reactionMs)) return false;
   return t.live || now - t.seenAt <= TRACK_PERSIST_MS;
 }
 
@@ -376,7 +378,7 @@ export function anyHostileWithin(
   keep: (t: BotTrack) => boolean = () => true,
 ): boolean {
   for (const t of tracksOf(ctx.mind)) {
-    if (!isFreshHostile(t, ctx.sit.now) || !keep(t)) continue;
+    if (!isFreshHostile(t, ctx.sit.now, ctx.sit.reactionMs) || !keep(t)) continue;
     if (distTo(ctx.sit, t) <= reachU) return true;
   }
   return false;

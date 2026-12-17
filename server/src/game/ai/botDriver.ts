@@ -35,8 +35,9 @@
 // incapable of addressing any ship but its own; the eslint boundary bans
 // world.js outright and makes perception.js type-only for this directory.
 
-import { CONFIG, SHIP_CLASS_IDS, mulberry32, type InputMsg, type Rng, type ShiftId, type ShipClassId } from '@salvo/shared';
+import { CONFIG, SHIP_CLASS_IDS, mulberry32, type BotDifficulty, type InputMsg, type Rng, type ShiftId, type ShipClassId } from '@salvo/shared';
 import { profileOf, rollShift, testProfileHull } from './profiles.js';
+import { freshAttentionSeats } from './attention.js';
 import { COMBAT_BRAIN } from './tactics.js';
 import type {
   AnyProfileId,
@@ -289,8 +290,11 @@ export class BotController {
    * forced), drawn off a stream of its OWN (SHIFT_STREAM_K), so the class /
    * profile / callsign draws above are byte-identical to before. World.addBot
    * uses it unless its caller forces a Shift.
+   *
+   * THE DIFFICULTY (epic-13 amendment 59) is the caller's, stamped on the
+   * mind as given — absent is Hard (the bot as it was) — and draws nothing.
    */
-  enroll(id: string, hull?: ShipClassId, profile?: AnyProfileId): { name: string; hullId: ShipClassId; shift: ShiftId } {
+  enroll(id: string, hull?: ShipClassId, profile?: AnyProfileId, difficulty?: BotDifficulty): { name: string; hullId: ShipClassId; shift: ShiftId } {
     this.enrollCounter += 1;
     const rolled = this.rng.pick(SHIP_CLASS_IDS);
     const rolledHull = hull ?? rolled;
@@ -318,6 +322,8 @@ export class BotController {
       stuckMs: 0,
       unbeachUntil: 0,
       ...freshStory913Seats(),
+      difficulty,
+      ...freshAttentionSeats(),
     });
     return { name, hullId, shift };
   }
@@ -382,7 +388,7 @@ export class BotController {
     mind.unbeachUntil = 0;
     mind.unbeach = null;
     mind.torps = null;
-    Object.assign(mind, freshStory913Seats());
+    Object.assign(mind, freshStory913Seats(), freshAttentionSeats());
   }
 
   /** Observe + decide + emit for one live bot. */

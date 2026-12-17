@@ -125,6 +125,22 @@ describe('the queue picks across a reload', () => {
     expect(collapseHandBack(matchContext)).toEqual(QUEUES);
   });
 
+  it("a Vs AI pick keeps its bots' tier across the seat and a reload, so the collapse rejoins with it", () => {
+    const tiered: readonly QueuePick[] = [{ kind: 'vsai', size: 'solo', difficulty: 'hard' }];
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: tiered });
+    matchContext.queues = [];
+    adoptResumeContext();
+    expect(collapseHandBack(matchContext)).toEqual(tiered);
+  });
+
+  it('a stored pick with a bad tier is still a pick: the tier is dropped, the pick kept', () => {
+    adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
+    const key = Object.keys(sessionStorage).find((k) => sessionStorage.getItem(k) === JSON.stringify(QUEUES));
+    sessionStorage.setItem(key!, '[{"kind":"vsai","size":"solo","difficulty":"insane"}]');
+    adoptResumeContext();
+    expect(matchContext.queues).toEqual([{ kind: 'vsai', size: 'solo' }]);
+  });
+
   it('the picks go with the resume token', () => {
     adoptSeatContext({ private: false, returnTo: PAGE, queues: QUEUES });
     clearResumeToken();

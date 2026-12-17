@@ -32,7 +32,7 @@ import {
 import type { BotSelf } from './types.js';
 import type { BotProfile } from './profiles.js';
 import type { TacticContext } from './tacticKit.js';
-import { barRangeU } from './hitChance.js';
+import { barRangeU, type HitChanceCfg } from './hitChance.js';
 
 /** The slot-0 guns — the only weapons the lit lift serves: the captain's MAIN
  *  BATTERY (Story 10.4) and the three deck-gun rows (kept for reference,
@@ -80,9 +80,11 @@ export interface GunBand {
  * hull of `targetCls` (the R3 blip model when the class is unknown or there
  * is no target) at reach `rangeU`. The main battery's band far edge at zero
  * nudge, the ceiling of every band edge, and a battery hull's kite hold.
+ * `cfg` = a tiered bot's hit dials (its tier's BASE scatter — bot difficulty
+ * tiers, ai/attention.ts hitCfgOf); absent = the live dials (Hard).
  */
-export function barStandoffU(targetCls: HullId | null, rangeU: number): number {
-  return CONFIG.bots.barStandoffFrac * barRangeU(targetCls, rangeU);
+export function barStandoffU(targetCls: HullId | null, rangeU: number, cfg?: HitChanceCfg): number {
+  return CONFIG.bots.barStandoffFrac * barRangeU(targetCls, rangeU, undefined, cfg);
 }
 
 /**
@@ -108,8 +110,8 @@ function edgeFn(nudge: number, base: number, ceil: number): (f: number) => numbe
  *  bar standoff for a zero nudge; every edge is clamped to ≤ the standoff (a
  *  positive nudge never pushes it out; a negative one still moves it in) and
  *  to [0, rangeU]. A far fraction of 0 keeps the reach as the base. */
-function batteryEdgeFn(nudge: number, rangeU: number, maxFrac: number, targetCls: HullId | null): (f: number) => number {
-  const standoff = barStandoffU(targetCls, rangeU);
+function batteryEdgeFn(nudge: number, rangeU: number, maxFrac: number, targetCls: HullId | null, cfg?: HitChanceCfg): (f: number) => number {
+  const standoff = barStandoffU(targetCls, rangeU, cfg);
   const base = maxFrac > 0 ? standoff / maxFrac : rangeU;
   return edgeFn(nudge, base, Math.min(rangeU, standoff));
 }
@@ -126,7 +128,7 @@ function batteryEdgeFn(nudge: number, rangeU: number, maxFrac: number, targetCls
  * hit bar (`batteryEdgeFn`, Story 11.9 R4/R5 — `targetCls` the current
  * target's class, null = the blip model): far edge = the bar standoff at
  * zero nudge, never beyond it; the MG / flak / deck-gun rows read `rangeU`
- * as before.
+ * as before. `cfg` = a tiered bot's hit dials (barStandoffU); absent = live.
  */
 export function gunBand(
   profile: BotProfile,
@@ -134,12 +136,13 @@ export function gunBand(
   gunId?: EquipmentId | null,
   shadowing = false,
   targetCls: HullId | null = null,
+  cfg?: HitChanceCfg,
 ): GunBand {
   const gun = mountedGun(gunId);
   const rangeU = gunRangeU(stats, gun);
   const [minFrac, maxFrac] = CONFIG.bots.gunBand[bandKey(gun)];
   const nudge = bandNudgeOf(profile);
-  const edge = gun === 'mainBattery' ? batteryEdgeFn(nudge, rangeU, maxFrac, targetCls) : edgeFn(nudge, rangeU, rangeU);
+  const edge = gun === 'mainBattery' ? batteryEdgeFn(nudge, rangeU, maxFrac, targetCls, cfg) : edgeFn(nudge, rangeU, rangeU);
   const max = edge(maxFrac);
   if (bandKey(gun) === 'cannon') return { min: Math.min(max, edge(minFrac)), max, holdFireAboveU: Infinity };
   return { min: 0, max, holdFireAboveU: shadowing ? rangeU : max };
@@ -228,7 +231,7 @@ export function mountedReachOf(ctx: TacticContext): EffectiveReach {
  *  lifted while the bot is shadowing (`kite`, amendment 205); the main
  *  battery's bar base read for the context's target (Story 11.9 R4). */
 export function mountedBandOf(ctx: TacticContext): GunBand {
-  return gunBand(ctx.sit.profile, ctx.sit.stats, mountedIdOf(ctx), ctx.posture === 'kite', ctx.target?.cls ?? null);
+  return gunBand(ctx.sit.profile, ctx.sit.stats, mountedIdOf(ctx), ctx.posture === 'kite', ctx.target?.cls ?? null, ctx.sit.hitCfg);
 }
 
 /** u — the MOUNTED gun's legacy far edge in a tactic context (Story 11.9 R7:
@@ -249,10 +252,11 @@ export interface KiteHold {
  * own far edge) and closes past the bar range, so a kiting bot keeps
  * clearing the hit bar as it backs off; every other gun holds at
  * CONFIG.bots.kiteHoldFrac × `reachU` and closes past `reachU`, as before.
- * `targetCls` null = the R3 blip model.
+ * `targetCls` null = the R3 blip model. `cfg` = a tiered bot's hit dials
+ * (barStandoffU); absent = live.
  */
-export function kiteHoldOf(stats: EffectiveStats, gunId: EquipmentId | null | undefined, targetCls: HullId | null, reachU: number): KiteHold {
+export function kiteHoldOf(stats: EffectiveStats, gunId: EquipmentId | null | undefined, targetCls: HullId | null, reachU: number, cfg?: HitChanceCfg): KiteHold {
   if (mountedGun(gunId) !== 'mainBattery') return { holdU: CONFIG.bots.kiteHoldFrac * reachU, reachU };
   const rangeU = gunRangeU(stats, 'mainBattery');
-  return { holdU: barStandoffU(targetCls, rangeU), reachU: barRangeU(targetCls, rangeU) };
+  return { holdU: barStandoffU(targetCls, rangeU, cfg), reachU: barRangeU(targetCls, rangeU, undefined, cfg) };
 }

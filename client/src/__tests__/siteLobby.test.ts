@@ -5,141 +5,17 @@
 // or to the front page. Structure and intent only: no copy or ruled number.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { SHIP_CLASS_IDS, type LinkSeat } from '@salvo/shared';
+import { SHIP_CLASS_IDS } from '@salvo/shared';
 import { LOBBY_SEED_DEBOUNCE_MS } from '../config.js';
-import { LOBBY_RULES, LobbyEnded, type LobbyEntry, type LobbyStateLike } from '../net/lobbyApi.js';
+import { LOBBY_RULES, LobbyEnded } from '../net/lobbyApi.js';
 import { MetaError } from '../net/meta.js';
-import type { SeatWithBuild } from '../net/queue.js';
-import { crawlableDocument } from '../seo/crawlable.js';
-import { sitePages } from '../seo/site.js';
-import { codeFromPath, startLobbyPage, type LobbyPageFlow } from '../site/lobby/page.js';
-import { forgetSession, openSession, type LobbyNet } from '../site/lobby/session.js';
+import { codeFromPath, startLobbyPage } from '../site/lobby/page.js';
+import { forgetSession, openSession } from '../site/lobby/session.js';
 import { SEED_DEBOUNCE_MS, inviteLink } from '../site/lobby/view.js';
 import { SETUP_SAVED } from '../site/setup.js';
 import { PLAY_DIALOG } from '../site/copy.js';
 import { cameFromSite, loadLobby, markLobbyFrom, saveLobby, takeInviteFailure } from '../site/play/storage.js';
-
-const flush = async (): Promise<void> => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-};
-
-const seat: LinkSeat = { name: 'arena', sessionId: 's', roomId: 'R1', processId: 'p', publicAddress: 'game.example:2567' };
-
-/** The last served lobby document as parsed (its head). */
-let served: Document | null = null;
-
-function lobbyDocument(): HTMLElement {
-  const page = sitePages().find((p) => p.key === 'lobby');
-  if (page === undefined) throw new Error('no lobby page');
-  const abs = join(process.cwd(), page.sourceSuffix.replace(/^\/client\//, ''));
-  const html = crawlableDocument(readFileSync(abs, 'utf8'), abs, { version: '9.9.9', community: [] });
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  served = doc;
-  document.body.replaceWith(document.importNode(doc.body, true));
-  return document.getElementById('page') as HTMLElement;
-}
-
-interface FakeLobbyNet extends LobbyNet {
-  joins: string[];
-  joinOpts: Record<string, unknown>[];
-  followed: string[];
-  left: string[];
-  sent: { path: string; body: Record<string, unknown> }[];
-  push(ticket: string, s: LobbyStateLike): void;
-  end(ticket: string, e: LobbyEnded): void;
-  seatOn(ticket: string): void;
-  refuseJoin: unknown;
-}
-
-function fakeNet(): FakeLobbyNet {
-  let n = 0;
-  const streams = new Map<string, { onState: (s: LobbyStateLike) => void; resolve: (s: SeatWithBuild) => void; reject: (e: unknown) => void }>();
-  const net: FakeLobbyNet = {
-    joins: [],
-    joinOpts: [],
-    followed: [],
-    left: [],
-    sent: [],
-    refuseJoin: null,
-    async create(): Promise<LobbyEntry> {
-      return { ticket: `created-${++n}-aaaaaaaaaaaa`, you: 'me' };
-    },
-    async join(code, opts): Promise<LobbyEntry> {
-      net.joins.push(code);
-      net.joinOpts.push(opts);
-      if (net.refuseJoin !== null) throw net.refuseJoin;
-      return { ticket: `joined-${++n}-aaaaaaaaaaaa`, you: 'me' };
-    },
-    follow(ticket, signal, onState) {
-      net.followed.push(ticket);
-      return new Promise((resolve, reject) => {
-        streams.set(ticket, { onState, resolve, reject });
-        signal.addEventListener('abort', () => reject(new LobbyEnded('over')));
-      });
-    },
-    async control(path, _ticket, body) {
-      net.sent.push({ path, body });
-      return true;
-    },
-    leave(ticket) {
-      net.left.push(ticket);
-    },
-    push(ticket, s) {
-      streams.get(ticket)?.onState(s);
-    },
-    end(ticket, e) {
-      streams.get(ticket)?.reject(e);
-    },
-    seatOn(ticket) {
-      streams.get(ticket)?.resolve({ seat, build: 'b1', pv: 7 });
-    },
-  };
-  return net;
-}
-
-function fakeFlow(): LobbyPageFlow & { calls: string[] } {
-  const calls: string[] = [];
-  let loading = false;
-  return {
-    calls,
-    setInLobby: (on) => calls.push(`inLobby:${on}`),
-    setLobbyForming: (on) => calls.push(`forming:${on}`),
-    leaveQueue: () => calls.push('leaveQueue'),
-    seat: (o) => {
-      loading = true;
-      calls.push(`seat:${o.seat.roomId}:${o.build}:${o.pv}`);
-    },
-    abortSeat: () => {
-      calls.push('abortSeat');
-      const was = loading;
-      loading = false;
-      return was;
-    },
-    navigate: (path, replace) => calls.push(`navigate:${path}:${replace}`),
-    back: () => calls.push('back'),
-  };
-}
-
-const state = (over: Partial<LobbyStateLike> = {}): LobbyStateLike => ({
-  code: 'KRAKEN',
-  you: 'me',
-  hostId: 'me',
-  seedText: '',
-  botFill: false,
-  countdownEndT: 0,
-  forced: false,
-  phase: 'open',
-  players: [{ id: 'me', name: 'SASHA', ready: false, slot: 0 }],
-  ...over,
-});
-
-const byId = (id: string): HTMLElement => {
-  const e = document.getElementById(id);
-  if (e === null) throw new Error(`no #${id}`);
-  return e;
-};
+import { byId, fakeFlow, fakeNet, flush, lobbyDocument, servedDoc, state } from './lobbyPageFixture.js';
 
 let stops: (() => void)[] = [];
 
@@ -180,12 +56,12 @@ describe('the lobby page', () => {
     const main = lobbyDocument();
     expect(main.dataset.page).toBe('lobby');
     expect(main.querySelectorAll('.lobby-berth')).toHaveLength(LOBBY_RULES.berths);
-    for (const id of ['lobby-code', 'lobby-copy-link', 'lobby-host-line', 'lobby-seed-box', 'lobby-bot-fill-slot', 'lobby-start-cell',
+    for (const id of ['lobby-code', 'lobby-copy-link', 'lobby-host-line', 'lobby-seed-box', 'lobby-autofill', 'lobby-start-cell',
       'lobby-ready', 'lobby-leave', 'lobby-start-hint', 'lobby-count', 'lobby-countdown', 'lobby-berths']) {
       expect(main.querySelector(`#${id}`), id).not.toBeNull();
     }
-    expect(served?.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
-    expect(served?.head.querySelector('link[rel="canonical"]')).toBeNull();
+    expect(servedDoc()?.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
+    expect(servedDoc()?.head.querySelector('link[rel="canonical"]')).toBeNull();
     expect(main.querySelector('h1')).not.toBeNull();
   });
 
@@ -340,7 +216,7 @@ describe('the lobby page', () => {
     const flow = fakeFlow();
     stops.push(startLobbyPage(main, flow, net));
     await flush();
-    net.push(net.followed[0], state({ botFill: true }));
+    net.push(net.followed[0], state({ bots: [{ id: 'b1', slot: 1, tier: 'normal' }] }));
     const hintParent = byId('lobby-start-hint').parentElement;
     net.end(net.followed[0], new LobbyEnded('failed', 'formed words'));
     await flush();
@@ -371,14 +247,14 @@ describe('the lobby page', () => {
     net.push(net.followed[0], state());
     expect(byId('lobby-start-cell').children).toHaveLength(1);
     expect(byId('lobby-seed-box').querySelector('input')).not.toBeNull();
-    expect(byId('lobby-bot-fill-slot').querySelector('button[role="switch"]')).not.toBeNull();
-    const hostShape = ['lobby-seed-box', 'lobby-bot-fill-slot', 'lobby-start-cell'].map((id) => byId(id).parentElement);
+    expect(byId('lobby-autofill').hasAttribute('inert')).toBe(false);
+    const hostShape = ['lobby-seed-box', 'lobby-autofill', 'lobby-start-cell'].map((id) => byId(id).parentElement);
     net.push(net.followed[0], state({ hostId: 'someone-else', players: [{ id: 'someone-else', name: 'H', ready: true, slot: 0 }, { id: 'me', name: 'SASHA', ready: false, slot: 1 }] }));
     expect(byId('lobby-start-cell').children).toHaveLength(0);
     expect(byId('lobby-seed-box').querySelector('input')).toBeNull();
     expect(byId('lobby-seed-box').children).toHaveLength(1);
-    expect(byId('lobby-bot-fill-slot').querySelector('[role="switch"][aria-readonly="true"]')).not.toBeNull();
-    expect(['lobby-seed-box', 'lobby-bot-fill-slot', 'lobby-start-cell'].map((id) => byId(id).parentElement)).toEqual(hostShape);
+    expect(byId('lobby-autofill').hasAttribute('inert')).toBe(true); // hidden, its space kept
+    expect(['lobby-seed-box', 'lobby-autofill', 'lobby-start-cell'].map((id) => byId(id).parentElement)).toEqual(hostShape);
   });
 
   it('Start now is dim while not allowed, with the hint on its reserved line', async () => {
@@ -389,7 +265,7 @@ describe('the lobby page', () => {
     net.push(net.followed[0], state());
     expect(byId('lobby-start').getAttribute('aria-disabled')).toBe('true');
     expect(byId('lobby-start-hint').textContent).not.toBe('');
-    net.push(net.followed[0], state({ botFill: true }));
+    net.push(net.followed[0], state({ bots: [{ id: 'b1', slot: 1, tier: 'easy' }] }));
     expect(byId('lobby-start').hasAttribute('aria-disabled')).toBe(false);
     expect(byId('lobby-start-hint').textContent).toBe('');
   });

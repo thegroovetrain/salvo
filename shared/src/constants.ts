@@ -396,13 +396,43 @@ export const CONFIG = {
    * tunable lives HERE, per the CONFIG-is-truth rule; the brain itself is
    * server/src/game/ai/.
    *
-   * NOT a difficulty ladder (Eric ruling E1/E2): every bot plays at ONE honest
-   * competence level, expressed through exactly two knobs — aim scatter and
-   * reaction latency — both expected to be retuned by eye later. Variety comes
-   * from per-class PRIORITY PROFILES (2 per class, assigned at spawn off the
-   * seeded RNG), which decide what a bot WANTS, never how well it shoots.
+   * THREE DIFFICULTY TIERS (Eric 2026-12-13, epic-13 amendment 59 —
+   * SUPERSEDES the E1/E2 "not a difficulty ladder, one honest competence
+   * level" ruling): HARD is the bot as it was (perfect attention: the knobs
+   * below unchanged); NORMAL has LIMITED ATTENTION for its guns only; EASY has
+   * limited attention for everything and is "just worse" (`tiers` below,
+   * server ai/attention.ts). A bot with no tier is Hard. Variety within a tier
+   * still comes from per-class PRIORITY PROFILES (2 per class, assigned at
+   * spawn off the seeded RNG), which decide what a bot WANTS, never how well
+   * it shoots.
    */
   bots: {
+    /**
+     * `[DRAFT]` THE LIMITED-ATTENTION TIERS (Eric 2026-12-13, amendment 59;
+     * Hard has no row: it is the bot as it was). Eric tunes these by play.
+     *   focusSwitchMs     ms a new target must stay the bot's pick before it
+     *                     becomes its FOCUS (from no focus too: no salvo on
+     *                     the whistle). Guns act on the focus only.
+     *   settleMs          ms of focus over which the main battery's aim
+     *                     error shrinks from `settleScatterMult` × to 1 ×.
+     *   settleScatterMult the aim-error multiple on a brand-new focus.
+     *   scatterMult       the tier's standing multiple on `gunAimScatterU`
+     *                     and `aimScatterU` ("just worse").
+     *   reactionMs        replaces `reactionMs` below for the tier.
+     *   threatNoticeMs    ms a mine or torpedo must have been seen before
+     *                     the bot reacts to it; 0 = at once (Normal: guns
+     *                     only).
+     */
+    tiers: {
+      normal: { focusSwitchMs: 2500, settleMs: 5000, settleScatterMult: 3, scatterMult: 1, reactionMs: 400, threatNoticeMs: 0 },
+      easy: { focusSwitchMs: 4000, settleMs: 8000, settleScatterMult: 3, scatterMult: 2, reactionMs: 900, threatNoticeMs: 2500 },
+    },
+    /**
+     * `[DRAFT]` CASUAL BOT FILL'S MIX (Eric 2026-12-13, amendment 59: "mostly
+     * average, a few easy and a few hard"): relative weights; each fill bot
+     * rolls its tier off the room's seeded stream.
+     */
+    casualMix: { easy: 20, normal: 60, hard: 20 },
     /**
      * ms — how often each bot DELIBERATES: reselects its target, re-chooses
      * its posture, and considers a boon spend. This is a DECISION cadence,

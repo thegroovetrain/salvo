@@ -6,9 +6,10 @@
 // page is also written to sessionStorage so a reload of `/play/<id>` (which
 // gets no MountOptions) still knows its way out.
 //
-// A leaf: types and the mount contract only. Pure functions first, the
+// A leaf: types, the mount contract and one pure shared guard. Pure functions first, the
 // sessionStorage adapters last.
 
+import { isBotDifficulty } from '@salvo/shared/metaApi';
 import { RESUME_QUEUES_KEY, loadPrivateMatch } from '../net/resumeToken.js';
 import { PLAY_PATH_PREFIX, PLAY_STORAGE, type QueuePick } from '../play/mountContract.js';
 
@@ -112,12 +113,14 @@ export function loadLastReturnTo(): string {
   }
 }
 
-/** One stored pick, exactly as the mount contract types it, or null. */
+/** One stored pick, exactly as the mount contract types it, or null. A Vs AI
+ *  pick keeps its bots' tier (the collapse requeue re-joins with it); a
+ *  missing or stray tier is dropped, never fails the pick (review E7). */
 function parsePick(raw: unknown): QueuePick | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { kind, size } = raw as Record<string, unknown>;
+  const { kind, size, difficulty } = raw as Record<string, unknown>;
   if ((kind !== 'casual' && kind !== 'vsai') || size !== 'solo') return null;
-  return { kind, size };
+  return kind === 'vsai' && isBotDifficulty(difficulty) ? { kind, size, difficulty } : { kind, size };
 }
 
 /** The stored picks: a JSON list of valid picks, or null for anything else. */

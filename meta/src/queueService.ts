@@ -54,15 +54,25 @@
 // read from Redis, so any copy can show it.
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { LINK_TIMING, type HostCaptain } from '@salvo/shared';
-import type { FormResult } from './formMatch.js';
+import { LINK_TIMING, isBotDifficulty, type BotDifficulty, type HostCaptain } from '@salvo/shared';
+import type { FormRequest, FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
 import type { LogFields } from './log.js';
 import { captainFrom } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
 import { defaultQueueConfig, queueStep, type QueueConfig, type QueueDecision } from './queue.js';
 import type { QueueFillSettings } from './queueFill.js';
-import { QUEUE_KEYS, type LeaveResult, type QueueChange, type QueuePort, type QueueSnapshot, type SeatVia, type TicketOutcome } from './queuePort.js';
+import {
+  QUEUE_KEYS,
+  type BatchMember,
+  type BatchMode,
+  type LeaveResult,
+  type QueueChange,
+  type QueuePort,
+  type QueueSnapshot,
+  type SeatVia,
+  type TicketOutcome,
+} from './queuePort.js';
 
 /**
  * THE QUEUE'S TRANSPORT CLOCKS, in ms. Plumbing, not gameplay: the queue's hold,
@@ -157,16 +167,31 @@ export function queueLiveCounts(snapshot: QueueSnapshot, cfg: QueueConfig): Queu
   };
 }
 
-/** A captain back out of the pool's JSON — through the door's own sanitizers
- *  again, so nothing unreadable can reach the link. */
-function captainOf(json: string): HostCaptain {
+/** Stored JSON back as a bag; anything unreadable is an empty one. */
+function bagOf(json: string): Record<string, unknown> {
   let v: unknown;
   try {
     v = JSON.parse(json);
   } catch {
     v = undefined;
   }
-  return captainFrom(typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+}
+
+/** A captain back out of the pool's JSON — through the door's own sanitizers
+ *  again, so nothing unreadable can reach the link. */
+function captainOf(json: string): HostCaptain {
+  return captainFrom(bagOf(json));
+}
+
+/** A Solo vs AI's bot difficulty (epic-13 amendment 59): the tier its join
+ *  carried, kept beside the captain in the stored JSON — checked again on the
+ *  way out. Never read for any other mode; nothing when there is none (the
+ *  host request's default applies). */
+function soloDifficulty(mode: BatchMode, members: BatchMember[]): Pick<FormRequest, 'botDifficulty'> {
+  if (mode !== 'soloVsAi' || members.length === 0) return {};
+  const tier = bagOf(members[0].captain).difficulty;
+  return isBotDifficulty(tier) ? { botDifficulty: tier } : {};
 }
 
 function messageOf(err: unknown): string {
@@ -233,11 +258,13 @@ export class QueueService implements LineSource {
   /**
    * SOLO VS AI: a ready match of one (already sanitized). Returns the ticket
    * the captain waits on — the queue's own stream and leave. When a server has
-   * room the seat is under the ticket before the stream is even open.
+   * room the seat is under the ticket before the stream is even open. A bot
+   * difficulty rides the stored captain JSON (`freeze` reads it back out).
    */
-  async solo(captain: HostCaptain): Promise<string> {
+  async solo(captain: HostCaptain, difficulty?: BotDifficulty): Promise<string> {
     const ticket = randomBytes(24).toString('base64url');
-    await this.deps.store.ready({ ticket, captainJson: JSON.stringify(captain), batchId: randomUUID() });
+    const stored = difficulty === undefined ? captain : { ...captain, difficulty };
+    await this.deps.store.ready({ ticket, captainJson: JSON.stringify(stored), batchId: randomUUID() });
     this.deps.log.info('queue.solo', {});
     this.deps.onReady?.();
     return ticket;
@@ -379,7 +406,7 @@ export class QueueService implements LineSource {
    * Freeze a held batch for one ask. The arena is asked for exactly what the
    * old queue room asked: the captains, in join order, a STANDARD match, and —
    * with the queue's bot fill on — the empty seats filled with bots. A Solo vs
-   * AI is its one captain and a full bot roster.
+   * AI is its one captain and a full bot roster, at its join's difficulty.
    */
   async freeze(batchId: string): Promise<FrozenMatch | 'asking' | 'gone'> {
     const frozen = await this.deps.store.freeze(batchId, this.timing.formDeadlineMs, this.timing.markTtlMs);
@@ -391,6 +418,7 @@ export class QueueService implements LineSource {
       request: {
         mode,
         botFill: mode === 'soloVsAi' ? true : this.deps.fill.botFill,
+        ...soloDifficulty(mode, members),
         captains: members.map((m) => captainOf(m.captain)),
       },
       tickets: members.map((m) => m.ticket),

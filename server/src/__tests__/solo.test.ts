@@ -31,6 +31,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ClientState } from 'colyseus';
 import {
+  BOT_DIFFICULTIES,
   CONFIG,
   DEFAULT_HORN_ID,
   HORN_IDS,
@@ -491,10 +492,10 @@ describe('World.renameBot', () => {
 // --- PRIVATE ARENAS (cycle 167, Eric rulings 2026-10-02) ---------------------
 //
 // A private lobby's arena is created by "host this match" (Story 13.3) with the
-// server-private LINK TICKET carrying `mode: 'private'`, `botFill` and
-// (optionally) the host's `mapSeed`. Bot fill
-// reuses the solo fleet builder at the same point (before activate), sized to
-// the slots the lobby's captains leave empty.
+// server-private LINK TICKET carrying `mode: 'private'`, the host's bot list
+// (`botTiers`, Eric 2026-12-14) and (optionally) the host's `mapSeed`. The
+// list reuses the solo fleet builder at the same point (before activate): one
+// bot per entry, at that entry's tier.
 
 describe('private arenas — the lobby-formed room', () => {
   beforeEach(() => {
@@ -522,23 +523,65 @@ describe('private arenas — the lobby-formed room', () => {
   };
   const minHumansOf = (r: SoloRoom): number => (r.match as unknown as { minHumans: number }).minHumans;
 
-  it('private + botFill adds EXACTLY playerCap - expectedCaptains bots, before any tick', () => {
-    const r = privateRoom({ botFill: true, expectedCaptains: 3 });
+  /** A lobby's bot list (Eric 2026-12-14): every tier, some twice. */
+  const LISTED = [...BOT_DIFFICULTIES, ...BOT_DIFFICULTIES.slice(1)];
+
+  it('private + botTiers builds EXACTLY the listed bots, each at its own tier, before any tick', () => {
+    const addBot = vi.spyOn(World.prototype, 'addBot');
+    const r = privateRoom({ botTiers: LISTED, expectedCaptains: 3 });
     expect(r.world.tick).toBe(0);
     expect(r.match?.phase).toBe('waiting');
-    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 3);
-    expect(r.state.players.size).toBe(CONFIG.map.playerCap - 3);
+    expect(bots(r)).toHaveLength(LISTED.length);
+    expect(r.state.players.size).toBe(LISTED.length);
+    expect(addBot.mock.calls.map((c) => c[3])).toEqual(LISTED);
   });
 
-  it('a lone host with bot fill gets the solo-sized fleet (cap − 1) and minHumans 1', () => {
-    const r = privateRoom({ botFill: true, expectedCaptains: 1 });
-    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 1);
+  it('a lone host with one listed bot arms at one human (minHumans 1)', () => {
+    const r = privateRoom({ botTiers: [BOT_DIFFICULTIES[0]], expectedCaptains: 1 });
+    expect(bots(r)).toHaveLength(1);
     expect(minHumansOf(r)).toBe(1);
     join(r, 'host');
     expect(r.match?.phase).toBe('countdown');
   });
 
-  it('private WITHOUT botFill adds no bots and keeps the CONFIG minHumans', () => {
+  it('a captain who never boards is NOT replaced by a bot: the match starts after the grace with whoever is aboard', () => {
+    const r = privateRoom({ botTiers: LISTED, expectedCaptains: 3 });
+    join(r, 'host'); // the other two never board
+    expect(r.match?.phase).toBe('waiting'); // the boarding hold
+    step(r, Math.ceil(BOARDING_GRACE_MS / DT) + 4);
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(LISTED.length);
+    expect((r as unknown as { disconnect: ReturnType<typeof vi.fn> }).disconnect).not.toHaveBeenCalled();
+  });
+
+  it('ROLLING-DEPLOY SHAPE: a list beside botFill builds exactly the list, and a no-show is still NOT replaced', () => {
+    const r = privateRoom({ botTiers: LISTED, botFill: true, expectedCaptains: 3 });
+    expect(bots(r)).toHaveLength(LISTED.length);
+    expect(minHumansOf(r)).toBe(1);
+    join(r, 'host'); // the other two never board
+    step(r, Math.ceil(BOARDING_GRACE_MS / DT) + 4);
+    expect(r.match?.phase).toBe('countdown');
+    expect(bots(r)).toHaveLength(LISTED.length);
+  });
+
+  it('a legacy bot-filled private request (botFill, no list) still fills the berths the cohort leaves', () => {
+    const r = privateRoom({ botFill: true, expectedCaptains: 2 });
+    expect(bots(r)).toHaveLength(CONFIG.map.playerCap - 2);
+    expect(minHumansOf(r)).toBe(1);
+  });
+
+  it('a list beyond the berths the captains leave is trimmed', () => {
+    const many = Array.from({ length: CONFIG.map.playerCap }, () => BOT_DIFFICULTIES[0]);
+    expect(bots(privateRoom({ botTiers: many, expectedCaptains: 4 }))).toHaveLength(CONFIG.map.playerCap - 4);
+  });
+
+  it('a bot list on a non-private trusted arena builds nothing', () => {
+    const r = room({ botTiers: LISTED, expectedCaptains: 2, linkTicket: linkTicket() });
+    expect(bots(r)).toHaveLength(0);
+    expect(minHumansOf(r)).toBe(CONFIG.match.minHumans);
+  });
+
+  it('private WITHOUT a bot list adds no bots and keeps the CONFIG minHumans', () => {
     const r = privateRoom({ expectedCaptains: 2 });
     expect(bots(r)).toHaveLength(0);
     expect(r.world.ships.size).toBe(0);
@@ -546,7 +589,7 @@ describe('private arenas — the lobby-formed room', () => {
   });
 
   it('is locked at birth and listed as mode private', () => {
-    const r = privateRoom({ botFill: true, expectedCaptains: 2 });
+    const r = privateRoom({ botTiers: LISTED, expectedCaptains: 2 });
     expect(r.lock).toHaveBeenCalledTimes(1);
     const metas = r.setMetadata.mock.calls.map((c) => c[0] as { mode: string; humans: number });
     expect(metas.at(-1)).toEqual({ mode: 'private', humans: 0 });
@@ -554,7 +597,7 @@ describe('private arenas — the lobby-formed room', () => {
 
   it('mirrors the BOARDING COUNT (humans aboard / humans formed for) while waiting — bots never count, and it freezes once boarding ends', () => {
     // Story 13.5, epic-13 amendment 39 (f) Q5: the game's SYNCHRONIZING line.
-    const r = privateRoom({ botFill: true, expectedCaptains: 3 });
+    const r = privateRoom({ botTiers: LISTED, expectedCaptains: 3 });
     const sync = (): void => (r as unknown as { syncMatch(): void }).syncMatch();
     sync();
     expect([r.state.boardedCaptains, r.state.expectedCaptains]).toEqual([0, 3]);

@@ -6,15 +6,19 @@
 //      queue is left first (row 28: one place at a time);
 //   3. the berth: the dialog's live session for this code, else the stored
 //      ticket for this code re-attached (a reload keeps the berth), else a
-//      fresh `/lobby/join`;
+//      fresh `/lobby/join` (every join carries this browser's random lobby id,
+//      `play/storage.ts`, what a removal bans);
 //   4. states paint the page; the seat loads the game (private: true);
 //   5. a re-attached ticket the Meta API no longer knows (or one whose stream
 //      was lost — the session leaves it first) joins afresh, once; a refusal
 //      (dead, full, started) goes to the front page with the Play dialog open
 //      on Private lobby, the code in its field and the answer on its line
-//      (38 b). A lobby whose start could not form the match stays on the
-//      page with today's words on the start hint's reserved line, every
-//      control but Leave dead (38 a);
+//      (38 b). A captain the host removed lands there at once: their stream
+//      ends `removed` and no re-join is tried (this browser is banned from
+//      the lobby while it lives); the answer is REMOVED FROM THE LOBBY. A
+//      lobby whose start could not form the match stays on the page with
+//      today's words on the start hint's reserved line, every control but
+//      Leave dead (38 a);
 //   5′. the picker's Confirm while the lobby is open re-joins the berth with
 //      the saved setup (`SETUP_SAVED`, amendment 47); the setup button closes
 //      once the match starts forming;
@@ -44,7 +48,7 @@ import { LOBBY_PAGE, PLAY_DIALOG } from '../copy.js';
 import { SETUP_SAVED } from '../setup.js';
 import type { StopPage } from '../starters.js';
 import { atSeaElsewhere } from '../play/seaLock.js';
-import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure } from '../play/storage.js';
+import { cameFromSite, clearLobby, clearLobbyFrom, loadLobby, saveInviteFailure, withLobbyBrowser } from '../play/storage.js';
 import { REAL_LOBBY_NET, currentSession, openSession, type LobbyNet, type LobbyOutcome, type LobbySession } from './session.js';
 import { LobbyView, lobbyEls, lobbyModel } from './view.js';
 
@@ -109,7 +113,7 @@ async function joinFresh(run: PageRun): Promise<void> {
   }
   let entry;
   try {
-    entry = await run.net.join(run.code, savedJoinOptions());
+    entry = await run.net.join(run.code, withLobbyBrowser(savedJoinOptions()));
   } catch (err) {
     if (!run.stopped) deadInvite(run.code, joinFailureWords(err), run.flow);
     return;
@@ -133,6 +137,10 @@ function onOutcome(run: PageRun, o: LobbyOutcome): void {
   const { kind, error } = o.ended;
   if (kind === 'failed') {
     run.view.fail(error !== '' ? error : PLAY_DIALOG.unreachable);
+    return;
+  }
+  if (kind === 'removed') {
+    deadInvite(run.code, LOBBY_REFUSAL.removed, run.flow); // no re-join: this browser is banned
     return;
   }
   if (!run.rejoined) {
@@ -240,7 +248,10 @@ export function startLobbyPage(
   run.view = new LobbyView(els, {
     ready: (on) => run.session?.send('/lobby/ready', { ready: on }),
     seed: (text) => run.session?.send('/lobby/seed', { text }),
-    botFill: (on) => run.session?.send('/lobby/botfill', { on }),
+    fill: (tier) => run.session?.send('/lobby/bot/fill', { tier }),
+    add: (slot, tier) => run.session?.send('/lobby/bot/add', { slot, tier }),
+    tier: (bot, tier) => run.session?.send('/lobby/bot/tier', { bot, tier }),
+    remove: (id) => run.session?.send('/lobby/remove', { id }),
     start: () => run.session?.send('/lobby/start', {}),
     leave: () => leaveLobby(run),
   });
@@ -250,7 +261,7 @@ export function startLobbyPage(
   };
   // The picker's Confirm (amendment 47): the berth re-joins with the new setup.
   const onSetup = (): void => {
-    if (!run.stopped && !run.seated) run.session?.refit(savedJoinOptions());
+    if (!run.stopped && !run.seated) run.session?.refit(withLobbyBrowser(savedJoinOptions()));
   };
   document.addEventListener('keydown', onKey);
   document.addEventListener(SETUP_SAVED, onSetup);

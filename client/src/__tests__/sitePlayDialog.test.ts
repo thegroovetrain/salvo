@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LOBBY_RULES, normalizeCode, isWellFormedCode } from '../net/lobbyApi.js';
 import { openDialog, openPlayDialog, type DialogActions } from '../site/play/dialog.js';
+import { BOT_DIFFICULTIES, DEFAULT_BOT_DIFFICULTY } from '@salvo/shared/metaApi';
 import { saveLastPick } from '../site/play/storage.js';
 
 const flush = async (): Promise<void> => {
@@ -47,6 +48,12 @@ beforeEach(() => {
 
 afterEach(() => openDialog()?.close());
 
+const tierButtons = (): HTMLElement[] => [...byId('queue-modal-difficulty').querySelectorAll<HTMLElement>('button')];
+const tierButton = (d: string): HTMLElement => tierButtons().find((b) => b.dataset.difficulty === d) as HTMLElement;
+const pressedTiers = (): (string | undefined)[] =>
+  tierButtons().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.difficulty);
+const pickKind = (k: string): void => byId('queue-modal-kind').querySelector<HTMLElement>(`[data-kind="${k}"]`)?.click();
+
 describe('the Play dialog', () => {
   it('opens on Matchmaking with Casual · Solo the first time, focus on the open tab', () => {
     openPlayDialog(actions());
@@ -60,10 +67,11 @@ describe('the Play dialog', () => {
   });
 
   it('opens on the last pick', () => {
-    saveLastPick({ kind: 'vsai', sizes: ['solo'] });
+    saveLastPick({ kind: 'vsai', sizes: ['solo'], difficulty: 'easy' });
     openPlayDialog(actions());
     const pressed = [...byId('queue-modal-kind').querySelectorAll<HTMLElement>('[aria-pressed="true"]')];
     expect(pressed.map((b) => b.dataset.kind)).toEqual(['vsai']);
+    expect(pressedTiers()).toEqual(['easy']);
   });
 
   it('offers no Ranked and keeps exactly one kind picked', () => {
@@ -80,7 +88,7 @@ describe('the Play dialog', () => {
     byId('queue-modal-kind').querySelector<HTMLElement>('[data-kind="vsai"]')?.click();
     byId('queue-modal-go').click();
     await flush();
-    expect(a.go).toHaveBeenCalledWith({ kind: 'vsai', sizes: ['solo'] });
+    expect(a.go).toHaveBeenCalledWith({ kind: 'vsai', sizes: ['solo'], difficulty: DEFAULT_BOT_DIFFICULTY });
   });
 
   it("the last ticked size can't be unticked", () => {
@@ -216,5 +224,67 @@ describe('the Play dialog', () => {
     expect(d.getAttribute('role')).toBe('dialog');
     expect(d.getAttribute('aria-modal')).toBe('true');
     expect(document.body.firstElementChild).toBe(byId('play-dialog-dim'));
+  });
+});
+
+describe("the Play dialog's difficulty row (layout A, Eric 2026-12-13)", () => {
+  it('is always there, one button per tier, Normal picked the first time', () => {
+    openPlayDialog(actions());
+    expect(tierButtons().map((b) => b.dataset.difficulty)).toEqual([...BOT_DIFFICULTIES]);
+    expect(pressedTiers()).toEqual([DEFAULT_BOT_DIFFICULTY]);
+  });
+
+  it('is hidden under Casual (with its label: inert, out of the Tab ring, not read), shown and pickable under Vs AI', () => {
+    openPlayDialog(actions());
+    const row = byId('queue-modal-difficulty');
+    const lab = row.previousElementSibling as HTMLElement;
+    const hidden = (e: HTMLElement): boolean => e.hasAttribute('inert') && e.getAttribute('aria-hidden') === 'true';
+    pickKind('casual');
+    expect(hidden(row) && hidden(lab)).toBe(true);
+    tierButton('hard').click();
+    expect(openDialog()?.current.difficulty).toBe(DEFAULT_BOT_DIFFICULTY);
+    tierButtons()[0].focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    for (let i = 0; i < 20; i++) {
+      expect(row.contains(document.activeElement)).toBe(false);
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    }
+
+    pickKind('vsai');
+    expect(row.hasAttribute('inert') || lab.hasAttribute('inert')).toBe(false);
+    expect(row.hasAttribute('aria-hidden') || lab.hasAttribute('aria-hidden')).toBe(false);
+    expect(tierButtons().some((b) => b.hasAttribute('aria-disabled'))).toBe(false);
+    tierButton('hard').click();
+    expect(pressedTiers()).toEqual(['hard']);
+  });
+
+  it("picking Hard under Vs AI, then Let's go, hands the pick with that tier to go()", async () => {
+    const a = actions();
+    openPlayDialog(a);
+    pickKind('vsai');
+    tierButton('hard').click();
+    byId('queue-modal-go').click();
+    await flush();
+    expect(a.go).toHaveBeenCalledWith({ kind: 'vsai', sizes: ['solo'], difficulty: 'hard' });
+  });
+
+  it('switching kind never changes the picked tier', () => {
+    openPlayDialog(actions());
+    pickKind('vsai');
+    tierButton('easy').click();
+    pickKind('casual');
+    expect(pressedTiers()).toEqual(['easy']);
+    pickKind('vsai');
+    expect(pressedTiers()).toEqual(['easy']);
+    expect(openDialog()?.current.difficulty).toBe('easy');
+  });
+
+  it('adds or removes no element when the kind or the tier changes (its space is kept: one size on every kind)', () => {
+    openPlayDialog(actions());
+    const before = shape(byId('queue-modal'));
+    pickKind('vsai');
+    tierButton('hard').click();
+    pickKind('casual');
+    expect(shape(byId('queue-modal'))).toBe(before);
   });
 });

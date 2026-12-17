@@ -70,6 +70,7 @@ import {
   takePlayFailure,
   takeRequeue,
   takeWaitStart,
+  withLobbyBrowser,
   type PlayPick,
 } from './storage.js';
 
@@ -385,7 +386,7 @@ class Flow implements PlayFlow {
     let net, entry, lobby;
     try {
       [net, lobby] = await Promise.all([this.lobbyNet(), lobbySession()]);
-      entry = await net.create(await joinOptions());
+      entry = await net.create(withLobbyBrowser(await joinOptions()));
     } catch (err) {
       return failureWords(err);
     }
@@ -405,7 +406,7 @@ class Flow implements PlayFlow {
     let net, entry, lobby;
     try {
       [net, lobby] = await Promise.all([this.lobbyNet(), lobbySession()]);
-      entry = await net.join(code, await joinOptions());
+      entry = await net.join(code, withLobbyBrowser(await joinOptions()));
     } catch (err) {
       return failureWords(err);
     }

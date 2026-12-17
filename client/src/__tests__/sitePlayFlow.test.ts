@@ -24,6 +24,7 @@ import {
   loadLobby,
   loadQueue,
   markLobbyFrom,
+  picksFor,
   saveInviteFailure,
   saveLastPick,
   saveLobby,
@@ -35,7 +36,7 @@ import { QueueEnded, type SeatWithBuild } from '../net/queue.js';
 import { MetaError } from '../net/meta.js';
 import { analytics } from '../analytics/index.js';
 import { PLAY_DIALOG, QUEUE_WORDS } from '../site/copy.js';
-import { QUEUE_STATE, type QueueStateEvent } from '@salvo/shared/metaApi';
+import { DEFAULT_BOT_DIFFICULTY, QUEUE_STATE, type QueueStateEvent } from '@salvo/shared/metaApi';
 
 const CASUAL: QueuePick = { kind: 'casual', size: 'solo' };
 const VSAI: QueuePick = { kind: 'vsai', size: 'solo' };
@@ -52,6 +53,8 @@ interface FakeNet extends QueueNet {
   left: string[];
   /** The kind each join sent, in order. */
   kinds: string[];
+  /** The bots' tier each join sent (undefined: none), in order. */
+  difficulties: (string | undefined)[];
   seatOn(ticket: string, roomId: string): void;
   /** Push a `state` event down a ticket's stream. */
   stateOn(ticket: string, ev: QueueStateEvent): void;
@@ -71,8 +74,10 @@ function fakeNet(): FakeNet {
     joined: [],
     left: [],
     kinds: [],
-    async join(kind) {
+    difficulties: [],
+    async join(kind, _opts, difficulty) {
       net.kinds.push(kind);
+      net.difficulties.push(difficulty);
       if (held !== null) await new Promise<void>((r) => held?.push(r));
       if (refusal !== null) {
         const err = refusal;
@@ -183,12 +188,42 @@ describe('what the play flow keeps', () => {
 
   it('the last pick round-trips; the first time (or a pick that no longer exists) is Casual · Solo', () => {
     expect(loadLastPick()).toEqual(FIRST_PICK);
-    saveLastPick({ kind: 'vsai', sizes: ['solo'] });
-    expect(loadLastPick()).toEqual({ kind: 'vsai', sizes: ['solo'] });
+    saveLastPick({ kind: 'vsai', sizes: ['solo'], difficulty: 'hard' });
+    expect(loadLastPick()).toEqual({ kind: 'vsai', sizes: ['solo'], difficulty: 'hard' });
     localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'ranked', sizes: ['solo'] }));
     expect(loadLastPick()).toEqual(FIRST_PICK);
     localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'casual', sizes: ['trio'] }));
     expect(loadLastPick().sizes.length).toBe(1);
+  });
+
+  it('a pick stored before tiers (or with an unknown tier) loads with Normal; garbage still fails closed', () => {
+    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'vsai', sizes: ['solo'] }));
+    expect(loadLastPick()).toEqual({ kind: 'vsai', sizes: ['solo'], difficulty: DEFAULT_BOT_DIFFICULTY });
+    localStorage.setItem(LAST_PICK_KEY, JSON.stringify({ kind: 'vsai', sizes: ['solo'], difficulty: 'insane' }));
+    expect(loadLastPick().difficulty).toBe(DEFAULT_BOT_DIFFICULTY);
+    localStorage.setItem(LAST_PICK_KEY, '{not json');
+    expect(loadLastPick()).toEqual(FIRST_PICK);
+  });
+
+  it('a Vs AI pick joins with its tier, a Casual one with none', () => {
+    expect(picksFor({ kind: 'vsai', sizes: ['solo'], difficulty: 'easy' })).toEqual([{ ...VSAI, difficulty: 'easy' }]);
+    expect(picksFor({ kind: 'casual', sizes: ['solo'], difficulty: 'easy' })).toEqual([CASUAL]);
+  });
+
+  it("a stored queue or hand-back keeps a Vs AI pick's tier; one without it is still a pick; a bad or stray tier is dropped, never the pick", () => {
+    const hard: QueuePick = { ...VSAI, difficulty: 'hard' };
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([hard]));
+    expect(takeRequeue()).toEqual([hard]);
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([VSAI]));
+    expect(takeRequeue()).toEqual([VSAI]);
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...VSAI, difficulty: 'insane' }]));
+    expect(takeRequeue()).toEqual([VSAI]);
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...CASUAL, difficulty: 'hard' }]));
+    expect(takeRequeue()).toEqual([CASUAL]);
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...VSAI, difficulty: null }]));
+    expect(takeRequeue()).toEqual([VSAI]);
+    saveQueue({ tickets: ['t-1'], picks: [hard], startedAt: 1 });
+    expect(loadQueue()?.picks).toEqual([hard]);
   });
 });
 
@@ -477,6 +512,16 @@ describe('the play flow', () => {
     expect(document.getElementById('play-slot')?.dataset.queueState).toBe(QUEUE_STATE.joining);
     net.stateOn('t-1', { state: QUEUE_STATE.finalizing });
     expect(document.getElementById('play-timer')?.textContent).toBe(waitMmSs(65_000));
+    flow?.stop();
+  });
+
+  it('a Vs AI hand-back rejoins with the same tier (requeue keeps the difficulty)', async () => {
+    sessionStorage.setItem(PLAY_STORAGE.requeue, JSON.stringify([{ ...VSAI, difficulty: 'easy' }]));
+    const net = fakeNet();
+    const flow = startPlayFlow({ navigate: vi.fn(), teardown: vi.fn(), queueNet: net });
+    await vi.waitFor(() => expect(net.kinds).toEqual(['vsai']));
+    expect(net.difficulties).toEqual(['easy']);
+    expect(loadQueue()?.picks).toEqual([{ ...VSAI, difficulty: 'easy' }]);
     flow?.stop();
   });
 

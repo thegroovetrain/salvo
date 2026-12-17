@@ -82,6 +82,11 @@ export interface LobbySeatRecord {
   /** Sanitized at the door; `name` is always set (the CAPTAIN-n fallback is
    *  resolved at join, so the lobby's roster name IS the arena's). */
   captain: HostCaptain;
+  /** SHA-256 (hex) of the random browser id the captain's last create/join
+   *  carried, when it carried a well-formed one (`browserHash`): what a
+   *  removal bans (Eric 2026-12-14, "Block the browser"). Never the id itself,
+   *  and never pushed to anyone. */
+  browserHash?: string;
 }
 
 /** A lobby, whole — the `json` of its Redis record. */
@@ -96,6 +101,10 @@ export interface LobbyRecord {
   policy: LobbyPolicySnapshot;
   /** In join order. */
   seats: LobbySeatRecord[];
+  /** The browser hashes of the captains the host removed, oldest first and
+   *  capped (`banned`): a join from one is refused (LOBBY_REFUSAL.removed)
+   *  while the lobby lives. Absent = none (nobody removed yet). */
+  removed?: string[];
 }
 
 /** A record as read: its version beside it. */
@@ -108,6 +117,9 @@ export type LobbyMark =
   | { kind: 'aboard'; lobbyId: string }
   | { kind: 'forming'; lobbyId: string }
   | { kind: 'outcome'; outcome: TicketOutcome }
+  /** The host removed this ticket's captain from `lobbyId`: their stream
+   *  hears `removed`, and a join presenting this ticket is refused. */
+  | { kind: 'removed'; lobbyId: string }
   | { kind: 'gone' };
 
 export interface LobbyRead {
@@ -145,6 +157,9 @@ export interface LobbyWrite {
    *  ticket has still not been seen for this long — a captain who reconnected
    *  while the drop was being decided stays. */
   onlyIfAbsentMs?: number;
+  /** When set, the write is a HOST'S REMOVAL: each removed ticket is marked
+   *  `removed` (`removedMark`) for this long instead of forgotten. */
+  removedTtlMs?: number;
 }
 
 /** `ok`; `moved` = the lobby is no longer at `expectV` (or is gone);
@@ -237,6 +252,7 @@ export interface LobbyPort {
 
 const ABOARD = 'I:';
 const FORMING = 'F:';
+const REMOVED = 'R:';
 
 /** The stored mark of a ticket aboard an open lobby / frozen for its match. */
 export function aboardMark(lobbyId: string): string {
@@ -245,7 +261,11 @@ export function aboardMark(lobbyId: string): string {
 export function formingMark(lobbyId: string): string {
   return `${FORMING}${lobbyId}`;
 }
-export const LOBBY_MARK_PREFIX = { aboard: ABOARD, forming: FORMING } as const;
+/** The stored mark of a ticket whose captain the host removed. */
+export function removedMark(lobbyId: string): string {
+  return `${REMOVED}${lobbyId}`;
+}
+export const LOBBY_MARK_PREFIX = { aboard: ABOARD, forming: FORMING, removed: REMOVED } as const;
 
 type Bag = Record<string, unknown>;
 
@@ -275,6 +295,7 @@ export function parseLobbyMark(raw: string | undefined): LobbyMark {
   if (raw === undefined || raw === '') return { kind: 'gone' };
   if (raw.startsWith(ABOARD)) return { kind: 'aboard', lobbyId: raw.slice(ABOARD.length) };
   if (raw.startsWith(FORMING)) return { kind: 'forming', lobbyId: raw.slice(FORMING.length) };
+  if (raw.startsWith(REMOVED)) return { kind: 'removed', lobbyId: raw.slice(REMOVED.length) };
   return outcomeMark(raw);
 }
 

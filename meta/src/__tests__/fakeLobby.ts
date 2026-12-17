@@ -17,6 +17,7 @@ import {
   aboardMark,
   formingMark,
   parseLobbyMark,
+  removedMark,
   type LobbyAttendance,
   type LobbyCreate,
   type LobbyDue,
@@ -175,7 +176,8 @@ export class FakeLobbyStore implements LobbyPort {
       this.seen.set(ticket, this.clock.now);
     }
     for (const ticket of change.remove ?? []) {
-      this.marks.delete(ticket);
+      if (change.removedTtlMs === undefined) this.marks.delete(ticket);
+      else this.marks.set(ticket, { value: removedMark(change.lobbyId), until: this.clock.now + change.removedTtlMs });
       this.seen.delete(ticket);
     }
     if (change.record === null) {

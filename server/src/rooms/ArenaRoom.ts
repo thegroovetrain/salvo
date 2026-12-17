@@ -55,6 +55,7 @@ import {
   type SanitizedRoomOptions,
   type SpawnPose,
 } from './roomOptions.js';
+import { tierDealerFor, type TierDealer } from './botTiers.js';
 
 const SIM_DT_MS = CONFIG.tick.simDtMs; // 50ms fixed step (20Hz)
 const INTERVAL_MS = 1000 / 60; // setTimestep cadence
@@ -218,6 +219,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * Math.random. (The KIT roll's separate stream left with the kit, Story 10.5.)
    */
   private fleetRng!: Rng;
+  /**
+   * WHICH TIER THE NEXT BOT GETS (epic-13 amendment 59, botTiers.ts): chosen
+   * once per room by its door — solo at the join's tier, private at the
+   * default, a standard fill rolling each bot from the casual mix on its OWN
+   * seeded stream (never fleetRng, whose draws deal the hull order). Only the
+   * per-bot tier crosses into the World; game/ never learns the door.
+   */
+  private botTiers!: TierDealer;
   /** Null only in sandbox mode (dev smokes) — see MatchOverride. */
   private match: Match | null = null;
   private accumulator = 0;
@@ -440,8 +449,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // per room, decorrelated from mapgen/spawn/upgrade streams by a
     // fresh mixing constant.
     this.fleetRng = mulberry32((seed ^ 0xc2b2ae35) >>> 0);
+    this.botTiers = tierDealerFor(sanitized, seed);
     if (!sanitized.matchOverride?.sandbox) {
-      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(sanitized.botFill === true));
+      this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(ArenaRoom.fillsNoShows(sanitized)));
     }
     // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
     // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
@@ -481,8 +491,12 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // SAME point as solo, so the bots are in the water before activate() for
     // the same reason. Keyed on `botFill` alone, never on a mode:
     // sanitizeRoomOptions admits it only under the server's link ticket.
-    if (sanitized.solo) this.buildBotFleet(CONFIG.map.playerCap - 1);
-    else if (sanitized.botFill) this.buildBotFleet(CONFIG.map.playerCap - (sanitized.expectedCaptains ?? 1));
+    //
+    // A PRIVATE LOBBY'S LISTED BOTS (Eric 2026-12-14): exactly the host's
+    // list, each at its own tier (the list dealer above) — same point, same
+    // reason. See doorFleetSize.
+    const fleet = ArenaRoom.doorFleetSize(sanitized);
+    if (fleet > 0) this.buildBotFleet(fleet);
 
     // LISTING metadata for the link's census (Story 6.6). This is the ONLY place the
     // arena's mode is written down, and it goes on the ROOM LISTING — never
@@ -647,13 +661,37 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /** The door's own minHumans: one for solo, and one for any trusted BOT-FILLED
-   *  arena — a private lobby's (cycle 167, ruling 2 — the host may start alone
-   *  with bot-fill on) or the standard queue's (Story 10.11, epic-10 amendment
+   *  arena — a private lobby with listed bots (Eric 2026-12-14 — the host may
+   *  start alone with one bot) or the standard queue's (Story 10.11, epic-10 amendment
    *  20 — one captain arms it); undefined = the CONFIG default (an arena
    *  without bots needs CONFIG.match.minHumans people). */
   private static doorMinHumans(sanitized: SanitizedRoomOptions): number | undefined {
     if (sanitized.solo) return 1;
-    return sanitized.botFill ? 1 : undefined;
+    return sanitized.botFill || ArenaRoom.listedBots(sanitized) > 0 ? 1 : undefined;
+  }
+
+  /** A private lobby's listed bots (Eric 2026-12-14): 0 on every other door.
+   *  A lobby with any bot may start with one captain, like a bot-filled one. */
+  private static listedBots(sanitized: SanitizedRoomOptions): number {
+    return sanitized.mode === 'private' ? (sanitized.botTiers?.length ?? 0) : 0;
+  }
+
+  /** How many bots the door builds before the first tick: solo fills to the
+   *  cap; a private lobby's list wins over bot fill (it IS the host's fill);
+   *  a trusted botFill fills the berths the cohort leaves; else none. */
+  private static doorFleetSize(sanitized: SanitizedRoomOptions): number {
+    if (sanitized.solo) return CONFIG.map.playerCap - 1;
+    const listed = ArenaRoom.listedBots(sanitized);
+    if (listed > 0) return listed;
+    return sanitized.botFill ? CONFIG.map.playerCap - (sanitized.expectedCaptains ?? 1) : 0;
+  }
+
+  /** A captain who never boards is replaced by a bot only in a bot-filled
+   *  room WITHOUT a listed fleet: a private lobby's list is the host's whole
+   *  fleet even when the request also says `botFill` (the rolling-deploy
+   *  shape the Meta API sends, lobbyForming.ts `botFieldsOf`). */
+  private static fillsNoShows(sanitized: SanitizedRoomOptions): boolean {
+    return sanitized.botFill === true && ArenaRoom.listedBots(sanitized) === 0;
   }
 
   /** The listing tag for the census: which door formed this room. */
@@ -665,7 +703,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   /** The Match state machine's side effects, implemented on the room.
    *  `botFill`: the match was formed with bot fill on, so a captain who never
    *  boards is replaced by a bot (epic-13 amendment 39 k); off, their berth
-   *  stays empty. */
+   *  stays empty. A private lobby's listed bots never fill a no-show (Eric
+   *  2026-12-14): only the queue's botFill does. */
   private matchHooks(botFill: boolean): MatchHooks {
     return {
       fillNoShows: (missing: number) => {
@@ -722,9 +761,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   /**
    * FILL THE ROSTER WITH AI CAPTAINS (Story 6.5) — the whole server side of
    * Solo vs AI. `count` is `CONFIG.map.playerCap - 1` for solo, and
-   * `playerCap - expectedCaptains` for a bot-filled private arena (cycle 167)
-   * or a bot-filled standard-queue arena (Story 10.11),
-   * so the ocean holds a full lobby either way: the count is DERIVED from the cap rather than
+   * `playerCap - expectedCaptains` for a bot-filled standard-queue arena
+   * (Story 10.11), so the ocean holds a full lobby either way (a private
+   * lobby's count is its host's list instead — doorFleetSize): the count is DERIVED from the cap rather than
    * being a new constant, which keeps it in step with the spawn lattice (also
    * exactly playerCap candidates) and with the map radius, which is sized off
    * the same number.
@@ -746,7 +785,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       // stream), so the room passes none. (It was one uniform draw per bot off
       // this room's bot-fleet stream from Story 10.4; that stream now carries
       // only the class shuffle above.) Never Math.random.
-      const rec = this.world.addBot(order[i % order.length], undefined);
+      // THE TIER is the room's to deal (botTiers.ts); the World hears only it.
+      const rec = this.world.addBot(order[i % order.length], undefined, undefined, this.botTiers());
       const meta = new PlayerMeta();
       meta.id = rec.id;
       meta.name = rec.name;

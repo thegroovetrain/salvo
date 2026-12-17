@@ -133,6 +133,14 @@ describe('POST /queue/join', () => {
     expect(s.w.former.requests).toHaveLength(1);
   });
 
+  it('a casual join never carries a bot difficulty, whatever its body says', async () => {
+    const s = await stack();
+    const res = await post(s.a.base, '/queue/join', { pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual, name: 'CASUAL', difficulty: 'easy' });
+    expect(res.status).toBe(200);
+    const { ticket } = (await res.json()) as QueueJoinResponse;
+    expect(JSON.parse(s.w.queueStore.captains.get(ticket) ?? '{}')).not.toHaveProperty('difficulty');
+  });
+
   it('answers 503 in the API’s own shape while Redis is away', async () => {
     const s = await stack();
     s.w.queueStore.down = true;

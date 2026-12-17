@@ -11,6 +11,7 @@ import {
   FORM_FAILED_ERROR,
   LOBBY_EVENT,
   LOBBY_REFUSAL,
+  LOBBY_RULES,
   PROTOCOL_VERSION,
   isLobbyTicket,
   protocolVersionError,
@@ -117,7 +118,7 @@ describe('POST /lobby/create', () => {
     expect(state.players).toEqual([{ id: you, name: 'ERIC', ready: false, slot: 0, cls: DEFAULT_CLASS_ID }]);
     expect(state.code).toMatch(new RegExp(`^[A-Z]{${CONFIG.lobby.codeLength}}$`));
     // Nothing a browser sent set the lobby's options.
-    expect(state.botFill).toBe(false);
+    expect(state.bots).toEqual([]);
     expect(state.seedText).toBe('');
   });
 
@@ -191,24 +192,35 @@ describe('POST /lobby/join', () => {
 });
 
 describe('the members’ actions', () => {
-  it('ready from anyone; seed, bot fill and start from the host only — on whichever copy they land', async () => {
+  it('ready from anyone; seed, bots, removal and start from the host only — on whichever copy they land', async () => {
     const s = await stack();
     const { host, hostStream, code } = await hosted(s);
     const guest = await joinVia(s.b, code, 'GUEST');
     const guestStream = await streamVia(s.a, guest.ticket);
 
     expect(await act(s.a, '/lobby/seed', { ticket: guest.ticket, text: 'mine' })).toEqual({ applied: false });
-    expect(await act(s.b, '/lobby/botfill', { ticket: guest.ticket, on: true })).toEqual({ applied: false });
+    expect(await act(s.b, '/lobby/bot/fill', { ticket: guest.ticket, tier: 'hard' })).toEqual({ applied: false });
+    expect(await act(s.b, '/lobby/bot/add', { ticket: guest.ticket, slot: 5, tier: 'hard' })).toEqual({ applied: false });
+    expect(await act(s.a, '/lobby/remove', { ticket: guest.ticket, id: host.you })).toEqual({ applied: false });
     expect(await act(s.a, '/lobby/start', { ticket: guest.ticket })).toEqual({ applied: false });
 
     expect(await act(s.b, '/lobby/ready', { ticket: guest.ticket, ready: true })).toEqual({ applied: true });
     expect(await act(s.b, '/lobby/seed', { ticket: host.ticket, text: '  bananas  ' })).toEqual({ applied: true });
-    expect(await act(s.a, '/lobby/botfill', { ticket: host.ticket, on: true })).toEqual({ applied: true });
-    const state = await guestStream.state((x) => x.botFill && x.seedText !== '', 'the host’s options');
-    expect(state.seedText).toBe('bananas');
-    expect(state.players.map((p) => p.ready)).toEqual([false, true]);
-    expect(state.countdownEndT).toBe(0);
-    await hostStream.state((x) => x.botFill, 'the same state on the host’s stream');
+    expect(await act(s.a, '/lobby/bot/add', { ticket: host.ticket, slot: 5, tier: 'easy' })).toEqual({ applied: true });
+    expect(await act(s.a, '/lobby/bot/add', { ticket: host.ticket, slot: 5, tier: 'easy' })).toEqual({ applied: false });
+    const added = await guestStream.state((x) => x.bots.length === 1 && x.seedText !== '', 'the host’s options');
+    expect(added.seedText).toBe('bananas');
+    expect(added.players.map((p) => p.ready)).toEqual([false, true]);
+    expect(added.countdownEndT).toBe(0);
+    const [bot] = added.bots;
+    expect(bot).toMatchObject({ slot: 5, tier: 'easy' });
+    expect(await act(s.b, '/lobby/bot/tier', { ticket: host.ticket, bot: bot.id, tier: 'hard' })).toEqual({ applied: true });
+    await hostStream.state((x) => x.bots[0]?.tier === 'hard', 'the tier on the host’s stream');
+    expect(await act(s.b, '/lobby/remove', { ticket: host.ticket, id: bot.id })).toEqual({ applied: true });
+    await guestStream.state((x) => x.bots.length === 0, 'the bot gone');
+    expect(await act(s.a, '/lobby/bot/fill', { ticket: host.ticket, tier: 'normal' })).toEqual({ applied: true });
+    const filled = await hostStream.state((x) => x.bots.length + x.players.length === LOBBY_RULES.berths, 'the berths filled');
+    expect(filled.bots.every((b) => b.tier === 'normal')).toBe(true);
   });
 
   it('a malformed action is a bad request; a ticket that names nobody is `gone`', async () => {
@@ -217,7 +229,12 @@ describe('the members’ actions', () => {
     const bad: Array<[string, unknown]> = [
       ['/lobby/ready', { ticket: host.ticket, ready: 'yes' }],
       ['/lobby/seed', { ticket: host.ticket, text: 7 }],
-      ['/lobby/botfill', { ticket: host.ticket }],
+      ['/lobby/bot/fill', { ticket: host.ticket }],
+      ['/lobby/bot/fill', { ticket: host.ticket, tier: 'impossible' }],
+      ['/lobby/bot/add', { ticket: host.ticket, slot: '3', tier: 'hard' }],
+      ['/lobby/bot/add', { ticket: host.ticket, slot: 3 }],
+      ['/lobby/bot/tier', { ticket: host.ticket, tier: 'hard' }],
+      ['/lobby/remove', { ticket: host.ticket, id: 7 }],
       ['/lobby/start', { ticket: 'short' }],
       ['/lobby/leave', {}],
     ];
@@ -234,6 +251,36 @@ describe('the members’ actions', () => {
     }
     const left = await post(s.b.base, '/lobby/leave', { ticket: stranger });
     expect((await left.json()) as LobbyLeaveResponse).toEqual({ left: false });
+  });
+
+  it('the host removes a captain: their stream ends with `removed`; their browser and their ticket are refused with 403, another browser from the same address is not', async () => {
+    const s = await stack();
+    const { host, hostStream, code } = await hosted(s);
+    const GUEST_BROWSER = 'guest-browser-id-0002';
+    const joined = await post(s.b.base, '/lobby/join', { pv: PROTOCOL_VERSION, code, name: 'GUEST', browser: GUEST_BROWSER });
+    expect(joined.status).toBe(200);
+    const guest = (await joined.json()) as LobbyEnterResponse;
+    const guestStream = await streamVia(s.a, guest.ticket);
+    await guestStream.state((x) => x.players.length === 2, 'a roster of two');
+    expect(await act(s.b, '/lobby/remove', { ticket: host.ticket, id: host.you })).toEqual({ applied: false });
+    expect(await act(s.b, '/lobby/remove', { ticket: host.ticket, id: guest.you })).toEqual({ applied: true });
+    await guestStream.next(LOBBY_EVENT.removed);
+    await guestStream.ended;
+    expect(guestStream.events.some((e) => e.event === LOBBY_EVENT.gone)).toBe(false);
+    await hostStream.state((x) => x.players.length === 1, 'a roster of one');
+    const refused = async (body: Record<string, unknown>): Promise<void> => {
+      const again = await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'GUEST', code, ...body });
+      expect(again.status).toBe(403);
+      expect((await again.json()) as PlayErrorResponse).toEqual({ kind: 'lobby', error: LOBBY_REFUSAL.removed });
+    };
+    // The same browser, with or without its removed ticket; the ticket alone.
+    await refused({ browser: GUEST_BROWSER, ticket: guest.ticket });
+    await refused({ browser: GUEST_BROWSER });
+    await refused({ ticket: guest.ticket });
+    // Every test request comes from the same address: another browser boards.
+    expect((await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'ROOMMATE', code, browser: 'other-browser-id-0003' })).status).toBe(200);
+    // A malformed browser id is no browser id, never an error.
+    expect((await post(s.a.base, '/lobby/join', { pv: PROTOCOL_VERSION, name: 'ODD', code, browser: 'bad id!' })).status).toBe(200);
   });
 
   it('a leave POSTed to one copy ends the stream held by the other with `gone`, and the host passes on', async () => {

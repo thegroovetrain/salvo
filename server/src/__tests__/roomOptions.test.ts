@@ -3,7 +3,7 @@
 // Colyseus room needed to exercise every branch.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
+import { BOT_DIFFICULTIES, CONFIG, DEFAULT_BOT_DIFFICULTY, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
 import {
   DEV_LIST_MAX,
   NAME_MAX,
@@ -449,6 +449,56 @@ describe('sanitizeRoomOptions — the link ticket', () => {
     expect(sanitized.botFill).toBe(true);
     expect(sanitized.mode).toBe('private');
     expect(rejectedKeys).toEqual([]);
+  });
+
+  it('admits a bot tier ONLY with the real ticket; without it the key is dropped and reported', () => {
+    for (const tier of BOT_DIFFICULTIES) {
+      expect(sanitizeRoomOptions({ botDifficulty: tier, linkTicket: linkTicket() }, false).sanitized.botDifficulty).toBe(tier);
+      for (const dev of [false, true]) {
+        for (const ticket of [undefined, 'not-the-ticket']) {
+          const { sanitized, rejectedKeys } = sanitizeRoomOptions({ botDifficulty: tier, linkTicket: ticket }, dev);
+          expect(sanitized.botDifficulty, `${dev} ${ticket}`).toBeUndefined();
+          expect(rejectedKeys, `${dev} ${ticket}`).toContain('botDifficulty');
+        }
+      }
+    }
+  });
+
+  it('a trusted bot tier is still checked: anything but a tier is dropped', () => {
+    for (const junk of ['insane', 'NORMAL', 2, null, {}]) {
+      const opts = { botDifficulty: junk, linkTicket: linkTicket() } as unknown as RoomOptions;
+      expect(sanitizeRoomOptions(opts, false).sanitized.botDifficulty, String(junk)).toBeUndefined();
+    }
+  });
+
+  it('admits a bot list ONLY with the real ticket; without it the key is dropped and reported', () => {
+    const tiers = [...BOT_DIFFICULTIES];
+    expect(sanitizeRoomOptions({ botTiers: tiers, expectedCaptains: 2, linkTicket: linkTicket() }, false).sanitized.botTiers).toEqual(tiers);
+    for (const dev of [false, true]) {
+      for (const ticket of [undefined, 'not-the-ticket']) {
+        const { sanitized, rejectedKeys } = sanitizeRoomOptions({ botTiers: tiers, linkTicket: ticket }, dev);
+        expect(sanitized.botTiers, `${dev} ${ticket}`).toBeUndefined();
+        expect(rejectedKeys, `${dev} ${ticket}`).toContain('botTiers');
+      }
+    }
+  });
+
+  it('a trusted bot list keeps one bot per entry, in order (an unknown tier is the default), trimmed to the berths the captains leave', () => {
+    const [a, b] = BOT_DIFFICULTIES;
+    const D = DEFAULT_BOT_DIFFICULTY;
+    const mixed = { botTiers: ['insane', a, 2, null, b], expectedCaptains: 2, linkTicket: linkTicket() } as unknown as RoomOptions;
+    expect(sanitizeRoomOptions(mixed, false).sanitized.botTiers).toEqual([D, a, D, D, b]);
+    const odd = { botTiers: ['insane'], linkTicket: linkTicket() } as unknown as RoomOptions;
+    expect(sanitizeRoomOptions(odd, false).sanitized.botTiers).toEqual([D]);
+    for (const junk of [[], 'easy', 3, null, {}]) {
+      const opts = { botTiers: junk, linkTicket: linkTicket() } as unknown as RoomOptions;
+      expect(sanitizeRoomOptions(opts, false).sanitized.botTiers, JSON.stringify(junk)).toBeUndefined();
+    }
+    const many = Array.from({ length: CONFIG.map.playerCap + 3 }, () => a);
+    for (const captains of [1, 5, CONFIG.map.playerCap]) {
+      const { sanitized } = sanitizeRoomOptions({ botTiers: many, expectedCaptains: captains, linkTicket: linkTicket() }, false);
+      expect(sanitized.botTiers?.length ?? 0, String(captains)).toBe(CONFIG.map.playerCap - captains);
+    }
   });
 
   it('never echoes the ticket into the sanitized result', () => {
