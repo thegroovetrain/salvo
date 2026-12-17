@@ -2,7 +2,7 @@
 title: 'Private lobby: host-managed bots (autofill, add, tier, remove) and removing players'
 type: 'feature'
 created: '2026-12-14'
-status: 'in-review'
+status: 'done'
 baseline_revision: '20270051f7d8f485625de3ecf66cf8cc67cfa9e8'
 review_loop_iteration: 0
 context:
@@ -82,12 +82,12 @@ warnings: ['oversized']
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `shared/src/{metaApi,link,index}.ts` -- the contract above; PV 126 -- the one contract both sides import
-- [ ] `meta/src/{lobby,lobbyPort,lobbyService,lobbyRoutes,lobbyForming,formMatch}.ts` + tests -- the policy, the actions, the kick and ban, the refusal, and `botTiers` on the host request -- the Meta API side
-- [ ] `server/src/{linkHost.ts,rooms/roomOptions.ts,rooms/botTiers.ts,rooms/ArenaRoom.ts}` + tests -- `botTiers` sanitized (trusted link only, tiers only, trimmed to the cap). For private: a list dealer; `buildBotFleet(botTiers.length)`; `doorMinHumans` is 1 when bots are listed; no-shows are not filled -- the game server builds the listed bots
-- [ ] `client/src/{net/lobbyApi.ts,site/pages.ts,site/lobby/view.ts,site/lobby/page.ts,site/copy.ts,site/playStyles.ts}` + `siteLobby.test.ts` -- the approved look (screens 1–4); the actions -- the page
-- [ ] `server/scripts/lobbySmoke.mjs` -- swap `/lobby/botfill` for `/lobby/bot/fill` and assert `bots` -- the smoke still covers a bot-filled lobby
-- [ ] records -- the `3.4-lobby.md` Decisions row + sections (bot berths, autofill, remove); the design-log row; a new epic-13 amendment (its number is picked at PR time); CHANGELOG; VERSION/package.json 0.20.36; one-line stamps in both trackers -- records
+- [x] `shared/src/{metaApi,link,index}.ts` -- the contract above; PV 126 -- the one contract both sides import
+- [x] `meta/src/{lobby,lobbyPort,lobbyService,lobbyRoutes,lobbyForming,formMatch}.ts` + tests -- the policy, the actions, the kick and ban, the refusal, and `botTiers` on the host request -- the Meta API side
+- [x] `server/src/{linkHost.ts,rooms/roomOptions.ts,rooms/botTiers.ts,rooms/ArenaRoom.ts}` + tests -- `botTiers` sanitized (trusted link only, tiers only, trimmed to the cap). For private: a list dealer; `buildBotFleet(botTiers.length)`; `doorMinHumans` is 1 when bots are listed; no-shows are not filled -- the game server builds the listed bots
+- [x] `client/src/{net/lobbyApi.ts,site/pages.ts,site/lobby/view.ts,site/lobby/page.ts,site/copy.ts,site/playStyles.ts}` + `siteLobby.test.ts` -- the approved look (screens 1–4); the actions -- the page
+- [x] `server/scripts/lobbySmoke.mjs` -- swap `/lobby/botfill` for `/lobby/bot/fill` and assert `bots` -- the smoke still covers a bot-filled lobby
+- [x] records -- the `3.4-lobby.md` Decisions row + sections (bot berths, autofill, remove); the design-log row; a new epic-13 amendment (its number is picked at PR time); CHANGELOG; VERSION/package.json 0.20.36; one-line stamps in both trackers -- records
 
 **Acceptance Criteria:**
 - Given the host at 1366×768, when they autofill, add, open a tier menu, or remove, then no box on the page changes size or moves.
@@ -104,3 +104,17 @@ A kicked captain's stream gets `removed` and the page goes straight to `deadInvi
 **Commands:**
 - `npm test -w shared`, `npm test -w meta`, `npm test -w server`, `npm test -w client` -- expected: all pass
 - `npm run check:changed` -- expected: lint (complexity ≤ 10), types and tests pass
+
+## Auto Run Result
+
+Status: done. Cycle 278, 0.20.36, PV 126, epic-13 amendment 60.
+
+**Built:** the lobby's Bot-fill switch is gone. The host fills every empty berth with Easy, Normal or Hard bots ("Autofill with bots"), adds one Normal bot with "+ Add bot" on an empty berth, changes a bot's tier from a small menu on its berth, and removes bots or players with ×. A removed player's page goes to the front page with REMOVED FROM THE LOBBY, and that browser cannot rejoin the lobby. Bots hold berths (16 = LOBBY FULL); one captain plus one bot can start. The game server builds exactly the listed bots at their tiers; a private lobby's no-shows are not filled. Look as approved (https://claude.ai/artifact/S1t2SyPiaKaAj93GiNrYk7).
+
+**Files:** shared (`metaApi.ts` LobbyBot, bot/remove requests, `bots` in state, LOBBY_REFUSAL/LOBBY_EVENT `removed`, `browser`; `link.ts` botTiers; `index.ts` PV 126); meta (`lobby.ts` bots in the policy, `lobbyService.ts` actions + browser ban, `lobbyPort.ts`/`lobbyRedis.ts` removed mark, `lobbyStreams.ts` removed event, `lobbyRoutes.ts` routes, `lobbyForming.ts`/`formMatch.ts` botTiers); server (`linkHost.ts`, `rooms/roomOptions.ts`, `rooms/botTiers.ts` list dealer, `rooms/ArenaRoom.ts`); client (`site/lobby/berths.ts` new, `view.ts`, `page.ts`, `pages.ts`, `copy.ts`, `playStyles.ts`, `play/storage.ts` browser id, `play/flow.ts`, `net/lobbyApi.ts`); `server/scripts/lobbySmoke.mjs`; tests beside each; records (3.4-lobby.md, design log, amendment 60, trackers, 0.20.36).
+
+**Review:** Blind Hunter + Edge Case Hunter (Fable) and Codex. 1 intent gap (Eric ruled: ban the browser), 12 patches applied, 4 rejected (Esc in the instant a menu drops at the start, client display of an impossible slot collision, a redundant read in remove, shared-NAT collateral — gone with the address ban).
+
+**Verification:** `npm run check:changed` exit 0 — lint 0 errors; shared 1400, meta 483, server 2771, client 4654 tests. The Compose test stack was stopped by the system for low memory before it came up (not restarted); instead, Eric approved a Redis-only check: the real Meta API on a real Redis 7, 30/30 HTTP checks (add/tier/fill/full/remove bot/remove player, `removed` stream event, same-browser and held-ticket 403, a new browser joins, ready/seed/leave still write, the code dies when empty).
+
+**Residual risks:** the game-server half of a lobby with bots (a real formed match) and the other smokes did not run on the stack this cycle; `lobbySmoke.mjs` was updated but not run. Words are drafts.
