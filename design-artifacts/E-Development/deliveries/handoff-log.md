@@ -1,5 +1,7 @@
 # Handoff log: Hullcracker.io website (WDS Phase 4 [H])
 
+> **Renumbered 2026-12-17** (`sprint-change-proposal-2026-12-17.md`): The Account is now Epic 15. Every "Epic 14" / "14.N" below reads 15 / 15.N.
+
 **Date packaged:** 2026-12-07 · **By:** Freya (WDS UX agent), for Eric
 **Design story:** 13.2 The Site, Designed (this WDS pass is its work)
 **Status:** `ready_for_handoff`. Nobody has accepted these deliveries yet. No handoff dialog has been held, and no story has been created from them.

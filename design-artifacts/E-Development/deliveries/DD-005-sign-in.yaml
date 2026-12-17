@@ -1,7 +1,7 @@
 # WDS Design Delivery DD-005: Sign-in
-# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md): Story 14.2's client clauses in epics.md now follow this delivery.
+# AMENDED 2026-12-07 (correct-course, _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-07.md): Story 15.2's client clauses in epics.md now follow this delivery.
 # Ranked is not built until there is a player count to support it (Eric).
-# Design source: Story 13.2 The Site, Designed (2.1 Sign-in). Build target: Story 14.2 Sign In with Google or Discord.
+# Design source: Story 13.2 The Site, Designed (2.1 Sign-in). Build target: Story 15.2 Sign In with Google or Discord.
 # Paths are relative to design-artifacts/ unless they start with _bmad-output/ or client/.
 
 delivery:
@@ -13,7 +13,7 @@ delivery:
   created_by: "wds-ux-expert (Freya)"
   created: "2026-12-07"
   version: "1.0"
-  target_story: "14.2 Sign In with Google or Discord (_bmad-output/planning-artifacts/epics.md, Epic 14, Story 14.2); the guest-setup carry-over touches 14.3 Two-State Settings and Profile"
+  target_story: "15.2 Sign In with Google or Discord (_bmad-output/planning-artifacts/epics.md, Epic 15, Story 15.2); the guest-setup carry-over touches 15.3 Two-State Settings and Profile"
   design_story: "13.2 The Site, Designed"
   handoff_log: "E-Development/deliveries/handoff-log.md"
 
@@ -22,7 +22,7 @@ description: |
   faUserCheck signed in, same fixed 44x44 slot) opens a 380-wide panel under it: signed
   out, "Sign in" with two equal 56-tall buttons, Discord first then Google; signed in,
   "Sign out?" with one white Confirm, the X being cancel. Nothing dims; nothing in the
-  bar ever appears, resizes or moves. Sign-in itself (OAuth, tokens, doors) is 14.2's.
+  bar ever appears, resizes or moves. Sign-in itself (OAuth, tokens, doors) is 15.2's.
 
 user_value:
   problem: "Ranked, unlocks and the leaderboard need accounts; the dev realm needs accounts to play (Eric 2026-12-01)."
@@ -60,12 +60,12 @@ design_artifacts:
 
 technical_requirements:
   decided:
-    - "Sign-in and token issue are Meta API routes, cross-origin from the Portal: CORS on /api/* and /auth/*, HC_SITE_ORIGIN = the Portal; game servers verify the signed token themselves (14.2 note, sprint-change-proposal-2026-11-30.md)."
-    - "@colyseus/auth 0.18 on a curated endpoint subset; Google openid, Discord identify, no email scope; the popup callback is oauthCallback.ts, which postMessages to HC_SITE_ORIGIN, never '*' (14.2 AC)."
-    - "Session: JWT { id, tokenVersion }, 30 days, in localStorage; sign-out bumps the token version (14.2 AC)."
-    - "/liveness account: true is the client's only signal that accounts are on (14.2 AC)."
-    - "The dev realm requires a dev-realm account with dev access granted by Eric; no anonymous play on dev (14.2 note; epic-13 amendment 9 (i))."
-    - "First sign-in of a fresh account seeds the profile from local, never wiping a carried callsign; later sign-ins overwrite local; sign-out leaves local as it was (14.3 AC, Eric 2026-09-09) — this matches agent default #3."
+    - "Sign-in and token issue are Meta API routes, cross-origin from the Portal: CORS on /api/* and /auth/*, HC_SITE_ORIGIN = the Portal; game servers verify the signed token themselves (15.2 note, sprint-change-proposal-2026-11-30.md)."
+    - "@colyseus/auth 0.18 on a curated endpoint subset; Google openid, Discord identify, no email scope; the popup callback is oauthCallback.ts, which postMessages to HC_SITE_ORIGIN, never '*' (15.2 AC)."
+    - "Session: JWT { id, tokenVersion }, 30 days, in localStorage; sign-out bumps the token version (15.2 AC)."
+    - "/liveness account: true is the client's only signal that accounts are on (15.2 AC)."
+    - "The dev realm requires a dev-realm account with dev access granted by Eric; no anonymous play on dev (15.2 note; epic-13 amendment 9 (i))."
+    - "First sign-in of a fresh account seeds the profile from local, never wiping a carried callsign; later sign-ins overwrite local; sign-out leaves local as it was (15.3 AC, Eric 2026-09-09) — this matches agent default #3."
   integrations:
     - name: "Discord OAuth (identify)"
       purpose: "sign-in"
@@ -74,13 +74,13 @@ technical_requirements:
       purpose: "sign-in"
       required: true
   data_models:
-    - name: "Account (14.1 / 14.2)"
+    - name: "Account (15.1 / 15.2)"
       fields: ["provider", "opaque subject id"]
   open_questions:
-    - "What the person icon does while /liveness reports account: false (14.2 says the sign-in row is absent then; the icon is fixed and always present per Eric 2026-12-06)."
-    - "What shows when sign-in fails (2.1 Open Q2); 14.2 says the home status line in the 'denied' register, a surface the new site does not have."
+    - "What the person icon does while /liveness reports account: false (15.2 says the sign-in row is absent then; the icon is fixed and always present per Eric 2026-12-06)."
+    - "What shows when sign-in fails (2.1 Open Q2); 15.2 says the home status line in the 'denied' register, a surface the new site does not have."
     - "Popup blocked: agent default #1 redirects, which would lose a running queue."
-    - "On the dev realm, what a signed-out visitor's PLAY does (14.2 says the anonymous home shows no mode buttons; the site's PLAY is fixed on every page)."
+    - "On the dev realm, what a signed-out visitor's PLAY does (15.2 says the anonymous home shows no mode buttons; the site's PLAY is fixed on every page)."
     - "Words: 'Sign in', 'Continue with Discord / Google', 'Sign out?', 'Confirm' (drafts)."
 
 acceptance_criteria:
@@ -97,7 +97,7 @@ acceptance_criteria:
     - "Checked at 1366x768, 1920x1080 and ~480 tall; desktop only; no text smaller than 14px."
   edge_cases:
     - "Popup blocked → agent default #1 (redirect back to the same page; loses a queue)."
-    - "Signed in on a second provider → linked to the same user, never a second account (14.2 AC)."
+    - "Signed in on a second provider → linked to the same user, never a second account (15.2 AC)."
     - "Accounts off (/liveness account: false) → open question."
 
 agent_defaults_to_confirm_with_eric:
@@ -116,14 +116,14 @@ testing_guidance:
 
 estimated_complexity:
   label: "agent estimate"
-  size: "M (the design surface); 14.2 as a whole is larger, mostly Meta API work"
+  size: "M (the design surface); 15.2 as a whole is larger, mostly Meta API work"
   risk: "medium"
-  risk_why: "14.2's client ACs predate the site design and conflict with it (handoff-log)"
-  dependencies: ["DD-001 / 13.4 The Site Shell", "14.1 The Account Store Foundation"]
+  risk_why: "15.2's client ACs predate the site design and conflict with it (handoff-log)"
+  dependencies: ["DD-001 / 13.4 The Site Shell", "15.1 The Account Store Foundation"]
   assumptions:
     - "No Epic 13 story builds sign-in; the dev realm uses 13.3's shared key until 14.2."
 
 notes: |
-  14.2's client ACs (a SIGN IN row on the home, an Account Chip, SIGN OUT in Settings)
+  15.2's client ACs (a SIGN IN row on the home, an Account Chip, SIGN OUT in Settings)
   were written before this design and contradict Eric's 2026-12-06 / 12-07 rulings; see
-  handoff-log.md for the list. A correct-course should update 14.2 before it is created.
+  handoff-log.md for the list. A correct-course should update 15.2 before it is created.

@@ -176,7 +176,7 @@ If anything ever lands on `main` directly, merge `main` back into `development` 
 
 - **The old staging host.** The `hullcracker-dev` service still exists on Render and deploys `development`. Its build is the root `npm run build`, which now fails (the client build refuses without `VITE_META_URL`), so from this merge on it should keep serving the last build that passed — the old game — until Eric deletes it. It is not a QA host for anything new.
 - **Production must not get this code.** `main`'s service runs the old all-in-one program, which no longer exists on `development`.
-- **A game-server deploy ends long matches.** SIGTERM shuts the server to new matches and lets running ones finish, but Render kills it after `maxShutdownDelaySeconds` (300, Render's maximum).
+- **A game-server deploy ends every match running on it.** On SIGTERM the server stops taking new matches and Colyseus disconnects the running ones at once. Letting them finish is Story 14.1; Render would still kill the service after `maxShutdownDelaySeconds` (300, its maximum), so game servers move to Vultr (Epic 14).
 - **No sticky sessions.** A browser's stream and its POSTs can land on different Meta API copies, so queue, lobby and line state must never live in a copy's memory. A game server is never more than one instance: add another named server instead.
 - **Seats expire.** Colyseus holds an unclaimed seat 15 s (its installed default, not raised); the Meta API's 5 s wait for seats sits inside it.
 - **The dev containers watch files by polling** (`CHOKIDAR_USEPOLLING`): Docker Desktop bind mounts can miss atomic saves otherwise. It costs some CPU.

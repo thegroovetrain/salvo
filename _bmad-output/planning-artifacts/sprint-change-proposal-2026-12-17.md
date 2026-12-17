@@ -1,6 +1,6 @@
 # Sprint Change Proposal — 2026-12-17: game servers move to Vultr, defined in code, and finish their games before they update
 
-**Status:** DRAFT. Waiting for Eric's approval. Nothing in §4 has been applied.
+**Status:** APPROVED by Eric 2026-12-17 and applied (epic-14 amendment 1). His change to the draft: the work is its own epic. *"Lets make a new epic for this work. I intend to finish epic 13 with the site text. This can be inserted before accounts."* So it is **Epic 14: Game Servers on Vultr**, and The Account moves from Epic 14 to **Epic 15** with its text unchanged (14.N → 15.N). Older proposals, retros and amendments are dated history and keep the old numbers.
 **Trigger:** Eric, 2026-12-17: *"we are moving the game servers to vultr. there's a forged idea where some preliminary research was done. we need a plan for infrastructure-as-code for defining the server, for deployment, etc. We need the ability to stop a server worker from accepting new games so it can let its current games finish, update, and then restart cleanly."*
 **Builds on:** `_bmad-output/forge/vultr-game-servers/forged-idea.md` (hardened 2026-12-13, PR #451).
 **Mode:** batch, one recommended plan.
@@ -137,9 +137,9 @@ Autoscaling, more regions, uptime alerts, and moving anything else off Render.
 | Checklist item | Status | Finding |
 |---|---|---|
 | 1 Trigger and evidence | [x] | §1 |
-| 2.1–2.2 Current epic | [x] | Epic 13 gains three stories; its "Render only" constraint changes |
-| 2.3–2.4 Other epics | [x] | Epic 14 unaffected; its database stays on Render. No new epic |
-| 2.5 Order | [x] | 13.9 → 13.10 → 13.11, before launch. 13.8 waits on Eric's content rewrite and is independent |
+| 2.1–2.2 Current epic | [x] | Epic 13 closes with the site text; its "Render only" constraint gets a dated note |
+| 2.3–2.4 Other epics | [x] | New Epic 14 inserted; The Account becomes Epic 15 with its text unchanged, and its database stays on Render |
+| 2.5 Order | [x] | 14.1 → 14.2 → 14.3, after Epic 13, before launch and before accounts |
 | 3.1 GDD | [N/A] | No game rule, number or screen changes |
 | 3.2 Architecture | [!] | Services table, rules 5 and 6 |
 | 3.3 UX | [N/A] | Existing screens kept |
@@ -161,9 +161,9 @@ Autoscaling, more regions, uptime alerts, and moving anything else off Render.
 
 ## 4. Detailed Change Proposals
 
-### 4.1 `epics.md`: three new stories in Epic 13
+### 4.1 `epics.md`: new Epic 14, three stories
 
-**Story 13.9: Finish the Games, Then Stop**
+**Story 14.1: Finish the Games, Then Stop**
 As the operator, I want a game server told to stop to refuse new games and finish its current ones, so that an update never ends a match.
 
 - **Given** a worker with matches running and `HC_DRAIN_MAX_S` set, **when** it gets the stop signal, **then** it announces itself closed, refuses new matches with `stopping`, plays its matches to the end, sends their results and exits with code 0.
@@ -175,7 +175,7 @@ As the operator, I want a game server told to stop to refuse new games and finis
 - **And** `/health` on the game server reports `pv` and `linked`, and on the Meta API `pv`.
 - **And** a smoke on the local test stack stops one of two servers mid-match and proves all of this.
 
-**Story 13.10: Dev on Vultr**
+**Story 14.2: Dev on Vultr**
 As the operator, I want the dev game server defined in code and deployed by a pipeline, so that production is rehearsed first.
 
 - **Given** `infra/game/`, **when** Eric runs Terraform with his key, **then** the dev machine, its fixed IP and its firewall exist, and a second run changes nothing.
@@ -186,19 +186,20 @@ As the operator, I want the dev game server defined in code and deployed by a pi
 - **And** a rehearsal passes: a full match played across an update, a protocol-version change, a rollback, and a machine rebuilt from nothing.
 - **And** dev's Render game server is removed once the Vultr one has hosted matches.
 
-**Story 13.11: Production on Vultr**
+**Story 14.3: Production on Vultr**
 As the operator, I want production's games hosted on the Vultr machine, so that we launch on it.
 
-- **Given** 13.10 done, **when** Eric runs Terraform for production, **then** the 4-CPU machine exists in Seattle with DDoS protection on.
+- **Given** 14.2 done, **when** Eric runs Terraform for production, **then** the 4-CPU machine exists in Seattle with DDoS protection on.
 - **And** the capacity run is done on it (at most 99 matches, with Eric's go-ahead) and its number replaces the placeholder `HC_CAPACITY` of 8. This closes 13.3's open acceptance item.
 - **And** Eric picks shared or dedicated CPUs from that result.
 - **And** the Vultr workers serve beside the Render one first; the Render one is then shut down while it has no matches.
 - **And** `docs/deploy.md` describes the new flow, including rebuild, rollback and planned reboot.
 
-### 4.2 `epics.md`: Epic 13 standing constraints (both places)
+### 4.2 `epics.md`: renumbering and constraints
 
-OLD: *"Render only"*; *"game servers never autoscale (one instance each)"*; *"services are Docker images built by Render from the repo's Dockerfiles"*
-NEW: *"the Portal, the Meta API and Redis run on Render; game servers run on Vultr, defined in `infra/game/` (2026-12-17)"*; *"game servers never autoscale; each worker is one process with its own name and address"*; *"the Meta API image is built by Render and the game server image by GitHub Actions, both from the repo's Dockerfiles"*
+- Epic 14 The Account → Epic 15; stories 14.N → 15.N; each heading says what it was.
+- Epic 14's standing constraints are written with the epic.
+- Epic 13's "Render only" (both places) gets a dated note that the game servers move in Epic 14.
 
 ### 4.3 `game-architecture.md`
 
@@ -211,25 +212,26 @@ NEW: *"the Portal, the Meta API and Redis run on Render; game servers run on Vul
 
 | File | Change | When |
 |---|---|---|
-| `epic-13-context-amendments.md` | Amendment 61: Eric's words, the 2026-12-13 rulings, this plan | On approval |
-| `sprint-status.yaml`, `gds-workflow-status.yaml` | Three backlog stories, one-line stamps | On approval |
-| `deferred-work.md` | "Drain before deploy" points to 13.9; the capacity run points to 13.11 | On approval |
-| `docs/deploy.md` | Correct the line saying running matches finish on a stop; they do not yet | On approval |
-| `render.new.yaml` | Allow the machine's IP on each store; remove each game server after its cutover | 13.10, 13.11 |
-| `CLAUDE.md` Deploy section | Correct the lines that become wrong | 13.11 |
+| `epic-14-context-amendments.md` | New file. Amendment 1: Eric's words, the 2026-12-13 rulings, this plan | Applied |
+| GDD epic table, `project-context.md`, DD-002 / 003 / 005, TS-002 / 005 | Account numbers 14 → 15 | Applied |
+| `sprint-status.yaml`, `gds-workflow-status.yaml` | Three backlog stories, one-line stamps | Applied |
+| `deferred-work.md` | "Drain before deploy" points to 14.1; the capacity run points to 14.3 | Applied |
+| `docs/deploy.md` | Correct the line saying running matches finish on a stop; they do not yet | Applied |
+| `render.new.yaml` | Allow the machine's IP on each store; remove each game server after its cutover | 14.2, 14.3 |
+| `CLAUDE.md` Deploy section | Correct the lines that become wrong | 14.3 |
 
 ## 5. Handoff
 
-**Scope: moderate.** Three new stories in an existing epic. Next step after approval: create-story for 13.9, which needs no Vultr account.
+**Scope: moderate.** A new epic of three stories. Next step: create-story for 14.1, which needs no Vultr account.
 
 **Eric's hands-on steps**, each needed only when its story starts:
 
-1. Vultr account, the credit, and an API key kept on his Mac (13.10).
-2. HCP Terraform account, free (13.10).
-3. Run Terraform when asked (13.10, 13.11).
-4. One DNS record per machine at GoDaddy (13.10, 13.11).
-5. Put each store's password on its machine, once (13.10, 13.11).
-6. Add each environment's SSH key to GitHub (13.10, 13.11).
+1. Vultr account, the credit, and an API key kept on his Mac (14.2).
+2. HCP Terraform account, free (14.2).
+3. Run Terraform when asked (14.2, 14.3).
+4. One DNS record per machine at GoDaddy (14.2, 14.3).
+5. Put each store's password on its machine, once (14.2, 14.3).
+6. Add each environment's SSH key to GitHub (14.2, 14.3).
 
 **Success:** an update during a live match ends no match, and players can start new ones while it runs.
 
