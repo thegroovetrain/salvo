@@ -8,6 +8,7 @@
 import {
   CONFIG,
   DEFAULT_SHIFT,
+  DEFAULT_BOT_DIFFICULTY,
   isBotDifficulty,
   isShiftId,
   mapRadius,
@@ -342,6 +343,11 @@ export interface RoomOptions extends JoinOptions {
   /** SOLO VS AI's bot tier (epic-13 amendment 59): every bot in the arena gets
    *  it. Ticket-gated like botFill; anything but a tier is dropped. */
   botDifficulty?: BotDifficulty;
+  /** A PRIVATE LOBBY's bots, one tier each, in berth order (Eric 2026-12-14):
+   *  the room builds exactly these. Ticket-gated like botFill; an unknown tier
+   *  is read as the default and the list is trimmed to the berths the captains
+   *  leave. */
+  botTiers?: BotDifficulty[];
   /** The server-private LINK ticket (linkTicket.ts, Story 13.3): the bag was
    *  built by the link's "host this match" handler — the only trusted bag.
    *  Never echoed into the sanitized result. */
@@ -373,6 +379,9 @@ export interface SanitizedRoomOptions {
   /** A Solo vs AI's bot tier. Only from a trusted bag; absent = the room's
    *  default. */
   botDifficulty?: BotDifficulty;
+  /** A private lobby's listed bots (valid tiers, trimmed). Only from a trusted
+   *  bag; absent = none listed. */
+  botTiers?: BotDifficulty[];
 }
 
 export interface SanitizeResult {
@@ -404,7 +413,7 @@ export function sanitizeRoomOptions(options: RoomOptions, devEnabled: boolean): 
 }
 
 /**
- * The link-only keys (`botFill`, `mode`, `botDifficulty`), admitted ONLY under the trust
+ * The link-only keys (`botFill`, `mode`, `botDifficulty`, `botTiers`), admitted ONLY under the trust
  * ticket. Untrusted, each PRESENT key is dropped and reported in
  * `rejectedKeys` (after the dev keys), and so is a present-but-wrong ticket —
  * a guessed ticket is a probe worth seeing in the log. Absent keys add no
@@ -414,18 +423,29 @@ function admitPrivateKeys(
   options: RoomOptions,
   trusted: boolean,
   rejectedKeys: string[],
-): Pick<SanitizedRoomOptions, 'botFill' | 'mode' | 'botDifficulty'> {
+): Pick<SanitizedRoomOptions, 'botFill' | 'mode' | 'botDifficulty' | 'botTiers'> {
   if (trusted) {
     return {
       botFill: options.botFill === true ? true : undefined,
       mode: options.mode === 'private' ? 'private' : undefined,
       botDifficulty: isBotDifficulty(options.botDifficulty) ? options.botDifficulty : undefined,
+      botTiers: sanitizeBotTiers(options.botTiers, options.expectedCaptains),
     };
   }
-  for (const key of ['botFill', 'mode', 'botDifficulty', 'linkTicket'] as const) {
+  for (const key of ['botFill', 'mode', 'botDifficulty', 'botTiers', 'linkTicket'] as const) {
     if (options[key] !== undefined) rejectedKeys.push(key);
   }
   return {};
+}
+
+/** A trusted bag's bot list: one bot per entry, an unknown tier read as the
+ *  default, at most the berths the (clamped) captain count leaves; none →
+ *  undefined. */
+function sanitizeBotTiers(raw: unknown, expectedCaptains: unknown): BotDifficulty[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const room = CONFIG.map.playerCap - (sanitizeExpectedCaptains(expectedCaptains) ?? 1);
+  const tiers = raw.slice(0, Math.max(0, room)).map((t: unknown) => (isBotDifficulty(t) ? t : DEFAULT_BOT_DIFFICULTY));
+  return tiers.length > 0 ? tiers : undefined;
 }
 
 /** The pre-cycle-167 body of sanitizeRoomOptions: the dev-gated keys. A

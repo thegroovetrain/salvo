@@ -165,6 +165,10 @@ export interface HostMatchRequest {
    *  on every other mode: the game server picks (Casual fill rolls a mix,
    *  a private lobby gets Normal). An optional field: LINK_VERSION unchanged. */
   botDifficulty?: BotDifficulty;
+  /** Private lobby only: the host's bots, one tier each, in berth order
+   *  (Eric 2026-12-14). The game server builds exactly these. Absent = no
+   *  bots. An optional field: LINK_VERSION unchanged. */
+  botTiers?: BotDifficulty[];
   captains: HostCaptain[];
 }
 

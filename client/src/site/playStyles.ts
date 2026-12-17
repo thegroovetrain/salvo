@@ -2,7 +2,7 @@
 // (`site/styles.ts` adds them): the play slot's faces, the disabled setup
 // button, the Play dialog (modal-window.md, tabs.md, button.md, tick-box.md,
 // text-field.md, states.md) and the lobby page (3.4-lobby.md; the two-column
-// mock; switch.md). Build-time, Node-safe. Every value is a token or a
+// mock). Build-time, Node-safe. Every value is a token or a
 // page-specific layout number the specs give; flow layout only (the dim is
 // `position: fixed`, which spec R10 allows; nothing is absolutely placed).
 //
@@ -136,6 +136,42 @@ export const CONTROL_RULES = [
   '.reserved-hint{color:var(--color-ink-3)}',
 ];
 
+/** A bot berth's tier button and each menu item: shorter than the berth. */
+const TIER_H = 28;
+/** The tier button and its menu: one width. */
+const TIER_W = 96;
+/** The open menu's own height (three items and its 1px edges): its negative
+ *  bottom margin, so it lies over the berths below and nothing moves. */
+const MENU_H = 3 * TIER_H + 2;
+/** The × box at every berth's right end, there whether or not it holds a ×. */
+const X_W = 24;
+
+/** The berths' bot and remove controls (3.4 § Berths; the approved render,
+ *  Eric 2026-12-14). In the flow: the menu is a column under its button with
+ *  a negative bottom margin (`position: relative` only for its stacking). */
+const BERTH_BOT_RULES = [
+  '.lobby-berth[data-kind="bot"] .berth-name{color:var(--color-ink-2)}',
+  '.lobby-berth[data-add="on"]{cursor:pointer}',
+  '.berth-add{padding:0;background:none;border:0;font:600 var(--text-md) var(--font-sans);letter-spacing:0;' +
+    'color:var(--color-phosphor);cursor:pointer;text-align:left}',
+  '.berth-tier{flex:none;display:inline-flex;flex-direction:column}',
+  '.berth-tierword{color:var(--color-ink-2)}',
+  `.berth-tier-btn{display:flex;align-items:center;gap:4px;width:${TIER_W}px;height:${TIER_H}px;padding:0 10px;background:none;` +
+    'border:1px solid var(--color-line-3);border-radius:var(--radius-sm);font:600 var(--text-sm) var(--font-sans);letter-spacing:0;' +
+    'color:var(--color-ink);cursor:pointer;text-align:left}',
+  '.berth-caret{font-size:var(--text-xs)}',
+  `.berth-menu{display:flex;flex-direction:column;position:relative;z-index:2;width:${TIER_W}px;margin-bottom:-${MENU_H}px;` +
+    'background:var(--color-surface-1);border:1px solid var(--color-line-3);border-radius:var(--radius-sm)}',
+  `.berth-mi{display:flex;align-items:center;height:${TIER_H}px;padding:0 10px;background:none;border:0;` +
+    'font:600 var(--text-sm) var(--font-sans);letter-spacing:0;color:var(--color-ink-2);cursor:pointer;text-align:left}',
+  '.berth-mi:hover{background:var(--tint-hover)}',
+  '.berth-mi[aria-checked="true"]{color:var(--color-ink);background:var(--tint-picked)}',
+  `.berth-x{flex:none;display:flex;justify-content:flex-end;width:${X_W}px}`,
+  '.berth-xbtn{padding:0;background:none;border:0;font:400 22px/1 var(--font-sans);color:var(--color-ink-3);cursor:pointer}',
+  '.berth-xbtn:hover{color:var(--color-ink)}',
+  '.berth-add[aria-disabled="true"],.berth-tier-btn[aria-disabled="true"],.berth-xbtn[aria-disabled="true"]{opacity:.4;cursor:default}',
+];
+
 /** The lobby page (3.4-lobby.md, the picked two-column mock). */
 export const LOBBY_RULES_CSS = [
   '.lobby{flex:1;display:grid;grid-template-columns:420px minmax(0,1fr);gap:var(--space-2xl);align-items:start;' +
@@ -150,17 +186,10 @@ export const LOBBY_RULES_CSS = [
     'background:none;border:0;font-size:var(--text-sm);font-weight:600;color:var(--color-phosphor);cursor:pointer}',
   '.link-copy svg{display:block}',
   '.field-box{height:var(--size-btn)}',
-  '.switch-box{display:flex;align-items:center;justify-content:space-between;height:var(--size-btn);margin-top:18px;' +
-    'padding:0 var(--space-md);background:var(--color-field);border:1px solid var(--color-line-3);border-radius:var(--radius-sm);' +
-    'font-size:var(--text-lg);font-weight:600}',
-  // The knob rides the track's flex flow (no absolute placement).
-  '.switch{flex:none;display:flex;align-items:center;width:var(--size-switch-w);height:var(--size-switch-h);padding:3px;border:0;' +
-    'border-radius:calc(var(--size-switch-h) / 2);background:var(--track-off);cursor:pointer}',
-  '.switch::after{content:"";width:var(--size-knob);height:var(--size-knob);border-radius:50%;background:var(--knob-off)}',
-  '.switch[aria-checked="true"]{justify-content:flex-end;background:var(--tint-track-on)}',
-  '.switch[aria-checked="true"]::after{background:var(--color-phosphor)}',
-  '.switch-ro{cursor:default}',
-  '.switch[aria-disabled="true"]{opacity:.4;cursor:default}',
+  // Autofill with bots (Eric 2026-12-14): the Play dialog's difficulty row.
+  // A non-host's row is `inert`: invisible, its space kept.
+  '.lobby-left>.lab-autofill{margin-top:18px}',
+  '.lobby-left>.difficulty-row[inert]{visibility:hidden}',
   '.lobby-btns{display:flex;flex-direction:column;gap:var(--space-sm);margin-top:28px}',
   '.btn-cell{height:var(--size-btn)}',
   '.lobby-right{display:flex;flex-direction:column;gap:var(--space-md);min-width:0}',
@@ -182,4 +211,5 @@ export const LOBBY_RULES_CSS = [
   '.berth-host{flex:none;white-space:nowrap}',
   '.berth-ship{flex:none;margin-left:auto;display:flex;align-items:center;justify-content:center}',
   '.berth-ship svg{display:block}',
+  ...BERTH_BOT_RULES,
 ];

@@ -5,7 +5,8 @@
 //
 //   freeze    held → asking, with a deadline. The arena is asked for exactly
 //             what the old room asked: the captains in join order, a PRIVATE
-//             match, the host's bot fill, and the host's seed TEXT when there
+//             match, the host's bots' tiers in berth order, and
+//             the host's seed TEXT when there
 //             is one — the game server turns the text into the map seed (the
 //             Meta API holds no game code and never generates a map).
 //   release   no server had room: held again, its place in line kept.
@@ -21,8 +22,9 @@
 // this file share.
 
 import { CONFIG } from '@salvo/shared';
-import type { FormResult } from './formMatch.js';
+import type { FormRequest, FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
+import { botsOf, legacyBotFill } from './lobby.js';
 import { LOBBY_KEYS, type LobbyPort, type LobbyRecord, type LobbySeatRecord } from './lobbyPort.js';
 import type { LogFields } from './log.js';
 import type { PushPort } from './pushPort.js';
@@ -84,6 +86,28 @@ export function seatedCaptains(record: LobbyRecord): LobbySeatRecord[] {
   return record.policy.captains.map((c) => bySeat.get(c.id)).filter((s): s is LobbySeatRecord => s !== undefined);
 }
 
+/** The host request's `botTiers`: the lobby's bots' tiers in slot order,
+ *  the field left out when there are none. Pure. */
+export function botTiersOf(record: LobbyRecord): Pick<FormRequest, 'botTiers'> {
+  const bots = [...botsOf(record.policy)].sort((a, b) => a.slot - b.slot);
+  return bots.length === 0 ? {} : { botTiers: bots.map((b) => b.tier) };
+}
+
+/**
+ * The host request's bot fields. ROLLING-DEPLOY SAFE: `botFill` is true
+ * whenever the lobby has bots, beside their `botTiers` — a game server from
+ * before the list (PV 126) reads only `botFill` and fills with its default
+ * bots rather than stranding a lone host; a current one builds exactly the
+ * list and ignores `botFill` for a private room carrying one. A lobby stored
+ * before the list that started on the old Bot-fill switch (`legacyBotFill`)
+ * still asks for bot fill. Pure.
+ */
+export function botFieldsOf(record: LobbyRecord): Pick<FormRequest, 'botFill' | 'botTiers'> {
+  const tiers = botTiersOf(record);
+  const botFill = tiers.botTiers !== undefined || legacyBotFill(record.policy);
+  return { botFill, ...tiers };
+}
+
 export class LobbyMatches implements LineSource {
   private readonly timing: LobbyTiming;
 
@@ -100,7 +124,7 @@ export class LobbyMatches implements LineSource {
     return {
       request: {
         mode: 'private',
-        botFill: record.policy.botFill,
+        ...botFieldsOf(record),
         seedText: record.seedText === '' ? undefined : record.seedText,
         captains: seated.map((s) => s.captain),
       },
@@ -135,7 +159,7 @@ export class LobbyMatches implements LineSource {
       failed: outcomes.length - seatedCount,
       // Outcomes that arrived after the lobby's deadline had already failed it.
       late: outcomes.length - settled.length,
-      botFill: match.request.botFill,
+      bots: match.request.botTiers?.length ?? 0,
       seeded: match.request.seedText !== undefined,
     });
   }

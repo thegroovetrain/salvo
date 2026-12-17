@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BOT_DIFFICULTIES,
+  DEFAULT_BOT_DIFFICULTY,
   CONFIG,
   DEFAULT_SHIFT,
   LINK_KEYS,
@@ -247,6 +248,33 @@ describe('reading a "host this match" request', () => {
     }
   });
 
+  it('a private lobby\'s bot list keeps one bot per entry, in order (an unknown tier is the default), never refusing the request over it', () => {
+    const tiers = [...BOT_DIFFICULTIES];
+    const D = DEFAULT_BOT_DIFFICULTY;
+    expect(okRequest({ mode: 'private', botTiers: tiers }).botTiers).toEqual(tiers);
+    const read = sanitizeHostRequest({ ...request({ mode: 'private' }), botTiers: ['insane', tiers[0], 3, null, tiers[1]] });
+    expect(read.kind === 'ok' && read.request.botTiers).toEqual([D, tiers[0], D, D, tiers[1]]);
+    expect(okRequest({ mode: 'private', botTiers: ['insane'] as never }).botTiers).toEqual([D]);
+    for (const junk of [[], 'easy', 3, null, { 0: tiers[0] }]) {
+      const r = sanitizeHostRequest({ ...request({ mode: 'private' }), botTiers: junk });
+      expect(r.kind, String(junk)).toBe('ok');
+      if (r.kind === 'ok') expect(r.request.botTiers, JSON.stringify(junk)).toBeUndefined();
+    }
+  });
+
+  it('a bot list is trimmed to the berths the captains leave', () => {
+    const many = Array.from({ length: CONFIG.map.playerCap + 4 }, (_, i) => BOT_DIFFICULTIES[i % BOT_DIFFICULTIES.length]);
+    const listed = okRequest({ mode: 'private', botTiers: many }).botTiers ?? [];
+    expect(listed).toEqual(many.slice(0, CONFIG.map.playerCap - request().captains.length));
+  });
+
+  it('a bot list on any mode but private is dropped', () => {
+    const tiers = [...BOT_DIFFICULTIES];
+    expect(okRequest({ mode: 'standard', botTiers: tiers }).botTiers).toBeUndefined();
+    const solo: Partial<HostMatchRequest> = { mode: 'soloVsAi', expectedCaptains: 1, captains: [request().captains[0]] };
+    expect(okRequest({ ...solo, botTiers: tiers }).botTiers).toBeUndefined();
+  });
+
   it('cannot even answer a request with no usable id or asker', () => {
     for (const raw of [undefined, null, 'text', [], { ...request(), id: 'has space' }, { ...request(), metaId: '../x' }, { ...request(), id: undefined }]) {
       expect(sanitizeHostRequest(raw)).toEqual({ kind: 'unreadable' });
@@ -255,27 +283,36 @@ describe('reading a "host this match" request', () => {
 });
 
 describe('the trusted options path', () => {
-  const PRIVATE = { mode: 'private', botFill: true, mapSeed: 4242 } as const;
+  const TIERS = [...BOT_DIFFICULTIES];
+  const PRIVATE: Partial<HostMatchRequest> = { mode: 'private', botTiers: TIERS, mapSeed: 4242 };
 
-  it('admits bot fill, the private mode and the map seed under the link ticket — with no dev options', () => {
+  it('admits the bot list, the private mode and the map seed under the link ticket — with no dev options', () => {
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(createOptionsFor(okRequest(PRIVATE)), false);
-    expect(sanitized).toMatchObject({ botFill: true, mode: 'private', mapSeed: 4242, expectedCaptains: 2 });
+    expect(sanitized).toMatchObject({ botTiers: TIERS, mode: 'private', mapSeed: 4242, expectedCaptains: 2 });
+    expect(sanitized.botFill).toBeUndefined();
+    expect(rejectedKeys).toEqual([]);
+  });
+
+  it('the queue\'s bot fill still reaches its arena under the ticket', () => {
+    const { sanitized, rejectedKeys } = sanitizeRoomOptions(createOptionsFor(okRequest({ botFill: true })), false);
+    expect(sanitized).toMatchObject({ botFill: true, expectedCaptains: 2 });
+    expect(sanitized.mode).toBeUndefined();
     expect(rejectedKeys).toEqual([]);
   });
 
   it('the same keys WITHOUT the ticket are stripped and reported, as from any client', () => {
     const { linkTicket: _ticket, ...bag } = createOptionsFor(okRequest(PRIVATE));
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(bag, false);
-    expect(sanitized.botFill).toBeUndefined();
+    expect(sanitized.botTiers).toBeUndefined();
     expect(sanitized.mode).toBeUndefined();
     expect(sanitized.mapSeed).toBeUndefined();
-    expect(rejectedKeys).toEqual(expect.arrayContaining(['botFill', 'mode', 'mapSeed']));
+    expect(rejectedKeys).toEqual(expect.arrayContaining(['botTiers', 'mode', 'mapSeed']));
   });
 
   it('a guessed ticket is not the ticket, and is reported', () => {
     const bag: RoomOptions = { ...createOptionsFor(okRequest(PRIVATE)), linkTicket: 'guess' };
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(bag, false);
-    expect(sanitized.botFill).toBeUndefined();
+    expect(sanitized.botTiers).toBeUndefined();
     expect(rejectedKeys).toContain('linkTicket');
   });
 
