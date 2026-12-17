@@ -3,6 +3,7 @@ title: 'Private lobby: host-managed bots (autofill, add, tier, remove) and remov
 type: 'feature'
 created: '2026-12-14'
 status: 'done'
+final_revision: 'd2c80cec'
 baseline_revision: '20270051f7d8f485625de3ecf66cf8cc67cfa9e8'
 review_loop_iteration: 0
 context:
