@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge report: game servers on Vultr</title>
+<style>
+  :root { --bg:#f6f3ec; --ink:#1d2530; --muted:#55606e; --line:#d9d3c5; --card:#fffdf8; --seal:#9c2b1f; --ok:#1f6b4a; --warn:#8a5a00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12171e; --ink:#e8e4da; --muted:#a3adb9; --line:#2c3541; --card:#1a212b; --seal:#e0604f; --ok:#6fcf9f; --warn:#e2b458; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.6 Georgia, "Times New Roman", serif; }
+  main { max-width:860px; margin:0 auto; padding:40px 20px 80px; }
+  header { display:flex; gap:28px; align-items:center; flex-wrap:wrap; border-bottom:2px solid var(--line); padding-bottom:24px; }
+  header div { flex:1 1 380px; }
+  h1 { font-size:34px; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:24px; margin:40px 0 12px; }
+  p { margin:0 0 14px; }
+  .muted { color:var(--muted); }
+  ul { margin:0; padding-left:22px; }
+  li { margin-bottom:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px 22px; margin-bottom:14px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:17px; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-family:Arial, Helvetica, sans-serif; font-size:16px; }
+  .tag { font-family:Arial, Helvetica, sans-serif; font-size:16px; font-weight:bold; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .no { color:var(--seal); }
+  .voice { display:flex; gap:14px; align-items:flex-start; }
+  .voice .icon { font-size:30px; line-height:1; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <svg width="170" height="170" viewBox="0 0 170 170" role="img" aria-label="Seal: hardened">
+    <g transform="rotate(-10 85 85)">
+      <path d="M85 6 l14 9 16-3 9 14 16 5 2 17 12 11-6 16 6 16-12 11-2 17-16 5-9 14-16-3-14 9-14-9-16 3-9-14-16-5-2-17-12-11 6-16-6-16 12-11 2-17 16-5 9-14 16 3z" fill="var(--seal)"/>
+      <circle cx="85" cy="85" r="56" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="2"/>
+      <text x="85" y="80" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="19" fill="#fff" letter-spacing="1.5">HARDENED</text>
+      <text x="85" y="103" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#fff">2026-12-13</text>
+    </g>
+  </svg>
+  <div>
+    <h1>Game servers on Vultr</h1>
+    <p class="muted">Forge report, Hullcracker.io. The idea: move only the game servers to Vultr, keep the Portal, the Meta API and the key/value store on Render, and launch on it.</p>
+  </div>
+</header>
+
+<h2>Outcome</h2>
+<p>The move stands and is more specific than it started. Two opening premises changed shape under checking: graceful close is code we write on any host, and the credit matters only because of the size chosen. The strongest reason for the move turned out to be one nobody opened with: with spare CPU on one machine, new workers can start beside the old ones, so an update cuts no match and makes nobody wait.</p>
+
+<h2>Locked decisions</h2>
+<div class="card"><ul>
+  <li><strong>The move.</strong> Game servers go to Vultr before launch. Portal, Meta API and the store stay on Render.</li>
+  <li><strong>Size.</strong> One 4-CPU machine with 3 workers or more, as headroom. Each worker is its own named game server.</li>
+  <li><strong>Drain.</strong> Not automatic anywhere. We build it.</li>
+  <li><strong>Store.</strong> Stays on Render. Its allow list opens to the Vultr machines; the password is set on the machine, never in a repo file.</li>
+  <li><strong>Dev.</strong> Moves too, on its own small machine, fed by the same pipeline from <code>development</code>.</li>
+  <li><strong>Attack protection.</strong> On for production from day one, off for dev.</li>
+</ul></div>
+
+<h2>What the investigation found</h2>
+<div class="card scroll"><table>
+  <tr><th>Question</th><th>Finding</th></tr>
+  <tr><td>Vultr MCP</td><td><span class="tag no">Not a deploy tool.</span> Official, public preview, read-only by design. It can look at servers and bills; it cannot create or change anything.</td></tr>
+  <tr><td>Vultr API</td><td><span class="tag ok">Does the setup.</span> Creates machines, firewalls, fixed IPs and DNS. A key cannot be limited: one key controls the whole account, so the pipeline should not hold it.</td></tr>
+  <tr><td>Push-to-deploy</td><td><span class="tag warn">Ours to build.</span> Vultr has no Render-style product, and the repo has no pipeline today.</td></tr>
+  <tr><td>The game server</td><td><span class="tag ok">Ready to move.</span> One self-contained Docker image; three settings fall back to Render values and each has an override.</td></tr>
+  <tr><td>Draining</td><td><span class="tag warn">Not built.</span> A stop ends every match at once today. Colyseus has a hook that can hold a room until its match ends.</td></tr>
+  <tr><td>The store</td><td><span class="tag warn">Closed to the outside today.</span> Opening it puts the only lock between services on the public internet, behind encryption, a password and an address list.</td></tr>
+  <tr><td>Versions</td><td><span class="tag warn">Can fall out of step</span> across two clouds. Starting new workers beside the old ones removes the wait.</td></tr>
+</table></div>
+
+<h2>What it takes</h2>
+<div class="card scroll"><table>
+  <tr><th>Piece</th><th>Size</th></tr>
+  <tr><td>Two Vultr machines (production, dev): Docker, a small web server for certificates, firewall, fixed IP, hostname</td><td>One-time setup, scriptable</td></tr>
+  <tr><td>GitHub pipeline: build the image, store it, log in over SSH, start new workers, retire old</td><td>New</td></tr>
+  <tr><td>Drain code: a worker closes on command, lets its matches finish, then exits</td><td>New; the wanted story from 2026-12-09</td></tr>
+  <tr><td>Render store: allow the Vultr addresses</td><td>One small PR</td></tr>
+  <tr><td>Game-server settings: public address, server name, build id</td><td>Settings only</td></tr>
+  <tr><td>Remove the game services from Render</td><td>Last, after Vultr is proven</td></tr>
+</table></div>
+
+<h2>Cost per month (Vultr price list, 2026-12-13)</h2>
+<div class="card scroll"><table>
+  <tr><th>Item</th><th>Price</th></tr>
+  <tr><td>Render game server today, 1 CPU / 2 GB</td><td>$25</td></tr>
+  <tr><td>Vultr 4 CPU / 8 GB, shared</td><td>$40–48</td></tr>
+  <tr><td>Vultr 4 CPU / 8 GB, dedicated</td><td>$80</td></tr>
+  <tr><td>Vultr small dev machine</td><td>$6–12</td></tr>
+  <tr><td>Fixed IP</td><td>about $3 each</td></tr>
+  <tr><td>Attack protection, production</td><td>$10</td></tr>
+</table></div>
+
+<h2>Rejected, and why</h2>
+<div class="card"><ul>
+  <li><strong>Vultr's managed Valkey.</strong> It moves the internet hop to the Meta API, the busier side, and adds a bill.</li>
+  <li><strong>Running Valkey ourselves.</strong> More to operate, same hop.</li>
+  <li><strong>The MCP for deploys.</strong> Read-only.</li>
+  <li><strong>Watchtower.</strong> Archived. Kamal, Dokku and Coolify assume drains of 30 to 60 seconds.</li>
+</ul></div>
+
+<h2>Weak points that survived</h2>
+<div class="card"><ul>
+  <li>The 3-worker size is headroom, not a measurement. The capacity run on real hardware has never been done.</li>
+  <li>Shared or dedicated CPUs is undecided; a 20-times-a-second game is sensitive to noisy neighbors.</li>
+  <li>The coupon's exact terms were not read; Vultr's site blocked the fetch.</li>
+  <li>The delay between Vultr and the Oregon store is not measured.</li>
+  <li>Eric becomes the operator of the machines: patching, certificates, the open store port.</li>
+  <li>One machine holds all three workers. If it fails, nobody plays until it is back.</li>
+</ul></div>
+
+<h2>Who pressed on it</h2>
+<div class="card voice"><span class="icon">🏗️</span><p><strong>Winston, System Architect.</strong> Named the honest case: price per CPU if traffic comes, and no kill timer, paid for by becoming the operator.</p></div>
+<div class="card voice"><span class="icon">🧯</span><p><strong>Dana, on-call engineer for small studios</strong> (generated voice). Pressed on adding a second cloud, a new pipeline and an internet-facing store in the weeks before launch.</p></div>
+
+<p class="muted">Full record: <code>.memlog.md</code> beside this file. Short form: <code>forged-idea.md</code>.</p>
+</main>
+</body>
+</html>
