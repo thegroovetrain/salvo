@@ -204,7 +204,7 @@ import { BotController } from './ai/botDriver.js';
 import { makeBotPort } from './botPort.js';
 import { navCacheFor, type NavCache } from './navCache.js';
 import type { AnyProfileId, BotTickEntry } from './ai/types.js';
-import { observeBot } from './perception.js';
+import { closeBotPass, observeBot } from './perception.js';
 import { SPAWN_ISLAND_CLEARANCE, islandClearance, isSpawnClear, pickSpawn, pickSupplySpot } from './spawn.js';
 import { logWarn } from '../log.js';
 import { leadIntercept } from './lead.js';
@@ -4289,7 +4289,10 @@ export class World {
     // 10.8). World hands the controller its per-tick entries (own record + bound
     // observe thunk per bot — see botEntries()); the controller holds no
     // World reference of its own.
-    { name: 'botsTick', run: (w) => w.bots.tick(w.botEntries()) },
+    { name: 'botsTick', run: (w) => {
+      w.bots.tick(w.botEntries());
+      closeBotPass(w); // no bot's lazy view outlives the row (perception.ts `CrateQuery`)
+    } },
     { name: 'applyInputs', run: (w) => w.applyInputs() },
     { name: 'stepShips', run: (w, ctx) => w.stepShips(ctx.dt) },
     // THE HULL PASS (Story 9.5, amendment 25): every afloat-or-sinking hull is

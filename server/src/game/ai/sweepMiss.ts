@@ -6,7 +6,7 @@
 // empty water. Three refinements make "nothing painted" mean something:
 //
 //   * THE PERCEPTION BOUNDARY'S OWN SHADOW TEST (E7). A hull paints only
-//     when the shared height-aware radar march (`visibilityTo` over the
+//     when the shared height-aware radar march (`paintedAt` over the
 //     map's height raster — public data, `port.map.heightRaster`, built once
 //     with the map) says it is at least partly illuminated; that is the very
 //     predicate the blip gate applies, so "it would have painted" is asked
@@ -35,7 +35,7 @@
 // rng, no clock read.
 
 import {
-  visibilityTo,
+  paintedAt,
   wrapPositive,
   type EffectiveStats,
   type HeightRaster,
@@ -92,7 +92,7 @@ function wouldPaint(site: SweepSite, px: number, py: number): boolean {
   if (site.raster == null) {
     return !lineBlocked({ x: site.x, y: site.y }, { x: px, y: py }, site.islands);
   }
-  return visibilityTo(site.raster, site.x, site.y, px, py) > 0;
+  return paintedAt(site.raster, site.x, site.y, px, py);
 }
 
 /**
