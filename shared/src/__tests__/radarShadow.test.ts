@@ -25,8 +25,14 @@ import {
   buildHeightRaster,
   generateMap,
   illuminatedFraction,
+  mulberry32,
+  paintedAt,
   radarShadowK,
   sampleHeight,
+  tileCeiling,
+  tileIndexX,
+  tileIndexY,
+  tileSize,
   visibilityTo,
   type HeightRaster,
 } from '../index.js';
@@ -968,5 +974,104 @@ describe("the corrected rule on REAL generated terrain (Eric's case: a mountain 
     // retired: they were calibrated on two seeds' terrain, not a law. What
     // stays is that the march genuinely met land.
     expect(rays).toBeGreaterThan(0);
+  });
+});
+
+// THE PLAIN MARCH, restated: one cell at a time, both axes' crossings derived
+// afresh at every step, the pyramid asked before each tile. The module's
+// march keeps what did not change between steps; its answers must be these,
+// bit for bit, or the two sides' pictures part.
+const STEP_EPS = 1e-6;
+const SKIP_TILES = 3;
+
+function slab(o: number, d: number, lo: number, hi: number): [number, number] {
+  if (d === 0) return o >= lo && o <= hi ? [-Infinity, Infinity] : [Infinity, -Infinity];
+  return [Math.min((lo - o) / d, (hi - o) / d), Math.max((lo - o) / d, (hi - o) / d)];
+}
+
+function plainVisibility(r: HeightRaster, ox: number, oy: number, tx: number, ty: number): number {
+  const len = Math.sqrt((tx - ox) * (tx - ox) + (ty - oy) * (ty - oy));
+  const ux = (tx - ox) / len;
+  const uy = (ty - oy) / len;
+  const unit = Math.sqrt(ux * ux + uy * uy); // the module normalizes what it is handed once more
+  const dx = ux / unit;
+  const dy = uy / unit;
+  const cross = (o: number, d: number, edge: number): number => (d === 0 ? Infinity : (edge - o) / d);
+  const enter = (o: number, d: number, x0: number, v: number): number =>
+    d === 0 ? -Infinity : (x0 + (Math.round((v - x0) / r.cell) - (d > 0 ? 0.5 : -0.5)) * r.cell - o) / d;
+  const lo = -r.cell / 2;
+  const sx = slab(ox, dx, r.x0 + lo, r.x0 + lo + r.n * r.cell);
+  const sy = slab(oy, dy, r.y0 + lo, r.y0 + lo + r.n * r.cell);
+  const exit = Math.min(sx[1], sy[1]);
+  const gridExit = exit > Math.max(sx[0], sy[0], 0) ? exit : 0;
+  const end = Math.min(len, Math.max(enter(ox, dx, r.x0, tx), enter(oy, dy, r.y0, ty)), gridExit);
+  const level = Math.min(SKIP_TILES, r.pyramid.length - 1);
+  const size = tileSize(r, level);
+  const k = radarShadowK();
+  const mast = CONFIG.vision.radarMastQ;
+  let aMin = Infinity;
+  let t = 0;
+  while (t < end) {
+    const px = ox + dx * (t + STEP_EPS);
+    const py = oy + dy * (t + STEP_EPS);
+    const ti = tileIndexX(r, level, px);
+    const tj = tileIndexY(r, level, py);
+    const tx0 = r.x0 - r.cell / 2 + ti * size;
+    const ty0 = r.y0 - r.cell / 2 + tj * size;
+    const out = Math.max(Math.min(cross(ox, dx, dx > 0 ? tx0 + size : tx0), cross(oy, dy, dy > 0 ? ty0 + size : ty0)), t + STEP_EPS);
+    if (tileCeiling(r, level, ti, tj) <= SEA_HEIGHT) {
+      t = out;
+      continue;
+    }
+    let i = Math.round((px - r.x0) / r.cell);
+    let j = Math.round((py - r.y0) / r.cell);
+    let entry = t;
+    while (entry < Math.min(end, out)) {
+      const q = i >= 0 && j >= 0 && i < r.n && j < r.n ? r.height[j * r.n + i] : SEA_HEIGHT;
+      if (entry > 0 && q > SEA_HEIGHT) aMin = Math.min(aMin, (1 - q / mast) / entry + entry / k);
+      const nx = cross(ox, dx, r.x0 + (i + (dx > 0 ? 0.5 : -0.5)) * r.cell);
+      const ny = cross(oy, dy, r.y0 + (j + (dy > 0 ? 0.5 : -0.5)) * r.cell);
+      if (nx <= ny) i += dx > 0 ? 1 : -1;
+      else j += dy > 0 ? 1 : -1;
+      entry = nx <= ny ? nx : ny;
+    }
+    t = Math.max(entry, t + STEP_EPS);
+  }
+  const v = aMin === Infinity ? 1 : len * (aMin - len / k);
+  return v >= 1 ? 1 : v > 0 ? v : 0;
+}
+
+describe('the march against the plain one', () => {
+  it('visibilityTo is bit-identical on generated terrain, and paintedAt is exactly "more than 0" — dark, part-lit and clear rays all met', () => {
+    const met = { dark: 0, part: 0, clear: 0 };
+    for (const seed of [3, 7]) {
+      const map = generateMap(seed);
+      const r = map.heightRaster;
+      const rng = mulberry32(seed ^ 0x3a7);
+      const half = map.radius * 1.05; // some ends off the raster
+      for (let n = 0; n < 4000; n++) {
+        const ox = (rng.next() * 2 - 1) * half;
+        const oy = (rng.next() * 2 - 1) * half;
+        const ang = rng.next() * Math.PI * 2;
+        const reach = rng.next() * R;
+        const axis = n % 10; // a few rays run dead along an axis
+        const tx = axis === 0 ? ox : ox + Math.cos(ang) * reach;
+        const ty = axis === 1 ? oy : oy + Math.sin(ang) * reach;
+        const want = plainVisibility(r, ox, oy, tx, ty);
+        expect(visibilityTo(r, ox, oy, tx, ty), `seed ${seed} #${n}`).toBe(want);
+        expect(paintedAt(r, ox, oy, tx, ty), `seed ${seed} #${n}`).toBe(want > 0);
+        if (want === 0) met.dark += 1;
+        else if (want === 1) met.clear += 1;
+        else met.part += 1;
+      }
+    }
+    expect(Math.min(met.dark, met.part, met.clear)).toBeGreaterThan(0);
+  });
+
+  it('paintedAt is open wherever visibilityTo is: no raster, the observer\'s own point, a non-finite end', () => {
+    const sea = rasterOf([]);
+    expect(paintedAt(null, 0, 0, 5, 5)).toBe(true);
+    expect(paintedAt(sea, 4, 4, 4, 4)).toBe(true);
+    expect(paintedAt(sea, 0, 0, NaN, 5)).toBe(true);
   });
 });

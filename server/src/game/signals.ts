@@ -103,7 +103,7 @@ import {
   islandBlocksSegment,
   type IslandIndex,
   paintCoverage,
-  visibilityTo,
+  paintedAt,
   wrapAngle,
   wrapPositive,
   type BallisticEvent,
@@ -391,6 +391,103 @@ function inReachAndClear(field: SightField, me: ShipRecord, p: Vec2, range: numb
 }
 
 /**
+ * ONE BLOCKED LINE, remembered: the two ends it was asked at and the squared
+ * slack both may move by with the line certain to stay blocked
+ * (`IslandIndex.blockedSlack` — it runs deep through an island's core). -1 =
+ * no such certainty; `wait` then counts the asks left before it is tried
+ * again.
+ */
+interface BlockedLine {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  slack2: number;
+  wait: number;
+}
+
+/** One observer's blocked lines, by SUBJECT object (a hull record, a crate),
+ *  all taken against one island index. Both maps are weak: a ship that
+ *  leaves or a crate taken off the water takes its lines with it, so the
+ *  store is never larger than the observers x subjects afloat. */
+interface BlockedLines {
+  index: IslandIndex;
+  lines: WeakMap<object, BlockedLine>;
+}
+const BLOCKED_LINES = new WeakMap<ShipRecord, BlockedLines>();
+
+/** A slack (u) below this is not worth a certificate: the two hulls' own way
+ *  would spend it within a tick or two. */
+const MIN_SLACK_U = 3;
+/** Asks a line without a certificate waits before one is looked for again. */
+const SLACK_RETRY_ASKS = 10;
+
+/** This observer's blocked lines against `index` — a new index (the islands
+ *  changed) starts an empty store. */
+function blockedLinesOf(me: ShipRecord, index: IslandIndex): WeakMap<object, BlockedLine> {
+  const held = BLOCKED_LINES.get(me);
+  if (held !== undefined && held.index === index) return held.lines;
+  const lines = new WeakMap<object, BlockedLine>();
+  BLOCKED_LINES.set(me, { index, lines });
+  return lines;
+}
+
+/** Have both ends moved no farther than the line's slack? (NaN: no.) */
+function stillBlocked(c: BlockedLine, a: Vec2, b: Vec2): boolean {
+  const ax = a.x - c.ax;
+  const ay = a.y - c.ay;
+  const bx = b.x - c.bx;
+  const by = b.y - c.by;
+  return ax * ax + ay * ay <= c.slack2 && bx * bx + by * by <= c.slack2;
+}
+
+/** Remember that a->b was just found blocked. */
+function noteBlocked(lines: WeakMap<object, BlockedLine>, subject: object, index: IslandIndex, a: Vec2, b: Vec2): void {
+  let c = lines.get(subject);
+  if (c === undefined) {
+    c = { ax: 0, ay: 0, bx: 0, by: 0, slack2: -1, wait: 0 };
+    lines.set(subject, c);
+  }
+  if (c.wait > 0) {
+    c.wait -= 1;
+    return;
+  }
+  const slack = index.blockedSlack(a, b);
+  const sure = slack >= MIN_SLACK_U;
+  c.ax = a.x;
+  c.ay = a.y;
+  c.bx = b.x;
+  c.by = b.y;
+  c.slack2 = sure ? slack * slack * SLACK_SHADE : -1;
+  c.wait = sure ? 0 : SLACK_RETRY_ASKS;
+}
+/** Shades the squared slack under its float dust. */
+const SLACK_SHADE = 1 - 1e-9;
+
+/**
+ * `inReachAndClear` for a subject asked about tick after tick (a hull, a
+ * crate — `subject` is its own long-lived object): the same two terms and the
+ * same answer, but a line found blocked deep through an island's core is not
+ * walked again while neither end has moved past its slack. Only a BLOCKED
+ * line is ever remembered, so the shortcut can only say what the island test
+ * would say (fail-closed by construction). Cost only: the store lives outside
+ * the ship record and nothing reads it but this.
+ */
+function inReachAndClearOf(field: SightField, me: ShipRecord, p: Vec2, range: number, subject: object): boolean {
+  const index = field.los;
+  if (index === undefined) return inReachAndClear(field, me, p, range);
+  const dx = p.x - me.state.x;
+  const dy = p.y - me.state.y;
+  if (!(range > 0) || !(dx * dx + dy * dy <= range * range)) return false;
+  const lines = blockedLinesOf(me, index);
+  const c = lines.get(subject);
+  if (c !== undefined && stillBlocked(c, me.state, p)) return false;
+  if (fieldClear(field, me, p)) return true;
+  noteBlocked(lines, subject, index, me.state, p);
+  return false;
+}
+
+/**
  * THE one EYE test for a POINT (Story 9.10; Story 11.2; the rain gate since
  * Story 11.6): is point `p` held by the observer's eye at `range` — within
  * `range` (an unchanged cap, boundary inclusive), on an island-clear ray, AND
@@ -448,7 +545,7 @@ function eyeHoldsThroughRain(field: SightField, me: ShipRecord, p: Vec2, range: 
  */
 function hullHeld(field: SightField, me: ShipRecord, ship: ShipRecord, sightU: number, hullSightU: number): boolean {
   const s = ship.state;
-  if (!inReachAndClear(field, me, s, hullSightU)) return false;
+  if (!inReachAndClearOf(field, me, s, hullSightU, ship)) return false;
   const hull = hullEnvelope(ship.hullId).hull;
   return field.fogHullAdmits({
     ax: me.state.x, ay: me.state.y, cx: s.x, cy: s.y, heading: s.heading, lengthU: hull.length, beamU: hull.beam, sightU, hullSightU,
@@ -471,7 +568,7 @@ function hullHeld(field: SightField, me: ShipRecord, ship: ShipRecord, sightU: n
  * by. So a crate is held exactly where a hull's grid point at that spot is.
  */
 function crateHeld(field: SightField, me: ShipRecord, p: Vec2, sightU: number, hullSightU: number): boolean {
-  if (!inReachAndClear(field, me, p, hullSightU)) return false;
+  if (!inReachAndClearOf(field, me, p, hullSightU, p)) return false;
   return field.fogHazedAdmits(me.state.x, me.state.y, p.x, p.y, sightU, hullSightU);
 }
 
@@ -703,7 +800,8 @@ function radarOriginPaints(ctx: FoggedSignalContext, o: RadarOrigin, p: Vec2): b
   const dy = p.y - o.at.y;
   const d2 = dx * dx + dy * dy;
   if (!(d2 > 0 && d2 <= o.rangeU * o.rangeU)) return false;
-  return sweptThisTick(o.window, bearing(o.at, p)) && visibilityTo(ctx.heightRaster, o.at.x, o.at.y, p.x, p.y) > 0;
+  if (!mayBeSwept(o.window, dx, dy)) return false; // provably off the beam: no atan2
+  return sweptThisTick(o.window, bearing(o.at, p)) && paintedAt(ctx.heightRaster, o.at.x, o.at.y, p.x, p.y);
 }
 
 /** THE blip wire shaper (one function, two callers — FR10's wire
@@ -1154,7 +1252,7 @@ function discRadarDetected(ctx: FoggedSignalContext, cloud: StoredCloud, d: numb
   if (!sweptDiscThisTick(me, cloud, r)) return false;
   // (Story 9.8's dropout roll at the centre distance was REMOVED 2026-11-12 —
   // Story 11.2, R8.)
-  return visibilityTo(ctx.heightRaster, me.state.x, me.state.y, cloud.x, cloud.y) > 0;
+  return paintedAt(ctx.heightRaster, me.state.x, me.state.y, cloud.x, cloud.y);
 }
 
 /** The fogged half of the cloud gate: the disc sighted or radar-detected. */
@@ -1406,7 +1504,7 @@ function wakeAabb(r: WakeRibbon): [number, number, number, number] {
  * reachable only from directed-test windows) — fail open, decide nothing.
  */
 interface WedgeMemo {
-  me: ShipRecord;
+  me: SweepWindow;
   prev: number;
   cur: number;
   ax: number;
@@ -1417,8 +1515,10 @@ interface WedgeMemo {
 }
 let lastWedge: WedgeMemo | null = null;
 const WEDGE_MARGIN = 1e-3; // rad
+/** Slack (u) on a disc tested against the wedge: past any float dust of the cross products. */
+const WEDGE_DISC_SLACK_U = 1e-3;
 
-function wedgeFor(me: ShipRecord): WedgeMemo {
+function wedgeFor(me: SweepWindow): WedgeMemo {
   const m = lastWedge;
   if (m !== null && m.me === me && m.prev === me.prevSweepAngle && m.cur === me.sweepAngle) return m;
   const window = wrapPositive(me.sweepAngle - me.prevSweepAngle);
@@ -1445,7 +1545,7 @@ function wedgeFor(me: ShipRecord): WedgeMemo {
  *  against the memoized wedge edges replace an atan2 per candidate segment
  *  (measured: the bearing atan2 over every in-range segment was the
  *  second-largest wake-scan cost in a full room). */
-function mayBeSwept(me: ShipRecord, dx: number, dy: number): boolean {
+function mayBeSwept(me: SweepWindow, dx: number, dy: number): boolean {
   const w = wedgeFor(me);
   if (w.wide) return true;
   return w.ax * dy - w.ay * dx >= 0 && w.bx * dy - w.by * dx <= 0;
@@ -1472,7 +1572,7 @@ function wakeGate(ctx: FoggedSignalContext, seg: WakeSubject): boolean {
   if (!(d2 > 0)) return false; // nothing to bear on (see radarOriginPaints)
   if (d2 > me.stats.radarRange * me.stats.radarRange) return false;
   if (!sweptThisTick(me, bearing(me.state, seg))) return false;
-  return visibilityTo(ctx.heightRaster, me.state.x, me.state.y, seg.x, seg.y) > 0;
+  return paintedAt(ctx.heightRaster, me.state.x, me.state.y, seg.x, seg.y);
 }
 
 /**
@@ -1485,9 +1585,9 @@ function wakeGate(ctx: FoggedSignalContext, seg: WakeSubject): boolean {
  * inner bound — amendment 210):
  *   • entirely beyond radar (centre dist − rad > radarRange ⇒ every midpoint
  *     fails the range test);
- *   • bearing span disjoint from this tick's swept wedge (observer outside
- *     the bounding circle ⇒ ribbon bearings ⊂ [centre bearing ± asin(rad/d)];
- *     an observer INSIDE the circle gets no bearing cull).
+ *   • the bounding circle wholly off this tick's swept wedge — outside one
+ *     of its two half-planes (an observer INSIDE the circle gets no such
+ *     cull).
  * Exported for perception's wake scan — a cost gate beside the row, never a
  * rule: deleting every call site changes no frame, only its price.
  */
@@ -1499,15 +1599,14 @@ export function sweepMayCrossWake(me: ShipRecord, r: WakeRibbon): boolean {
   const d = Math.sqrt(dx * dx + dy * dy);
   if (d - b.rad > me.stats.radarRange) return false;
   if (d <= b.rad) return true; // observer inside the bound — no bearing cull
-  const half = Math.asin(Math.min(1, b.rad / d));
-  const window = wrapPositive(me.sweepAngle - me.prevSweepAngle);
-  // Centre bearing from the already-computed delta (bearing() is atan2 of the
-  // same delta — inlined to keep the helper's Vec2 shape out of this bound).
-  const offset = wrapPositive(Math.atan2(dy, dx) - half - me.prevSweepAngle);
-  // Arc-interval intersection on the circle: the ribbon arc [start, start+2h]
-  // meets the sweep window [prev, prev+window) iff its start lies inside the
-  // window, or the window's start lies inside the arc (the wrap case).
-  return offset < window || offset > 2 * Math.PI - 2 * half;
+  // The disc against the beam's wedge (`wedgeFor` — margin-grown, unit edge
+  // directions, so each cross product is the centre's signed distance from
+  // that edge's line): a disc lying wholly outside either half-plane holds no
+  // point of the wedge. No trig.
+  const w = wedgeFor(me);
+  if (w.wide) return true;
+  const reach = b.rad + WEDGE_DISC_SLACK_U;
+  return w.ax * dy - w.ay * dx >= -reach && w.bx * dy - w.by * dx <= reach;
 }
 
 /** The memoized segment-mask pipeline (the paintMask precedent): a wake mask

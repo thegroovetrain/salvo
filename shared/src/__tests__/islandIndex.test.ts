@@ -205,6 +205,46 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 });
 
+describe('blockedSlack — how far both ends may move with the line still blocked', () => {
+  it('while neither end has moved past the slack, the reference calls the line blocked', () => {
+    let certain = 0;
+    for (const seed of SEEDS) {
+      const map = generateMap(seed, CONFIG.map.playerCap);
+      const index = new IslandIndex(map.islands);
+      const rng = mulberry32(seed ^ 0xce27);
+      /** `p` moved up to `s` any way — as often as not by all of it. */
+      const moved = (p: Vec2, s: number): Vec2 => {
+        const ang = rng.next() * 6.283185307179586;
+        const r = (rng.next() < 0.5 ? 1 - 1e-9 : rng.next()) * s;
+        return { x: p.x + Math.cos(ang) * r, y: p.y + Math.sin(ang) * r };
+      };
+      for (let n = 0; n < 3000; n++) {
+        const [a, b] = segment(rng, n, map.islands, map.radius);
+        const slack = index.blockedSlack(a, b);
+        if (!(slack > 0)) continue;
+        certain += 1;
+        expect(referenceClear(a, b, map.islands)).toBe(false);
+        for (let k = 0; k < 6; k++) {
+          expect(referenceClear(moved(a, slack), moved(b, slack), map.islands), `seed ${seed} #${n}, slack ${slack}`).toBe(false);
+        }
+      }
+    }
+    expect(certain).toBeGreaterThan(0);
+  });
+
+  it('is 0 with no island, on a clear line, and for a non-finite end', () => {
+    const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
+    const index = new IslandIndex(map.islands);
+    const rng = mulberry32(8);
+    expect(new IslandIndex([]).blockedSlack({ x: 0, y: 0 }, { x: 9, y: 0 })).toBe(0);
+    expect(index.blockedSlack({ x: NaN, y: 0 }, { x: 9, y: 0 })).toBe(0);
+    for (let n = 0; n < 2000; n++) {
+      const [a, b] = segment(rng, n, map.islands, map.radius);
+      if (referenceClear(a, b, map.islands)) expect(index.blockedSlack(a, b)).toBe(0);
+    }
+  });
+});
+
 describe('segPolygonBlocked — the line-of-sight form of segPolygonHit at radius 0', () => {
   it('equals `segPolygonHit(a, b, poly, 0) !== null` on generated coastlines', () => {
     let blocked = 0;

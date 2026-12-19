@@ -139,7 +139,7 @@
 // Off-raster travel is transparent (`sampleHeight` clamps to sea).
 //
 // A CELL NEVER OCCLUDES A QUERY POINT INSIDE IT, AT EITHER END OF THE RAY:
-// the observer's own cell is exempt by `foldCell`'s `entry ≤ 0` guard, and the
+// the observer's own cell is exempt by `walkCells`' `entry ≤ 0` guard, and the
 // target's own by `visibilityTo`'s `cellEntryOf` fold limit. That is what makes
 // the one-shot SYMMETRIC — A paints B exactly when B paints A, as the spec's
 // Always clause requires — and without the far-end half a hull whose centre
@@ -295,54 +295,52 @@ function rayGridExit(r: HeightRaster, ox: number, oy: number, dx: number, dy: nu
   return exit > Math.max(enter, 0) ? exit : 0;
 }
 
-/**
- * Fold one raster cell into the accumulator at the ray's entry distance into
- * it. Strictly-nearer-only ordering is the caller's job; the observer's own
- * cell (entry ≤ 0) never occludes — nothing at distance 0 stands between the
- * antenna and anything else, and u/d is undefined there (the d = 0 guard).
- * `visibilityTo` mirrors this at the far end (`cellEntryOf`).
- */
-function foldCell(s: WalkState, i: number, j: number, entry: number): void {
-  if (entry <= 0) return;
-  if (i < 0 || j < 0 || i >= s.r.n || j >= s.r.n) return;
-  const q = s.r.height[j * s.r.n + i];
-  if (q <= SEA_HEIGHT) return;
-  const a = (1 - q / s.h) / entry + entry / s.k;
-  if (a < s.aMin) s.aMin = a;
-}
-
 /** Ray distance at which coordinate `boundary` is crossed on one axis. */
 function boundaryCross(o: number, dir: number, boundary: number): number {
   return dir === 0 ? Infinity : (boundary - o) / dir;
 }
 
 /**
- * DDA over level-0 cells from `from` to `to`, folding each land cell at its
- * entry distance. Every boundary crossing is derived DIRECTLY from the
- * boundary's coordinate (never an accumulated step), so a resumed walk folds
- * bit-identical distances to a one-shot — the parity contract's mechanism.
- * Returns the entry distance of the first UNfolded cell (≥ `to`), which is
- * where a later advance resumes.
+ * DDA over level-0 cells from `from` to `to`, folding each land cell into the
+ * accumulator at its entry distance. Every boundary crossing is derived
+ * DIRECTLY from the boundary's coordinate (never an accumulated step), so a
+ * resumed walk folds bit-identical distances to a one-shot — the parity
+ * contract's mechanism. An axis's crossing is re-derived only when the walk
+ * moved on that axis: it reads nothing else. Returns the entry distance of
+ * the first UNfolded cell (≥ `to`), which is where a later advance resumes.
+ *
+ * Strictly-nearer-only ordering is the caller's job; the observer's own cell
+ * (entry ≤ 0) never occludes — nothing at distance 0 stands between the
+ * antenna and anything else, and u/d is undefined there (the d = 0 guard).
+ * `visibilityTo` mirrors this at the far end (`cellEntryOf`). The index tests
+ * read `>>> 0`, which folds a negative index past every side (the walk never
+ * strays more than a step off the tile it was given).
  */
 function walkCells(s: WalkState, from: number, to: number): number {
-  const { r, ox, oy, dx, dy } = s;
-  const px = ox + dx * (from + EPS);
-  const py = oy + dy * (from + EPS);
-  let i = Math.round((px - r.x0) / r.cell);
-  let j = Math.round((py - r.y0) / r.cell);
+  const { ox, oy, dx, dy, h, k } = s;
+  const { n, cell, x0, y0, height } = s.r;
+  let i = Math.round((ox + dx * (from + EPS) - x0) / cell);
+  let j = Math.round((oy + dy * (from + EPS) - y0) / cell);
   const sx = dx > 0 ? 1 : -1;
   const sy = dy > 0 ? 1 : -1;
+  const hx = sx * 0.5;
+  const hy = sy * 0.5;
+  let nx = boundaryCross(ox, dx, x0 + (i + hx) * cell);
+  let ny = boundaryCross(oy, dy, y0 + (j + hy) * cell);
   let entry = from;
   while (entry < to) {
-    foldCell(s, i, j, entry);
-    const nx = boundaryCross(ox, dx, r.x0 + (i + sx * 0.5) * r.cell);
-    const ny = boundaryCross(oy, dy, r.y0 + (j + sy * 0.5) * r.cell);
+    if (entry > 0 && i >>> 0 < n && j >>> 0 < n) {
+      const q = height[j * n + i];
+      if (q > SEA_HEIGHT) s.aMin = Math.min(s.aMin, (1 - q / h) / entry + entry / k);
+    }
     if (nx <= ny) {
       entry = nx;
       i += sx;
+      nx = boundaryCross(ox, dx, x0 + (i + hx) * cell);
     } else {
       entry = ny;
       j += sy;
+      ny = boundaryCross(oy, dy, y0 + (j + hy) * cell);
     }
   }
   return entry;
@@ -380,8 +378,12 @@ function stepTile(s: WalkState, limit: number): number {
   return Math.max(walkCells(s, s.t, Math.min(limit, exit)), s.t + EPS);
 }
 
-/** advanceTo's engine: fold every cell entered at distance < d. */
-function advance(s: WalkState, d: number): void {
+/** advanceTo's engine: fold every cell entered at distance < d. `darkAt`
+ *  (optional) is a distance the caller only wants to know is LIT or not: the
+ *  walk stops once it is dark there, because `vis` never rises as more land
+ *  folds in (`aMin` only falls, and every float operation of `visRawAt` is
+ *  monotone in it). NaN reads as full light, so without it nothing stops. */
+function advance(s: WalkState, d: number, darkAt = NaN): void {
   if (!Number.isFinite(d) || d <= s.t) return;
   const limit = Math.min(d, s.tExit);
   // Belt-and-braces loop bound: legitimately ≤ ~2·n tile/cell segments per
@@ -398,6 +400,7 @@ function advance(s: WalkState, d: number): void {
   while (s.t < limit && guard > 0) {
     s.t = stepTile(s, limit);
     guard -= 1;
+    if (!(visRawAt(s.aMin, s.k, darkAt) > 0)) return; // dark there already
   }
   if (d > s.t) s.t = d; // past the raster square there is only transparent sea
 }
@@ -518,7 +521,7 @@ export function beginShadowWalk(
 /**
  * Distance at which the ray ENTERS the raster cell containing (`px`, `py`),
  * clamped to `len` — the exclusive fold limit for a one-shot query at that
- * point. THE FAR-END MIRROR OF `foldCell`'s `entry <= 0` GUARD, and the reason
+ * point. THE FAR-END MIRROR OF `walkCells`' `entry <= 0` GUARD, and the reason
  * the model is symmetric by construction (`vis(A→B) > 0 ⟺ vis(B→A) > 0`): a
  * cell that CONTAINS a query point cannot stand between that point and
  * anything, at either end of the ray. Without it a hull whose centre rounds
@@ -573,12 +576,35 @@ export function visibilityTo(
   tx: number,
   ty: number,
 ): number {
+  return marchTo(raster, ox, oy, tx, ty, false);
+}
+
+/**
+ * Exactly `visibilityTo(raster, ox, oy, tx, ty) > 0` — is the target painted
+ * at all — at less cost on a shadowed ray: the march ends at the first tile
+ * after which the target is dark (see `advance`'s `darkAt`). For the gates
+ * that only ask the question (the server's blip gate); a caller that reads
+ * the FRACTION must use `visibilityTo`.
+ */
+export function paintedAt(
+  raster: HeightRaster | null | undefined,
+  ox: number,
+  oy: number,
+  tx: number,
+  ty: number,
+): boolean {
+  return marchTo(raster, ox, oy, tx, ty, true) > 0;
+}
+
+/** The one-shot march behind both: `anyOnly` lets it stop once the answer to
+ *  "more than 0?" is no — the returned fraction is then only known to be 0. */
+function marchTo(raster: HeightRaster | null | undefined, ox: number, oy: number, tx: number, ty: number, anyOnly: boolean): number {
   const dx = tx - ox;
   const dy = ty - oy;
   const len = Math.sqrt(dx * dx + dy * dy);
   if (!positiveFinite(len)) return 1;
   const s = newWalkState(raster, ox, oy, dx / len, dy / len);
   if (s === null) return 1;
-  advance(s, cellEntryOf(s, tx, ty, len));
+  advance(s, cellEntryOf(s, tx, ty, len), anyOnly ? len : NaN);
   return visAt(s.aMin, s.k, len);
 }

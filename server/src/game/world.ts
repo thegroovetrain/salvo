@@ -118,6 +118,7 @@ import {
   islandIndexFor,
   newLosHints,
   polyBox,
+  segClearOfBox,
   type PolyBox,
   type IslandIndex,
   type LosHints,
@@ -1538,6 +1539,38 @@ interface DdaAxis {
   tMax: number;
 }
 
+/** A mask's sorted key (see `hitTargets`), remembered per mask ARRAY — the
+ *  masks are frozen CONFIG rows and module constants, asked many times a tick
+ *  (the `SWEEP_MASKS` posture). Never rewrite a mask in place. */
+const TARGET_MASK_KEYS = new WeakMap<readonly TargetKind[], string>();
+function targetMaskKey(mask: readonly TargetKind[]): string {
+  let key = TARGET_MASK_KEYS.get(mask);
+  if (key === undefined) {
+    key = [...mask].sort().join('|');
+    TARGET_MASK_KEYS.set(mask, key);
+  }
+  return key;
+}
+
+/** One hull that may collect a crate, with its outline's bounding box (see
+ *  `World.dropTakers`). */
+interface DropTaker {
+  readonly ship: ShipRecord;
+  readonly poly: readonly Vec2[];
+  readonly box: PolyBox;
+}
+
+/** The first taker whose hull touches `drop`, or undefined: the box reject,
+ *  then the shared `dropTouches`. */
+function dropTakerOf(drop: CrateState, takers: readonly DropTaker[]): ShipRecord | undefined {
+  const rU = CONFIG.drops.radiusU;
+  for (const t of takers) {
+    if (segClearOfBox(drop, drop, t.box, rU)) continue; // provably out of reach
+    if (dropTouches(drop, t.poly, rU)) return t.ship;
+  }
+  return undefined;
+}
+
 /** The bounding boxes of `list`'s polygons, taken once per list per pass
  *  (`cache` lives for one `stepShells` call — see there). */
 function targetBoxesOf(cache: Map<readonly Target[], readonly PolyBox[]>, list: readonly Target[]): readonly PolyBox[] {
@@ -1597,25 +1630,6 @@ const FOG_BOUNDS: FogBounds = { acceptBelow: 0, maxDepth: 0, verdict: 0 };
  * and takes the reference comparison.
  */
 const FOG_DECIDE_SLACK = 1e-6;
-
-/**
- * Has the gate's answer been decided after the cells up to span fraction
- * `tDone`, with `sum` so far? Seen: even at density 1 over the whole
- * remainder the final sum stays under `acceptBelow`. Not seen: the running
- * depth alone (`sum × len`, the final comparison's own expression — and the
- * sum only grows) is already past T. Sets `bounds.verdict`.
- */
-function fogDecided(bounds: FogBounds, sum: number, tDone: number, len: number): boolean {
-  if (sum + (1 - tDone) <= bounds.acceptBelow) {
-    bounds.verdict = 1;
-    return true;
-  }
-  if (sum * len > bounds.maxDepth) {
-    bounds.verdict = -1;
-    return true;
-  }
-  return false;
-}
 
 /** One live cloud as the sight gate reads it this instant (a shared
  *  `SmokeDisc`, kept mutable so the per-question refresh allocates nothing). */
@@ -1681,6 +1695,12 @@ function clipAxis(a: number, d: number, lo: number, hi: number, t: { t0: number;
   t.t0 = Math.max(t.t0, Math.min(tA, tB));
   t.t1 = Math.min(t.t1, Math.max(tA, tB));
   return t.t0 <= t.t1;
+}
+
+/** How many more cells an axis may step from cell `i` before it leaves
+ *  [0, side) — so a walk always ends. */
+function cellsAhead(step: number, i: number, side: number): number {
+  return step > 0 ? side - 1 - i : i;
 }
 
 /** The cell index of coordinate `v` on an axis from `origin`, clamped into [0, side). */
@@ -4598,7 +4618,7 @@ export class World {
    *              (excluded at the burst, where the shooter is known).
    */
   hitTargets(mask: readonly TargetKind[]): readonly Target[] {
-    const key = [...mask].sort().join('|');
+    const key = targetMaskKey(mask);
     const memo = this.tickTargets.get(key);
     if (memo !== undefined && memo.gen === this.targetsGen) return memo.list;
     const list: Target[] = [];
@@ -5015,45 +5035,72 @@ export class World {
    *  the reference depth passes FOG_NO_BOUNDS, which never fires, so depth
    *  and gate read the very same sum. */
   private fogWalk(sx: number, sy: number, dx: number, dy: number, bounds: FogBounds): number {
+    // THE HOTTEST LOOP OF THE TICK: every field it reads is a local, the memo
+    // index is carried (never re-multiplied), each axis counts down the cells
+    // it has left before the rim, and the epoch check and the gate's decision
+    // are written in place — only a memo miss calls out.
     const m = this.fogMemo;
+    const { side, dens, epoch: stamps } = m;
+    const epoch = this.fogEpoch;
+    const { acceptBelow, maxDepth } = bounds;
     const len = Math.sqrt(dx * dx + dy * dy);
-    let i = memoIndex(m.ox, m.cell, m.side, sx);
-    let j = memoIndex(m.oy, m.cell, m.side, sy);
-    const X = ddaAxis(m.ox, m.cell, i, sx, dx, FOG_DDA_X);
-    const Y = ddaAxis(m.oy, m.cell, j, sy, dy, FOG_DDA_Y);
+    const i = memoIndex(m.ox, m.cell, side, sx);
+    const j = memoIndex(m.oy, m.cell, side, sy);
+    const { step: xStep, tDelta: xDelta, tMax: xFirst } = ddaAxis(m.ox, m.cell, i, sx, dx, FOG_DDA_X);
+    const { step: yStep, tDelta: yDelta, tMax: yFirst } = ddaAxis(m.oy, m.cell, j, sy, dy, FOG_DDA_Y);
+    const rowStep = yStep * side;
+    let xMax = xFirst;
+    let yMax = yFirst;
+    let xLeft = cellsAhead(xStep, i, side);
+    let yLeft = cellsAhead(yStep, j, side);
+    let idx = j * side + i;
     let sum = 0;
     let tCur = 0;
-    for (let n = 2 * m.side + 2; n > 0; n--) {
-      const tNext = Math.min(X.tMax, Y.tMax, 1);
-      if (tNext > tCur) sum += this.fogCellDensity(i, j) * (tNext - tCur);
-      if (tNext >= 1) break;
-      if (fogDecided(bounds, sum, tNext, len)) break;
-      tCur = tNext;
-      if (X.tMax < Y.tMax) {
-        X.tMax += X.tDelta;
-        i += X.step;
-      } else {
-        Y.tMax += Y.tDelta;
-        j += Y.step;
+    for (;;) {
+      const tNext = Math.min(xMax, yMax, 1);
+      if (tNext > tCur) {
+        if (stamps[idx] !== epoch) this.fogCellFill(idx);
+        sum += dens[idx] * (tNext - tCur);
       }
-      if (i < 0 || i >= m.side || j < 0 || j >= m.side) break; // the clip put the end on the rim: done
+      if (tNext >= 1) break;
+      // Has the gate's answer been decided? Seen: even SOLID rain over the
+      // rest of the span (density is at most 1) fits under the bound, which
+      // keeps FOG_DECIDE_SLACK in hand. Hidden: the sum is already past T,
+      // and density is never negative. A near-tie decides neither way and
+      // walks on.
+      if (sum + (1 - tNext) <= acceptBelow) {
+        bounds.verdict = 1;
+        break;
+      }
+      if (sum * len > maxDepth) {
+        bounds.verdict = -1;
+        break;
+      }
+      tCur = tNext;
+      if (xMax < yMax) {
+        xMax += xDelta;
+        idx += xStep;
+        if (--xLeft < 0) break; // the clip put the end on the rim: done
+      } else {
+        yMax += yDelta;
+        idx += rowStep;
+        if (--yLeft < 0) break;
+      }
     }
     return sum * len;
   }
 
-  /** The memoized density of cell (i, j) in the current epoch — evaluated on
-   *  first touch with the shared `fogDensityAt` on the epoch's frame. */
-  private fogCellDensity(i: number, j: number): number {
+  /** Evaluate the memo cell `idx` (row j, column i) for the current epoch:
+   *  the shared `fogDensityAt` on the epoch's frame at its centre. */
+  private fogCellFill(idx: number): void {
     const m = this.fogMemo;
-    const idx = j * m.side + i;
-    if (m.epoch[idx] !== this.fogEpoch) {
-      const cx = m.ox + (i + 0.5) * m.cell;
-      const cy = m.oy + (j + 0.5) * m.cell;
-      m.dens[idx] = fieldDensityAt(this.fogFrame, cx, cy);
-      m.epoch[idx] = this.fogEpoch;
-      this.fogCellEvalCount += 1;
-    }
-    return m.dens[idx];
+    const i = idx % m.side;
+    const j = (idx - i) / m.side;
+    const cx = m.ox + (i + 0.5) * m.cell;
+    const cy = m.oy + (j + 0.5) * m.cell;
+    m.dens[idx] = fieldDensityAt(this.fogFrame, cx, cy);
+    m.epoch[idx] = this.fogEpoch;
+    this.fogCellEvalCount += 1;
   }
 
   /** Start a new rain epoch at `now`: every memo cell is stale until touched. */
@@ -8086,29 +8133,35 @@ export class World {
    * placement order; for each, the afloat hulls in ship insertion order (the
    * `hull` target list); the first PARTICIPANT whose silhouette is within
    * `radiusU` of the crate collects it. A sinking / sunk hull is not in the
-   * list (and is re-checked anyway). The list is asked for per drop: the memo
-   * answers at once unless a sink bumped its generation.
+   * list (and is re-checked anyway). The takers and their boxes are taken
+   * once, HERE, from the outlines as they stand, and taken again after every
+   * collection — the only thing in this loop that can change a hull.
    */
   private collectDrops(hitTargets: (mask: readonly TargetKind[]) => readonly Target[]): void {
     // Only while the match is live (review gate 2026-11-10; `dropsLive`'s
     // `xpEnabled` arm): the results window grants no points, no re-fold, no
     // `dp` toast.
     if (!this.xpEnabled || this.drops.size === 0) return;
+    let takers = this.dropTakers(hitTargets(DROP_TAKER_MASK));
     for (const drop of [...this.drops.values()]) {
-      const taker = this.dropTaker(drop, hitTargets(DROP_TAKER_MASK));
-      if (taker !== undefined) this.collectDrop(taker, drop);
+      const taker = dropTakerOf(drop, takers);
+      if (taker === undefined) continue;
+      this.collectDrop(taker, drop);
+      takers = this.dropTakers(hitTargets(DROP_TAKER_MASK));
     }
   }
 
-  /** The first afloat participant whose hull touches `drop`, or undefined. */
-  private dropTaker(drop: CrateState, hulls: readonly Target[]): ShipRecord | undefined {
+  /** The hulls that may collect a crate right now: the afloat participants of
+   *  the target list, in its order, each with its outline's box. */
+  private dropTakers(hulls: readonly Target[]): DropTaker[] {
+    const out: DropTaker[] = [];
     for (const t of hulls) {
       if (t.kind !== 'hull') continue;
       const ship = this.ships.get(t.id);
       if (ship === undefined || !isAfloat(ship.lifecycle) || !roleIsParticipant(ship)) continue;
-      if (dropTouches(drop, t.poly, CONFIG.drops.radiusU)) return ship;
+      out.push({ ship, poly: t.poly, box: polyBox(t.poly) });
     }
-    return undefined;
+    return out;
   }
 
   /**

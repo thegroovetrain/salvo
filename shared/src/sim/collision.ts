@@ -120,7 +120,7 @@ import { coastContains, coastDistance, coastSegNear } from './coastIndex.js';
 import {
   pointInPolygon,
   polygonFitLimit,
-  polygonMaxRadius,
+  localHullRadius,
   segPolygonHit,
   transformPolygon,
 } from './silhouette.js';
@@ -202,7 +202,7 @@ export function resolveShipPose(
   localPoly: readonly Vec2[],
   scratch: Vec2[] = [],
 ): ShipPoseResult {
-  const polyMax = polygonMaxRadius(localPoly);
+  const polyMax = localHullRadius(localPoly);
   const heading0 = ship.heading;
   const bx = ship.x;
   const by = ship.y;
