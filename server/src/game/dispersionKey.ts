@@ -17,6 +17,7 @@
 // (`dispersedPoint` / `dispersedLanding`) keeps taking a plain 32-bit seed.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { hmac32For } from './hmac32.js';
 
 /** Bytes in a dispersion key. */
 export const DISPERSION_KEY_BYTES = 32;
@@ -43,9 +44,9 @@ export function offlineDispersionKey(mapSeed: number, pseudonymMaterial: number)
 
 /** One shell's 32-bit dispersion seed from the room's key and the shell's ordinal (see the header). */
 export function dispersionShellSeed(key: Uint8Array, ordinal: number): number {
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(Math.max(0, Math.trunc(ordinal))), 0);
-  return createHmac('sha256', key).update(msg).digest().readUInt32BE(0);
+  const h = hmac32For(key);
+  h.msg.setBigUint64(0, BigInt(Math.max(0, Math.trunc(ordinal))));
+  return h.first32(8);
 }
 
 /**

@@ -1,10 +1,11 @@
 // THE TICK'S SHORTCUTS ANSWER AS THE PLAIN RULE DOES.
 //
-// Three places in the World's tick skip work whose answer is already known:
+// These places in the World's tick skip work whose answer is already known:
 // a sight line found blocked deep through an island is not walked again while
 // its two ends stay near where it was asked (signals.ts, `BlockedLine`), a
 // crate skips the hulls whose outline box is out of reach (`collectDrops`),
-// and so does a mine (`checkMineTriggers`). Each case here holds the real
+// so does a mine (`checkMineTriggers`), and one walk may prove that the rain
+// hides a whole hull (`fogHullAdmits`). Each case here holds the real
 // path to the plain rule, restated from the shared predicates.
 
 import { describe, expect, it } from 'vitest';
@@ -12,6 +13,8 @@ import {
   CONFIG,
   SHIP_CLASS_IDS,
   dropTouches,
+  fogHazeDepth,
+  fogHullGrid,
   hullSilhouette,
   mulberry32,
   pointPolygonDistance,
@@ -21,12 +24,12 @@ import {
   type Vec2,
 } from '@salvo/shared';
 import type { Target } from '@salvo/shared';
-import type { World, ShipRecord } from '../game/world.js';
+import { World, type ShipRecord } from '../game/world.js';
 import { checkMineTriggers, type MineState } from '../game/equipment/index.js';
 import { observe } from '../game/perception.js';
 import { hullSightOf, losClear } from '../game/signals.js';
 import { circleIsland } from './islandFixture.js';
-import { clearFrame } from './rainFixture.js';
+import { RAIN_T, clearFrame, stormFrame, uniformRainFrame } from './rainFixture.js';
 import { DT, bareWorld, captain, moveTo } from './worldFixture.js';
 
 const within = (rng: Rng, half: number): number => (rng.next() * 2 - 1) * half;
@@ -165,5 +168,49 @@ describe('checkMineTriggers', () => {
     }
     expect(tripped).toBeGreaterThan(0);
     expect(tripped).toBeLessThan(400);
+  });
+});
+
+describe('fogHullAdmits', () => {
+  it('answers as the whole rain on every grid point does — near and far eyes, every bearing, steep and level — both where one walk settles a hidden hull and where it cannot', () => {
+    const { hullGridCols: cols, hullGridRows: rows } = CONFIG.fog;
+    const gate = new World(31, CONFIG.map.playerCap);
+    const ref = new World(31, CONFIG.map.playerCap); // its own memo: neither call can warm the other
+    const R = gate.map.radius;
+    const rng = mulberry32(0xc0221d);
+    const met = { seen: 0, settled: 0, walkedOut: 0 };
+    const pts = new Float64Array(2 * cols * rows);
+    for (let storm = 0; storm < 12; storm++) {
+      const frame = storm % 4 === 3 ? uniformRainFrame(gate, 0.2 + rng.next() * 0.8)
+        : stormFrame(gate, rng.next() * 9 * CONFIG.zone.beatMs, within(rng, R * 0.3), within(rng, R * 0.3));
+      gate.setFogFrameForTest(frame);
+      ref.setFogFrameForTest(frame);
+      for (let n = 0; n < 500; n++) {
+        const reach = n % 10 === 0 ? 80 : n % 3 === 0 ? 3 * RAIN_T : 8 * RAIN_T; // some eyes are in or beside the hull
+        const far = rng.next() * reach;
+        const ang = n % 7 === 0 ? (Math.floor(rng.next() * 8) * Math.PI) / 4 : rng.next() * 2 * Math.PI;
+        const half = n % 25 === 0 ? R * 1.02 : R * 0.6; // some lie at the rim, or past it
+        const ax = within(rng, half);
+        const ay = within(rng, half);
+        const sightU = far * (0.4 + rng.next());
+        const q = {
+          ax, ay, cx: ax + Math.cos(ang) * far, cy: ay + Math.sin(ang) * far, heading: rng.next() * 2 * Math.PI,
+          lengthU: 40 + rng.next() * 240, beamU: 8 + rng.next() * 30, sightU, hullSightU: sightU + rng.next() * reach,
+        };
+        fogHullGrid(q.cx, q.cy, q.heading, q.lengthU, q.beamU, cols, rows, pts);
+        let want = false;
+        for (let k = 0; k < cols * rows; k++) {
+          const [px, py] = [pts[2 * k], pts[2 * k + 1]];
+          const haze = fogHazeDepth(Math.sqrt((px - ax) ** 2 + (py - ay) ** 2), q.sightU, q.hullSightU, RAIN_T);
+          want ||= ref.fogDepthAlong(ax, ay, px, py) <= RAIN_T - haze;
+        }
+        const before = gate.fogWalks;
+        expect(gate.fogHullAdmits(q), `storm ${storm} #${n}`).toBe(want);
+        if (want) met.seen += 1;
+        else if (gate.fogWalks - before <= 2) met.settled += 1; // one point, then the corridor
+        else met.walkedOut += 1;
+      }
+    }
+    expect(Math.min(met.seen, met.settled, met.walkedOut)).toBeGreaterThan(0);
   });
 });

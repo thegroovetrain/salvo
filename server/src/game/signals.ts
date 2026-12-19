@@ -522,8 +522,8 @@ function eyeHolds(field: SightField, me: ShipRecord, p: Vec2, range: number): bo
  * visibility is not occluded by smoke — you can always see a smoke cloud you
  * would otherwise see (its own depth, or a nearer cloud's, never hides it).
  */
-function eyeHoldsThroughRain(field: SightField, me: ShipRecord, p: Vec2, range: number): boolean {
-  if (!inReachAndClear(field, me, p, range)) return false;
+function eyeHoldsThroughRain(field: SightField, me: ShipRecord, p: Vec2, range: number, subject: object): boolean {
+  if (!inReachAndClearOf(field, me, p, range, subject)) return false;
   return field.fogRainAdmits(me.state.x, me.state.y, p.x, p.y);
 }
 
@@ -760,27 +760,14 @@ function sweptDiscThisTick(me: ShipRecord, c: Vec2, r: number): boolean {
  * mast height (amendment 101), which is what makes the model symmetric.
  */
 function blipGate(ctx: FoggedSignalContext, p: Vec2): boolean {
-  const me = ctx.me;
-  return radarOriginPaints(ctx, { at: me.state, window: me, rangeU: me.stats.radarRange }, p);
+  return radarPaints(ctx, ctx.me, p);
 }
 
-/**
- * ONE RADAR ANTENNA's view of a point — the four terms every paint gate
- * shares, from an explicit ORIGIN (Story 10.9; the RADAR BUOY's second
- * antenna left with Story 10.5, so the observer's own hull is the one
- * origin).
- */
-interface RadarOrigin {
-  readonly at: Vec2;
-  readonly window: SweepWindow;
-  readonly rangeU: number;
-}
-
-/** The three paint terms from `o`, in blipGate's cost order: range → this
+/** The three paint terms from the observer's own hull, in blipGate's cost order: range → this
  *  tick's beam window → the height-aware shadow march. (The fourth, the
  *  DROPOUT roll of Story 9.8, was REMOVED 2026-11-12 — Story 11.2, R8: every
  *  in-range, swept, unshadowed subject paints every sweep.) THE RANGE TERM: within the antenna's radar range
- *  (`o.rangeU` — the hull's `stats.radarRange`; inclusive `<=`) — and nothing
+ *  (the hull's `stats.radarRange`; inclusive `<=`) — and nothing
  *  else. THERE IS NO
  *  INNER EDGE (amendment 210, Eric 2026-10-21: "The server needs to return
  *  the entire sweep ... I always get radar information"): the radar paints
@@ -795,13 +782,15 @@ interface RadarOrigin {
  *  Zero distance (or NaN): nothing to bear on — atan2(0, 0) is an arbitrary
  *  0 and visibilityTo fails open at length 0 — so a subject on the antenna's
  *  own point is never a return; a non-finite range fails closed. */
-function radarOriginPaints(ctx: FoggedSignalContext, o: RadarOrigin, p: Vec2): boolean {
-  const dx = p.x - o.at.x;
-  const dy = p.y - o.at.y;
+function radarPaints(ctx: FoggedSignalContext, me: ShipRecord, p: Vec2): boolean {
+  const at = me.state;
+  const dx = p.x - at.x;
+  const dy = p.y - at.y;
   const d2 = dx * dx + dy * dy;
-  if (!(d2 > 0 && d2 <= o.rangeU * o.rangeU)) return false;
-  if (!mayBeSwept(o.window, dx, dy)) return false; // provably off the beam: no atan2
-  return sweptThisTick(o.window, bearing(o.at, p)) && paintedAt(ctx.heightRaster, o.at.x, o.at.y, p.x, p.y);
+  const rangeU = me.stats.radarRange;
+  if (!(d2 > 0 && d2 <= rangeU * rangeU)) return false;
+  if (!mayBeSwept(me, dx, dy)) return false; // provably off the beam: no atan2
+  return sweptThisTick(me, bearing(at, p)) && paintedAt(ctx.heightRaster, at.x, at.y, p.x, p.y);
 }
 
 /** THE blip wire shaper (one function, two callers — FR10's wire
@@ -1241,7 +1230,7 @@ function discSighted(ctx: FoggedSignalContext, cloud: StoredCloud, d: number, r:
   const sight = sightOf(me, ctx.now);
   if (d - r > sight) return false;
   const rim = nearestRimPoint(me.state, cloud, r);
-  return eyeHoldsThroughRain(ctx, me, rim, sight);
+  return eyeHoldsThroughRain(ctx, me, rim, sight, cloud);
 }
 
 /** Clause (b): the disc's nearest point within radar range, its bearing span
@@ -1451,6 +1440,20 @@ function wakeBounds(r: WakeRibbon): RibbonBoundsMemo | null {
   return fresh.rad < 0 ? null : fresh;
 }
 
+/**
+ * Does any of this ribbon's water lie within `u` of (`x`, `y`)? Conservative:
+ * false only when the point is farther than `u` from the ribbon's bounding
+ * circle (so from every live segment); a sub-2-sample ribbon has no water. A
+ * non-finite point answers true. Cost only — the draft's own geometry
+ * (`draftLift`) decides.
+ */
+export function wakeMayReach(r: WakeRibbon, x: number, y: number, u: number): boolean {
+  const b = wakeBounds(r);
+  if (b === null) return false;
+  const lim = b.rad + u + WEDGE_DISC_SLACK_U;
+  return !((b.cx - x) * (b.cx - x) + (b.cy - y) * (b.cy - y) > lim * lim);
+}
+
 /** The uncached bound scan (wakeBounds' slow path): AABB over the finite live
  *  samples → centre + covering radius (+ half the core width), or the `rad:
  *  -1` dead marker when every stored sample was non-finite. */
@@ -1569,7 +1572,7 @@ function wakeGate(ctx: FoggedSignalContext, seg: WakeSubject): boolean {
   const dx = seg.x - me.state.x;
   const dy = seg.y - me.state.y;
   const d2 = dx * dx + dy * dy;
-  if (!(d2 > 0)) return false; // nothing to bear on (see radarOriginPaints)
+  if (!(d2 > 0)) return false; // nothing to bear on (see radarPaints)
   if (d2 > me.stats.radarRange * me.stats.radarRange) return false;
   if (!sweptThisTick(me, bearing(me.state, seg))) return false;
   return paintedAt(ctx.heightRaster, me.state.x, me.state.y, seg.x, seg.y);
