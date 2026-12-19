@@ -30,7 +30,7 @@ import {
   waitingForSupply,
 } from '../game/ai/supplyDrops.js';
 import { hullLengthU } from '../game/ai/navigate.js';
-import type { BotMind, BotProfileId, BotRememberedCrate, BotSupplyDrop, BotWorldPort, RememberedContact } from '../game/ai/types.js';
+import type { BotMind, BotProfileId, BotRememberedCrate, BotSupplyDrop, BotTickEntry, BotWorldPort, RememberedContact } from '../game/ai/types.js';
 import { circleIsland, flatRaster } from './islandFixture.js';
 import { navCacheFor } from '../game/navCache.js';
 
@@ -529,6 +529,18 @@ describe('a real World — a bot is on the spot for the landing and clears the c
     const rec = w.addBot('bismarck', 'siege'); // a cover-holder: every personality seeks
     rec.state = { x: (rec.stats.kinematics.maxSpeed * SURFACE_MS) / 2000, y: 0, heading: 0, speed: 0 }; // half a landing's sail out, bow pointed AWAY
     const mind = (w.bots as unknown as { minds: Map<string, BotMind> }).minds.get(rec.id)!;
+    // What the bot SIGHTED in its latest pass: its view's crate list is asked
+    // on demand and only inside the pass (perception.ts `CrateQuery`), so it
+    // is read there — never off the mind after the tick.
+    let sighted: readonly DropView[] = [];
+    const bots = w.bots as unknown as { tick(entries: readonly BotTickEntry[]): void };
+    const tick = bots.tick.bind(bots);
+    bots.tick = (entries) =>
+      tick(entries.map((e) => (e.id !== rec.id ? e : { ...e, observe: () => {
+        const view = e.observe();
+        sighted = view.drops;
+        return view;
+      } })));
     const slack = slackOf(rec);
     let onSpotAtLanding = false;
     while (w.now < landT) {
@@ -545,7 +557,7 @@ describe('a real World — a bot is on the spot for the landing and clears the c
     const taken0 = rec.dropsTaken;
     const seen = new Set<string>();
     const noteSeen = (): void => {
-      for (const c of mind.view?.drops ?? []) if (landed.includes(c.id)) seen.add(c.id);
+      for (const c of sighted) if (landed.includes(c.id)) seen.add(c.id);
     };
     noteSeen();
     for (let i = 0; i < (2 * SURFACE_MS) / DT && (mind.supplyGoal ?? null) !== null; i += 1) {
@@ -555,7 +567,7 @@ describe('a real World — a bot is on the spot for the landing and clears the c
     expect(mind.supplyGoal ?? null).toBeNull(); // released
     expect(mind.supplyCrates ?? []).toEqual([]); // forgotten on the release
     // At the release no crate in the circle is in its sight ...
-    expect((mind.view?.drops ?? []).filter(inCircle)).toEqual([]);
+    expect(sighted.filter(inCircle)).toEqual([]);
     // ... and it released ON the spot, having taken the crates that are gone.
     expect(atSupplySpot(at, rec.state, slack)).toBe(true);
     // (Only the crates that were there at the landing: a minute airdrop may

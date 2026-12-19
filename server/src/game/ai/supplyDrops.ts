@@ -45,7 +45,9 @@
 //
 // Pure functions over plain data: no world import, no rng, no clock read.
 
-import { CONFIG, type Island, type Vec2, type ZoneRing } from '@salvo/shared';
+import { CONFIG, type DropView, type Island, type Vec2, type ZoneRing } from '@salvo/shared';
+import type { PerceptionView } from '../perception.js';
+import { sightedNear } from './drops.js';
 import { lineBlocked } from './plot.js';
 import type { BotRememberedCrate, BotRoute, BotSupplyBar, BotSupplyDrop } from './types.js';
 
@@ -273,6 +275,34 @@ export function supplyGoalOf(
  *  anchor — `heldAshore`), crates not down yet. */
 export function waitingForSupply(goal: BotSupplyDrop, pos: Vec2, now: number, slackU: number, heldAshore = false): boolean {
   return supplyPending(goal, now) && (heldAshore || atSupplySpot(goal, pos, slackU));
+}
+
+/** The sighted crates a supply run reads for `goal` (perception.ts
+ *  `CrateQuery`, ai/drops.ts `sightedNear`): those in its scatter circle —
+ *  every reader here cuts to that circle itself. None before the landing
+ *  (`supplyCrateTarget` reads no crate then). */
+export function supplySighted(view: PerceptionView | null, goal: BotSupplyDrop, now: number, scatterU: number = CONFIG.supplyDrops.scatterU): readonly DropView[] {
+  return supplyPending(goal, now) ? [] : sightedNear(view, goal, scatterU);
+}
+
+/**
+ * The sighted crates `noteSupplyCrates` reads: those in `goal`'s scatter
+ * circle (what it may remember), then every REMEMBERED crate still sighted
+ * that the circle did not already yield (what it must not forget). It asks
+ * of the sighted list only "is this remembered id in it" and "which are in
+ * the circle", so this list reads exactly as the whole one does.
+ */
+export function supplyNoteSighted(view: PerceptionView, goal: Vec2, memory: readonly BotRememberedCrate[], scatterU: number = CONFIG.supplyDrops.scatterU): readonly DropView[] {
+  const near = sightedNear(view, goal, scatterU);
+  const query = view.crates;
+  if (query === undefined) return near; // a hand-built view: `near` is its whole list
+  let out: DropView[] | null = null;
+  for (const c of memory) {
+    if (sightedId(near, c.id)) continue;
+    const seen = query.byId(c.id);
+    if (seen !== null) (out ??= [...near]).push(seen);
+  }
+  return out ?? near;
 }
 
 /** The point the helm steers for on a supply run: before the landing the

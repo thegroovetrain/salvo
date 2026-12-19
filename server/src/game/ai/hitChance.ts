@@ -199,19 +199,47 @@ export function foldAspect(rel: number): number {
   return a > Math.PI / 2 ? Math.PI - a : a;
 }
 
-/** One memo per dial set (a harness arm gets its own). */
-const MEMO = new Map<string, Map<number, number>>();
-
-function signatureOf(cfg: HitChanceCfg): string {
-  const d = cfg.dispersion;
-  return `${d.alongFrac}|${d.acrossFrac}|${d.floorU}|${d.sigmas}|${cfg.gunAimScatterU}|${cfg.aimScatterRefU}`;
+/** One dial set's memos (a harness arm gets its own): the six dial VALUES
+ *  that identify it, the chance memo, and the bar-range memo — by hull model,
+ *  then bar, then range. */
+interface DialMemos {
+  readonly dials: readonly number[];
+  readonly chance: Map<number, number>;
+  readonly bar: Map<HullId, Map<number, Map<number, number>>>;
 }
 
-function memoOf(sig: string): Map<number, number> {
-  let m = MEMO.get(sig);
+/** Every dial set seen, in first-seen order (a handful: the live dials and
+ *  one per bot tier). Found by comparing the six values — no key is built. */
+const DIAL_MEMOS: DialMemos[] = [];
+
+/** Do `m`'s dials equal `cfg`'s six values? (`Object.is`, so a set is its
+ *  own match whatever its values.) */
+function sameDials(m: DialMemos, cfg: HitChanceCfg): boolean {
+  const d = cfg.dispersion;
+  const v = m.dials;
+  return Object.is(v[0], d.alongFrac) && Object.is(v[1], d.acrossFrac) && Object.is(v[2], d.floorU)
+    && Object.is(v[3], d.sigmas) && Object.is(v[4], cfg.gunAimScatterU) && Object.is(v[5], cfg.aimScatterRefU);
+}
+
+/** The memos of `cfg`'s dial set (keyed on its VALUES, never the object). */
+function memosOf(cfg: HitChanceCfg): DialMemos {
+  for (const m of DIAL_MEMOS) if (sameDials(m, cfg)) return m;
+  const d = cfg.dispersion;
+  const made: DialMemos = {
+    dials: [d.alongFrac, d.acrossFrac, d.floorU, d.sigmas, cfg.gunAimScatterU, cfg.aimScatterRefU],
+    chance: new Map(),
+    bar: new Map(),
+  };
+  DIAL_MEMOS.push(made);
+  return made;
+}
+
+/** `map`'s entry for `key`, made empty on first ask. */
+function entryOf<K, IK, IV>(map: Map<K, Map<IK, IV>>, key: K): Map<IK, IV> {
+  let m = map.get(key);
   if (m === undefined) {
     m = new Map();
-    MEMO.set(sig, m);
+    map.set(key, m);
   }
   return m;
 }
@@ -232,7 +260,7 @@ export function classHitChance(cls: HullId | null, rangeU: number, aspectRad: nu
   const aspectK = Math.round(foldAspect(cls === null ? SIDE_ON : aspectRad) / ASPECT_BUCKET);
   const rangeK = Math.round(rangeU / RANGE_BUCKET_U);
   const key = (SHIP_CLASS_IDS.indexOf(model) * 64 + aspectK) * 1e6 + rangeK;
-  const memo = memoOf(signatureOf(cfg));
+  const memo = memosOf(cfg).chance;
   const hit = memo.get(key);
   if (hit !== undefined) return hit;
   const chance = hitChance(rangeK * RANGE_BUCKET_U, hullSilhouette(model), aspectK * ASPECT_BUCKET, cfg);
@@ -259,8 +287,6 @@ export function shotHitChance(t: TargetModel, fireBearing: number, rangeU: numbe
   return classHitChance(t.cls, rangeU, t.heading - fireBearing, cfg);
 }
 
-const BAR_MEMO = new Map<string, number>();
-
 /** The largest bucket index k ≤ kMax whose side-on chance clears `bar`, by
  *  bisection (the chance is non-increasing in range — header); −1 = none. */
 function lastClearing(cls: HullId | null, kMax: number, bar: number, cfg: HitChanceCfg): number {
@@ -284,8 +310,8 @@ function lastClearing(cls: HullId | null, kMax: number, bar: number, cfg: HitCha
  */
 export function barRangeU(cls: HullId | null, rangeU: number, bar: number = CONFIG.bots.hitBar, cfg: HitChanceCfg = liveHitChanceCfg()): number {
   if (!Number.isFinite(rangeU) || rangeU <= 0 || !Number.isFinite(bar)) return 0;
-  const key = `${signatureOf(cfg)}|${bar}|${modelOf(cls)}|${rangeU}`;
-  const hit = BAR_MEMO.get(key);
+  const memo = entryOf(entryOf(memosOf(cfg).bar, modelOf(cls)), bar);
+  const hit = memo.get(rangeU);
   if (hit !== undefined) return hit;
   let out: number;
   if (classHitChance(cls, rangeU, SIDE_ON, cfg) >= bar) out = rangeU;
@@ -293,6 +319,6 @@ export function barRangeU(cls: HullId | null, rangeU: number, bar: number = CONF
     const k = lastClearing(cls, Math.floor(rangeU / RANGE_BUCKET_U), bar, cfg);
     out = k < 0 ? 0 : Math.min(rangeU, k * RANGE_BUCKET_U);
   }
-  BAR_MEMO.set(key, out);
+  memo.set(rangeU, out);
   return out;
 }

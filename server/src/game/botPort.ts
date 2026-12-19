@@ -36,6 +36,7 @@ import {
 import type { BotSupplyDrop, BotWorldPort, BotZonePhase } from './ai/types.js';
 import type { SupplyChart } from './supplyDrops.js';
 import type { NavCache } from './navCache.js';
+import { closeBotPass } from './perception.js';
 
 /** What the adapter reads off World — every field public on World today. */
 export interface BotPortSource {
@@ -128,8 +129,17 @@ export function makeBotPort(src: BotPortSource, cfg: ZoneTimeline): BotWorldPort
     get zoneEndgameReached() { return src.zoneEndgameReached; },
     get helmEnabled() { return src.helmEnabled; },
     get nav() { return src.nav ?? null; },
-    submitInput: (id, raw) => src.submitInput(id, raw),
-    spendPoint: (id, rawChoice) => src.spendPoint(id, rawChoice),
+    // A BOT'S WRITES CLOSE ITS OBSERVE PASS FIRST (perception.ts `CrateQuery`):
+    // these two are the only ways ai/ can move the world, so a lazy read of a
+    // bot's view can never be answered against a world a bot has written to.
+    submitInput: (id, raw) => {
+      closeBotPass(src);
+      return src.submitInput(id, raw);
+    },
+    spendPoint: (id, rawChoice) => {
+      closeBotPass(src);
+      return src.spendPoint(id, rawChoice);
+    },
     zoneNextRing: () => src.zoneRevealedNextRing,
     zonePhase: (): BotZonePhase => {
       const c = zoneClockOf(src, cfg);

@@ -113,8 +113,10 @@ export function sweptAndMissed(beam: SweepBeam, site: SweepSite, t: RememberedCo
   const dy = p.y - site.y;
   const d = Math.hypot(dx, dy);
   if (d > site.stats.radarRange) return false;
-  if (!wouldPaint(site, p.x, p.y)) return false;
-  return beamCrossed(beam, Math.atan2(dy, dx));
+  // The beam window first: it is a compare, the paint test a shadow march,
+  // and the answer is their AND.
+  if (!beamCrossed(beam, Math.atan2(dy, dx))) return false;
+  return wouldPaint(site, p.x, p.y);
 }
 
 /**
