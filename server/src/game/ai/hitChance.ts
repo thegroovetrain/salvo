@@ -45,7 +45,6 @@ import {
   dispersionAxes,
   hmToU,
   hullSilhouette,
-  pointInPolygon,
   polygonArea,
   transformPolygon,
   type DispersionCfg,
@@ -158,16 +157,65 @@ function boxOf(poly: readonly Vec2[]): [number, number, number, number] {
   return [x0, y0, x1, y1];
 }
 
+/** Reused edge columns of the outline under test (`shareInside`): vertex i's
+ *  x / y and its PREVIOUS vertex's (the edge the crossing test walks). */
+let edgeAx = new Float64Array(64);
+let edgeAy = new Float64Array(64);
+let edgeBx = new Float64Array(64);
+let edgeBy = new Float64Array(64);
+
+/** Load `poly`'s edges into the columns, in `pointInPolygon`'s own order
+ *  (edge i runs from vertex i back to vertex i − 1, the last for i = 0). */
+function loadEdges(poly: readonly Vec2[]): number {
+  const n = poly.length;
+  if (n > edgeAx.length) {
+    edgeAx = new Float64Array(n);
+    edgeAy = new Float64Array(n);
+    edgeBx = new Float64Array(n);
+    edgeBy = new Float64Array(n);
+  }
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    edgeAx[i] = poly[i].x;
+    edgeAy[i] = poly[i].y;
+    edgeBx[i] = poly[j].x;
+    edgeBy[i] = poly[j].y;
+  }
+  return n;
+}
+
+/** The shared `pointInPolygon` crossing test over the loaded edge columns —
+ *  the SAME comparisons and the same arithmetic per edge, in the same order,
+ *  so it answers exactly as the shared function does for every point. */
+function insideEdges(px: number, py: number, n: number): boolean {
+  let inside = false;
+  for (let i = 0; i < n; i += 1) {
+    const ay = edgeAy[i];
+    const by = edgeBy[i];
+    if (ay > py === by > py) continue;
+    const ax = edgeAx[i];
+    if (px < ((edgeBx[i] - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+/** Is (`px`, `py`) inside `poly`, by the edge-column path `shareInside`
+ *  runs? Exported for its equivalence test against the shared
+ *  `pointInPolygon` — nothing else calls it. */
+export function outlineHolds(poly: readonly Vec2[], px: number, py: number): boolean {
+  return insideEdges(px, py, loadEdges(poly));
+}
+
 /** The landing share inside `poly` (fire frame) for the given error sizes. */
 function shareInside(poly: readonly Vec2[], lat: Lattice, along: number, across: number, wobble: number): number {
   const [x0, y0, x1, y1] = boxOf(poly);
-  const p = { x: 0, y: 0 };
+  const n = loadEdges(poly);
+  const { dx, dy, wx, wy } = lat;
   let inside = 0;
-  for (let n = 0; n < LATTICE_N; n += 1) {
-    p.x = along * lat.dx[n] + wobble * lat.wx[n];
-    p.y = across * lat.dy[n] + wobble * lat.wy[n];
-    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
-    if (pointInPolygon(p, poly)) inside += 1;
+  for (let k = 0; k < LATTICE_N; k += 1) {
+    const px = along * dx[k] + wobble * wx[k];
+    const py = across * dy[k] + wobble * wy[k];
+    if (px < x0 || px > x1 || py < y0 || py > y1) continue;
+    if (insideEdges(px, py, n)) inside += 1;
   }
   return inside / LATTICE_N;
 }

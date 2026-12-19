@@ -368,13 +368,12 @@ function centroidOf(cells: readonly WakeCell[]): { x: number; y: number; t: numb
 /** Wake cells near enough to the plot to be its ribbon, painted within the
  *  last sweep revolution, with an in-range age bucket. */
 function nearCells(t: Pick<RememberedContact, 'x' | 'y'>, cells: readonly WakeCell[], now: number): WakeCell[] {
-  return cells.filter(
-    (c) =>
-      now - c.t <= TRACK_PERSIST_MS &&
-      c.bucket >= 0 &&
-      c.bucket < WAKE_AGE_BUCKETS &&
-      Math.hypot(c.x - t.x, c.y - t.y) <= WAKE_REACH_U,
-  );
+  const out: WakeCell[] = [];
+  for (const c of cells) {
+    if (!(now - c.t <= TRACK_PERSIST_MS) || !(c.bucket >= 0) || !(c.bucket < WAKE_AGE_BUCKETS)) continue;
+    if (Math.hypot(c.x - t.x, c.y - t.y) <= WAKE_REACH_U) out.push(c);
+  }
+  return out;
 }
 
 /**
