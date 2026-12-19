@@ -203,7 +203,7 @@ import { BotController } from './ai/botDriver.js';
 import { makeBotPort } from './botPort.js';
 import { navCacheFor, type NavCache } from './navCache.js';
 import type { AnyProfileId, BotTickEntry } from './ai/types.js';
-import { observe } from './perception.js';
+import { observeBot } from './perception.js';
 import { SPAWN_ISLAND_CLEARANCE, islandClearance, isSpawnClear, pickSpawn, pickSupplySpot } from './spawn.js';
 import { logWarn } from '../log.js';
 import { leadIntercept } from './lead.js';
@@ -2884,7 +2884,7 @@ export class World {
         self: ship,
         // The bot's OWN most recent cloud's expiry (Story 9.3 — a self-read).
         cloudUntil: ship.cloudUntil,
-        observe: () => observe(this, ship.id),
+        observe: () => observeBot(this, ship.id),
         // The public rain density at the current epoch's frame (Story 9.10,
         // amendment 169; the storm-eye field since Story 11.6) — the cover
         // search's read. Weather only (where rain is), bound here so ai/
