@@ -341,8 +341,8 @@ function chooseShot(
   sit: BotSituation,
   target: BotTrack | null,
   posture: BotPosture,
+  ranked: readonly RankedSlot[] = rankedSlots(self, sit.profile),
 ): Shot | null {
-  const ranked = rankedSlots(self, sit.profile);
   const base: TacticContext = { self, mind, sit, port, target, posture, slot: -1 };
   const placed = firePass('placement', ranked, base);
   if (placed !== null) return placed;
@@ -364,8 +364,9 @@ function chooseAct(
   sit: BotSituation,
   target: BotTrack | null,
   posture: BotPosture,
+  ranked: readonly RankedSlot[] = rankedSlots(self, sit.profile),
 ): number | null {
-  for (const r of rankedSlots(self, sit.profile)) {
+  for (const r of ranked) {
     const tactic = tacticFor(r.id);
     if (tactic === undefined || tactic.kind !== 'ability') continue; // unknown id: fail closed
     if (!slotReady(self, r.slot)) continue;
@@ -1108,12 +1109,15 @@ export const COMBAT_BRAIN: BotBrain = {
     stampNextPose(self, mind, port.now, helm);
     const guns = gunTargetOf(mind, target); // Normal: its FOCUS (ai/attention.ts); else the target
     const plan = planSecondaries(self, mind, sit, guns, posture); // before the shot: a sweep holds the battery's click
-    const shot = chooseShot(self, mind, port, sit, guns, posture);
+    // The fitted slots in appetite order, ranked ONCE for the shot and the
+    // press: nothing between the two reads touches the loadout or the profile.
+    const ranked = rankedSlots(self, sit.profile);
+    const shot = chooseShot(self, mind, port, sit, guns, posture, ranked);
     return {
       throttle: helm.throttle,
       rudder: helm.rudder,
       ...triggerOf(self, mind, sit, guns, shot, plan),
-      act: chooseAct(self, mind, port, sit, target, posture),
+      act: chooseAct(self, mind, port, sit, target, posture, ranked),
       spendChoice: deliberate ? chooseSpend(sit.profile, spendStateOf(self), undefined, mind.spendRng) : null,
     };
   },
