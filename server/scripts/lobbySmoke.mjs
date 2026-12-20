@@ -480,7 +480,7 @@ async function stepBrowser() {
     const code = await createLobby(hostPage);
     const host = await lobbyView(hostPage);
     assert(host.aboard === 1 && host.start === 1 && host.slot === 'lobby', `the host's lobby page reads ${JSON.stringify(host)}`);
-    assert((await hostPage.locator('#setup-button').getAttribute('aria-disabled')) === 'true', 'the setup button is not disabled in a lobby');
+    assert((await hostPage.locator('#setup-button').getAttribute('aria-disabled')) === null, 'the setup button is disabled in an open lobby (a captain may change ship there)');
     await hostPage.locator('#lobby-copy-link').click();
     const copied = await hostPage.evaluate(() => navigator.clipboard.readText()).catch(() => null);
     assert(copied === `${PORTAL}/lobby/${code}`, `Copy invite link copied "${copied}", not ${PORTAL}/lobby/${code}`);
