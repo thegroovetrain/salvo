@@ -35,7 +35,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, PROTOCOL_VERSION, ZONE_FORMULA_UNIT_U, bearing, angleDiff, effectiveStats, isOutside, zoneLiveState } from '@salvo/shared';
+import { CONFIG, DEFAULT_CLASS_ID, FrameDecoder, encodeInput, PROTOCOL_VERSION, ZONE_FORMULA_UNIT_U, bearing, angleDiff, effectiveStats, isOutside, zoneLiveState } from '@salvo/shared';
 
 /** Both clients join with no class option -> DEFAULT_CLASS_ID (Story 10.4:
  *  Bismarck); its full hull from the same fold the server runs. */
@@ -128,8 +128,9 @@ async function joinClient(name) {
     firstDamageT: null, // first frame t with hp below full
     outsideLiveFrames: 0, // frames spent outside the live ring (B pins this at 0)
   };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (m) => (ctx.welcome = m));
-  room.onMessage('f', (m) => onFrame(ctx, m));
+  room.onMessage('f', (m) => onFrame(ctx, frames.decode(m)));
   return ctx;
 }
 
@@ -198,7 +199,7 @@ function control(ctx) {
   const inp = { seq: ++ctx.seq, throttle: 0, rudder: 0, aim: 0, fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false };
   const g = ctx.goal;
   if (g.mode === 'goto') steerToward(ctx, inp, g.target, 1);
-  ctx.room.send('i', inp);
+  ctx.room.sendBytes('i', encodeInput(inp));
 }
 
 function steerToward(ctx, inp, target, throttle) {

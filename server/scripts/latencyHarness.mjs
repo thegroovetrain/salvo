@@ -46,9 +46,11 @@ import path from 'node:path';
 import { Client } from '@colyseus/sdk';
 import {
   CONFIG,
+  FrameDecoder,
   PROTOCOL_VERSION,
   angleDiff,
   effectiveStats,
+  encodeInput,
   applyGroundingDamp,
   bearing,
   generateMap,
@@ -234,15 +236,22 @@ function makeShim(room, opts, rng) {
     send(channel, msg) {
       if (DROPPABLE.has(channel) && rng.next() < opts.lossPct / 100) return;
       schedule(outNext, channel, () => {
+        // encode at the real send time (a throw here is a malformed input: let it surface)
+        const bytes = channel === 'i' ? encodeInput(msg) : null;
         try {
-          room.send(channel, msg);
+          if (bytes) room.sendBytes(channel, bytes);
+          else room.send(channel, msg);
         } catch {
           // room already closed during teardown — nothing to deliver to
         }
       });
     },
     on(channel, handler) {
-      room.onMessage(channel, (msg) => {
+      // The frame stream is stateful: decode EVERY 'f' on arrival, before the
+      // drop / delay below, so the decoder sees them all in order.
+      const decoder = channel === 'f' ? new FrameDecoder() : null;
+      room.onMessage(channel, (raw) => {
+        const msg = decoder ? decoder.decode(raw) : raw;
         if (DROPPABLE.has(channel) && rng.next() < opts.lossPct / 100) return;
         schedule(inNext, channel, () => handler(msg));
       });

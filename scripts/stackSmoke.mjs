@@ -46,7 +46,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
-import { CONFIG, LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
+import { CONFIG, FrameDecoder, LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey } from '../server/scripts/stackLib.mjs';
 import { assertFaces, assertTrail, followSlot, openSite, queueFor, setDeploy, waitMounted } from '../server/scripts/siteLib.mjs';
@@ -125,7 +125,8 @@ async function host(meta, body) {
 function watch(room) {
   const captain = { room, frames: 0, welcome: null };
   room.onMessage('w', (m) => { captain.welcome = m; });
-  room.onMessage('f', () => { captain.frames++; });
+  const decoder = new FrameDecoder(); // one per room: it holds the stream's state
+  room.onMessage('f', (bytes) => { decoder.decode(bytes); captain.frames++; });
   room.onMessage('*', () => {});
   return captain;
 }

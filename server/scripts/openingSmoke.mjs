@@ -36,7 +36,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
-import { CATALOG, CONFIG, MSG, MULLIGAN_CHOICE, PROTOCOL_VERSION, WEAPON_SLOTS, familySlotFor } from '@salvo/shared';
+import { CATALOG, CONFIG, FrameDecoder, MSG, MULLIGAN_CHOICE, PROTOCOL_VERSION, WEAPON_SLOTS, familySlotFor } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Free ports: matchSmoke/zoneSmoke 2599, reconnect/latency 2601, queue 2603,
@@ -118,8 +118,10 @@ async function createSolo(port, options) {
   const client = new Client(`ws://localhost:${port}`);
   const room = await client.create('arena', { pv: PROTOCOL_VERSION, solo: true, name: 'ERIC', ...options });
   const ctx = { room, welcome: null, you: null, frames: [], pts: 0 };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.welcome, (m) => (ctx.welcome = m));
-  room.onMessage(MSG.frame, (f) => {
+  room.onMessage(MSG.frame, (bytes) => {
+    const f = frames.decode(bytes);
     if (!f.you) return;
     ctx.you = f.you;
     ctx.frames.push({ phase: room.state?.matchPhase ?? 'unknown', you: f.you });

@@ -41,7 +41,7 @@
 // countdown come first, so a run takes about a minute.
 
 import { Client } from '@colyseus/sdk';
-import { CONFIG, MSG, QUEUE_EVENT, angleDiff, bearing, generateMap, segPolygonHit } from '@salvo/shared';
+import { CONFIG, FrameDecoder, MSG, QUEUE_EVENT, angleDiff, bearing, encodeInput, generateMap, segPolygonHit } from '@salvo/shared';
 import {
   GAME, assert, follow, installDevKey, joinOptions, post, run, sleep, until, within,
 } from './stackLib.mjs';
@@ -76,20 +76,21 @@ async function boardCaptain(seat, name) {
 }
 
 function bind(ctx) {
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   ctx.room.onMessage(MSG.welcome, (m) => {
     ctx.welcome = m;
     ctx.mapRadius = m.mapRadius;
     ctx.islands = generateMap(m.mapSeed, m.playerCap).islands;
   });
-  ctx.room.onMessage(MSG.frame, (m) => { if (m.you) ctx.you = m.you; });
+  ctx.room.onMessage(MSG.frame, (m) => { const f = frames.decode(m); if (f.you) ctx.you = f.you; });
   ctx.room.onMessage('*', () => undefined);
   return ctx;
 }
 
 function sendInput(ctx, { throttle = 0, rudder = 0, aim = 0 }) {
-  ctx.room.send(MSG.input, {
+  ctx.room.sendBytes(MSG.input, encodeInput({
     seq: ++ctx.seq, throttle, rudder, aim, fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false,
-  });
+  }));
 }
 
 const phase = (ctx) => ctx.room.state?.matchPhase ?? 'unknown';

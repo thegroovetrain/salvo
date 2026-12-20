@@ -33,3 +33,17 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
      - Island geometry must never be edited in place: the island index and the sight memory notice a replaced island or outline, not a moved vertex.
      - `Hmac32` throws on a message over 55 bytes (the longest today is 41).
      - A change here is proven by comparing every ship and every frame with the old commit tick by tick, Easy and Normal bots included, not by the test suite alone.
+
+## Build cycle 280 — game messages are binary (0.20.38, PV 127; `spec-binary-wire.md`)
+
+3. **FRAMES AND INPUTS ARE PLAIN BINARY, AND THE CLIENT GETS EXACTLY THE SAME DATA.**
+   - (a) **The ask, verbatim** (Eric, 2026-12-19): *"it should ideally be just a basic binary message that can be parsed quickly without needing to parse text encoding … Whatever changes you make must be idempotent … double my network efficiency if possible, with bonus points for going above and beyond."*
+   - (b) **Measured** (whole socket messages, offline bot matches, seeds 7 and 21): a fogged frame 1,340 → 140 and 1,015 → 150 bytes; a spectator frame 8,063 → 349 and 4,328 → 289; an input 123 → 37 and 126 → 40; the welcome 8,549 → 79. Every one of 87,072 frames decoded bit-exact. Encoding and decoding are both faster than MessagePack. `HC_DEV_OPTIONS=1 node server/scripts/wireSize.mjs --seed 7` measures it again.
+   - (c) **Built:** `shared/src/wire/` (one `FrameEncoder` per client, one `FrameDecoder` per connection, `encodeInput` / `decodeInput`). A frame leaves out what that client already holds; whatever is sent is the new value in full, never an amount to add, so a message decoded twice changes nothing. Nothing is rounded. The welcome's `config` copy is gone: no client code read it.
+   - (d) **The codec runs after `buildFrame`.** It sees only frames already built for that client, and its slot and string numbers are per client, so it says nothing the old frame did not.
+   - (e) **What will bite:**
+     - The stream is stateful. A frame encoded for a client and not sent needs `frameWire.reset(id)`, or that client's decoder throws. A script that reads frames must decode every one, in order, with one `FrameDecoder` per room.
+     - A new field or event kind on the wire types must be added to `shared/src/wire/schema.ts` (it will not compile otherwise). Line order there is the wire order: any edit needs a `PROTOCOL_VERSION` bump.
+     - The encoder throws on a required field that is missing or the wrong type; MessagePack sent it silently. That counts as a tick error.
+     - The Colyseus SDK's `sendBytes` (0.18.2) queues a view of its one scratch buffer while the socket is down. `client/src/net/inputSend.ts` copies it; re-check on an SDK bump.
+     - A client that cannot decode a frame closes its socket so the normal reconnect brings a keyframe.

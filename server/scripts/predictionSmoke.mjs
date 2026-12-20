@@ -24,7 +24,7 @@
 //   node server/scripts/predictionSmoke.mjs
 
 import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, PROTOCOL_VERSION, effectiveStats, stepShip } from '@salvo/shared';
+import { CONFIG, DEFAULT_CLASS_ID, FrameDecoder, encodeInput, PROTOCOL_VERSION, effectiveStats, stepShip } from '@salvo/shared';
 
 const endpoint = process.env.WS_URL || 'ws://localhost:2567';
 const DT = CONFIG.tick.simDtMs / 1000;
@@ -61,8 +61,9 @@ async function joinClient(name) {
   const client = new Client(endpoint);
   const room = await client.joinOrCreate('arena', { name, pv: PROTOCOL_VERSION, matchOverride: { sandbox: true }, zoneOverride: SANDBOX_ZONE });
   const ctx = { name, room, welcome: null, frames: [] };
+  const decoder = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (msg) => (ctx.welcome = msg));
-  room.onMessage('f', (msg) => ctx.frames.push(msg));
+  room.onMessage('f', (msg) => ctx.frames.push(decoder.decode(msg)));
   return ctx;
 }
 
@@ -78,7 +79,7 @@ function sendScript(ctx) {
     let seq = 0;
     const timer = setInterval(() => {
       seq += 1;
-      ctx.room.send('i', scriptInput(seq));
+      ctx.room.sendBytes('i', encodeInput(scriptInput(seq)));
       if (seq >= SCRIPT_TICKS) {
         clearInterval(timer);
         resolve(seq);
