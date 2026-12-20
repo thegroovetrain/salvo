@@ -224,9 +224,10 @@ async function joinClient(name, pose, roomId) {
     script: null, // (ctx, inp) => void — the one scripted input (shell phase)
     seq: 0, fireSeq: 0, other: null,
   };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (m) => { ctx.welcome = m; });
   room.onMessage('p', () => {}); // presence broadcast — not under test
-  room.onMessage('f', (f) => onFrame(ctx, f));
+  room.onMessage('f', (f) => onFrame(ctx, frames.decode(f)));
   live.add(ctx);
   return ctx;
 }
@@ -265,7 +266,7 @@ function onFrame(ctx, f) {
 function control(ctx) {
   const inp = { seq: ++ctx.seq, throttle: 0, rudder: 0, aim: 0, fireSeq: ctx.fireSeq, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false };
   ctx.script?.(ctx, inp);
-  ctx.room.send('i', inp);
+  ctx.room.sendBytes('i', encodeInput(inp));
 }
 
 async function waitFor(done, timeoutMs, label) {

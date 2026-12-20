@@ -1,6 +1,6 @@
 // Thin Colyseus adapter around the plain-TS World simulation + Match state
 // machine. All game logic lives in game/ — this room only bridges: joins/
-// leaves <-> roster schema + match roster notifications, raw "i" messages ->
+// leaves <-> roster schema + match roster notifications, "i" input bytes ->
 // World's input store, fixed steps -> match update + per-client frames, and
 // implements the Match side-effect hooks (lock/unlock/broadcast/disconnect).
 // Story 0.3 adds the operability glue: structured lifecycle logging,
@@ -13,6 +13,7 @@ import {
   MSG,
   SHIP_CLASS_IDS,
   SUPPLY_WIRE_SLOTS,
+  decodeInput,
   isAfloat,
   mulberry32,
   sanitizeClassId,
@@ -21,6 +22,7 @@ import {
   isShiftId,
   type RequeueMsg,
   type ResultsMsg,
+  type MatchPhase,
   type Rng,
   type ShiftId,
   type ShipClassId,
@@ -30,7 +32,8 @@ import { ArenaState, PlayerMeta } from './schema/ArenaState.js';
 import { World, type ShipRecord } from '../game/world.js';
 import { freshDispersionKey } from '../game/dispersionKey.js';
 
-import { buildFrame, DropSendLedger } from '../game/frames.js';
+import { buildFrame } from '../game/frames.js';
+import { FrameWire } from '../game/frameWire.js';
 import {
   Match,
   defaultTimings,
@@ -241,8 +244,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private lastResults: ResultsMsg | null = null;
   /** Per-client D1 ping/RTT state; entries live from first ping to teardown. */
   private readonly pings = new Map<string, PingState>();
-  /** The crate channel's per-client send memos (frames.ts `dropsToSend`: the list is sent on change). */
-  private readonly dropSends = new DropSendLedger();
+  /** What each client has been sent so far: frames leave out what has not changed. */
+  private readonly frameWire = new FrameWire();
   /**
    * Seats whose captain has gone but whose SCUTTLED hull is still in its Story
    * 5.2 sinking window (Story 6.7, R5). The `PlayerMeta` row outlives the
@@ -513,7 +516,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.mode = ArenaRoom.listingModeOf(sanitized);
     this.publishListing();
 
-    this.onMessage(MSG.input, (client: Client, raw: unknown) => this.onInputMessage(client, raw));
+    this.onMessageBytes(MSG.input, (client: Client, bytes: unknown) => this.onInputMessage(client, bytes));
     this.onMessage(MSG.spend, (client: Client, raw: unknown) => this.onSpendMessage(client, raw));
     this.onMessage(MSG.ping, (client: Client, raw: unknown) => this.onPongMessage(client, raw));
 
@@ -608,12 +611,13 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.log.info('room.create', { tolerance: this.tickErrorTolerance });
   }
 
-  /** Raw "i" input → World's input store (fail-closed validation lives there).
+  /** "i" input bytes → World's input store (fail-closed validation lives there;
+   * undecodable bytes go in as null, so they are dropped AND counted by the cap).
    * The input rate cap counts ARRIVALS, so it gets this room's wall clock
    * (monotonic), never the sim clock: a sim that falls behind real time must
    * not turn an honest 20 Hz stream into a flood (game/inputs.ts header). */
-  private onInputMessage(client: Client, raw: unknown): void {
-    this.world.submitInput(client.sessionId, raw, performance.now());
+  private onInputMessage(client: Client, bytes: unknown): void {
+    this.world.submitInput(client.sessionId, decodeInput(bytes), performance.now());
   }
 
   /**
@@ -876,7 +880,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       // the zone clock and the revealed rings, already on the schema).
       fogSeed: this.world.fogSeed,
       t: this.world.now,
-      config: CONFIG,
     };
   }
 
@@ -1020,7 +1023,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * so this takes the warnQuietly posture every other room hook uses.
    */
   onReconnect(client: Client): void {
-    this.dropSends.reset(client.sessionId); // a resumed client (maybe a fresh page) holds no crate list: keyframe
+    this.frameWire.reset(client.sessionId); // a resumed client (maybe a fresh page) holds nothing: keyframe
     try {
       client.send(MSG.welcome, this.buildWelcome(client.sessionId));
     } catch (err) {
@@ -1200,7 +1203,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     if (this.match) this.match.onPlayerLeave(sessionId);
     else this.world.removeShip(sessionId);
     this.pings.delete(sessionId); // D1 ping/RTT state dies with the seat
-    this.dropSends.forget(sessionId); // ...and its crate-channel send memo
+    this.frameWire.forget(sessionId); // ...and what it had been sent
     // THE SCUTTLE LEAVES THE HULL ON THE WATER (Story 6.7): when onPlayerLeave
     // sank it rather than removing it, the roster row must outlive the seat
     // until the wreck is reaped, or the `sunk` event framed next tick has no
@@ -1429,12 +1432,23 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       // transport buffer instead of the wire, and a resuming client only
       // needs live frames from its first acked tick onward.
       // ...and a client skipped here has a hole in its frame sequence: its
-      // next frame carries the whole crate list again (the keyframe).
+      // next frame is a keyframe.
       if (client.state !== ClientState.JOINED) {
-        this.dropSends.reset(client.sessionId);
+        this.frameWire.reset(client.sessionId);
         continue;
       }
-      client.send(MSG.frame, buildFrame(this.world, client.sessionId, phase, this.dropSends.memoFor(client.sessionId)));
+      this.sendFrame(client, phase);
+    }
+  }
+
+  private sendFrame(client: Client, phase: MatchPhase): void {
+    const id = client.sessionId;
+    try {
+      client.sendBytes(MSG.frame, this.frameWire.encode(id, buildFrame(this.world, id, phase, this.frameWire.memoFor(id))));
+    } catch (err) {
+      // Whatever broke, this frame did not go out: the next one is a keyframe.
+      this.frameWire.reset(id);
+      throw err;
     }
   }
 

@@ -758,7 +758,6 @@ export function sceneWelcome(mapRadius: number, serverT: number): WelcomeMsg {
     mapRadius,
     playerCap: CONFIG.map.playerCap,
     t: serverT,
-    config: CONFIG,
   };
 }
 

@@ -17,6 +17,7 @@
 
 import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
+  FrameDecoder,
   generateMap,
   MSG,
   type FrameMsg,
@@ -249,9 +250,13 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
   // runs inside the SDK's JOIN_ROOM handler, where a throw would abort the ack
   // before it is even sent back.
   room.onReconnect(() => queueMicrotask(persistToken));
-  room.onMessage(MSG.frame, (f: FrameMsg) => {
+  // ONE DECODER FOR THE ROOM'S LIFE: most of a frame is "as before", so every
+  // message must pass through it, bound handler or not. It is kept across the
+  // SDK's own reconnect — the server's next frame is a keyframe that clears it.
+  const decoder = new FrameDecoder();
+  room.onMessage(MSG.frame, (bytes: Uint8Array) => {
     persistToken();
-    sink.handler(f);
+    sink.handler(decoder.decode(bytes));
   });
   // The one-shot `results` re-send can outrun bindRoom on a resume — see
   // EarlyMessages. Harmless on the ordinary join path (nothing arrives before

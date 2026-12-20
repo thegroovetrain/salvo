@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@colyseus/sdk';
-import { MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, QUEUE_EVENT, TICKET_HEADER, drainSse } from '@salvo/shared';
+import { FrameDecoder, MSG, PROTOCOL_VERSION, DEFAULT_CLASS_ID, DEFAULT_SHIFT, QUEUE_EVENT, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const META = { A: 'http://localhost:2580', B: 'http://localhost:2581' };
@@ -186,7 +186,8 @@ export async function board(seat, label = 'a captain') {
   const ctx = { room, seat, welcome: null, frames: 0, results: null, leftCode: null };
   aboard.push(ctx);
   room.onMessage(MSG.welcome, (m) => (ctx.welcome = m));
-  room.onMessage(MSG.frame, () => (ctx.frames += 1));
+  const decoder = new FrameDecoder(); // one per room: it holds the stream's state
+  room.onMessage(MSG.frame, (bytes) => { decoder.decode(bytes); ctx.frames += 1; });
   room.onMessage(MSG.results, (m) => (ctx.results = m));
   room.onMessage('*', () => undefined);
   room.onLeave((code) => (ctx.leftCode = code));

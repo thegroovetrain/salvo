@@ -13,7 +13,7 @@
 //   HC_DEV_OPTIONS=1 npm run dev -w server   (separate terminal)
 //   node server/scripts/combatSmoke.mjs
 import { Client } from '@colyseus/sdk';
-import { CONFIG, PROTOCOL_VERSION, generateMap, bearing, angleDiff, islandBlocksSegment } from '@salvo/shared';
+import { CONFIG, FrameDecoder, PROTOCOL_VERSION, encodeInput, generateMap, bearing, angleDiff, islandBlocksSegment } from '@salvo/shared';
 
 const endpoint = process.env.WS_URL || 'ws://localhost:2567';
 const HALF_PI = Math.PI / 2;
@@ -39,11 +39,12 @@ async function joinClient(name) {
   const client = new Client(endpoint);
   const room = await client.joinOrCreate('arena', { name, pv: PROTOCOL_VERSION, matchOverride: { sandbox: true }, zoneOverride: SANDBOX_ZONE });
   const ctx = { name, room, welcome: null, you: null, contacts: [], booms: [], shells: 0, sunk: [], islands: [] };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (m) => {
     ctx.welcome = m;
     ctx.islands = generateMap(m.mapSeed, m.playerCap).islands; // arms islandAvoid
   });
-  room.onMessage('f', (m) => onFrame(ctx, m));
+  room.onMessage('f', (m) => onFrame(ctx, frames.decode(m)));
   ctx.goal = { mode: 'idle' };
   ctx.seq = 0;
   ctx.fireSeq = 0;
@@ -73,7 +74,7 @@ function control(ctx) {
   else if (g.mode === 'engage') engage(ctx, inp, g.target, true);
   else if (g.mode === 'lane') laneCruise(ctx, inp, g);
   else if (g.mode === 'hold') steerToward(ctx, inp, g.target, 0);
-  ctx.room.send('i', inp);
+  ctx.room.sendBytes('i', encodeInput(inp));
 }
 
 

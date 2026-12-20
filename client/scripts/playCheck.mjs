@@ -47,7 +47,7 @@
 // mute switch plus an init script that routes every realtime AudioContext into
 // a gain-0 node — the game's audio graph still builds and runs, silently).
 
-import { unpackMultiple } from 'msgpackr';
+import { FrameDecoder } from '@salvo/shared';
 import { loadPlaywright, launchMuted } from './perfLib.mjs';
 import { CONSOLE_BAD, instrument, judgeGlRecord } from './glProbe.mjs';
 import { assertFaces, assertTrail, followSlot, openSite, pageUntil, queueFor, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
@@ -71,19 +71,20 @@ const DEFAULT_ARGS = process.platform === 'darwin'
   ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
   : ['--enable-unsafe-swiftshader'];
 
-/** Colyseus ROOM_DATA (13) message type, or null. */
+const ROOM_DATA_BYTES = 17; // Colyseus protocol code for sendBytes messages
+
+/** A Colyseus ROOM_DATA_BYTES message as { type, body } (body = the raw bytes), or null. */
 function msgType(buf) {
-  if (!buf || (buf[0] & 0x1f) !== 13) return null;
-  try {
-    const v = unpackMultiple(buf.subarray(1));
-    return { type: v[0], body: v[1] };
-  } catch {
-    return null;
-  }
+  if (!buf || buf[0] !== ROOM_DATA_BYTES) return null;
+  const t = buf[1];
+  if ((t & 0xe0) !== 0xa0) return null; // a fixstr type, as 'f' and 'i' are
+  const len = t & 0x1f;
+  return { type: String.fromCharCode(...buf.subarray(2, 2 + len)), body: buf.subarray(2 + len) };
 }
 
-function watchSockets(page, st) {
+function watchSockets(page, st, failures) {
   page.on('websocket', (ws) => {
+    const decoder = new FrameDecoder(); // one per socket: it holds the stream's state
     ws.on('framesent', ({ payload }) => {
       if (typeof payload === 'string') return;
       if (msgType(payload)?.type === 'i') st.inputs++;
@@ -91,11 +92,18 @@ function watchSockets(page, st) {
     ws.on('framereceived', ({ payload }) => {
       if (typeof payload === 'string') return;
       const m = msgType(payload);
-      if (m?.type !== 'f' || !m.body) return;
+      if (m?.type !== 'f') return;
       st.frames++;
       st.firstFrameMs ??= Date.now();
-      const you = m.body.you;
-      st.afloat = !m.body.spec && you != null && you.alive !== false && !you.sinking;
+      let frame;
+      try {
+        frame = decoder.decode(m.body);
+      } catch (err) {
+        failures.push(`frame did not decode: ${err.message}`);
+        return;
+      }
+      const you = frame.you;
+      st.afloat = !frame.spec && you != null && you.alive !== false && !you.sinking;
     });
   });
 }
@@ -223,7 +231,7 @@ async function runOne(browser, vp, engine) {
     if (m.type() === 'error' || CONSOLE_BAD.test(m.text())) failures.push(`console.${m.type()}: ${m.text().slice(0, 300)}`);
   });
   page.on('crash', () => failures.push('page crashed'));
-  watchSockets(page, st);
+  watchSockets(page, st, failures);
   const faces = await followSlot(page);
   let sent = 0;
   let slot = '—';

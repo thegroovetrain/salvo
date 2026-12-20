@@ -1,6 +1,6 @@
 // Netcode smoke: join two @colyseus/sdk clients to a running dev server, send
 // input messages from both, and assert:
-//   - both receive the "w" welcome (sessionId, mapSeed, mapRadius, config)
+//   - both receive the "w" welcome (sessionId, mapSeed, mapRadius)
 //   - both receive per-tick "f" frames with `you` present
 //   - client A's ship MOVES under a full-throttle input, and frames ack its seq
 //   - each client's frames list the OTHER ship in `contacts`
@@ -14,7 +14,7 @@
 //   HC_DEV_OPTIONS=1 npm run dev -w server   (separate terminal)
 //   node server/scripts/smoke.mjs
 import { Client } from '@colyseus/sdk';
-import { PROTOCOL_VERSION } from '@salvo/shared';
+import { FrameDecoder, PROTOCOL_VERSION, encodeInput } from '@salvo/shared';
 
 const endpoint = process.env.WS_URL || 'ws://localhost:2567';
 const FRAME_WAIT_MS = 1500;
@@ -34,15 +34,16 @@ async function joinClient(name) {
   const client = new Client(endpoint);
   const room = await client.joinOrCreate('arena', { name, pv: PROTOCOL_VERSION, matchOverride: { sandbox: true }, zoneOverride: SANDBOX_ZONE });
   const ctx = { name, room, welcome: null, frames: [] };
+  const decoder = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (msg) => (ctx.welcome = msg));
-  room.onMessage('f', (msg) => ctx.frames.push(msg));
+  room.onMessage('f', (msg) => ctx.frames.push(decoder.decode(msg)));
   return ctx;
 }
 
 function sendInputs(ctx, throttle) {
   let seq = 0;
   return setInterval(() => {
-    ctx.room.send('i', { seq: ++seq, throttle, rudder: 0, aim: 0, fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false });
+    ctx.room.sendBytes('i', encodeInput({ seq: ++seq, throttle, rudder: 0, aim: 0, fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false }));
     ctx.lastSeq = seq;
   }, 50);
 }
@@ -53,7 +54,7 @@ function checkClient(ctx, otherId) {
   assert(welcome.sessionId === ctx.room.sessionId, `${name}: welcome sessionId mismatch`);
   assert(Number.isFinite(welcome.mapSeed), `${name}: welcome missing mapSeed`);
   assert(welcome.mapRadius > 0, `${name}: welcome missing mapRadius`);
-  assert(welcome.config?.tick?.simDtMs === 50, `${name}: welcome missing CONFIG snapshot`);
+  assert(Number.isFinite(welcome.playerCap), `${name}: welcome missing playerCap`);
 
   assert(frames.length >= 10, `${name}: expected >=10 frames, got ${frames.length}`);
   const first = frames.find((f) => f.you);

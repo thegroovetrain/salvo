@@ -16,7 +16,12 @@ import {
   SHIP_CLASS_IDS,
   MSG,
   PROTOCOL_VERSION,
+  FrameEncoder,
+  type FrameMsg,
 } from '@salvo/shared';
+
+/** The smallest frame the server sends, at `tick`. */
+const frame = (tick: number): FrameMsg => ({ t: tick * 50, tick, ackSeq: 0, contacts: [], events: [], mines: [] });
 
 interface FakeRoom {
   reconnection: { enabled: boolean; maxRetries: number };
@@ -289,6 +294,26 @@ describe('joinOptions — the seat payload (Story 10.4)', () => {
   });
 });
 
+describe('the frame channel', () => {
+  it('decodes frames that land before a handler is bound, and keeps its decoder across an in-page reconnect', async () => {
+    const encoder = new FrameEncoder();
+    const mines = [{ id: 'm1', x: 1.5, y: 2.5, own: true, by: 's' }];
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.frame, encoder.encode({ ...frame(1), mines })); // before the welcome, to nobody
+    room.fire(MSG.welcome, WELCOME);
+    const conn = await pending;
+    const got: FrameMsg[] = [];
+    conn.sink.handler = (f) => void got.push(f);
+
+    room.fire(MSG.frame, encoder.encode({ ...frame(2), mines })); // the mine is not resent
+    encoder.reset();
+    room.fireReconnect('arena-1:tok-rotated');
+    room.fire(MSG.frame, encoder.encode(frame(3)));
+    expect(got).toEqual([{ ...frame(2), mines }, frame(3)]);
+  });
+});
+
 // --- Story 6.7: THE RESUME TOKEN ---------------------------------------------
 //
 // A refresh used to lose the match outright, because `room.reconnectionToken`
@@ -337,7 +362,7 @@ describe('boarding — persisting the reconnection token (Story 6.7)', () => {
     // refresh and fast-fail deterministically on a session that was fully
     // entitled to resume — the half-resume double fault R9 names.
     room.reconnectionToken = 'arena-1:tok-rotated';
-    room.fire(MSG.frame, { t: 1, tick: 1, ackSeq: 0, contacts: [], mines: [] });
+    room.fire(MSG.frame, new FrameEncoder().encode(frame(1)));
     expect(loadResumeToken()).toBe('arena-1:tok-rotated');
   });
 
@@ -345,7 +370,7 @@ describe('boarding — persisting the reconnection token (Story 6.7)', () => {
     await connectAndWelcome();
     room.reconnectionToken = 'arena-1:tok-rotated';
     expect(loadResumeToken()).toBe('arena-1:tok-join'); // nothing has acked yet
-    room.fire(MSG.frame, { t: 2, tick: 2, ackSeq: 0, contacts: [], mines: [] });
+    room.fire(MSG.frame, new FrameEncoder().encode(frame(2)));
     expect(loadResumeToken()).toBe('arena-1:tok-rotated');
   });
 

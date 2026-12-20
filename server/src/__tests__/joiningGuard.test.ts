@@ -14,7 +14,7 @@
 // vi.fn() spies, and the private methods are reached through a structural cast.
 
 import { describe, it, expect, vi } from 'vitest';
-import { MSG, type FrameMsg } from '@salvo/shared';
+import { FrameDecoder, MSG, type FrameMsg } from '@salvo/shared';
 import { ClientState, CloseCode } from 'colyseus';
 import { World } from '../game/world.js';
 import { clearWater } from './rainFixture.js';
@@ -24,12 +24,13 @@ interface FakeClient {
   sessionId: string;
   state: ClientState;
   send: ReturnType<typeof vi.fn>;
+  sendBytes: ReturnType<typeof vi.fn>;
   leave: ReturnType<typeof vi.fn>;
 }
 
-/** A plain-literal Colyseus client stand-in: id + join-state + spied send/leave. */
+/** A plain-literal Colyseus client stand-in: id + join-state + spied sends/leave. */
 function fakeClient(sessionId: string, state: ClientState): FakeClient {
-  return { sessionId, state, send: vi.fn(), leave: vi.fn() };
+  return { sessionId, state, send: vi.fn(), sendBytes: vi.fn(), leave: vi.fn() };
 }
 
 interface BareRoom {
@@ -76,9 +77,9 @@ describe('ArenaRoom.afterStep JOINED frame guard', () => {
 
     room.afterStep();
 
-    expect(joining.send).not.toHaveBeenCalled();
-    expect(joined.send).toHaveBeenCalledTimes(1);
-    expect(joined.send.mock.calls[0][0]).toBe(MSG.frame);
+    expect(joining.sendBytes).not.toHaveBeenCalled();
+    expect(joined.sendBytes).toHaveBeenCalledTimes(1);
+    expect(joined.sendBytes.mock.calls[0][0]).toBe(MSG.frame);
   });
 
   it('delivers frames once the same client flips JOINING -> JOINED', () => {
@@ -86,21 +87,26 @@ describe('ArenaRoom.afterStep JOINED frame guard', () => {
     const room = bareRoom([client]);
 
     room.afterStep();
-    expect(client.send).not.toHaveBeenCalled();
+    expect(client.sendBytes).not.toHaveBeenCalled();
 
     client.state = ClientState.JOINED;
     room.afterStep();
-    expect(client.send).toHaveBeenCalledTimes(1);
-    expect(client.send.mock.calls[0][0]).toBe(MSG.frame);
+    expect(client.sendBytes).toHaveBeenCalledTimes(1);
+    expect(client.sendBytes.mock.calls[0][0]).toBe(MSG.frame);
   });
 });
 
 // --- the crate channel's keyframe (sent on change, Eric 2026-11-20) ------------
 
 describe('ArenaRoom.afterStep — the crate list is sent on change, and again after any hole in a client\'s frames', () => {
-  const lastFrame = (c: FakeClient): FrameMsg => c.send.mock.calls[c.send.mock.calls.length - 1][1] as FrameMsg;
+  /** The last frame sent, as a client that missed nothing (or holds nothing) reads it. */
+  const frames = (): ((c: FakeClient) => FrameMsg) => {
+    const decoder = new FrameDecoder();
+    return (c) => decoder.decode(c.sendBytes.mock.lastCall![1] as Uint8Array);
+  };
 
   it('first frame carries the list; unchanged frames omit it; a tick the client was not sent (the reconnect window) and a resume each bring it back', () => {
+    const lastFrame = frames();
     const client = fakeClient('c', ClientState.JOINED);
     const room = bareRoom([client]) as BareRoom & { onReconnect(c: FakeClient): void };
     clearWater(room.world);
@@ -115,9 +121,9 @@ describe('ArenaRoom.afterStep — the crate list is sent on change, and again af
     expect('drops' in lastFrame(client)).toBe(false); // unchanged: omitted
     // The socket drops: no frame this tick, so the sequence has a hole...
     client.state = ClientState.RECONNECTING;
-    const sentBefore = client.send.mock.calls.length;
+    const sentBefore = client.sendBytes.mock.calls.length;
     room.afterStep();
-    expect(client.send.mock.calls.length).toBe(sentBefore);
+    expect(client.sendBytes.mock.calls.length).toBe(sentBefore);
     client.state = ClientState.JOINED;
     room.afterStep();
     expect(lastFrame(client).drops).toEqual(row); // ...and the next frame carries the list again
@@ -133,6 +139,32 @@ describe('ArenaRoom.afterStep — the crate list is sent on change, and again af
     expect(lastFrame(client).drops).toEqual([]);
     room.afterStep();
     expect('drops' in lastFrame(client)).toBe(false);
+  });
+
+  it('a frame that breaks on its way out still throws, and the next one is whole again', () => {
+    const client = fakeClient('c', ClientState.JOINED);
+    const room = bareRoom([client]);
+    clearWater(room.world);
+    const ship = room.world.ships.get('c')!;
+    room.world.drops.set('d1', { id: 'd1', x: ship.state.x + 300, y: ship.state.y + 200, kind: 'xp' });
+    const whole = (): void => {
+      room.afterStep();
+      const f = frames()(client); // a decoder holding nothing accepts only a keyframe
+      expect(f.drops).toHaveLength(1);
+    };
+    whole();
+
+    const { hp } = ship;
+    ship.hp = undefined as unknown as number; // the encoder refuses it
+    expect(() => room.afterStep()).toThrow();
+    ship.hp = hp;
+    whole();
+
+    client.sendBytes.mockImplementationOnce(() => {
+      throw new Error('transport');
+    });
+    expect(() => room.afterStep()).toThrow('transport');
+    whole();
   });
 });
 
