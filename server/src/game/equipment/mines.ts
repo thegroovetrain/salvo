@@ -58,6 +58,9 @@ import {
   burstVictims,
   hullSilhouette,
   mineDropPoint,
+  polyBox,
+  segClearOfBox,
+  type PolyBox,
   mineEquipmentFor,
   mineKindOf,
   pointPolygonDistance,
@@ -226,6 +229,8 @@ export function dropBlocked(p: Vec2, islands: readonly Island[], mapRadius: numb
 /**
  * The first hull that trips `mine`: a non-owner silhouette within `radius`
  * (pointPolygonDistance — 0 inside, concave-safe), scanned in hull order.
+ * `boxes` (parallel to `hulls`, taken this pass) skips a hull provably out of
+ * reach before the edge scan; the owner is never a candidate.
  * `hostile` is the CAPTIVE-ONLY gate (null for every other mine): a hull it
  * refuses is SKIPPED, not returned — the scan continues, so a refused hull
  * sitting on a captive mine never masks the enemy captain right behind it.
@@ -233,10 +238,13 @@ export function dropBlocked(p: Vec2, islands: readonly Island[], mapRadius: numb
 function firstTripper(
   mine: MineState,
   hulls: readonly Target[],
+  boxes: readonly PolyBox[],
   radius: number,
   hostile: ((victimId: string) => boolean) | null,
 ): string | null {
-  for (const hull of hulls) {
+  for (let i = 0; i < hulls.length; i++) {
+    const hull = hulls[i];
+    if (segClearOfBox(mine, mine, boxes[i], radius)) continue; // provably past the trip ring
     if (hull.id === mine.ownerId) continue; // owner never trips its own mine
     if (hostile !== null && !hostile(hull.id)) continue; // captive: not a target
     if (pointPolygonDistance(mine, hull.poly) <= radius) return hull.id;
@@ -264,13 +272,22 @@ export function checkMineTriggers(
   rules: MineTripRules = CONFIG_TRIP_RULES,
 ): MineTrigger[] {
   const triggers: MineTrigger[] = [];
+  // One box per hull of each list, good for this pass only (no hull moves in it).
+  const boxes = new Map<readonly Target[], readonly PolyBox[]>();
   for (const mine of mines.values()) {
     if (now < mine.armedAt) continue; // still arming
     const hostile =
       mine.kind === 'captive' ? (victimId: string) => rules.hostile(mine.ownerId, victimId) : null;
+    const targets = hulls(mine.kind);
+    let targetBoxes = boxes.get(targets);
+    if (targetBoxes === undefined) {
+      targetBoxes = targets.map((t) => polyBox(t.poly));
+      boxes.set(targets, targetBoxes);
+    }
     const victimId = firstTripper(
       mine,
-      hulls(mine.kind),
+      targets,
+      targetBoxes,
       rules.triggerRadius(mine.ownerId, mine.kind),
       hostile,
     );

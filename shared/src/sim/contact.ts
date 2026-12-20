@@ -117,11 +117,44 @@ export function resolveHullContacts(
   out: HullContact[] = [],
 ): HullContact[] {
   out.length = 0;
+  if (!anyPairNear(bodies)) return out;
   const solids = bodies.map(toSolid);
   for (let pass = 0; pass < MAX_CONTACT_PASSES; pass++) {
     if (!sweep(solids, out)) break;
   }
   return out;
+}
+
+/** Relative slack of `anyPairNear` — orders of magnitude above the few-ulp
+ *  error of its squares and of the Math.hypot they stand in for. */
+const NEAR_SLACK = 1 + 1e-7;
+
+/**
+ * Could ANY pair pass `resolvePair`'s bounding-circle broadphase? False only
+ * when every pair is surely apart, so the whole pass would push and record
+ * nothing. The same circles off squared distances — most ticks no two hulls
+ * are near each other, and Math.hypot per outline vertex is slow. A
+ * non-finite pose reads "near": the real pass decides.
+ */
+function anyPairNear(bodies: readonly ContactBody[]): boolean {
+  const reach = bodies.map(outlineReach);
+  for (let i = 0; i < bodies.length; i++) {
+    const a = bodies[i].state;
+    for (let j = i + 1; j < bodies.length; j++) {
+      const b = bodies[j].state;
+      const lim = reach[i] + reach[j];
+      if (!((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) > lim * lim * NEAR_SLACK)) return true;
+    }
+  }
+  return false;
+}
+
+/** The farthest outline vertex from a body's own centre, by one square root. */
+function outlineReach(body: ContactBody): number {
+  const { x, y } = body.state;
+  let r2 = 0;
+  for (const p of body.poly) r2 = Math.max(r2, (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y));
+  return Math.sqrt(r2);
 }
 
 /** One sweep over every pair in ascending index order; true iff any body moved. */

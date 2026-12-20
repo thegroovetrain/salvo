@@ -205,6 +205,47 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 });
 
+describe('blockedSlack / clearSlack — how far both ends may move with the answer still certain', () => {
+  it('while neither end has moved past the slack, the reference still gives the line the answer it had — blocked and clear alike', () => {
+    const certain = { blocked: 0, clear: 0 };
+    for (const seed of SEEDS) {
+      const map = generateMap(seed, CONFIG.map.playerCap);
+      const index = new IslandIndex(map.islands);
+      const rng = mulberry32(seed ^ 0xce27);
+      /** `p` moved up to `s` any way — as often as not by all of it. */
+      const moved = (p: Vec2, s: number): Vec2 => {
+        const ang = rng.next() * 6.283185307179586;
+        const r = (rng.next() < 0.5 ? 1 - 1e-9 : rng.next()) * s;
+        return { x: p.x + Math.cos(ang) * r, y: p.y + Math.sin(ang) * r };
+      };
+      for (let n = 0; n < 3000; n++) {
+        const [a, b] = segment(rng, n, map.islands, map.radius);
+        const clear = index.losClear(a, b);
+        const slack = clear ? index.clearSlack(a, b) : index.blockedSlack(a, b);
+        expect(slack).toBeGreaterThanOrEqual(0);
+        if (slack === 0) continue;
+        certain[clear ? 'clear' : 'blocked'] += 1;
+        for (let k = 0; k < 6; k++) {
+          expect(referenceClear(moved(a, slack), moved(b, slack), map.islands), `seed ${seed} #${n}, slack ${slack}`).toBe(clear);
+        }
+      }
+    }
+    expect(Math.min(certain.blocked, certain.clear)).toBeGreaterThan(0);
+  });
+
+  it('is never sure of a line with a non-finite end, nor of a blocked one when nothing is blocked', () => {
+    const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
+    const index = new IslandIndex(map.islands);
+    const rng = mulberry32(8);
+    expect(new IslandIndex([]).blockedSlack({ x: 0, y: 0 }, { x: 9, y: 0 })).toBe(0);
+    expect(index.clearSlack({ x: NaN, y: 0 }, { x: 9, y: 0 })).toBe(0);
+    for (let n = 0; n < 2000; n++) {
+      const [a, b] = segment(rng, n, map.islands, map.radius);
+      if (index.losClear(a, b)) expect(index.blockedSlack(a, b)).toBe(0);
+    }
+  });
+});
+
 describe('segPolygonBlocked — the line-of-sight form of segPolygonHit at radius 0', () => {
   it('equals `segPolygonHit(a, b, poly, 0) !== null` on generated coastlines', () => {
     let blocked = 0;

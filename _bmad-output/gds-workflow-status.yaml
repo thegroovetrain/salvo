@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-14 cycle 278: private lobby host-managed bots + remove players (0.20.36, PV 126, epic-13 amendment 60; spec-lobby-host-bots.md)'
+last_updated: '2026-12-19 cycle 279: server tick takes about 40% of the time, gameplay bit-identical (0.20.37, PV 126, epic-14 amendment 2; spec-tick-time-halved.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

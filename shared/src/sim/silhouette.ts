@@ -20,7 +20,7 @@
 // caller-provided output array so the 20Hz loop can run allocation-light.
 
 import { CONFIG, SHIP_CLASS_IDS, type Hull, type HullId } from '../constants.js';
-import { segSegClosest } from '../math/geom.js';
+import { segSegClosest, segSegWithin } from '../math/geom.js';
 import type { Vec2 } from '../math/vec.js';
 import { HULL_OUTLINES, type TracedPoint } from './hullOutlines.js';
 
@@ -432,7 +432,7 @@ function chunkBlocks(poly: readonly Vec2[], c: number, a0: Vec2, a1: Vec2): bool
     const cp = dx * (p.y - a0.y) - dy * (p.x - a0.x);
     const cq = dx * (q.y - a0.y) - dy * (q.x - a0.x);
     if (sameSideBeyond(cp, cq, m)) continue;
-    if (segSegClosest(a0, a1, p, q).dist <= EPS) return true;
+    if (segSegWithin(a0, a1, p, q, EPS)) return true;
   }
   return false;
 }
@@ -452,17 +452,26 @@ export function pointMayBeInside(chunks: PolyChunks, p: Vec2): boolean {
   return !(p.x < chunks.minX || p.x > chunks.maxX || p.y < chunks.minY || p.y > chunks.maxY);
 }
 
+/** Is some edge of chunk `c` within EPS of segment a0->a1 (its box first)? */
+function chunkTouches(poly: readonly Vec2[], chunks: PolyChunks, c: number, a0: Vec2, a1: Vec2): boolean {
+  return chunkMayTouch(chunks, c, a0, a1) && chunkBlocks(poly, c, a0, a1);
+}
+
 /**
- * The EDGE half of `segPolygonBlocked`: is some edge of the static polygon
- * within EPS of segment a0->a1? (No inside test — the caller answers "is a0
- * inside" itself, e.g. once per origin.)
+ * WHICH chunk of the static polygon has an edge within EPS of segment
+ * a0->a1, or -1 when none has: chunk `first` is asked first, the rest in
+ * order. Any blocking chunk is an equally good answer to "blocked?", so
+ * `first` (the chunk that blocked the last such ray, say) changes the cost
+ * and never whether the answer is -1. No inside test — the caller answers
+ * "is a0 inside" itself, e.g. once per origin.
  */
-export function segPolygonEdgeBlocked(a0: Vec2, a1: Vec2, poly: readonly Vec2[], chunks: PolyChunks): boolean {
-  if (!boxMayTouch(chunks.minX, chunks.minY, chunks.maxX, chunks.maxY, a0, a1)) return false; // the whole (padded) polygon is out of reach
+export function segPolygonBlockingChunk(a0: Vec2, a1: Vec2, poly: readonly Vec2[], chunks: PolyChunks, first = 0): number {
+  if (!boxMayTouch(chunks.minX, chunks.minY, chunks.maxX, chunks.maxY, a0, a1)) return -1; // the whole (padded) polygon is out of reach
+  if (first < chunks.count && chunkTouches(poly, chunks, first, a0, a1)) return first;
   for (let c = 0; c < chunks.count; c++) {
-    if (chunkMayTouch(chunks, c, a0, a1) && chunkBlocks(poly, c, a0, a1)) return true;
+    if (c !== first && chunkTouches(poly, chunks, c, a0, a1)) return c;
   }
-  return false;
+  return -1;
 }
 
 /**
@@ -478,7 +487,7 @@ export function segPolygonEdgeBlocked(a0: Vec2, a1: Vec2, poly: readonly Vec2[],
  */
 export function segPolygonBlocked(a0: Vec2, a1: Vec2, poly: readonly Vec2[], chunks: PolyChunks): boolean {
   if (pointMayBeInside(chunks, a0) && pointInPolygon(a0, poly)) return true;
-  return segPolygonEdgeBlocked(a0, a1, poly, chunks);
+  return segPolygonBlockingChunk(a0, a1, poly, chunks) >= 0;
 }
 
 /**
@@ -606,6 +615,18 @@ export function polygonIsSimple(poly: readonly Vec2[]): boolean {
     }
   }
   return true;
+}
+
+/** `polygonMaxRadius` of the registry's own outlines, taken once: they never
+ *  change (`hullSilhouette` hands out the same arrays for good). */
+const SILHOUETTE_RADII: ReadonlyMap<readonly Vec2[], number> = new Map(
+  Object.values(SILHOUETTES).map((poly) => [poly, polygonMaxRadius(poly)]),
+);
+
+/** `polygonMaxRadius(local)` — remembered for a `hullSilhouette` outline,
+ *  computed for any other polygon. */
+export function localHullRadius(local: readonly Vec2[]): number {
+  return SILHOUETTE_RADII.get(local) ?? polygonMaxRadius(local);
 }
 
 /** Max distance from the local origin to any vert (bounding-circle radius). */

@@ -1,9 +1,11 @@
 // Per-observer visibility — the fog-of-war core and the anti-cheat boundary.
 // One pure pass per observer computes everything that observer may know this
-// tick. observe() has exactly two callers — frames.ts (per-client frames)
-// and world.ts's per-bot observe thunks (Story 6.4: combat bots see through
-// the same fog as any client) — so nothing spatial can leave the server, to
-// a socket or to an AI brain, without going through observe(). The invariant
+// tick. observe() has exactly one caller — frames.ts (per-client frames) —
+// and its bot form observeBot() exactly one too: world.ts's per-bot observe
+// thunks (Story 6.4: combat bots see through the same fog as any client; the
+// bot form asks the same rows, some of them on demand — see `CrateQuery`) —
+// so nothing spatial can leave the server, to a socket or to an AI brain,
+// without going through this file's rows. The invariant
 // is unit-tested property-style
 // in __tests__/perception.test.ts: no contact or event in any frame may
 // reference anything outside sight ∪ (this-tick radar paints) — beyond the
@@ -63,7 +65,7 @@
 // separate observeSpectator() view: unfogged, since a dead player has no
 // channel back into the match. observe() itself never relaxes fog.
 
-import { eachWakeSegment, type BallisticEvent, type BlipEvent, type BurnZoneView, type Contact, type DropView, type FoulZoneView, type GameEvent, type LitZoneView, type MineView, type ShellState, type CloudView, type TorpedoUpdateEvent, type WakeBlipEvent } from '@salvo/shared';
+import { eachWakeSegment, type BallisticEvent, type BlipEvent, type BurnZoneView, type Contact, type DropState, type DropView, type FoulZoneView, type GameEvent, type LitZoneView, type MineView, type ShellState, type CloudView, type TorpedoUpdateEvent, type WakeBlipEvent } from '@salvo/shared';
 import type { ShipRecord, World } from './world.js';
 import { SIGNAL_REGISTRY, ballisticGateOpen, dropPaint, signalFor, sweepMayCrossWake, type FoggedSignalContext, type SignalContext, type WakeSubject } from './signals.js';
 
@@ -96,6 +98,35 @@ export interface PerceptionView {
    *  blip in `events`, never here. Bots read this list for the same crates a
    *  human sees (human parity, no wider port). */
   drops: DropView[];
+  /** A BOT's view only (`observeBot`): the same sighted crates, asked ON
+   *  DEMAND — see `CrateQuery`. Absent on every human and spectator view,
+   *  whose `drops` is the whole list, built in the pass. */
+  crates?: CrateQuery;
+}
+
+/**
+ * THE SIGHTED CRATES, ASKED ON DEMAND (a bot's view only). A bot reads a
+ * handful of the crates in its reach, so its pass does not walk the island
+ * line and the rain to every one of them: it carries this query instead, and
+ * each answer is the `drop` row's own — `visible` then `materialize`, the
+ * very calls the eager scan makes — asked once per crate per pass, in
+ * placement order. What a bot can learn is exactly what the eager list held.
+ *
+ * ONE PASS ONLY: every answer is taken against the world as it stood when the
+ * pass was built. The pass CLOSES before anything can move the world — the
+ * bot's own writes through its port (`closeBotPass`, game/botPort.ts), the
+ * next `observe` of any kind, the next tick — and a query asked after that
+ * THROWS; it never answers from a later world.
+ */
+export interface CrateQuery {
+  /** Every sighted crate whose centre lies within `r` of (`x`, `y`) — rim
+   *  inclusive, by squared distance — in placement order: the eager `drops`
+   *  list, filtered. */
+  near(x: number, y: number, r: number): DropView[];
+  /** The sighted crate with this id, or null (not sighted, or no such crate). */
+  byId(id: string): DropView | null;
+  /** The whole sighted list — the eager `drops`, to the element. */
+  all(): DropView[];
 }
 
 /** The narrow row context for the FOGGED path (observe() fail-closes before
@@ -207,9 +238,10 @@ function shipScan(world: World, ctx: SignalContext): { contacts: Contact[]; blip
  * event list, which would re-bucket by type). An emitted kind with no row is a
  * hard fail-closed drop.
  */
-function forwardedEvents(world: World, ctx: SignalContext): GameEvent[] {
+function forwardedEvents(world: World, ctx: SignalContext, kinds: ReadonlySet<GameEvent['k']> | null): GameEvent[] {
   const out: GameEvent[] = [];
   for (const e of world.tickEvents) {
+    if (kinds !== null && !kinds.has(e.k)) continue;
     const row = signalFor(e.k);
     if (!row || !row.visible(ctx, e)) continue;
     // Every event-kind row materializes a GameEvent; the cast recovers the
@@ -517,13 +549,13 @@ function maskBitsOrder(a: readonly number[], b: readonly number[]): number {
  *  none by rule: the blip row never fires unfogged). Only the blip
  *  subsequence is sorted; its position relative to every other event kind is
  *  unchanged. */
-function view(world: World, ctx: SignalContext): PerceptionView {
+function viewCore(world: World, ctx: SignalContext, kinds: ReadonlySet<GameEvent['k']> | null = null): ViewCore {
   // THE CLOUD SCAN RUNS FIRST (Story 11.6 review): it marks the clouds this
   // observer holds, and every eye row below charges exactly those — see
   // `cloudScan`. The list still rides the view in its historical position.
   const clouds = cloudScan(world, ctx);
   const { contacts, blips } = shipScan(world, ctx);
-  const events = forwardedEvents(world, ctx);
+  const events = forwardedEvents(world, ctx, kinds);
   events.push(...ballisticScan(world, ctx));
   // Homing-track updates (Story 2.8) sit AFTER the reveals (an update can
   // never precede its own track's reveal in a frame) and before the blip
@@ -552,29 +584,213 @@ function view(world: World, ctx: SignalContext): PerceptionView {
     // (public payload only, never ribbon-store order; see the comparator).
     events.push(...wakeScan(ctx).sort(wakeOrder));
   }
+  return { contacts, events, mines: mineScan(world, ctx), litZones: litZoneScan(world, ctx), clouds };
+}
+
+/** The channels every pass builds at once, in the historical scan order. */
+type ViewCore = Pick<PerceptionView, 'contacts' | 'events' | 'mines' | 'litZones' | 'clouds'>;
+
+/** The EAGER view — every human and spectator frame: each channel scanned in
+ *  the pass, in the historical order (… lit zones, burn zones, foul zones,
+ *  crates). */
+function view(world: World, ctx: SignalContext): PerceptionView {
+  const core = viewCore(world, ctx);
   return {
-    contacts,
-    events,
-    mines: mineScan(world, ctx),
-    litZones: litZoneScan(world, ctx),
+    contacts: core.contacts,
+    events: core.events,
+    mines: core.mines,
+    litZones: core.litZones,
     burnZones: burnZoneScan(world, ctx),
     foulZones: foulZoneScan(world, ctx),
-    clouds,
+    clouds: core.clouds,
     drops: dropScan(world, ctx),
   };
 }
 
+/** One bot pass's lifetime (see `CrateQuery`): open from its build until the
+ *  world may move. */
+interface BotPass {
+  open: boolean;
+  /** `world.now` at the build — a pass never outlives its tick. */
+  readonly at: number;
+}
+
+/** The open bot pass of each world, if any (at most one: `observeBot` closes
+ *  the previous before it builds). Keyed on the World object itself. */
+const OPEN_PASS = new WeakMap<object, BotPass>();
+
 /**
- * Build the full per-observer view for this tick. The ONLY producer of FOGGED
- * contacts/events, with exactly two callers: frames.ts (per-client frame
- * construction) and world.ts's botEntries() (Story 6.4 — each combat bot's
- * bound observe thunk, one call per live bot per tick). A viewer with no
- * ship sees nothing — fail-closed.
+ * CLOSE the world's open bot pass, if one is open: from here every lazy read
+ * of that pass's view throws. Called before anything that can move the world
+ * out from under a pass — every `observe*` here (the next bot's pass, a
+ * client's frame), and a bot's own writes through its port
+ * (game/botPort.ts `submitInput` / `spendPoint`, the only writes ai/ has).
+ * `world` is typed loosely because the port holds World structurally.
+ */
+export function closeBotPass(world: object): void {
+  const pass = OPEN_PASS.get(world);
+  if (pass === undefined) return;
+  pass.open = false;
+  OPEN_PASS.delete(world);
+}
+
+/** Throw unless `pass` may still answer (see `CrateQuery`, ONE PASS ONLY). */
+function assertPassOpen(world: World, pass: BotPass): void {
+  if (pass.open && world.now === pass.at) return;
+  throw new Error('perception: a bot view was read after its observe pass closed (a lazy read must be asked in the tick step that observed, before the bot writes)');
+}
+
+/**
+ * The on-demand crate query of one bot pass (see `CrateQuery`). The memo
+ * holds the row's answer per crate — the materialized row, or null — so a
+ * crate is asked at most once per pass and every reader gets the same row.
+ * (A class, like `BotView` below: a pass is built per bot per tick, and
+ * prototype methods cost it no closures.)
+ */
+class PassCrates implements CrateQuery {
+  private memo: Map<DropState, DropView | null> | null = null;
+
+  constructor(
+    private readonly world: World,
+    private readonly ctx: SignalContext,
+    private readonly pass: BotPass,
+  ) {}
+
+  /** The `drop` row's answer for one crate, asked once per pass. */
+  private sighted(drop: DropState): DropView | null {
+    const memo = (this.memo ??= new Map());
+    let seen = memo.get(drop);
+    if (seen === undefined) {
+      const row = SIGNAL_REGISTRY.drop;
+      seen = row.visible(this.ctx, drop) ? row.materialize(this.ctx, drop) : null;
+      memo.set(drop, seen);
+    }
+    return seen;
+  }
+
+  near(x: number, y: number, r: number): DropView[] {
+    assertPassOpen(this.world, this.pass);
+    const out: DropView[] = [];
+    const r2 = r * r;
+    for (const drop of this.world.drops.values()) {
+      const dx = drop.x - x;
+      const dy = drop.y - y;
+      if (dx * dx + dy * dy > r2) continue;
+      const seen = this.sighted(drop);
+      if (seen !== null) out.push(seen);
+    }
+    return out;
+  }
+
+  byId(id: string): DropView | null {
+    assertPassOpen(this.world, this.pass);
+    const drop = this.world.drops.get(id);
+    return drop === undefined ? null : this.sighted(drop);
+  }
+
+  all(): DropView[] {
+    assertPassOpen(this.world, this.pass);
+    const out: DropView[] = [];
+    for (const drop of this.world.drops.values()) {
+      const seen = this.sighted(drop);
+      if (seen !== null) out.push(seen);
+    }
+    return out;
+  }
+}
+
+/**
+ * A BOT's view: the eager channels exactly as `view` builds them (the cloud
+ * scan first — it is the one writer of the held clouds the sight gate
+ * charges, and it runs here unchanged), and the three lists no bot code reads
+ * every tick asked ON DEMAND through the same rows — `drops` (and its
+ * filtered form, `crates`), `burnZones`, `foulZones`. Each is computed at
+ * most once, against this pass's world, and throws once the pass is closed.
+ */
+/**
+ * THE WORLD EVENTS A BOT IS OFFERED: the kinds bot code folds, and no other
+ * (`ballisticScan`'s rule for shells — Eric 2026-11-13: "if they never use it
+ * then skip it"). `boom` ends a seen torpedo (ai/torpedoThreat.ts), `hc` marks
+ * a hit and `sunk` a wreck (ai/utility.ts `foldEvent`); torpedoes and paints
+ * come from their own scans. A bot that learns to read another kind adds it
+ * here — its row gates it as ever.
+ */
+export const BOT_EVENT_KINDS: ReadonlySet<GameEvent['k']> = new Set<GameEvent['k']>(['boom', 'hc', 'sunk']);
+
+class BotView implements PerceptionView {
+  readonly contacts: Contact[];
+  readonly events: GameEvent[];
+  readonly mines: MineView[];
+  readonly litZones: LitZoneView[];
+  readonly clouds: CloudView[];
+  readonly crates: PassCrates;
+  private dropList: DropView[] | null = null;
+  private burnList: BurnZoneView[] | null = null;
+  private foulList: FoulZoneView[] | null = null;
+
+  constructor(
+    private readonly world: World,
+    private readonly ctx: SignalContext,
+    private readonly pass: BotPass,
+  ) {
+    const core = viewCore(world, ctx, BOT_EVENT_KINDS);
+    this.contacts = core.contacts;
+    this.events = core.events;
+    this.mines = core.mines;
+    this.litZones = core.litZones;
+    this.clouds = core.clouds;
+    this.crates = new PassCrates(world, ctx, pass);
+  }
+
+  get burnZones(): BurnZoneView[] {
+    if (this.burnList === null) {
+      assertPassOpen(this.world, this.pass);
+      this.burnList = burnZoneScan(this.world, this.ctx);
+    }
+    return this.burnList;
+  }
+
+  get foulZones(): FoulZoneView[] {
+    if (this.foulList === null) {
+      assertPassOpen(this.world, this.pass);
+      this.foulList = foulZoneScan(this.world, this.ctx);
+    }
+    return this.foulList;
+  }
+
+  get drops(): DropView[] {
+    return (this.dropList ??= this.crates.all());
+  }
+}
+
+/**
+ * Build the full per-observer view for this tick. With `observeBot` below,
+ * the ONLY producer of FOGGED contacts/events; its one caller is frames.ts
+ * (per-client frame construction). A viewer with no ship sees nothing —
+ * fail-closed.
  */
 export function observe(world: World, observerId: string): PerceptionView {
+  closeBotPass(world);
   const me = world.ships.get(observerId);
   if (!me) return { contacts: [], events: [], mines: [], litZones: [], burnZones: [], foulZones: [], clouds: [], drops: [] };
   return view(world, foggedContext(world, me));
+}
+
+/**
+ * `observe` FOR A BOT's bound thunk (world.ts `botEntries` — its one caller,
+ * Story 6.4: one call per live bot per tick):
+ * the same fogged pass through the same rows, with the lists a bot reads
+ * rarely or never asked on demand (`BotView`, `CrateQuery`). Everything it
+ * can yield is what `observe` yields for the same observer at the same
+ * moment; nothing here is on any wire.
+ */
+export function observeBot(world: World, observerId: string): PerceptionView {
+  closeBotPass(world);
+  const me = world.ships.get(observerId);
+  if (!me) return { contacts: [], events: [], mines: [], litZones: [], burnZones: [], foulZones: [], clouds: [], drops: [] };
+  const pass: BotPass = { open: true, at: world.now };
+  OPEN_PASS.set(world, pass);
+  return new BotView(world, foggedContext(world, me), pass);
 }
 
 /**
@@ -589,5 +805,6 @@ export function observe(world: World, observerId: string): PerceptionView {
  * observer can never receive this view.
  */
 export function observeSpectator(world: World, observerId: string): PerceptionView {
+  closeBotPass(world);
   return view(world, spectatorContext(world, observerId));
 }

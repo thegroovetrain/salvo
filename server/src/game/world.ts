@@ -118,6 +118,10 @@ import {
   islandIndexFor,
   newLosHints,
   polyBox,
+  segClearOfBox,
+  nearHolds,
+  nearIslandsOf,
+  type NearIslands,
   type PolyBox,
   type IslandIndex,
   type LosHints,
@@ -193,7 +197,7 @@ import {
   type MineTripRules,
 } from './equipment/index.js';
 import { emptyRackBank, instantReloadMounts, isMountBacked, refitMounts, resetMounts, stepShipLaunchers } from './equipment/mounts.js';
-import type { BoomSubject, BurstSubject } from './signals.js';
+import { wakeMayReach, type BoomSubject, type BurstSubject } from './signals.js';
 import type { HandRecord } from './matchRecord.js';
 import { InputStore, clampFireTime, neutralInput } from './inputs.js';
 import { SupplyField, type SupplyChart } from './supplyDrops.js';
@@ -203,7 +207,7 @@ import { BotController } from './ai/botDriver.js';
 import { makeBotPort } from './botPort.js';
 import { navCacheFor, type NavCache } from './navCache.js';
 import type { AnyProfileId, BotTickEntry } from './ai/types.js';
-import { observe } from './perception.js';
+import { closeBotPass, observeBot } from './perception.js';
 import { SPAWN_ISLAND_CLEARANCE, islandClearance, isSpawnClear, pickSpawn, pickSupplySpot } from './spawn.js';
 import { logWarn } from '../log.js';
 import { leadIntercept } from './lead.js';
@@ -1411,6 +1415,9 @@ export type DamageSource =
   | 'contact'
   | 'grind';
 
+/** The room (u) a hull's remembered near islands are taken with (`World.islandsNear`). */
+const NEAR_ISLANDS_U = 400;
+
 /** A hull's cached settled pose (World.settledPoses) and every key the
  *  resolver's answer for it depends on. */
 interface SettledPose {
@@ -1538,6 +1545,38 @@ interface DdaAxis {
   tMax: number;
 }
 
+/** A mask's sorted key (see `hitTargets`), remembered per mask ARRAY — the
+ *  masks are frozen CONFIG rows and module constants, asked many times a tick
+ *  (the `SWEEP_MASKS` posture). Never rewrite a mask in place. */
+const TARGET_MASK_KEYS = new WeakMap<readonly TargetKind[], string>();
+function targetMaskKey(mask: readonly TargetKind[]): string {
+  let key = TARGET_MASK_KEYS.get(mask);
+  if (key === undefined) {
+    key = [...mask].sort().join('|');
+    TARGET_MASK_KEYS.set(mask, key);
+  }
+  return key;
+}
+
+/** One hull that may collect a crate, with its outline's bounding box (see
+ *  `World.dropTakers`). */
+interface DropTaker {
+  readonly ship: ShipRecord;
+  readonly poly: readonly Vec2[];
+  readonly box: PolyBox;
+}
+
+/** The first taker whose hull touches `drop`, or undefined: the box reject,
+ *  then the shared `dropTouches`. */
+function dropTakerOf(drop: CrateState, takers: readonly DropTaker[]): ShipRecord | undefined {
+  const rU = CONFIG.drops.radiusU;
+  for (const t of takers) {
+    if (segClearOfBox(drop, drop, t.box, rU)) continue; // provably out of reach
+    if (dropTouches(drop, t.poly, rU)) return t.ship;
+  }
+  return undefined;
+}
+
 /** The bounding boxes of `list`'s polygons, taken once per list per pass
  *  (`cache` lives for one `stepShells` call — see there). */
 function targetBoxesOf(cache: Map<readonly Target[], readonly PolyBox[]>, list: readonly Target[]): readonly PolyBox[] {
@@ -1597,25 +1636,6 @@ const FOG_BOUNDS: FogBounds = { acceptBelow: 0, maxDepth: 0, verdict: 0 };
  * and takes the reference comparison.
  */
 const FOG_DECIDE_SLACK = 1e-6;
-
-/**
- * Has the gate's answer been decided after the cells up to span fraction
- * `tDone`, with `sum` so far? Seen: even at density 1 over the whole
- * remainder the final sum stays under `acceptBelow`. Not seen: the running
- * depth alone (`sum × len`, the final comparison's own expression — and the
- * sum only grows) is already past T. Sets `bounds.verdict`.
- */
-function fogDecided(bounds: FogBounds, sum: number, tDone: number, len: number): boolean {
-  if (sum + (1 - tDone) <= bounds.acceptBelow) {
-    bounds.verdict = 1;
-    return true;
-  }
-  if (sum * len > bounds.maxDepth) {
-    bounds.verdict = -1;
-    return true;
-  }
-  return false;
-}
 
 /** One live cloud as the sight gate reads it this instant (a shared
  *  `SmokeDisc`, kept mutable so the per-question refresh allocates nothing). */
@@ -1681,6 +1701,100 @@ function clipAxis(a: number, d: number, lo: number, hi: number, t: { t0: number;
   t.t0 = Math.max(t.t0, Math.min(tA, tB));
   t.t1 = Math.min(t.t1, Math.max(tA, tB));
   return t.t0 <= t.t1;
+}
+
+/** How many of a hull's grid points are asked alone, and fail, before
+ *  `World.fogCorridorHides` is tried on the rest. */
+const FOG_CORRIDOR_AFTER = 1;
+/** What the corridor's lower bound must clear a budget by (u of optical
+ *  depth): far past the float dust of either sum (~1e-6 u at board scale,
+ *  slivers of a cell wall included), far under anything a player could see. */
+const FOG_CORRIDOR_MARGIN_U = 1e-3;
+
+/** The rays from one eye to a hull's grid points, as one fan (see
+ *  `World.fogCorridorHides`): the axis they mostly run on and the way along
+ *  it, the lowest and highest slope (across per unit along), the least |slope|
+ *  of any, the distance along that axis every ray covers, and the largest
+ *  rain budget of any point. `ok` is false when the points do not all lie one
+ *  way along the axis (the eye is in or beside the hull) or a number is not
+ *  finite. The eye (`eye` along the axis, `across` it) is in cells from the
+ *  lattice's origin; `along` / `stride` are the memo-index steps of one cell
+ *  along the axis and across it. */
+interface FogFan {
+  ok: boolean;
+  eye: number;
+  across: number;
+  along: number;
+  stride: number;
+  dir: number;
+  lo: number;
+  hi: number;
+  least: number;
+  reach: number;
+  budget: number;
+}
+const FOG_FAN: FogFan = { ok: false, eye: 0, across: 0, along: 1, stride: 1, dir: 1, lo: 0, hi: 0, least: 0, reach: 0, budget: 0 };
+
+/** Lay the fan on the lattice's longer axis toward the hull; true for x. */
+function fogFanAxis(fan: FogFan, q: FogHullQuestion, m: FogMemo): boolean {
+  const dx = q.cx - q.ax;
+  const dy = q.cy - q.ay;
+  const ex = (q.ax - m.ox) / m.cell;
+  const ey = (q.ay - m.oy) / m.cell;
+  const xMajor = Math.abs(dx) >= Math.abs(dy);
+  [fan.eye, fan.across, fan.along, fan.stride] = xMajor ? [ex, ey, 1, m.side] : [ey, ex, m.side, 1];
+  fan.dir = (xMajor ? dx : dy) < 0 ? -1 : 1;
+  return xMajor;
+}
+
+/** Measure the fan of `q`'s first `n` grid points `pts` (scratch: one at a time). */
+function fogFan(q: FogHullQuestion, pts: Float64Array, n: number, T: number, m: FogMemo): FogFan {
+  const fan = FOG_FAN;
+  const xMajor = fogFanAxis(fan, q, m);
+  let lo = Infinity;
+  let hi = -Infinity;
+  let reach = Infinity;
+  let haze = T;
+  for (let k = 0; k < n; k++) {
+    const dx = pts[2 * k] - q.ax;
+    const dy = pts[2 * k + 1] - q.ay;
+    const u = (xMajor ? dx : dy) * fan.dir;
+    const slope = (xMajor ? dy : dx) / u;
+    reach = Math.min(reach, u);
+    lo = Math.min(lo, slope);
+    hi = Math.max(hi, slope);
+    haze = Math.min(haze, fogHazeDepth(Math.sqrt(dx * dx + dy * dy), q.sightU, q.hullSightU, T));
+  }
+  fan.ok = reach > 0 && Number.isFinite(lo + hi + reach);
+  fan.lo = lo;
+  fan.hi = hi;
+  fan.least = Math.max(0, lo, -hi);
+  fan.reach = reach;
+  fan.budget = T - haze;
+  return fan;
+}
+
+/** The lattice columns every ray of a fan crosses whole (see
+ *  `World.fogCorridorHides`), growing away from the eye: the first one's
+ *  index, how many, and the distance in cells from the eye to the first
+ *  one's near wall. None when the fan is not `ok` or the eye is off the
+ *  lattice. */
+const FOG_COLUMNS = { first: 0, count: 0, near: 0 };
+function fogColumns(fan: FogFan, m: FogMemo): typeof FOG_COLUMNS {
+  const out = FOG_COLUMNS;
+  const a = fan.eye * fan.dir; // mirrored when the fan runs down the axis
+  const wall = Math.floor(a) + 1; // the first wall past the eye
+  out.first = fan.dir > 0 ? wall : -wall - 1;
+  out.near = wall - a;
+  const inside = fan.ok && out.first >= 0 && out.first < m.side;
+  out.count = inside ? Math.min(Math.floor(a + fan.reach / m.cell) - wall, cellsAhead(fan.dir, out.first, m.side) + 1) : 0;
+  return out;
+}
+
+/** How many more cells an axis may step from cell `i` before it leaves
+ *  [0, side) — so a walk always ends. */
+function cellsAhead(step: number, i: number, side: number): number {
+  return step > 0 ? side - 1 - i : i;
 }
 
 /** The cell index of coordinate `v` on an axis from `origin`, clamped into [0, side). */
@@ -1891,6 +2005,8 @@ export class World {
    * answer is the same by construction.
    */
   private readonly settledPoses = new WeakMap<ShipRecord, SettledPose>();
+  /** The islands near each hull (see `islandsNear`) — cost only. */
+  private readonly nearIslands = new WeakMap<ShipRecord, { index: IslandIndex; hullId: HullId; near: NearIslands }>();
   /** Test seam: false runs every hull through the resolver every tick (the
    *  pose-identity pin compares the two). */
   settledPoseSkip = true;
@@ -2884,7 +3000,7 @@ export class World {
         self: ship,
         // The bot's OWN most recent cloud's expiry (Story 9.3 — a self-read).
         cloudUntil: ship.cloudUntil,
-        observe: () => observe(this, ship.id),
+        observe: () => observeBot(this, ship.id),
         // The public rain density at the current epoch's frame (Story 9.10,
         // amendment 169; the storm-eye field since Story 11.6) — the cover
         // search's read. Weather only (where rain is), bound here so ai/
@@ -4269,7 +4385,10 @@ export class World {
     // 10.8). World hands the controller its per-tick entries (own record + bound
     // observe thunk per bot — see botEntries()); the controller holds no
     // World reference of its own.
-    { name: 'botsTick', run: (w) => w.bots.tick(w.botEntries()) },
+    { name: 'botsTick', run: (w) => {
+      w.bots.tick(w.botEntries());
+      closeBotPass(w); // no bot's lazy view outlives the row (perception.ts `CrateQuery`)
+    } },
     { name: 'applyInputs', run: (w) => w.applyInputs() },
     { name: 'stepShips', run: (w, ctx) => w.stepShips(ctx.dt) },
     // THE HULL PASS (Story 9.5, amendment 25): every afloat-or-sinking hull is
@@ -4598,7 +4717,7 @@ export class World {
    *              (excluded at the burst, where the shooter is known).
    */
   hitTargets(mask: readonly TargetKind[]): readonly Target[] {
-    const key = [...mask].sort().join('|');
+    const key = targetMaskKey(mask);
     const memo = this.tickTargets.get(key);
     if (memo !== undefined && memo.gen === this.targetsGen) return memo.list;
     const list: Target[] = [];
@@ -4883,16 +5002,79 @@ export class World {
     const pts = this.fogHullPts;
     const T = this.fogMaxDepthU;
     const n = fogHullGrid(q.cx, q.cy, q.heading, q.lengthU, q.beamU, this.fogHullCols, this.fogHullRows, pts);
+    let failed = 0;
     for (const k of this.fogHullOrder) {
       if (k >= n) continue;
+      if (failed === FOG_CORRIDOR_AFTER && this.fogCorridorHides(q, n)) return false;
       const px = pts[2 * k];
       const py = pts[2 * k + 1];
       const dx = px - q.ax;
       const dy = py - q.ay;
       const haze = fogHazeDepth(Math.sqrt(dx * dx + dy * dy), q.sightU, q.hullSightU, T);
       if (this.fogSightWalked(q.ax, q.ay, px, py, smoky, haze)) return true;
+      failed += 1;
     }
     return false;
+  }
+
+  /**
+   * THE CORRIDOR REJECT: does ONE walk prove that the rain hides every point
+   * of the hull's grid? "No" decides nothing — the caller then asks the
+   * points one by one — and it never says "seen". Most hulls asked about are
+   * hidden at all their points, behind the same rain.
+   *
+   * WHY IT IS SOUND. The rays share the eye and differ only in slope, so over
+   * one lattice column (a cell's width along the axis the fan mostly runs on)
+   * every ray stays between the lowest slope's and the highest slope's
+   * lines (`fogFan`): each of them crosses that column through some of the
+   * cells those lines bound, over a length of at least the cell's width ×
+   * √(1 + least slope²). So (the least density among those cells) × (that
+   * length) is at most what ANY ray meets in the column. Only columns every
+   * ray crosses whole are read — from the first wall past the eye to the last
+   * wall before the nearest point — and density is never negative, so the
+   * running sum is a lower bound on every ray's τ. Once it passes the LARGEST
+   * budget any point has (T less the least distance haze; smoke, which only
+   * shrinks a budget, is taken as none) by FOG_CORRIDOR_MARGIN_U, no point
+   * can pass its own gate. A column off the lattice ends the walk undecided.
+   */
+  private fogCorridorHides(q: FogHullQuestion, n: number): boolean {
+    const m = this.fogMemo;
+    const fan = fogFan(q, this.fogHullPts, n, this.fogMaxDepthU, m);
+    const columns = fogColumns(fan, m);
+    if (!this.fogFrame.on || columns.count <= 0) return false;
+    this.fogWalkCount += 1;
+    const { across, stride } = fan;
+    const along = fan.along * fan.dir;
+    // Each bounding line is read at the wall of the column where it lies
+    // farthest out: the far wall when it leans outward, else the near one.
+    const loAt = columns.near + Number(fan.lo < 0);
+    const hiAt = columns.near + Number(fan.hi > 0);
+    // In the walk's own units: how many whole columns of SOLID rain hide all.
+    const enough = (fan.budget + FOG_CORRIDOR_MARGIN_U) / (m.cell * Math.sqrt(1 + fan.least * fan.least));
+    let base = columns.first * fan.along;
+    let sum = 0;
+    for (let c = 0; sum + (columns.count - c) > enough; c++, base += along) {
+      if (sum > enough) return true;
+      const lo = Math.floor(across + fan.lo * (loAt + c));
+      const hi = Math.floor(across + fan.hi * (hiAt + c));
+      if (lo < 0 || hi >= m.side) return false;
+      sum += this.fogLeast(base + lo * stride, stride, hi - lo);
+    }
+    return false;
+  }
+
+  /** The least density among the memo cell `idx` and the `more` cells after
+   *  it, `stride` apart. Stops at a dry cell: nothing is less. */
+  private fogLeast(idx: number, stride: number, more: number): number {
+    const { dens, epoch: stamps } = this.fogMemo;
+    const epoch = this.fogEpoch;
+    const last = idx + more * stride;
+    let least = 1;
+    for (let k = idx; k <= last && least > 0; k += stride) {
+      if (stamps[k] !== epoch) this.fogCellFill(k);
+      least = Math.min(least, dens[k]);
+    }
+    return least;
   }
 
   /**
@@ -5015,45 +5197,72 @@ export class World {
    *  the reference depth passes FOG_NO_BOUNDS, which never fires, so depth
    *  and gate read the very same sum. */
   private fogWalk(sx: number, sy: number, dx: number, dy: number, bounds: FogBounds): number {
+    // THE HOTTEST LOOP OF THE TICK: every field it reads is a local, the memo
+    // index is carried (never re-multiplied), each axis counts down the cells
+    // it has left before the rim, and the epoch check and the gate's decision
+    // are written in place — only a memo miss calls out.
     const m = this.fogMemo;
+    const { side, dens, epoch: stamps } = m;
+    const epoch = this.fogEpoch;
+    const { acceptBelow, maxDepth } = bounds;
     const len = Math.sqrt(dx * dx + dy * dy);
-    let i = memoIndex(m.ox, m.cell, m.side, sx);
-    let j = memoIndex(m.oy, m.cell, m.side, sy);
-    const X = ddaAxis(m.ox, m.cell, i, sx, dx, FOG_DDA_X);
-    const Y = ddaAxis(m.oy, m.cell, j, sy, dy, FOG_DDA_Y);
+    const i = memoIndex(m.ox, m.cell, side, sx);
+    const j = memoIndex(m.oy, m.cell, side, sy);
+    const { step: xStep, tDelta: xDelta, tMax: xFirst } = ddaAxis(m.ox, m.cell, i, sx, dx, FOG_DDA_X);
+    const { step: yStep, tDelta: yDelta, tMax: yFirst } = ddaAxis(m.oy, m.cell, j, sy, dy, FOG_DDA_Y);
+    const rowStep = yStep * side;
+    let xMax = xFirst;
+    let yMax = yFirst;
+    let xLeft = cellsAhead(xStep, i, side);
+    let yLeft = cellsAhead(yStep, j, side);
+    let idx = j * side + i;
     let sum = 0;
     let tCur = 0;
-    for (let n = 2 * m.side + 2; n > 0; n--) {
-      const tNext = Math.min(X.tMax, Y.tMax, 1);
-      if (tNext > tCur) sum += this.fogCellDensity(i, j) * (tNext - tCur);
-      if (tNext >= 1) break;
-      if (fogDecided(bounds, sum, tNext, len)) break;
-      tCur = tNext;
-      if (X.tMax < Y.tMax) {
-        X.tMax += X.tDelta;
-        i += X.step;
-      } else {
-        Y.tMax += Y.tDelta;
-        j += Y.step;
+    for (;;) {
+      const tNext = Math.min(xMax, yMax, 1);
+      if (tNext > tCur) {
+        if (stamps[idx] !== epoch) this.fogCellFill(idx);
+        sum += dens[idx] * (tNext - tCur);
       }
-      if (i < 0 || i >= m.side || j < 0 || j >= m.side) break; // the clip put the end on the rim: done
+      if (tNext >= 1) break;
+      // Has the gate's answer been decided? Seen: even SOLID rain over the
+      // rest of the span (density is at most 1) fits under the bound, which
+      // keeps FOG_DECIDE_SLACK in hand. Hidden: the sum is already past T,
+      // and density is never negative. A near-tie decides neither way and
+      // walks on.
+      if (sum + (1 - tNext) <= acceptBelow) {
+        bounds.verdict = 1;
+        break;
+      }
+      if (sum * len > maxDepth) {
+        bounds.verdict = -1;
+        break;
+      }
+      tCur = tNext;
+      if (xMax < yMax) {
+        xMax += xDelta;
+        idx += xStep;
+        if (--xLeft < 0) break; // the clip put the end on the rim: done
+      } else {
+        yMax += yDelta;
+        idx += rowStep;
+        if (--yLeft < 0) break;
+      }
     }
     return sum * len;
   }
 
-  /** The memoized density of cell (i, j) in the current epoch — evaluated on
-   *  first touch with the shared `fogDensityAt` on the epoch's frame. */
-  private fogCellDensity(i: number, j: number): number {
+  /** Evaluate the memo cell `idx` (row j, column i) for the current epoch:
+   *  the shared `fogDensityAt` on the epoch's frame at its centre. */
+  private fogCellFill(idx: number): void {
     const m = this.fogMemo;
-    const idx = j * m.side + i;
-    if (m.epoch[idx] !== this.fogEpoch) {
-      const cx = m.ox + (i + 0.5) * m.cell;
-      const cy = m.oy + (j + 0.5) * m.cell;
-      m.dens[idx] = fieldDensityAt(this.fogFrame, cx, cy);
-      m.epoch[idx] = this.fogEpoch;
-      this.fogCellEvalCount += 1;
-    }
-    return m.dens[idx];
+    const i = idx % m.side;
+    const j = (idx - i) / m.side;
+    const cx = m.ox + (i + 0.5) * m.cell;
+    const cy = m.oy + (j + 0.5) * m.cell;
+    m.dens[idx] = fieldDensityAt(this.fogFrame, cx, cy);
+    m.epoch[idx] = this.fogEpoch;
+    this.fogCellEvalCount += 1;
   }
 
   /** Start a new rain epoch at `now`: every memo cell is stale until touched. */
@@ -5227,8 +5436,11 @@ export class World {
    * order from you.boostUntil / you.slowedUntil / you.fouledUntil / you.draft.
    */
   private tickKinematics(ship: ShipRecord, ribbons: readonly WakeRibbon[]): ShipConfig {
+    const lane = CONFIG.wake.draft.halfWidthBeams;
+    const { x, y } = ship.state;
+    const near = ribbons.filter((r) => !r.torp && r !== ship.wake && wakeMayReach(r, x, y, r.widthU * lane));
     ship.draft = draftLift(
-      ribbons, ship.wake, ship.state.x, ship.state.y, ship.state.heading,
+      near, ship.wake, ship.state.x, ship.state.y, ship.state.heading,
       ship.cls.hull.length / 2, this.now, CONFIG.wake.draft,
     );
     // STAGE ONE: the Shift's boost on the RATED kinematics (the SPEED BUOY's
@@ -5259,6 +5471,7 @@ export class World {
    * (which cannot work — the damp is a cap, not a stop).
    */
   private resolveCollisions(): void {
+    const index = this.islandIndex; // validated once for the whole pass
     for (const ship of this.ships.values()) {
       // Story 5.2 motion seam 2 of 3 (amendment 15): a SINKING hull still
       // pushes out of islands and off the map edge — it moved this tick, so
@@ -5284,12 +5497,25 @@ export class World {
         this.map.radius,
         hullSilhouette(ship.hullId),
         ship.hullPoly,
+        this.islandsNear(ship, index),
       );
       ship.landContact = res.contact;
       ship.landHeadOn = res.headOn; // Story 9.5: the land strike / scrape read it
       applyGroundingDamp(st, res, ship.stats.kinematics.maxSpeed);
       if (!res.contact && st.x === cx && st.y === cy && st.heading === ch) this.noteSettled(ship);
     }
+  }
+
+  /** The islands near this hull, for the pose resolver (`NearIslands`):
+   *  remembered, and taken again once the hull has used half the room they
+   *  were taken with, changed hull, or the islands changed (`index`). */
+  private islandsNear(ship: ShipRecord, index: IslandIndex): NearIslands {
+    const st = ship.state;
+    const held = this.nearIslands.get(ship);
+    if (held !== undefined && held.index === index && held.hullId === ship.hullId && nearHolds(held.near, st, NEAR_ISLANDS_U / 2)) return held.near;
+    const near = nearIslandsOf(this.map.islands, st, hullSilhouette(ship.hullId), NEAR_ISLANDS_U);
+    this.nearIslands.set(ship, { index, hullId: ship.hullId, near });
+    return near;
   }
 
   /** True iff this hull's candidate pose is its cached settled pose under
@@ -8086,29 +8312,35 @@ export class World {
    * placement order; for each, the afloat hulls in ship insertion order (the
    * `hull` target list); the first PARTICIPANT whose silhouette is within
    * `radiusU` of the crate collects it. A sinking / sunk hull is not in the
-   * list (and is re-checked anyway). The list is asked for per drop: the memo
-   * answers at once unless a sink bumped its generation.
+   * list (and is re-checked anyway). The takers and their boxes are taken
+   * once, HERE, from the outlines as they stand, and taken again after every
+   * collection — the only thing in this loop that can change a hull.
    */
   private collectDrops(hitTargets: (mask: readonly TargetKind[]) => readonly Target[]): void {
     // Only while the match is live (review gate 2026-11-10; `dropsLive`'s
     // `xpEnabled` arm): the results window grants no points, no re-fold, no
     // `dp` toast.
     if (!this.xpEnabled || this.drops.size === 0) return;
+    let takers = this.dropTakers(hitTargets(DROP_TAKER_MASK));
     for (const drop of [...this.drops.values()]) {
-      const taker = this.dropTaker(drop, hitTargets(DROP_TAKER_MASK));
-      if (taker !== undefined) this.collectDrop(taker, drop);
+      const taker = dropTakerOf(drop, takers);
+      if (taker === undefined) continue;
+      this.collectDrop(taker, drop);
+      takers = this.dropTakers(hitTargets(DROP_TAKER_MASK));
     }
   }
 
-  /** The first afloat participant whose hull touches `drop`, or undefined. */
-  private dropTaker(drop: CrateState, hulls: readonly Target[]): ShipRecord | undefined {
+  /** The hulls that may collect a crate right now: the afloat participants of
+   *  the target list, in its order, each with its outline's box. */
+  private dropTakers(hulls: readonly Target[]): DropTaker[] {
+    const out: DropTaker[] = [];
     for (const t of hulls) {
       if (t.kind !== 'hull') continue;
       const ship = this.ships.get(t.id);
       if (ship === undefined || !isAfloat(ship.lifecycle) || !roleIsParticipant(ship)) continue;
-      if (dropTouches(drop, t.poly, CONFIG.drops.radiusU)) return ship;
+      out.push({ ship, poly: t.poly, box: polyBox(t.poly) });
     }
-    return undefined;
+    return out;
   }
 
   /**

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { segCircleExit, segCircleHit, segSegDistance, pointInCircle } from '../math/geom.js';
+import { segCircleExit, segCircleHit, segSegClosest, segSegDistance, segSegWithin, pointInCircle } from '../math/geom.js';
+import { mulberry32 } from '../math/rng.js';
 
 describe('pointInCircle', () => {
   it('detects containment inclusive of the boundary', () => {
@@ -102,5 +103,27 @@ describe('segSegDistance', () => {
   it('handles degenerate point-vs-point', () => {
     const d = segSegDistance({ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 3, y: 4 }, { x: 3, y: 4 });
     expect(d).toBeCloseTo(5);
+  });
+});
+
+describe('segSegWithin', () => {
+  it('is exactly `segSegClosest(...).dist <= within` — crossing, parallel, point and far-off pairs, at the very distance and a hair either side', () => {
+    const rng = mulberry32(0x5e65);
+    const at = (half: number): { x: number; y: number } => ({ x: (rng.next() * 2 - 1) * half, y: (rng.next() * 2 - 1) * half });
+    const met = { yes: 0, no: 0 };
+    for (let n = 0; n < 20000; n++) {
+      const a0 = at(3000);
+      const a1 = n % 7 === 0 ? a0 : at(3000);
+      const b0 = n % 5 === 0 ? { x: a0.x + at(1e-9).x, y: a0.y } : at(3000);
+      const b1 = n % 11 === 0 ? b0 : n % 3 === 0 ? { x: b0.x + a1.x - a0.x, y: b0.y + a1.y - a0.y } : at(3000);
+      const { dist } = segSegClosest(a0, a1, b0, b1);
+      for (const within of [0, 1e-9, dist, dist * (1 - 1e-15), dist * (1 + 1e-15), dist + 1, -1]) {
+        const want = dist <= within;
+        expect(segSegWithin(a0, a1, b0, b1, within), `#${n} within ${within}`).toBe(want);
+        met[want ? 'yes' : 'no'] += 1;
+      }
+    }
+    expect(Math.min(met.yes, met.no)).toBeGreaterThan(0);
+    expect(segSegWithin({ x: NaN, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }, 5)).toBe(false);
   });
 });

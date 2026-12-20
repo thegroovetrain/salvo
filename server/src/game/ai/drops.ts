@@ -18,7 +18,33 @@
 //
 // Pure functions over plain data: no world import, no rng, no clock read.
 
-import { CONFIG, type DropView } from '@salvo/shared';
+import { CONFIG, type DropView, type Vec2 } from '@salvo/shared';
+import type { PerceptionView } from '../perception.js';
+
+/** u — added to the radius a reader asks `sightedNear` for. The view's query
+ *  cuts by squared distance and the readers by their own arithmetic; the pad
+ *  keeps the asked disc a superset of every reader's own test, which each
+ *  reader still applies itself — so the pad can never change an answer. */
+const NEAR_PAD_U = 1;
+
+/**
+ * THE SIGHTED CRATES A READER NEEDS (perception.ts `CrateQuery`): those of the
+ * bot's view within `r` (padded) of `c`, in the view's own order — asked on
+ * demand of a bot's live view, so only the crates near `c` are ever put to
+ * the sight gate. A view with no query (a hand-built one) hands back its
+ * whole `drops` list: every reader filters for itself, so a superset reads
+ * the same. Null view = none.
+ */
+export function sightedNear(view: PerceptionView | null, c: Vec2, r: number): readonly DropView[] {
+  if (view === null) return [];
+  return view.crates === undefined ? view.drops : view.crates.near(c.x, c.y, r + NEAR_PAD_U);
+}
+
+/** The sighted crates `laneDrop` can pick from `self`: every crate in the
+ *  lane lies within the lane's corner distance of the hull. */
+export function laneSighted(view: PerceptionView | null, self: Vec2, cfg: DropLaneCfg = CONFIG.bots): readonly DropView[] {
+  return sightedNear(view, self, Math.hypot(cfg.dropAheadU, cfg.dropLaneU));
+}
 
 /** The lane dials (`CONFIG.bots` by default — a test may pass its own). */
 export interface DropLaneCfg {

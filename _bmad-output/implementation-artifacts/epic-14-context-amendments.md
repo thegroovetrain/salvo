@@ -19,3 +19,17 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
      - In the Vultr provider, `reserved_ip_id`, `ssh_key_ids`, `hostname`, `os_id` and `region` on the instance force a rebuild. Attach the fixed IP from the `vultr_reserved_ip` side.
      - A Docker package upgrade or an automatic reboot ends matches: keep both out of unattended upgrades.
    - (g) **Not verified:** the credit's terms; Render's billing of the store's outside traffic; whether changing the store's allow list restarts it; HCP Terraform's free sign-up.
+
+## Build cycle 279 — the tick takes about 40% of the time (0.20.37, PV 126 unchanged; `spec-tick-time-halved.md`)
+
+2. **THE SERVER TICK IS MORE THAN TWICE AS FAST, AND NOTHING IN THE GAME CHANGED.**
+   - (a) **The ask, verbatim** (Eric, 2026-12-19): *"make it twice as fast … Taking 50% of the time. Or more! You get bonus points for exceeding expectations without sacrificing the game quality!"*
+   - (b) **Measured** (16 hulls, 120 s, compiled build, three alternating runs on one machine, a comparison and not a host verdict): mean 7.6 → 2.9 ms (seed 7), 7.2 → 2.8 ms (seed 11); p99 about 20 → 7 ms. Over the first 60 s the saving is about half; it grows as crates fill the water.
+   - (c) **Built, every item strictly equivalent:** bots ask about crates on demand (`observeBot`, `CrateQuery`); each observer remembers an island line's answer with the distance both ends may move before it must be asked again (`sightMemory.ts`, `clearSlack` / `blockedSlack`); one rain walk can prove a whole hull hidden; bots are offered only the world events they read (`BOT_EVENT_KINDS`); the beam test runs before the terrain march; smaller culls.
+   - (d) **`server/src/game/hmac32.ts` is hand-written HMAC-SHA256 (first 32 bits only)**, kept on Eric's word: *"the custom hmac32.ts is probably fine in this case, its not like im running a bank or a casino here. if it ever becomes an issue, we can look at it."* Its test holds it to `node:crypto`.
+   - (e) **What will bite:**
+     - A bot's view is readable only inside its own observe pass. Reading `drops`, `crates`, `burnZones` or `foulZones` after the bot writes, or on a later tick, THROWS inside the step.
+     - A bot that starts reading a new world event kind must add it to `BOT_EVENT_KINDS`, or it silently never sees one.
+     - Island geometry must never be edited in place: the island index and the sight memory notice a replaced island or outline, not a moved vertex.
+     - `Hmac32` throws on a message over 55 bytes (the longest today is 41).
+     - A change here is proven by comparing every ship and every frame with the old commit tick by tick, Easy and Normal bots included, not by the test suite alone.

@@ -42,6 +42,7 @@
 // never readable" (amendment 68). The salt closes the exact replay only.
 
 import { createHmac } from 'node:crypto';
+import { hmac32For } from './hmac32.js';
 
 /** The label the paint key is derived under — a fixed domain separator, not a secret. */
 const PAINT_KEY_LABEL = 'hullcracker/paint-salt-key/v1';
@@ -60,8 +61,8 @@ export function paintSaltKey(roomKey: Uint8Array): Buffer {
 /** One paint's 32-bit salt (see the header). Never 0 — 0 is the shared
  *  pipeline's "unsalted" value. */
 export function paintSalt(key: Uint8Array, kind: PaintKind, words: readonly number[]): number {
-  const msg = Buffer.alloc(1 + words.length * 8);
-  msg.writeUInt8(KIND_BYTE[kind], 0);
-  for (let i = 0; i < words.length; i++) msg.writeDoubleBE(words[i], 1 + i * 8);
-  return createHmac('sha256', key).update(msg).digest().readUInt32BE(0) || 1;
+  const h = hmac32For(key);
+  h.msg.setUint8(0, KIND_BYTE[kind]);
+  for (let i = 0; i < words.length; i++) h.msg.setFloat64(1 + i * 8, words[i]);
+  return h.first32(1 + words.length * 8) || 1;
 }

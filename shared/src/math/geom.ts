@@ -88,11 +88,37 @@ export function segCircleExit(p0: Vec2, p1: Vec2, center: Vec2, r: number): numb
   return t;
 }
 
-/** Closest distance between two real (non-degenerate) segments. */
-function segSegCore(d1: Vec2, d2: Vec2, r: Vec2, a: number, e: number): [number, number] {
-  const b = d1.x * d2.x + d1.y * d2.y;
-  const c = d1.x * r.x + d1.y * r.y;
-  const f = d2.x * r.x + d2.y * r.y;
+/** The closest-approach answer of `closestApproach`: the two parameters and
+ *  the gap vector between the closest points. One scratch, read at once by the
+ *  two callers below — nothing is allocated per edge of a coastline scan. */
+const APPROACH = { s: 0, t: 0, gx: 0, gy: 0 };
+
+/** Solve the closest approach of a0->a1 and b0->b1 into APPROACH. Degenerate
+ *  segments (endpoints equal) are treated as points. */
+function closestApproach(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2): typeof APPROACH {
+  const d1x = a1.x - a0.x;
+  const d1y = a1.y - a0.y;
+  const d2x = b1.x - b0.x;
+  const d2y = b1.y - b0.y;
+  const rx = a0.x - b0.x;
+  const ry = a0.y - b0.y;
+  const a = d1x * d1x + d1y * d1y;
+  const e = d2x * d2x + d2y * d2y;
+  const c = d1x * rx + d1y * ry;
+  const f = d2x * rx + d2y * ry;
+  const out = APPROACH;
+  out.s = 0;
+  out.t = 0;
+  if (a > EPS && e > EPS) approachParams(a, e, d1x * d2x + d1y * d2y, c, f);
+  else if (e > EPS) out.t = clamp01(f / e);
+  else if (a > EPS) out.s = clamp01(-c / a);
+  out.gx = a0.x + d1x * out.s - (b0.x + d2x * out.t);
+  out.gy = a0.y + d1y * out.s - (b0.y + d2y * out.t);
+  return out;
+}
+
+/** The parameters for two real (non-degenerate) segments. */
+function approachParams(a: number, e: number, b: number, c: number, f: number): void {
   const denom = a * e - b * b;
   let s = denom > EPS ? clamp01((b * f - c * e) / denom) : 0;
   let t = (b * s + f) / e;
@@ -103,7 +129,8 @@ function segSegCore(d1: Vec2, d2: Vec2, r: Vec2, a: number, e: number): [number,
     t = 1;
     s = clamp01((b - c) / a);
   }
-  return [s, t];
+  APPROACH.s = s;
+  APPROACH.t = t;
 }
 
 /** Closest-approach result between two segments: params + distance. */
@@ -124,27 +151,22 @@ export interface SegClosest {
  * segments (endpoints equal) are treated as points.
  */
 export function segSegClosest(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2): SegClosest {
-  const d1 = { x: a1.x - a0.x, y: a1.y - a0.y };
-  const d2 = { x: b1.x - b0.x, y: b1.y - b0.y };
-  const r = { x: a0.x - b0.x, y: a0.y - b0.y };
-  const a = d1.x * d1.x + d1.y * d1.y;
-  const e = d2.x * d2.x + d2.y * d2.y;
+  const { s, t, gx, gy } = closestApproach(a0, a1, b0, b1);
+  return { s, t, dist: Math.hypot(gx, gy) };
+}
 
-  let s = 0;
-  let t = 0;
-  if (a <= EPS && e <= EPS) {
-    // both segments are points
-  } else if (a <= EPS) {
-    t = clamp01((d2.x * r.x + d2.y * r.y) / e);
-  } else if (e <= EPS) {
-    s = clamp01(-(d1.x * r.x + d1.y * r.y) / a);
-  } else {
-    [s, t] = segSegCore(d1, d2, r, a, e);
-  }
+/** Far past the few-ulp difference between a squared length and its Math.hypot. */
+const GAP_SLACK = 1 + 1e-7;
 
-  const cx = a0.x + d1.x * s - (b0.x + d2.x * t);
-  const cy = a0.y + d1.y * s - (b0.y + d2.y * t);
-  return { s, t, dist: Math.hypot(cx, cy) };
+/**
+ * Exactly `segSegClosest(a0, a1, b0, b1).dist <= within`, for the edge scans
+ * that ask nothing else: the square settles every gap that is clearly too
+ * wide, and only a near one pays the hypot. (A NaN gap answers false.)
+ */
+export function segSegWithin(a0: Vec2, a1: Vec2, b0: Vec2, b1: Vec2, within: number): boolean {
+  const { gx, gy } = closestApproach(a0, a1, b0, b1);
+  if (gx * gx + gy * gy > within * within * GAP_SLACK + 1e-30) return false;
+  return Math.hypot(gx, gy) <= within;
 }
 
 /**
