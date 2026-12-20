@@ -238,9 +238,10 @@ function shipScan(world: World, ctx: SignalContext): { contacts: Contact[]; blip
  * event list, which would re-bucket by type). An emitted kind with no row is a
  * hard fail-closed drop.
  */
-function forwardedEvents(world: World, ctx: SignalContext): GameEvent[] {
+function forwardedEvents(world: World, ctx: SignalContext, kinds: ReadonlySet<GameEvent['k']> | null): GameEvent[] {
   const out: GameEvent[] = [];
   for (const e of world.tickEvents) {
+    if (kinds !== null && !kinds.has(e.k)) continue;
     const row = signalFor(e.k);
     if (!row || !row.visible(ctx, e)) continue;
     // Every event-kind row materializes a GameEvent; the cast recovers the
@@ -548,13 +549,13 @@ function maskBitsOrder(a: readonly number[], b: readonly number[]): number {
  *  none by rule: the blip row never fires unfogged). Only the blip
  *  subsequence is sorted; its position relative to every other event kind is
  *  unchanged. */
-function viewCore(world: World, ctx: SignalContext): ViewCore {
+function viewCore(world: World, ctx: SignalContext, kinds: ReadonlySet<GameEvent['k']> | null = null): ViewCore {
   // THE CLOUD SCAN RUNS FIRST (Story 11.6 review): it marks the clouds this
   // observer holds, and every eye row below charges exactly those — see
   // `cloudScan`. The list still rides the view in its historical position.
   const clouds = cloudScan(world, ctx);
   const { contacts, blips } = shipScan(world, ctx);
-  const events = forwardedEvents(world, ctx);
+  const events = forwardedEvents(world, ctx, kinds);
   events.push(...ballisticScan(world, ctx));
   // Homing-track updates (Story 2.8) sit AFTER the reveals (an update can
   // never precede its own track's reveal in a frame) and before the blip
@@ -706,6 +707,16 @@ class PassCrates implements CrateQuery {
  * filtered form, `crates`), `burnZones`, `foulZones`. Each is computed at
  * most once, against this pass's world, and throws once the pass is closed.
  */
+/**
+ * THE WORLD EVENTS A BOT IS OFFERED: the kinds bot code folds, and no other
+ * (`ballisticScan`'s rule for shells — Eric 2026-11-13: "if they never use it
+ * then skip it"). `boom` ends a seen torpedo (ai/torpedoThreat.ts), `hc` marks
+ * a hit and `sunk` a wreck (ai/utility.ts `foldEvent`); torpedoes and paints
+ * come from their own scans. A bot that learns to read another kind adds it
+ * here — its row gates it as ever.
+ */
+export const BOT_EVENT_KINDS: ReadonlySet<GameEvent['k']> = new Set<GameEvent['k']>(['boom', 'hc', 'sunk']);
+
 class BotView implements PerceptionView {
   readonly contacts: Contact[];
   readonly events: GameEvent[];
@@ -722,7 +733,7 @@ class BotView implements PerceptionView {
     private readonly ctx: SignalContext,
     private readonly pass: BotPass,
   ) {
-    const core = viewCore(world, ctx);
+    const core = viewCore(world, ctx, BOT_EVENT_KINDS);
     this.contacts = core.contacts;
     this.events = core.events;
     this.mines = core.mines;

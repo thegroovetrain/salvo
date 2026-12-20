@@ -153,6 +153,7 @@ import type { BurnZone, FoulZone, FogHullQuestion, LitZone, ShipRecord, StoredCl
 import { isParticipant } from './participants.js';
 import type { PaintKind } from './paintSalt.js';
 import type { MineState } from './equipment/index.js';
+import { lineHolds, noteLine, sightLineOf } from './sightMemory.js';
 
 // ---------------------------------------------------------------------------
 // The narrow per-observer context rows receive (imitates equipment's
@@ -391,87 +392,10 @@ function inReachAndClear(field: SightField, me: ShipRecord, p: Vec2, range: numb
 }
 
 /**
- * ONE BLOCKED LINE, remembered: the two ends it was asked at and the squared
- * slack both may move by with the line certain to stay blocked
- * (`IslandIndex.blockedSlack` — it runs deep through an island's core). -1 =
- * no such certainty; `wait` then counts the asks left before it is tried
- * again.
- */
-interface BlockedLine {
-  ax: number;
-  ay: number;
-  bx: number;
-  by: number;
-  slack2: number;
-  wait: number;
-}
-
-/** One observer's blocked lines, by SUBJECT object (a hull record, a crate),
- *  all taken against one island index. Both maps are weak: a ship that
- *  leaves or a crate taken off the water takes its lines with it, so the
- *  store is never larger than the observers x subjects afloat. */
-interface BlockedLines {
-  index: IslandIndex;
-  lines: WeakMap<object, BlockedLine>;
-}
-const BLOCKED_LINES = new WeakMap<ShipRecord, BlockedLines>();
-
-/** A slack (u) below this is not worth a certificate: the two hulls' own way
- *  would spend it within a tick or two. */
-const MIN_SLACK_U = 3;
-/** Asks a line without a certificate waits before one is looked for again. */
-const SLACK_RETRY_ASKS = 10;
-
-/** This observer's blocked lines against `index` — a new index (the islands
- *  changed) starts an empty store. */
-function blockedLinesOf(me: ShipRecord, index: IslandIndex): WeakMap<object, BlockedLine> {
-  const held = BLOCKED_LINES.get(me);
-  if (held !== undefined && held.index === index) return held.lines;
-  const lines = new WeakMap<object, BlockedLine>();
-  BLOCKED_LINES.set(me, { index, lines });
-  return lines;
-}
-
-/** Have both ends moved no farther than the line's slack? (NaN: no.) */
-function stillBlocked(c: BlockedLine, a: Vec2, b: Vec2): boolean {
-  const ax = a.x - c.ax;
-  const ay = a.y - c.ay;
-  const bx = b.x - c.bx;
-  const by = b.y - c.by;
-  return ax * ax + ay * ay <= c.slack2 && bx * bx + by * by <= c.slack2;
-}
-
-/** Remember that a->b was just found blocked. */
-function noteBlocked(lines: WeakMap<object, BlockedLine>, subject: object, index: IslandIndex, a: Vec2, b: Vec2): void {
-  let c = lines.get(subject);
-  if (c === undefined) {
-    c = { ax: 0, ay: 0, bx: 0, by: 0, slack2: -1, wait: 0 };
-    lines.set(subject, c);
-  }
-  if (c.wait > 0) {
-    c.wait -= 1;
-    return;
-  }
-  const slack = index.blockedSlack(a, b);
-  const sure = slack >= MIN_SLACK_U;
-  c.ax = a.x;
-  c.ay = a.y;
-  c.bx = b.x;
-  c.by = b.y;
-  c.slack2 = sure ? slack * slack * SLACK_SHADE : -1;
-  c.wait = sure ? 0 : SLACK_RETRY_ASKS;
-}
-/** Shades the squared slack under its float dust. */
-const SLACK_SHADE = 1 - 1e-9;
-
-/**
  * `inReachAndClear` for a subject asked about tick after tick (a hull, a
- * crate — `subject` is its own long-lived object): the same two terms and the
- * same answer, but a line found blocked deep through an island's core is not
- * walked again while neither end has moved past its slack. Only a BLOCKED
- * line is ever remembered, so the shortcut can only say what the island test
- * would say (fail-closed by construction). Cost only: the store lives outside
- * the ship record and nothing reads it but this.
+ * crate, a cloud): the same two terms and the same answer, but the island
+ * line is not walked again while the pair's remembered answer is certain
+ * (game/sightMemory.ts). `subject` is its own long-lived object, never a copy.
  */
 function inReachAndClearOf(field: SightField, me: ShipRecord, p: Vec2, range: number, subject: object): boolean {
   const index = field.los;
@@ -479,12 +403,11 @@ function inReachAndClearOf(field: SightField, me: ShipRecord, p: Vec2, range: nu
   const dx = p.x - me.state.x;
   const dy = p.y - me.state.y;
   if (!(range > 0) || !(dx * dx + dy * dy <= range * range)) return false;
-  const lines = blockedLinesOf(me, index);
-  const c = lines.get(subject);
-  if (c !== undefined && stillBlocked(c, me.state, p)) return false;
-  if (fieldClear(field, me, p)) return true;
-  noteBlocked(lines, subject, index, me.state, p);
-  return false;
+  const line = sightLineOf(me, subject, index);
+  if (lineHolds(line, me.state, p)) return line.clear;
+  const clear = fieldClear(field, me, p);
+  noteLine(line, index, me.state, p, clear);
+  return clear;
 }
 
 /**

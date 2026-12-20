@@ -154,11 +154,9 @@
 import { CONFIG } from '../constants.js';
 import {
   SEA_HEIGHT,
-  tileCeiling,
-  tileIndexX,
-  tileIndexY,
   tileSize,
   type HeightRaster,
+  type PyramidLevel,
 } from './heightField.js';
 
 /** Minimum forward progress per step (u) — breaks corner-graze float stalls. */
@@ -242,6 +240,10 @@ interface WalkState {
   readonly h: number; // mast height H, quantized units
   readonly k: number; // radarRange²/4
   readonly level: number; // pyramid level used for sea-tile skips
+  readonly tiles: PyramidLevel; // that level's ceilings
+  readonly size: number; // its tile side, u
+  readonly edgeX: number; // the raster square's low edges
+  readonly edgeY: number;
   readonly tExit: number; // distance at which the ray leaves the raster square
   /** Folding frontier: every land cell entered at distance < t is folded, and
    *  t is always either a cell entry distance or past the last query. */
@@ -348,9 +350,9 @@ function walkCells(s: WalkState, from: number, to: number): number {
 
 /** Exit distance of the level-`s.level` tile (ti, tj) along the ray. */
 function tileExitDist(s: WalkState, ti: number, tj: number): number {
-  const size = tileSize(s.r, s.level);
-  const minX = s.r.x0 - s.r.cell / 2 + ti * size;
-  const minY = s.r.y0 - s.r.cell / 2 + tj * size;
+  const { size } = s;
+  const minX = s.edgeX + ti * size;
+  const minY = s.edgeY + tj * size;
   const ex = axisExit(s.ox, s.dx, minX, minX + size);
   const ey = axisExit(s.oy, s.dy, minY, minY + size);
   return Math.min(ex, ey);
@@ -369,13 +371,14 @@ function axisExit(o: number, dir: number, min: number, max: number): number {
  * strictly ahead of the old one (termination guarantee).
  */
 function stepTile(s: WalkState, limit: number): number {
-  const px = s.ox + s.dx * (s.t + EPS);
-  const py = s.oy + s.dy * (s.t + EPS);
-  const ti = tileIndexX(s.r, s.level, px);
-  const tj = tileIndexY(s.r, s.level, py);
-  const exit = Math.max(tileExitDist(s, ti, tj), s.t + EPS);
-  if (tileCeiling(s.r, s.level, ti, tj) <= SEA_HEIGHT) return exit;
-  return Math.max(walkCells(s, s.t, Math.min(limit, exit)), s.t + EPS);
+  const { r, level, tiles } = s;
+  const ahead = s.t + EPS;
+  const ti = Math.round((s.ox + s.dx * ahead - r.x0) / r.cell) >> level; // tileIndexX / tileIndexY, in place
+  const tj = Math.round((s.oy + s.dy * ahead - r.y0) / r.cell) >> level;
+  const exit = Math.max(tileExitDist(s, ti, tj), ahead);
+  const off = ti >>> 0 >= tiles.n || tj >>> 0 >= tiles.n; // off the raster reads as sea (`tileCeiling`)
+  if (off || tiles.cells[tj * tiles.n + ti] <= SEA_HEIGHT) return exit;
+  return Math.max(walkCells(s, s.t, Math.min(limit, exit)), ahead);
 }
 
 /** advanceTo's engine: fold every cell entered at distance < d. `darkAt`
@@ -479,6 +482,7 @@ function newWalkState(
   if (!positiveFinite(len)) return null;
   const dx = dirX / len;
   const dy = dirY / len;
+  const level = Math.max(0, Math.min(SKIP_LEVEL, raster.pyramid.length - 1));
   return {
     r: raster,
     ox,
@@ -487,7 +491,11 @@ function newWalkState(
     dy,
     h,
     k,
-    level: Math.max(0, Math.min(SKIP_LEVEL, raster.pyramid.length - 1)),
+    level,
+    tiles: raster.pyramid[level],
+    size: tileSize(raster, level),
+    edgeX: raster.x0 - raster.cell / 2,
+    edgeY: raster.y0 - raster.cell / 2,
     tExit: rayGridExit(raster, ox, oy, dx, dy),
     t: 0,
     aMin: Infinity,

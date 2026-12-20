@@ -205,9 +205,9 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 });
 
-describe('blockedSlack — how far both ends may move with the line still blocked', () => {
-  it('while neither end has moved past the slack, the reference calls the line blocked', () => {
-    let certain = 0;
+describe('blockedSlack / clearSlack — how far both ends may move with the answer still certain', () => {
+  it('while neither end has moved past the slack, the reference still gives the line the answer it had — blocked and clear alike', () => {
+    const certain = { blocked: 0, clear: 0 };
     for (const seed of SEEDS) {
       const map = generateMap(seed, CONFIG.map.playerCap);
       const index = new IslandIndex(map.islands);
@@ -220,27 +220,28 @@ describe('blockedSlack — how far both ends may move with the line still blocke
       };
       for (let n = 0; n < 3000; n++) {
         const [a, b] = segment(rng, n, map.islands, map.radius);
-        const slack = index.blockedSlack(a, b);
-        if (!(slack > 0)) continue;
-        certain += 1;
-        expect(referenceClear(a, b, map.islands)).toBe(false);
+        const clear = index.losClear(a, b);
+        const slack = clear ? index.clearSlack(a, b) : index.blockedSlack(a, b);
+        expect(slack).toBeGreaterThanOrEqual(0);
+        if (slack === 0) continue;
+        certain[clear ? 'clear' : 'blocked'] += 1;
         for (let k = 0; k < 6; k++) {
-          expect(referenceClear(moved(a, slack), moved(b, slack), map.islands), `seed ${seed} #${n}, slack ${slack}`).toBe(false);
+          expect(referenceClear(moved(a, slack), moved(b, slack), map.islands), `seed ${seed} #${n}, slack ${slack}`).toBe(clear);
         }
       }
     }
-    expect(certain).toBeGreaterThan(0);
+    expect(Math.min(certain.blocked, certain.clear)).toBeGreaterThan(0);
   });
 
-  it('is 0 with no island, on a clear line, and for a non-finite end', () => {
+  it('is never sure of a line with a non-finite end, nor of a blocked one when nothing is blocked', () => {
     const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
     const index = new IslandIndex(map.islands);
     const rng = mulberry32(8);
     expect(new IslandIndex([]).blockedSlack({ x: 0, y: 0 }, { x: 9, y: 0 })).toBe(0);
-    expect(index.blockedSlack({ x: NaN, y: 0 }, { x: 9, y: 0 })).toBe(0);
+    expect(index.clearSlack({ x: NaN, y: 0 }, { x: 9, y: 0 })).toBe(0);
     for (let n = 0; n < 2000; n++) {
       const [a, b] = segment(rng, n, map.islands, map.radius);
-      if (referenceClear(a, b, map.islands)) expect(index.blockedSlack(a, b)).toBe(0);
+      if (index.losClear(a, b)) expect(index.blockedSlack(a, b)).toBe(0);
     }
   });
 });

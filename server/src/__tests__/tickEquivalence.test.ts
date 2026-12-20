@@ -26,7 +26,7 @@ import {
 import type { Target } from '@salvo/shared';
 import { World, type ShipRecord } from '../game/world.js';
 import { checkMineTriggers, type MineState } from '../game/equipment/index.js';
-import { observe } from '../game/perception.js';
+import { BOT_EVENT_KINDS, observe, observeBot } from '../game/perception.js';
 import { hullSightOf, losClear } from '../game/signals.js';
 import { circleIsland } from './islandFixture.js';
 import { RAIN_T, clearFrame, stormFrame, uniformRainFrame } from './rainFixture.js';
@@ -117,6 +117,26 @@ describe('a remembered blocked line', () => {
     expect(observe(w, 'a').drops.map((d) => d.id)).toEqual(['d']);
     w.map.islands[0] = circleIsland(0, 0, 100);
     expect(observe(w, 'a').contacts).toEqual([]);
+  });
+});
+
+describe('a bot\'s world events', () => {
+  it('are the full view\'s, in order, less the kinds no bot reads', () => {
+    const w = bareWorld();
+    w.setFogFrameForTest(clearFrame(w));
+    const me = captain(w, 'a', 0, 0);
+    captain(w, 'b', 200, 0);
+    const near = { x: 100, y: 20, t: w.now };
+    const emitted = [
+      { k: 'pt', id: 'a', t: w.now, n: 1 }, { k: 'boom', id: 's1', ...near, hit: 'b' }, { k: 'sunk', id: 'b', t: w.now, by: 'a' },
+      { k: 'hc', id: 'a', ...near }, { k: 'boom', id: 's2', ...near },
+    ];
+    (w as unknown as { events: unknown[] }).events = emitted;
+    const full = observe(w, me.id).events;
+    expect(full.some((e) => !BOT_EVENT_KINDS.has(e.k))).toBe(true);
+    const kept = full.filter((e) => BOT_EVENT_KINDS.has(e.k));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(observeBot(w, me.id).events).toEqual(kept);
   });
 });
 

@@ -20,7 +20,7 @@
 // caller-provided output array so the 20Hz loop can run allocation-light.
 
 import { CONFIG, SHIP_CLASS_IDS, type Hull, type HullId } from '../constants.js';
-import { segSegClosest } from '../math/geom.js';
+import { segSegClosest, segSegWithin } from '../math/geom.js';
 import type { Vec2 } from '../math/vec.js';
 import { HULL_OUTLINES, type TracedPoint } from './hullOutlines.js';
 
@@ -432,7 +432,7 @@ function chunkBlocks(poly: readonly Vec2[], c: number, a0: Vec2, a1: Vec2): bool
     const cp = dx * (p.y - a0.y) - dy * (p.x - a0.x);
     const cq = dx * (q.y - a0.y) - dy * (q.x - a0.x);
     if (sameSideBeyond(cp, cq, m)) continue;
-    if (segSegClosest(a0, a1, p, q).dist <= EPS) return true;
+    if (segSegWithin(a0, a1, p, q, EPS)) return true;
   }
   return false;
 }

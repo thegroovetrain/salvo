@@ -28,7 +28,7 @@
 // by the polygon array, so a regenerated map simply builds fresh indexes.
 
 import type { Vec2 } from '../math/vec.js';
-import { segSegClosest } from '../math/geom.js';
+import { segSegWithin } from '../math/geom.js';
 
 /** Grid cell edge (u). ~a hull beam: a hull edge touches a handful of cells. */
 const CELL = 16;
@@ -166,7 +166,7 @@ export function coastSegNear(a0: Vec2, a1: Vec2, poly: readonly Vec2[], radius: 
       for (const k of idx.cells[r * idx.cols + c]) {
         if (idx.stamp[k] === q) continue;
         idx.stamp[k] = q;
-        if (segSegClosest(a0, a1, poly[prevIndex(k, n)], poly[k]).dist <= radius) return true;
+        if (segSegWithin(a0, a1, poly[prevIndex(k, n)], poly[k], radius)) return true;
       }
     }
   }
