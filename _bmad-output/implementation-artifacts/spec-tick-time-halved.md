@@ -2,7 +2,7 @@
 title: 'Server tick takes half the time or less'
 type: 'refactor'
 created: '2026-12-19'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: 'c94a29f209816f9624495c9a01bcf633a0c9e847'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
@@ -50,12 +50,12 @@ warnings: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `server/src/game/perception.ts`, `server/src/game/ai/*`, the bot thunk in `world.ts` -- bots query crate visibility on demand, memoized per tick, through `dropSignal.visible`; skip the cloud, burn-zone and foul-zone scans bots never read -- largest saving
-- [ ] `server/src/game/ai/*` -- beam test before the shadow march in `sweepMiss`; build the situation once per tick; cheaper `barRangeU` key -- discarded work
-- [ ] `server/src/game/world.ts` -- tighten the fog walk loop; build hull boxes once in `collectDrops`; memoize the `hitTargets` key -- hot loops
-- [ ] `shared/src/sim/*`, `server/src/game/signals.ts` -- cores-first island order, blocked-line certificates, tighter radar march, wake segments once per ribbon per tick, memoized hull radius -- repeated geometry
-- [ ] `server/src/game/equipment/mines.ts` -- box reject before the polygon distance
-- [ ] `server/src/__tests__`, `shared/src/__tests__` -- property tests for every matrix row: lazy crates equal the filtered eager list; a held certificate implies a blocked line; cache invalidation
+- [x] `server/src/game/perception.ts`, `server/src/game/ai/*`, the bot thunk in `world.ts` -- bots query crate visibility on demand, memoized per tick, through `dropSignal.visible`; skip the cloud, burn-zone and foul-zone scans bots never read -- largest saving
+- [x] `server/src/game/ai/*` -- beam test before the shadow march in `sweepMiss`; build the situation once per tick; cheaper `barRangeU` key -- discarded work
+- [x] `server/src/game/world.ts` -- tighten the fog walk loop; build hull boxes once in `collectDrops`; memoize the `hitTargets` key -- hot loops
+- [x] `shared/src/sim/*`, `server/src/game/signals.ts` -- cores-first island order, blocked-line certificates, tighter radar march, memoized hull radius -- repeated geometry (the wake segment cache was dropped: rebuilding segments measured under 0.1%)
+- [x] `server/src/game/equipment/mines.ts` -- box reject before the polygon distance
+- [x] `server/src/__tests__`, `shared/src/__tests__` -- property tests for every matrix row: lazy crates equal the filtered eager list; a held certificate implies a blocked line; cache invalidation
 
 **Acceptance Criteria:**
 - Given seeds 3, 7, 11 and 19, when the digest of all ship state and frames is compared with the baseline commit, then every checkpoint is identical.
@@ -66,8 +66,27 @@ warnings: []
 
 ## Review Triage Log
 
+### 2026-12-19 — Review pass
+- intent_gap: 0
+- bad_spec: 0
+- patch: 0
+- defer: 0
+- reject: 4: (high 0, medium 0, low 4)
+- addressed_findings:
+  - none
+- Reviewers: two on Fable (adversarial, edge cases), both "ship"; Codex "fix first" on one point. Rejected: islands edited in place leave the index stale (nothing edits an island after generation, and the baseline's island index had the same rule); a late read of a bot's view throws (deliberate, unreachable today); NaN heap keys and NaN endpoints (no caller makes one).
+
 ## Verification
 
 **Commands:**
 - `HC_DEV_OPTIONS=1 node server/scripts/tickCost.mjs --seed 7 --hulls 16 --seconds 90` -- expected: mean at most half the baseline's, same shell counts
 - `npm run check:changed` -- expected: green
+
+## Auto Run Result
+
+Status: done
+
+- **Change:** the tick does far less repeated and discarded work; see epic-14 amendment 2 for the list and what will bite.
+- **Measured** (16 hulls, 120 s, compiled, three alternating runs): seed 7 mean 7.6 → 2.9 ms, seed 11 mean 7.2 → 2.8 ms, p99 about 20 → 7 ms. At 60 s: 5.63 → 2.77 and 5.06 → 2.42 ms (49% and 48% of the baseline, the implementer's five alternating runs).
+- **Identity:** every ship record and frame equal to the baseline on every tick: seeds 3, 7, 11, 19 (60–150 s; all observers on two) with Hard bots, seeds 5 and 23 (90 s) with Easy, Normal and Hard mixed.
+- **Residual risk:** not measured on the hosted server or with many human clients; per-client encoding and sending is unchanged and not in the probe.
