@@ -504,6 +504,17 @@ describe('binary frame: encoder errors', () => {
     expectSame(dec.decode(bytes), frames[6]);
     for (const f of frames.slice(7)) expectSame(dec.decode(enc.encode(f)), f);
   });
+
+  it('a throw while rows are being matched to slots leaves nothing behind for the keyframe', () => {
+    const mine = (id: string): MineView => ({ id, x: 1.5, y: 2.5, own: true, by: 'bot-1' });
+    const at = (tick: number, mines: MineView[]): FrameMsg => ({ t: tick * 50, tick, ackSeq: 0, contacts: [], events: [], mines });
+    const enc = new FrameEncoder();
+    const dec = new FrameDecoder();
+    dec.decode(enc.encode(at(1, [mine('m1'), mine('m2'), mine('m3')])));
+    expect(() => enc.encode(at(2, [mine('m9'), mine('m2'), null as unknown as MineView]))).toThrow(Error);
+    const next = at(3, [mine('m2'), mine('m3')]);
+    expectSame(dec.decode(enc.encode(next)), next);
+  });
 });
 
 // The compile-time half: a spec must name every field of its type, in a form that type can take.

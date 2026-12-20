@@ -6,6 +6,7 @@
 // THE GAME NO LONGER QUEUES (Story 13.5): the site waits for the seat and the
 // game boards it (`arenaFromSeat`). The queue's own wait is the site's, tested
 // with it; the join options are `net/joinOptions.ts`'s, re-exported here.
+import { CloseCode } from '@colyseus/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CONFIG,
@@ -24,6 +25,8 @@ import {
 const frame = (tick: number): FrameMsg => ({ t: tick * 50, tick, ackSeq: 0, contacts: [], events: [], mines: [] });
 
 interface FakeRoom {
+  connection: { isOpen: boolean; close: (code: number) => void };
+  closedWith: number[];
   reconnection: { enabled: boolean; maxRetries: number };
   /** Story 6.7: what the SDK re-assigns on EVERY JOIN_ROOM ack — the value the
    *  client must keep re-persisting, since an in-page resume ROTATES it. */
@@ -59,6 +62,14 @@ function fakeRoom(): FakeRoom {
   const reconnectHandlers: Array<() => void> = [];
   const sent: Array<{ type: string; msg: unknown }> = [];
   const self: FakeRoom = {
+    connection: {
+      isOpen: true,
+      close: (code) => {
+        self.connection.isOpen = false;
+        self.closedWith.push(code);
+      },
+    },
+    closedWith: [],
     // The SDK's shipping defaults — boarding is expected to (re)assert these on
     // the ARENA room.
     reconnection: { enabled: true, maxRetries: 15 },
@@ -96,7 +107,8 @@ let clientEndpoints: string[] = [];
 let lastReconnectToken: string | undefined;
 let reconnectRejection: Error | null = null;
 
-vi.mock('@colyseus/sdk', () => ({
+vi.mock('@colyseus/sdk', async (original) => ({
+  CloseCode: (await original<typeof import('@colyseus/sdk')>()).CloseCode,
   Client: class {
     constructor(endpoint: string) {
       clientEndpoints.push(endpoint);
@@ -311,6 +323,25 @@ describe('the frame channel', () => {
     room.fireReconnect('arena-1:tok-rotated');
     room.fire(MSG.frame, encoder.encode(frame(3)));
     expect(got).toEqual([{ ...frame(2), mines }, frame(3)]);
+  });
+
+  it('a frame that will not decode drops the socket once, for the reconnect that brings a keyframe', async () => {
+    const encoder = new FrameEncoder();
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.welcome, WELCOME);
+    const conn = await pending;
+    const got: FrameMsg[] = [];
+    conn.sink.handler = (f) => void got.push(f);
+
+    encoder.encode(frame(1)); // never arrives
+    expect(() => room.fire(MSG.frame, encoder.encode(frame(2)))).toThrow(Error);
+    expect(() => room.fire(MSG.frame, encoder.encode(frame(3)))).toThrow(Error);
+    expect(room.closedWith).toEqual([CloseCode.MAY_TRY_RECONNECT]);
+
+    encoder.reset();
+    room.fire(MSG.frame, encoder.encode(frame(4)));
+    expect(got).toEqual([frame(4)]);
   });
 });
 

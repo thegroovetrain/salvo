@@ -15,7 +15,7 @@
 // page's own host for anything: the same-host path is gone (AC 18). What is
 // left of `wsEndpoint` is the dev door's address — see it.
 
-import { Client, type Room, type SeatReservation } from '@colyseus/sdk';
+import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
   FrameDecoder,
   generateMap,
@@ -214,6 +214,20 @@ function tokenPersister(room: Room): () => void {
 }
 
 /**
+ * A frame that will not decode leaves every later one unreadable until a
+ * keyframe, and the server sends one on a reconnect: so drop the socket the
+ * way the SDK reconnects from, and let the error surface.
+ */
+function decodeOrResync(room: Room, decoder: FrameDecoder, bytes: Uint8Array): FrameMsg {
+  try {
+    return decoder.decode(bytes);
+  } catch (err) {
+    if (room.connection.isOpen) room.connection.close(CloseCode.MAY_TRY_RECONNECT);
+    throw err;
+  }
+}
+
+/**
  * Everything the ARENA room needs that is identical for a fresh join and a
  * fresh-page resume: the SDK reconnect policy, the frame sink, the ping echo,
  * the pre-bind results capture and the resume-token persistence.
@@ -256,7 +270,7 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
   const decoder = new FrameDecoder();
   room.onMessage(MSG.frame, (bytes: Uint8Array) => {
     persistToken();
-    sink.handler(decoder.decode(bytes));
+    sink.handler(decodeOrResync(room, decoder, bytes));
   });
   // The one-shot `results` re-send can outrun bindRoom on a resume — see
   // EarlyMessages. Harmless on the ordinary join path (nothing arrives before

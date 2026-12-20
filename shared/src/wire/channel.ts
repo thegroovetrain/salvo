@@ -63,6 +63,7 @@ export class ChannelOut {
     this.free = [];
     this.order = [];
     this.seen = [];
+    this.byId.clear(); // a throw mid-match leaves it filled
     this.present = this.always;
   }
 

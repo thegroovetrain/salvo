@@ -63,7 +63,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
 import {
-  CONFIG, DEFAULT_CLASS_ID, PROTOCOL_VERSION, bearing, angleDiff, generateMap, islandBlocksSegment, islandDistance,
+  CONFIG, DEFAULT_CLASS_ID, FrameDecoder, PROTOCOL_VERSION, encodeInput, bearing, angleDiff, generateMap, islandBlocksSegment, islandDistance,
   effectiveStats, equipmentMaxAmmo, equipmentReloadMs, damageMultiplierFor, familySlotFor, launcherArcHolds, regenGain, zoneRingRadii,
   launcherAimPoint, launcherStationWorld, torpedoLaunchPoint,
 } from '@salvo/shared';

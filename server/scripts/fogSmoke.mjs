@@ -81,6 +81,8 @@
 //   node server/scripts/fogSmoke.mjs
 import { Client } from '@colyseus/sdk';
 import {
+  FrameDecoder,
+  encodeInput,
   CONFIG,
   DEFAULT_CLASS_ID,
   HULL_IDS,
