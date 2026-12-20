@@ -2,7 +2,8 @@
 title: 'Server tick takes half the time or less'
 type: 'refactor'
 created: '2026-12-19'
-status: 'in-review'
+status: 'done'
+final_revision: 'e2df32ac2b87a4836d3eb43d09dcf674cef888f8'
 baseline_revision: 'c94a29f209816f9624495c9a01bcf633a0c9e847'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
