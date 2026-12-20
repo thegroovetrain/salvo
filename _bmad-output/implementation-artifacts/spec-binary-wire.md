@@ -2,7 +2,8 @@
 title: 'Binary game messages at less than half the bytes'
 type: 'refactor'
 created: '2026-12-19'
-status: 'in-progress'
+status: 'done'
+final_revision: '3f8da81be8d239550ff9c3eb7ddcc2138b000606'
 baseline_revision: 'c62b8636'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
