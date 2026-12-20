@@ -63,13 +63,13 @@ warnings: ['oversized']
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `shared/src/wire/*`, `shared/src/index.ts` -- codec, exports, PV 127 and its log entry
-- [ ] `shared/src/__tests__/wire*.test.ts` -- property tests for every matrix row
-- [ ] `server/scripts/batchsim/wireSize.ts`, `server/scripts/wireSize.mjs` -- probe: old size, new size, encode and decode time, exactness of every frame
-- [ ] `server/src/game/frameWire.ts`, `server/src/rooms/ArenaRoom.ts` -- per-client encoder and crate memo reset together; bytes out, bytes in; `config` off the welcome
-- [ ] `client/src/net/connection.ts`, `client/src/game/session.ts` -- decode frames, encode inputs; a fresh decoder per room, kept across the SDK's own reconnect
-- [ ] smokes -- speak the new wire
-- [ ] records -- epic-14 amendment 3, both trackers, `VERSION` and `package.json` 0.20.38
+- [x] `shared/src/wire/*`, `shared/src/index.ts` -- codec, exports, PV 127 and its log entry
+- [x] `shared/src/__tests__/wire*.test.ts` -- property tests for every matrix row
+- [x] `server/scripts/batchsim/wireSize.ts`, `server/scripts/wireSize.mjs` -- probe: old size, new size, encode and decode time, exactness of every frame
+- [x] `server/src/game/frameWire.ts`, `server/src/rooms/ArenaRoom.ts` -- per-client encoder and crate memo reset together; bytes out, bytes in; `config` off the welcome
+- [x] `client/src/net/connection.ts`, `client/src/game/session.ts` -- decode frames, encode inputs; a fresh decoder per room, kept across the SDK's own reconnect
+- [x] smokes -- speak the new wire
+- [x] records -- epic-14 amendment 3, both trackers, `VERSION` and `package.json` 0.20.38
 
 **Acceptance Criteria:**
 - Given the three recorded matches, when every frame is encoded and decoded in order per client, then each decoded frame deep-equals the original and the mean fogged, spectator and input sizes are each at most 50% of the MessagePack size.
@@ -95,3 +95,29 @@ Frame layout, every section's presence in one leading flag field:
 - `npm run check` -- expected: exit 0
 - `HC_DEV_OPTIONS=1 node server/scripts/wireSize.mjs --seed 7` -- expected: zero mismatches, sizes ≤ 50%
 - `npm run stack:test`, `npm run stack:smokes`, `npm run stack:test:down` -- expected: pass
+
+## Review Triage Log
+
+### 2026-12-20 — Review pass (two Fable reviewers, one Codex)
+- intent_gap: 0
+- bad_spec: 0
+- patch: 3: (high 0, medium 2, low 1)
+- defer: 0
+- reject: 2: (high 0, medium 0, low 2)
+- addressed_findings:
+  - `[medium]` `[patch]` A throw while rows were matched to slots left a scratch map filled, so the recovery keyframe could be unreadable. Cleared on reset; the new test fails without it. No live frame could trigger it.
+  - `[medium]` `[patch]` A client that failed to decode froze on a live socket. It now closes the socket so the normal reconnect brings a keyframe.
+  - `[low]` `[patch]` `matchSmoke.mjs` and `fogSmoke.mjs` used the codec without importing it; found by the live run.
+
+Rejected: log-and-continue on one client's encoder throw (a `buildFrame` throw is a tick error today, and this keeps it so); a run-time check for fields missing from the schema (the compiler already refuses them).
+
+## Auto Run Result
+
+Status: done
+
+- **Change:** frames and inputs are binary and leave out what the client already holds; the welcome no longer carries the unread config. Version 0.20.38, PV 127.
+- **Sizes** (mean bytes, seed 7 / seed 21): fogged 1,340 → 140 / 1,015 → 150; spectator 8,063 → 349 / 4,328 → 289; input 123 → 37 / 126 → 40; welcome 8,549 → 79. 87,072 frames decoded bit-exact.
+- **Time** (µs, seed 7): fogged encode 21.8 → 15.7, decode 33.8 → 19.6.
+- **Verified live** on the Compose test stack: every stack smoke, the fog, prediction and netcode smokes, and a real Chromium match (`playCheck.mjs`).
+- **Files:** `shared/src/wire/*` (codec), `server/src/game/frameWire.ts` (per-client state), `ArenaRoom.ts`, `client/src/net/{connection,inputSend}.ts`, the smokes, `server/scripts/wireSize.mjs` (probe).
+- **Residual risk:** `inputSend.ts` reaches into the SDK's offline queue; re-check it on an SDK bump.
