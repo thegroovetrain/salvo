@@ -3,6 +3,17 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  127 — 2026-12-19 BINARY GAME MESSAGES (Eric, epic-14 amendment 3). The
+ *  frame (`MSG.frame`) and the input (`MSG.input`) travel as raw bytes made by
+ *  the hand-written codec in `wire/` (FrameEncoder / FrameDecoder,
+ *  encodeInput / decodeInput), not as MessagePack objects: a frame says only
+ *  what changed for that client since its last one, a keyframe opens every
+ *  connection, reconnect and skipped tick, and every value still arrives
+ *  exact. FrameMsg and InputMsg — what the game code sees — are unchanged.
+ *  WelcomeMsg loses its unread `config` copy. The codec's field tables
+ *  (`wire/schema.ts`: line order, event kind order) are wire contract: any
+ *  edit there bumps this. No CONFIG change. Perception exception count stays
+ *  SIX.
  *  126 — 2026-12-14 HOST-MANAGED LOBBY BOTS (Eric, epic-13 amendment TBD).
  *  The lobby's Bot-fill switch is gone: `POST /lobby/botfill` is replaced by
  *  `/lobby/bot/fill`, `/lobby/bot/add`, `/lobby/bot/tier` and `/lobby/remove`
@@ -1239,7 +1250,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 126;
+export const PROTOCOL_VERSION = 127;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`
@@ -1330,3 +1341,7 @@ export * from './sim/drops.js';
 export * from './link.js';
 export * from './metaApi.js';
 export * from './lobbyRules.js';
+
+// Binary wire: the game frame and the input as bytes
+export { FrameDecoder, FrameEncoder, type WireTally } from './wire/frame.js';
+export { decodeInput, encodeInput } from './wire/input.js';
