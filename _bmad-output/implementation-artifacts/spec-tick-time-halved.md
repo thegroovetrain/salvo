@@ -89,4 +89,6 @@ Status: done
 - **Change:** the tick does far less repeated and discarded work; see epic-14 amendment 2 for the list and what will bite.
 - **Measured** (16 hulls, 120 s, compiled, three alternating runs): seed 7 mean 7.6 → 2.9 ms, seed 11 mean 7.2 → 2.8 ms, p99 about 20 → 7 ms. At 60 s: 5.63 → 2.77 and 5.06 → 2.42 ms (49% and 48% of the baseline, the implementer's five alternating runs).
 - **Identity:** every ship record and frame equal to the baseline on every tick: seeds 3, 7, 11, 19 (60–150 s; all observers on two) with Hard bots, seeds 5 and 23 (90 s) with Easy, Normal and Hard mixed.
+- **Checks:** lint 0 errors; type-checks clean; tests shared 1406, meta 483, server 2797, client 4654, all passing (the first `check:changed` run was cut off by a time limit in the server tests; server and client were then run in full separately). All smokes pass on the test stack; `playCheck` passes in Chromium and Firefox.
+- **Also fixed (Eric: "The test needs to be fixed or removed"):** `queueSmoke`, `lobbySmoke` and `playCheck` still expected the retired How to Play page and a locked setup button in a lobby.
 - **Residual risk:** not measured on the hosted server or with many human clients; per-client encoding and sending is unchanged and not in the probe.

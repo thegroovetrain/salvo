@@ -39,7 +39,7 @@
 //      the buzzer (default 45, floor 40), HC_PLAY_BUZZ_S — seconds from the
 //      first frame to the buzzer (default 16), HC_PLAY_PORTAL — the Portal
 //      (default the test stack's http://localhost:5183), HC_PLAY_START — the
-//      page the captain starts from (default /how-to-play/), HC_GL_ARGS —
+//      page the captain starts from (default /guide/), HC_GL_ARGS —
 //      Chromium flags (as glBudget.mjs), HC_PLAY_HEADFUL=1 — show the browser,
 //      HC_PLAY_TIMEOUT_S — the hard cap on the whole run (default 900).
 //
@@ -53,7 +53,7 @@ import { CONSOLE_BAD, instrument, judgeGlRecord } from './glProbe.mjs';
 import { assertFaces, assertTrail, followSlot, openSite, pageUntil, queueFor, setDeploy, waitMounted } from '../../server/scripts/siteLib.mjs';
 
 const PORTAL = (process.env.HC_PLAY_PORTAL ?? 'http://localhost:5183').replace(/\/$/, '');
-const START_PAGE = process.env.HC_PLAY_START ?? '/how-to-play/';
+const START_PAGE = process.env.HC_PLAY_START ?? '/guide/';
 const RUN_TIMEOUT_MS = Number(process.env.HC_PLAY_TIMEOUT_S ?? 900) * 1000;
 
 const DPR = 2;
