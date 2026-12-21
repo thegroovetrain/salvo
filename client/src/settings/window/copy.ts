@@ -51,7 +51,7 @@ export const BINDING_ACTIONS: Readonly<Record<string, string>> = {
   C: 'Hull repair',
   V: 'Smoke screen',
   SHIFT: 'Command Ability',
-  F: 'Foghorn — sound off (bearing only)',
+  F: 'Taunt — sound off (bearing only)',
   CLICK: 'Fire the main battery, or the readied weapon',
   'RIGHT CLICK': 'Secondaries (hold)',
   'TAB + 1 – 4 (+ NUMPAD)': 'Take an upgrade',

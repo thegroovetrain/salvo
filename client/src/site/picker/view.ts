@@ -32,7 +32,7 @@ const WORDS = {
   title: 'Your ship',
   name: 'Name',
   special: 'Command Ability',
-  horn: 'Horn',
+  horn: 'Taunt',
   close: 'Close',
   cancel: 'Cancel',
   confirm: 'Confirm',
