@@ -419,6 +419,9 @@ function makeHiddenGate(cancel: AbortSignal, visibility: PageVisibility | null):
   cancel.addEventListener('abort', endPeriod);
   const park = (): void => {
     timer = undefined;
+    // A page woken from sleep can run an overdue timer before its
+    // `visibilitychange`: a tab already visible again is not parked.
+    if (visibility?.isHidden() !== true) return;
     parked = true;
     period.abort();
   };

@@ -2,7 +2,7 @@
 title: 'A hidden tab lets go of the live stream after 5 minutes'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-review'
+status: 'done'
 baseline_revision: '845537be'
 review_loop_iteration: 0
 context: []
@@ -72,9 +72,26 @@ warnings: []
 
 ## Review Triage Log
 
+### 2026-12-20 — Review pass
+- intent_gap: 0
+- bad_spec: 0
+- patch: 1: (high 0, medium 0, low 1)
+- defer: 0
+- reject: 5: (high 0, medium 0, low 5)
+- addressed_findings:
+  - `[low]` `[patch]` An overdue hide timer (a page waking from sleep) could park a tab already visible again: `park()` now re-checks visibility; regression test added (fails without the fix).
+
 ## Design Notes
 
 The park is a per-"wanted period" `AbortController`: parking aborts it (which ends `streamOnce`'s request or the backoff `sleep`), resuming makes a fresh one and wakes a promise the loop awaits while parked. `stop()` aborts the outer `cancel`, which also aborts the current period and wakes the parked wait.
+
+## Auto Run Result
+
+- **Change:** a website tab hidden for 5 minutes closes its live stream (`/liveness/stream`) and reopens it at once when visible; the queue and lobby streams are untouched; no per-address cap (Eric).
+- **Files:** `client/src/net/liveness.ts` (hidden-tab gate, `LIVENESS_STREAM.hiddenGrace`), `client/src/site/live.ts` (comment), `client/src/__tests__/liveness.test.ts` (7 tests), records (VERSION 0.20.39, epic-14 amendment 4, trackers).
+- **Review:** Fable Blind Hunter + Edge Case Hunter, Codex `gpt-5.6-sol`: no confirmed defects; 1 patch applied; rejected: a frozen tab may never park, a covered window is not "hidden", a two-copy presence blip on reconnect (pre-existing), a bfcache restore without `visibilitychange`, and the "—"/red icon for one round trip on return (as specified: a parked stream publishes null, like any drop; both reviewers noted it; told to Eric).
+- **Verification:** `npm run check:changed` passed (211 files, 4663 tests); after the patch, eslint + `tsc -p client` clean and liveness tests 45/45.
+- **Residual risk:** a script ignores the client, so with no per-address cap the Meta API still accepts unlimited live streams from one address.
 
 ## Verification
 

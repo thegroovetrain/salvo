@@ -477,7 +477,7 @@ describe('startLivenessStream — pushed, never polled', () => {
 // --- a hidden tab lets go (Eric 2026-12-20) ---------------------------------------
 
 /** A tab whose visibility the test flips. */
-function fakeVisibility(hidden = false): PageVisibility & { set(hidden: boolean): void; listeners: number } {
+function fakeVisibility(hidden = false): PageVisibility & { set(hidden: boolean): void; setQuietly(hidden: boolean): void; listeners: number } {
   const listeners = new Set<() => void>();
   return {
     isHidden: () => hidden,
@@ -488,6 +488,10 @@ function fakeVisibility(hidden = false): PageVisibility & { set(hidden: boolean)
     set(next) {
       hidden = next;
       for (const l of listeners) l();
+    },
+    /** The state changes but its event has not arrived yet (a page waking from sleep). */
+    setQuietly(next) {
+      hidden = next;
     },
     get listeners() {
       return listeners.size;
@@ -541,6 +545,18 @@ describe('startLivenessStream — a hidden tab lets go of the stream', () => {
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(seen).toHaveLength(2);
+  });
+
+  it('an overdue timer on a tab already visible again (its event not yet in) does not park', async () => {
+    const tab = fakeVisibility();
+    const { seen, signals, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    tab.set(true);
+    tab.setQuietly(false);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([1]);
   });
 
   it('coming back reopens the stream at once, with no backoff wait', async () => {
