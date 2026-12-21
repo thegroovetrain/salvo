@@ -44,24 +44,24 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## The screen
 
-![The in-game screen, with each part of the HUD numbered 1 to 16](/site/guide/hud.webp)
+![The screen just before a match starts, with each part of the HUD numbered 1 to 16](/site/guide/hud.webp)
 
 1. You
 2. Aiming Reticle
-3. Match Status
-4. Main Battery
-5. Secondary Batteries
-6. Torpedo
-7. Mine Rack
-8. Special Shell
-9. Hull Repair
-10. Smoke Screen
-11. Command Ability
-12. Ship Stats
-13. Hull Health
-14. Throttle
-15. Experience Bar
-16. Upgrade Selection
+3. Upgrade Selection. You can reroll once before the match starts.
+4. Match Status
+5. Main Battery
+6. Secondary Batteries
+7. Torpedo
+8. Mine Rack
+9. Special Shell
+10. Hull Repair
+11. Smoke Screen
+12. Command Ability
+13. Ship Stats
+14. Hull Health
+15. Throttle
+16. Experience Bar
 
 ## Pick your first upgrade
 

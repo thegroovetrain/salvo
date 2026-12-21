@@ -7,7 +7,7 @@ import { ownPlateBlocks } from '../render/hullBars.js';
 import { bracketHalfPx } from '../render/brackets.js';
 import type { ZoneView } from '../sim/zoneView.js';
 import type { RenderPose } from '../sim/prediction.js';
-import { barVisible, type BountyHolder, type ChromeBarView, ringReadout } from '../ui/chromeBar.js';
+import { barVisible, type BountyHolder, type ChromeBarView, fmtRingClock, type RingReadout, ringReadout } from '../ui/chromeBar.js';
 import { bountyClaimLine, bountyToastLine, bountyTransition } from '../ui/bounty.js';
 import { pushKillLine } from '../ui/killFeed.js';
 import { pushUpgradeToast } from '../ui/upgradeToast.js';
@@ -154,6 +154,23 @@ export function updateOwnPlate(g: Game, pose: RenderPose): void {
 /** The own plate's look scratch (Story 12.3), rewritten per frame. */
 const OWN_PLATE_LOOK: PlateLook = { halfPx: 0, zoom: 1, blocks: null };
 
+/** Ms left in the pre-match COUNTDOWN, or null outside it (or before the
+ *  schema carries its deadline). */
+function countdownMs(g: Game, now: number): number | null {
+  const s = publicState(g);
+  if ((s.matchPhase ?? 'waiting') !== 'countdown') return null;
+  const end = s.countdownEndT ?? 0;
+  return end > 0 ? Math.max(0, end - now) : null;
+}
+
+/** The countdown rides the Match Status bar's ring slot, "MATCH STARTS IN m:ss"
+ *  (Eric 2026-12-21, epic-13 amendment 68); the clock holds at T+00:00 until
+ *  go-live. Null outside the countdown. */
+function countdownRing(g: Game, now: number): RingReadout | null {
+  const ms = countdownMs(g, now);
+  return ms === null ? null : { text: `MATCH STARTS IN ${fmtRingClock(ms)}`, urgent: false };
+}
+
 /**
  * THE BR CHROME BAR's per-frame payload (Story 3.3) — `n AFLOAT · n KILLS ·
  * T+mm:ss · <ring readout>`. Assembled here from data the client already holds
@@ -176,7 +193,7 @@ export function chromeBarView(g: Game, zv: ZoneView, now: number, tier1: boolean
     // The gate also requires a REAL anchor (barVisible): `zoneStartT` is 0 until
     // the server anchors the timeline, and a non-idle state presented against
     // that sentinel would print `now − 0` as the match clock.
-    visible: barVisible(zv.state, zv.startT),
+    visible: barVisible(zv.state, zv.startT) || countdownMs(g, now) !== null,
     // The public-register cycle (superseding amendment 19): AFLOAT counts
     // CAPTAINS — and since Story 5.6 that is simply the roster, because fleet
     // hulls hold no rows in it (amendment 39). The LOCAL PLAYER is still
@@ -184,10 +201,10 @@ export function chromeBarView(g: Game, zv: ZoneView, now: number, tier1: boolean
     // the full doctrine note).
     afloat: players ? afloatCount(players) : 0,
     kills: ownKills(g),
-    matchMs: Math.max(0, now - zv.startT),
+    matchMs: countdownMs(g, now) === null ? Math.max(0, now - zv.startT) : 0, // T+00:00 through the countdown
     // `closesInMs` is handed over verbatim — its dual meaning (to close START
     // pre-close, to close END while closing) is the composer's contract.
-    ring: ringReadout(zv.state, zv.closesInMs),
+    ring: countdownRing(g, now) ?? ringReadout(zv.state, zv.closesInMs),
     // IDENTITY ONLY (Story 4.6): a callsign and a hue. This text register is
     // the bounty's only appearance on screen outside the feed and the toast —
     // nothing on the water, the scope included, is told the throne exists.

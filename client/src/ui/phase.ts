@@ -148,18 +148,9 @@ export function matchUx(
       countdown: String(secondsUntil(countdownEndT, serverNow)),
     };
   }
-  if (phase === 'countdown') {
-    // MATCH STARTING + the big centre count are unchanged (the shipped
-    // countdown presentation). Only the TAG moves, and it has to: the countdown
-    // is held exactly as boarding is (heldAtStartLine covers both), so a tag
-    // that softened from LOCKED back to WEAPONS SAFE at the 0:10 mark would
-    // read as the moment the helm came back — the opposite of what happens.
-    return {
-      topLine: 'MATCH STARTING',
-      tag: 'ALL STATIONS LOCKED',
-      countdown: String(secondsUntil(countdownEndT, serverNow)),
-    };
-  }
+  // THE COUNTDOWN DRAWS NOTHING MID-SCREEN (Eric 2026-12-21, epic-13
+  // amendment 68): no MATCH STARTING, no tag, no big numeral — the countdown
+  // rides the Match Status bar as "MATCH STARTS IN m:ss" (game/matchChrome.ts).
   return NONE; // active (normal HUD) and finished (results overlay owns the screen)
 }
 
