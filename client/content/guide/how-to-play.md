@@ -65,8 +65,6 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## Pick your first upgrade
 
-![The four upgrade cards offered before the match starts, with the REDRAW button beside them](/site/guide/first-upgrade.webp)
-
 Before the match starts, you get your first upgrade. Click a card to take it, or hold [[TAB]] and press its number, [[1]] to [[4]]. Don't like your choices? Click REDRAW for a new set. You can only do this once, before the match begins.
 
 ## Set sail
@@ -74,8 +72,6 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 <!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar, Islands, The storm, Crates and supply drops. One focused screenshot and its controls each. -->
 
 ### Steering
-
-![The throttle gauge set to three-quarters ahead](/site/guide/throttle.webp)
 
 [[W]] and [[S]] move your throttle one step at a time, from full ahead, through stop, to full astern. Your ship speeds up or slows down to match.
 
