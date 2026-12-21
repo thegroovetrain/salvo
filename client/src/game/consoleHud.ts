@@ -68,7 +68,7 @@ import type { RenderPose } from '../sim/prediction.js';
 import { settings } from '../settings/store.js';
 import { hudHeight, hudPoint, hudWidth } from './frameLoop.js';
 import type { ConsoleCache, Game } from './gameTypes.js';
-import { activeWindows, combatLocked } from './inputHooks.js';
+import { activeWindows, modalOpen } from './inputHooks.js';
 import { boostUntilNow, helmAxes, publicState } from './ownState.js';
 
 /**
@@ -278,7 +278,7 @@ function hudBarView(g: Game, f: ConsoleFrame, rows: readonly WeaponRowModel[], a
     motion: settings.current.motion,
     // The held start line (and a focused overlay): the controls dim, keys AND
     // clicks off — NEVER an offer (R3).
-    dim: combatLocked(g),
+    dim: modalOpen(g), // never at the start line (Eric 2026-12-21, epic-13 amendment 68)
   };
 }
 

@@ -313,7 +313,7 @@ export function keyboardHooks(getG: () => Game | null, audio: Audio): KeyboardHo
 
 /** True while ANY surface that suspends slot keys/clicks is open — since Story
  *  10.10 (R3: no combat lockout, no refit window) the focused overlays alone. */
-function modalOpen(g: Game | null): boolean {
+export function modalOpen(g: Game | null): boolean {
   return overlayFocused(g);
 }
 

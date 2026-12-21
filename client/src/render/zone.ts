@@ -53,7 +53,7 @@ export const EDGE_COLOR = CLIENT_CONFIG.colors.stormReadout;
 /** The full-area storm fill (never a legibility surface — see the header). */
 export const FILL_COLOR = CLIENT_CONFIG.colors.storm;
 
-/** Zone display state ('idle' hides the charted plane). */
+/** Zone display state ('idle' = pre-match: the storm plane only, no telegraph or mark). */
 export type ZoneDisplay = ZonePhase;
 
 /**
@@ -374,7 +374,9 @@ function isPointRing(ring: ZoneRing | null): boolean {
 
 /**
  * Pure: the plane's visibility rules, all of them.
- *   • 'idle' draws nothing (pre-match / fail-safe);
+ *   • 'idle' (pre-match) draws the storm plane around the ring it is handed — the
+ *     opening ring, so the countdown shows the storm the match starts with (Eric
+ *     2026-12-21, epic-13 amendment 67) — but never a telegraph or a mark;
  *   • the telegraph appears ONLY for a genuinely revealed next ring with a real
  *     radius, so before the reveal beat there is nothing to draw and nothing to
  *     leak, and a COLLAPSE ring never draws as a zero-radius "circle";
@@ -403,8 +405,9 @@ export function planeVisibility(
   cur: ZoneRing,
   next: ZoneRing | null,
 ): ZoneVisibility {
-  const plane = state !== 'idle' && Number.isFinite(cur.cx) && Number.isFinite(cur.cy);
-  const telegraph = plane && next !== null && next.r > 0;
+  const plane = Number.isFinite(cur.cx) && Number.isFinite(cur.cy);
+  const live = plane && state !== 'idle';
+  const telegraph = live && next !== null && next.r > 0;
   // MUTUALLY EXCLUSIVE BY CONSTRUCTION, ENFORCED RATHER THAN ASSUMED: update()
   // shares one RevealOneShot between the two on the strength of this. They are
   // the same channel (a next ring becoming public) drawn for a target with and
@@ -412,7 +415,7 @@ export function planeVisibility(
   // dashed circle for a real revealed ring while an X marks a live ring that
   // has already collapsed. The telegraph wins; the degenerate current ring is
   // not something to point at while newer geometry is public.
-  return { plane, telegraph, mark: plane && !telegraph && (isPointRing(next) || isPointRing(cur)) };
+  return { plane, telegraph, mark: live && !telegraph && (isPointRing(next) || isPointRing(cur)) };
 }
 
 /**

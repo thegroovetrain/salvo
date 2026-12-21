@@ -36,20 +36,8 @@ describe('matchUx — phase to HUD strings', () => {
     expect(matchUx('gathering', 2, 1000, 5000).countdown).toBe('0');
   });
 
-  it('countdown: big center seconds derived from countdownEndT and serverNow', () => {
-    const ux = matchUx('countdown', 2, 15000, 3200);
-    expect(ux.topLine).not.toBe('');
-    expect(ux.countdown).toBe('12'); // ceil((15000-3200)/1000)
-  });
-
-  it('the tag never softens across the boarding → countdown beat (both are held)', () => {
-    // A tag that read LOCKED at boarding and WEAPONS SAFE at 0:10 would say the
-    // helm came back at exactly the moment it did not (amendment 8).
-    expect(matchUx('countdown', 2, 15000, 3200).tag).toBe(matchUx('waiting', 2, 0, 0).tag);
-  });
-
-  it('countdown never goes negative', () => {
-    expect(matchUx('countdown', 2, 1000, 5000).countdown).toBe('0');
+  it('the countdown draws nothing mid-screen (it rides the Match Status bar, amendment 68)', () => {
+    expect(matchUx('countdown', 2, 15000, 3200)).toEqual({ topLine: '', tag: '', countdown: '' });
   });
 
   it('active and finished show nothing (normal HUD / results overlay own the screen)', () => {
@@ -186,7 +174,7 @@ describe('SYNCHRONIZING — the boarding count (Story 13.5, epic-13 amendment 39
     const ux = matchUx('waiting', 20, 0, 0, boardingCount('waiting', 3, 4));
     expect(ux.topLine.startsWith(SYNCHRONIZING_WORDS)).toBe(true);
     expect(ux.topLine.endsWith('3/4')).toBe(true);
-    expect(ux.tag).toBe(matchUx('countdown', 2, 15000, 3200).tag);
+    expect(ux.tag).toBe(matchUx('waiting', 2, 0, 0).tag);
     expect(ux.countdown).toBe('');
   });
 

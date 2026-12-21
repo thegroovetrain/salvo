@@ -1,7 +1,7 @@
 // THE ALIVE FRAME: dazzle and whiteout, fog softness and zone holes, the zone,
 // the hp stings, the attention arbitration, and `renderAlive` itself.
 
-import { effectiveHullSight, effectiveSight, isOutside } from '@salvo/shared';
+import { CONFIG, effectiveHullSight, effectiveSight, isOutside, zoneRingRadii } from '@salvo/shared';
 import type { Point } from '../render/camera.js';
 import { type HullSoftness, NO_SOFTENING } from '../render/contacts.js';
 import { litZoneFade, ownActiveZones, type OwnZone } from '../render/litZones.js';
@@ -148,7 +148,10 @@ export function updateZone(
   nowMs: number,
 ): void {
   g.zone.update({
-    cur: zv.cur,
+    // Pre-match (idle) the storm is drawn around the OPENING ring — ring 0 is
+    // always the map-centred, seed-free first ring — so the countdown shows the
+    // storm the match starts with (Eric 2026-12-21, epic-13 amendment 67).
+    cur: zv.state === 'idle' ? { cx: 0, cy: 0, r: zoneRingRadii(g.mapRadius, CONFIG.zone)[0] } : zv.cur,
     next: zv.next,
     state: zv.state,
     inStorm,
