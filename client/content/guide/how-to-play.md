@@ -39,7 +39,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 ![The Play window, with Casual and Solo selected and each part numbered 1 to 3](/site/guide/play.webp)
 
 1. Click PLAY.
-2. Select game type.
+2. Select Queue Type and Team Size.
 3. Click Let's go to join the queue.
 
 ## The screen
@@ -48,7 +48,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 1. You
 2. Aiming Reticle
-3. Upgrade Selection. You can reroll once before the match starts.
+3. Upgrade Selection. You can redraw once before the match starts.
 4. Match Status
 5. Main Battery
 6. Secondary Batteries
