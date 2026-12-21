@@ -69,13 +69,17 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ## Set sail
 
-<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar, Islands, The storm, Crates and supply drops. One focused screenshot and its controls each. -->
+<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar, Islands, The storm, Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
 
 ### Steering
 
 [[W]] and [[S]] move your throttle one step at a time, from full ahead, through stop, to full astern. Your ship speeds up or slows down to match.
 
 Hold [[A]] or [[D]] to turn.
+
+### Camera
+
+Scroll the mouse wheel, or press [[Z]] and [[X]], to zoom out and in. Drag with the middle mouse button, or use the arrow keys, to look around. Press [[SPACE]] to bring the camera back to your ship.
 
 ## Fight
 
