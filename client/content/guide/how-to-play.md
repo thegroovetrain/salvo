@@ -112,11 +112,11 @@ Supply drop zones are marked on the map each ring. A bunch of crates will show u
 
 [[RMB]] fires your secondary batteries. Hold it down for continuous fire. The rate at which it fires will decrease as it is sustained.
 
-Your guns can fire over an island's low shore, but higher ground stops them. Your own shots never hurt you.
+Large islands block most shots. Your own shots never hurt you.
 
 ### Weapons
 
-Press [[Q]], [[E]] or [[R]] to ready your Torpedo, Mine Rack or Special Shell, then click to fire. Press the key again to cancel. Mines drop off your stern. Special Shells fly over everything.
+Press [[Q]], [[E]] or [[R]] to ready your Torpedo, Mine Rack or Special Shell, then [[LMB]] to fire. Press the key again to cancel. Mines drop off your stern. Special Shells fly over everything.
 
 ### Abilities
 
