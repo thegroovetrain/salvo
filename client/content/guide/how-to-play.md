@@ -36,7 +36,11 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## Hit Play
 
-<!-- TODO: screenshot with the Play dialog open: label the PLAY button, Casual + Solo selected, label "Let's go". -->
+![The Play window, with Casual and Solo selected and each part numbered 1 to 3](/site/guide/play.webp)
+
+1. Click PLAY.
+2. Select game type.
+3. Click Let's go to join the queue.
 
 ## The screen
 
