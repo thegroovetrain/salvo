@@ -77,7 +77,7 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ![The throttle gauge set to three-quarters ahead](/site/guide/throttle.webp)
 
-[[W]] and [[S]] move your throttle one step at a time, from full ahead, through stop, to full astern. Your ship speeds up or slows down to match. The box is the speed you've set, and the arrow is how fast you're actually going.
+[[W]] and [[S]] move your throttle one step at a time, from full ahead, through stop, to full astern. Your ship speeds up or slows down to match.
 
 Hold [[A]] or [[D]] to turn.
 
