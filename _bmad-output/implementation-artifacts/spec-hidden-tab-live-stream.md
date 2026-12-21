@@ -2,7 +2,7 @@
 title: 'A hidden tab lets go of the live stream after 5 minutes'
 type: 'feature'
 created: '2026-12-20'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: '845537be'
 review_loop_iteration: 0
 context: []
@@ -59,10 +59,10 @@ warnings: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `client/src/net/liveness.ts` -- add `hiddenGrace: 5 * 60_000` to `LIVENESS_STREAM`; add a `PageVisibility` seam (`isHidden()`, `onChange(cb) → unsubscribe`) to `LivenessStreamOpts` (default reads `document`, none when there is no `document`); make the reconnect loop park after `hiddenGrace` hidden (aborting the open request or the backoff sleep) and resume at once on visible; update the module header -- Eric's ruling.
-- [ ] `client/src/site/live.ts` -- replace "pays no attention to tab visibility" with the new behavior in one line -- the comment became wrong.
-- [ ] `client/src/__tests__/liveness.test.ts` -- cover every row of the I/O matrix with an injected visibility seam and fake timers -- the matrix is the spec.
-- [ ] records -- `VERSION` + root `package.json` (+ lock) 0.20.38 → 0.20.39; epic-14 amendment 4 (cycle 281); one-line stamps in both trackers.
+- [x] `client/src/net/liveness.ts` -- add `hiddenGrace: 5 * 60_000` to `LIVENESS_STREAM`; add a `PageVisibility` seam (`isHidden()`, `onChange(cb) → unsubscribe`) to `LivenessStreamOpts` (default reads `document`, none when there is no `document`); make the reconnect loop park after `hiddenGrace` hidden (aborting the open request or the backoff sleep) and resume at once on visible; update the module header -- Eric's ruling.
+- [x] `client/src/site/live.ts` -- replace "pays no attention to tab visibility" with the new behavior in one line -- the comment became wrong.
+- [x] `client/src/__tests__/liveness.test.ts` -- cover every row of the I/O matrix with an injected visibility seam and fake timers -- the matrix is the spec.
+- [x] records -- `VERSION` + root `package.json` (+ lock) 0.20.38 → 0.20.39; epic-14 amendment 4 (cycle 281); one-line stamps in both trackers.
 
 **Acceptance Criteria:**
 - Given a site page hidden for 5 minutes, when the clock passes, then the Meta API sees the stream close (presence drops) and no request is made until the tab is visible.

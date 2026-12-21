@@ -28,6 +28,7 @@ import {
   skewOffsetMs,
   startLivenessStream,
   type LivenessStream,
+  type PageVisibility,
 } from '../net/liveness.js';
 import { metaUrl } from '../net/meta.js';
 
@@ -470,5 +471,130 @@ describe('startLivenessStream — pushed, never polled', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(seen).toEqual([]);
+  });
+});
+
+// --- a hidden tab lets go (Eric 2026-12-20) ---------------------------------------
+
+/** A tab whose visibility the test flips. */
+function fakeVisibility(hidden = false): PageVisibility & { set(hidden: boolean): void; listeners: number } {
+  const listeners = new Set<() => void>();
+  return {
+    isHidden: () => hidden,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set(next) {
+      hidden = next;
+      for (const l of listeners) l();
+    },
+    get listeners() {
+      return listeners.size;
+    },
+  };
+}
+
+describe('startLivenessStream — a hidden tab lets go of the stream', () => {
+  const streams: LivenessStream[] = [];
+  afterEach(() => {
+    for (const s of streams.splice(0)) s.stop();
+  });
+
+  /** A stream with an injected tab, answered by an open stream that pushes
+   *  `playersOnline` = the request's number; every request's signal is kept. */
+  function setup(tab: ReturnType<typeof fakeVisibility>, answer?: (n: number) => Promise<Response>) {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const fetchMock = vi.fn((_url: string, init: { signal: AbortSignal }) => {
+      signals.push(init.signal);
+      return answer ? answer(signals.length) : Promise.resolve(sseResponse([pushed(payload({ playersOnline: signals.length }))], true));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const seen: Array<LivenessPayload | null> = [];
+    const s = startLivenessStream((p) => seen.push(p), { now: () => 900_000, visibility: tab });
+    streams.push(s);
+    return { s, seen, signals, fetchMock };
+  }
+
+  it('a brief hide changes nothing: the stream stays open and nothing is re-asked', async () => {
+    const tab = fakeVisibility();
+    const { seen, signals, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    tab.set(true);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace - 1000);
+    tab.set(false);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(signals[0].aborted).toBe(false);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([1]);
+  });
+
+  it('a long hide closes the stream, publishes null once and re-asks nothing while hidden', async () => {
+    const tab = fakeVisibility();
+    const { seen, signals, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    tab.set(true);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace);
+    expect(signals[0].aborted).toBe(true);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([1, null]);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(2);
+  });
+
+  it('coming back reopens the stream at once, with no backoff wait', async () => {
+    const tab = fakeVisibility();
+    const { seen, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    tab.set(true);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace + 60_000);
+    tab.set(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(seen.map((p) => p?.playersOnline ?? null)).toEqual([1, null, 2]);
+  });
+
+  it('a tab that opens hidden connects, then lets go once the grace has passed', async () => {
+    const tab = fakeVisibility(true);
+    const { seen, signals, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace);
+    expect(signals[0].aborted).toBe(true);
+    expect(seen.at(-1)).toBeNull();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('hidden while waiting out a backoff: it parks, and retries nothing until visible', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const tab = fakeVisibility(true);
+    const { fetchMock } = setup(tab, async () => new Response('', { status: 503 }));
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace);
+    const atPark = fetchMock.mock.calls.length;
+    expect(atPark).toBeGreaterThan(1); // it was retrying until the grace ran out
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(atPark);
+    tab.set(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(atPark + 1);
+  });
+
+  it('stop() while parked: nothing published, no request ever, the listener removed', async () => {
+    const tab = fakeVisibility();
+    const { s, seen, fetchMock } = setup(tab);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tab.listeners).toBe(1);
+    tab.set(true);
+    await vi.advanceTimersByTimeAsync(LIVENESS_STREAM.hiddenGrace);
+    const published = seen.length;
+    s.stop();
+    expect(tab.listeners).toBe(0);
+    tab.set(false); // a listener left behind would reconnect here
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(published);
   });
 });

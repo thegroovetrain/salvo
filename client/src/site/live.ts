@@ -4,8 +4,8 @@
 // The bar holds ONE live stream for the page's life (every page, amendment 29;
 // pushed, never polled — amendment 37): `net/liveness.ts`'s
 // `startLivenessStream`, with this tab's `?c=` presence id — the open stream is
-// the visitor's presence in "online". Like the game home's it pays no
-// attention to tab visibility.
+// the visitor's presence in "online". A tab hidden for 5 minutes lets go of
+// it, and it reopens as soon as the tab is visible again.
 
 import type { LivenessPayload } from '@salvo/shared';
 import { startLivenessStream, type LivenessStream } from '../net/liveness.js';
