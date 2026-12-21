@@ -93,6 +93,14 @@ Stormfront clouds near the edge of the ring create rain, which makes it harder t
 
 Large landmasses block both vision and radar.
 
+<!-- THE STORM: skipped for now; Eric has a better idea for it (2026-12-21). It goes here, between Sight and radar and Crates and supply drops. -->
+
+### Crates and supply drops
+
+Crates float all over the ocean. Sail over one to pick it up and gain experience. New crates drop all through the match, fewer as it goes on.
+
+Supply drops are marked on everyone's map at the start of each ring. A little later, a bunch of crates land around each mark.
+
 <!-- MOVED OUT OF SET SAIL (Eric 2026-12-21: islands and rain belong in Sight and radar); park for Fight:
      "Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything."
      "Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts." -->
