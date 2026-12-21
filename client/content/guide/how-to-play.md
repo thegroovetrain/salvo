@@ -16,7 +16,23 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## Pick your ship
 
-<!-- TODO: labeled ship select screenshot (numbered keys + descriptions). No list of the four ships: they have their own pages. -->
+<!-- TODO: labeled ship select screenshot, Bismarck selected, numbers 1-8 on the image matching the list below. -->
+
+1. Open Ship Select.
+2. Enter your name.
+3. Select your Special Ability.
+4. Select a different foghorn sound.
+5. Select a Ship from the Ship List.
+6. Information about your selected ship. Each ship has five stats:
+    - **Armor**: How hard you are to sink.
+    - **Power**: How hard your shots punch through enemy armor.
+    - **Reload**: How often you can fire.
+    - **Engines**: How fast your ship can go.
+    - **Intel**: How quickly your radar sweeps.
+
+    Under the stats is the gun layout: how many main battery turrets your ship has at the front and at the back, and how hard each of their shells hits. Each turret has its own firing arc. The front guns can't fire behind you, and the rear guns can't fire ahead.
+7. Confirm to lock it in.
+8. Cancel to revert changes and go back to port.
 
 ## Hit Play
 
