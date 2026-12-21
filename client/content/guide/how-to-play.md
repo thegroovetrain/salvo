@@ -46,24 +46,22 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ![The in-game screen, with each part of the HUD numbered 1 to 16](/site/guide/hud.webp)
 
-<!-- Outline approved (Eric 2026-12-21); the words under each label are not written yet. -->
-
-1. Match Status
-2. Main Battery
-3. Secondary
-4. Torpedo
-5. Mine Rack
-6. Shell
-7. Hull Repair
-8. Smoke Screen
-9. Special
-10. Stats
-11. Health
-12. Throttle
-13. Experience and Level
-14. Upgrade Selection
-15. You
-16. Aiming Reticle
+1. You
+2. Aiming Reticle
+3. Match Status
+4. Main Battery
+5. Secondary Batteries
+6. Torpedo
+7. Mine Rack
+8. Special Shell
+9. Hull Repair
+10. Smoke Screen
+11. Command Ability
+12. Ship Stats
+13. Hull Health
+14. Throttle
+15. Experience Bar
+16. Upgrade Selection
 
 ## Pick your first upgrade
 
