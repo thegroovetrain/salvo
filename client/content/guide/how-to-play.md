@@ -103,13 +103,30 @@ Supply drop zones are marked on the map each ring. A bunch of crates will show u
 
 ![A supply drop zone: a dashed circle on the water](/site/guide/supply-zones.webp)
 
-<!-- MOVED OUT OF SET SAIL (Eric 2026-12-21: islands and rain belong in Sight and radar); park for Fight:
-     "Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything."
-     "Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts." -->
 
 ## Fight
 
-<!-- Covers: shooting, weapons, healing, smoke, sinking ships, collecting wrecks. -->
+### Guns
+
+Left click fires your Main Battery at the Aiming Reticle, one turret at a time. Each turret reloads on its own. Hold right click to fire your Secondary Batteries in any direction.
+
+Your guns can fire over an island's low shore, but higher ground stops them. Your own shots never hurt you.
+
+### Weapons
+
+Press [[Q]], [[E]] or [[R]] to ready your Torpedo, Mine Rack or Special Shell, then click to fire. Press the key again to cancel. Mines drop off your stern. Special Shells fly over everything.
+
+### Abilities
+
+Press [[C]] for Hull Repair, [[V]] for Smoke Screen, and [[SHIFT]] for your Command Ability. Each one recharges after you use it.
+
+### Ramming and running aground
+
+Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts.
+
+### Sinking
+
+When your hull runs out, you sink. You get a few seconds to take a revenge shot before you go down. A sunk ship leaves a wreck. Sail over it to collect stat points.
 
 ## Level up
 
