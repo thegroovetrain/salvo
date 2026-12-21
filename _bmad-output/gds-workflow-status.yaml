@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-21 cycle 282: How to Play rewritten with Eric for new players, with real labeled screenshots; Special is Command Ability, Horn is Taunt, the Play dialog says Queue Type / Team Size, the countdown shows reticle + storm and rides the Match Status bar (0.20.40, PV 127 unchanged, epic-13 amendments 61-69; spec-how-to-play-copy.md)'
+last_updated: '2026-12-21 cycle 283: the site footer and the guide side menu are pinned (sticky, never scroll away); a line between the guide pages main sections (0.20.41, PV 127 unchanged, epic-13 amendment 70; spec-pinned-footer-guide-menu.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

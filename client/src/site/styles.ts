@@ -41,7 +41,8 @@ const HERO_JPEG = '/site/hero.jpg';
 
 const BASE = [
   '*,*::before,*::after{box-sizing:border-box}',
-  'html{background:var(--color-bg)}',
+  // The bar and the footer are pinned (Eric 2026-12-21): a jump to an anchor lands clear of both.
+  'html{background:var(--color-bg);scroll-padding-top:var(--bar-h);scroll-padding-bottom:var(--footer-h)}',
   'body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--color-page);' +
     'color:var(--color-ink);font:400 var(--text-md)/1.5 var(--font-sans);-webkit-font-smoothing:antialiased}',
   'button{font:inherit;color:inherit}',
@@ -183,7 +184,8 @@ const ICONS = [
 const FOOTER = [
   // Three columns so the social icons sit at the true center whatever the
   // widths of the links and the copyright line (no absolute positioning).
-  '.site-footer{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
+  // PINNED to the window's bottom (Eric 2026-12-21): sticky, in flow — never absolute.
+  '.site-footer{position:sticky;bottom:0;z-index:10;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:var(--footer-h);padding:0 var(--page-margin);' +
     'background:var(--color-bar);border-top:1px solid var(--color-line-1)}',
   '.footer-list{display:flex;gap:calc(var(--space-xl) - var(--space-2xs))}',
   '.footer-copy{margin:0;justify-self:end;font-size:var(--text-sm);color:var(--color-ink-3);white-space:nowrap}',
@@ -296,6 +298,10 @@ const SIDE_LIST = [
 const GUIDE = [
   '.guide{flex:1;display:grid;grid-template-columns:240px minmax(0,1fr) var(--size-ad-w);column-gap:40px;align-items:start;' +
     'padding:40px var(--page-margin) var(--space-3xl)}',
+  // The side menu never scrolls with the page (Eric 2026-12-21): sticky where it
+  // already sits (bar + the guide's 40 top padding), its own scroll if it outgrows
+  // the window between the pinned bar and footer.
+  '.guide-side{position:sticky;top:calc(var(--bar-h) + 40px);max-height:calc(100dvh - var(--bar-h) - var(--footer-h) - 80px);overflow-y:auto}',
   '.guide-main{min-width:0}',
   '.crumb{margin:0 0 10px;font-size:var(--text-sm);color:var(--color-ink-3)}',
   '.crumb a{color:var(--color-phosphor);text-decoration:none}',
@@ -304,6 +310,8 @@ const GUIDE = [
   // The lead's 760 measure for the page's own text too (agent default, flagged
   // to Eric): entries and tables keep the full column.
   '.guide-body>:is(p,ul,ol){max-width:760px}',
+  // A line between the page's main sections, the ones its side menu lists (Eric 2026-12-21).
+  '.guide-body>h2~h2{margin-top:var(--space-2xl);padding-top:var(--space-2xl);border-top:1px solid var(--color-line-2)}',
   '.entry{display:grid;grid-template-columns:330px minmax(0,1fr);column-gap:var(--space-xl);align-items:start;' +
     'padding:22px 0;border-top:1px solid var(--color-line-1)}',
   '.prose .entry-name{display:flex;align-items:center;gap:var(--space-sm);margin:0 0 6px;font-size:var(--text-xl);font-weight:800;line-height:1.2;color:var(--color-ink)}',
