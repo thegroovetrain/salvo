@@ -182,7 +182,7 @@ function group(id: string, cls: string, name: string): HTMLElement {
 
 function makeMatchmaking(p: Partial<Parts>): HTMLElement {
   const root = pane(DIALOG_IDS.matchmaking, DIALOG_IDS.tabMatchmaking);
-  const kinds = group(DIALOG_IDS.kind, 'kind-row', PLAY_DIALOG.kind);
+  const kinds = group(DIALOG_IDS.kind, 'kind-row', PLAY_DIALOG.queue);
   p.kinds = new Map();
   for (const k of QUEUE_KINDS) {
     const b = button('btn btn-choice', PLAY_DIALOG.kinds[k]);
@@ -190,7 +190,7 @@ function makeMatchmaking(p: Partial<Parts>): HTMLElement {
     kinds.appendChild(b);
     p.kinds.set(k, b);
   }
-  p.sizes = group(DIALOG_IDS.size, 'tick-row', PLAY_DIALOG.size);
+  p.sizes = group(DIALOG_IDS.size, 'tick-row', PLAY_DIALOG.queue);
   const difficulties = group(DIALOG_IDS.difficulty, 'difficulty-row', PLAY_DIALOG.difficulty);
   p.difficulties = new Map();
   for (const d of DIFFICULTIES) {
@@ -204,7 +204,7 @@ function makeMatchmaking(p: Partial<Parts>): HTMLElement {
   const action = el('div', 'play-action');
   action.append(p.go, p.goError);
   p.difficultySection = [label(PLAY_DIALOG.difficulty), difficulties];
-  root.append(label(PLAY_DIALOG.kind), kinds, label(PLAY_DIALOG.size), p.sizes, ...p.difficultySection, action);
+  root.append(label(PLAY_DIALOG.queue), kinds, p.sizes, ...p.difficultySection, action);
   return root;
 }
 
