@@ -20,7 +20,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 1. Open Ship Select.
 2. Enter your name.
-3. Select your Special Ability.
+3. Select your Command Ability.
 4. Select a different foghorn sound.
 5. Select a Ship from the Ship List.
 6. Information about your selected ship. Each ship has five stats:

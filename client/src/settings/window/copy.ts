@@ -50,7 +50,7 @@ export const BINDING_ACTIONS: Readonly<Record<string, string>> = {
   'Q / E / R': 'Torpedo / mine / special shell — press to ready, again to cancel',
   C: 'Hull repair',
   V: 'Smoke screen',
-  SHIFT: 'Special',
+  SHIFT: 'Command Ability',
   F: 'Foghorn — sound off (bearing only)',
   CLICK: 'Fire the main battery, or the readied weapon',
   'RIGHT CLICK': 'Secondaries (hold)',

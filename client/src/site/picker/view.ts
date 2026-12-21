@@ -31,7 +31,7 @@ import { SIZES, WINDOW_HEIGHT } from './styles.js';
 const WORDS = {
   title: 'Your ship',
   name: 'Name',
-  special: 'Special',
+  special: 'Command Ability',
   horn: 'Horn',
   close: 'Close',
   cancel: 'Cancel',
