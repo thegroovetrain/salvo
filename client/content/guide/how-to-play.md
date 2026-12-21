@@ -120,7 +120,7 @@ Press [[Q]], [[E]] or [[R]] to ready your Torpedo, Mine Rack or Special Shell, t
 
 ### Abilities
 
-Press [[C]] for Hull Repair, [[V]] for Smoke Screen, and [[SHIFT]] for your Command Ability. Each one recharges after you use it.
+Press [[C]] for Hull Repair, [[V]] for Smoke Screen, and [[SHIFT]] for your Command Ability.
 
 ### Ramming and running aground
 
@@ -129,6 +129,8 @@ Running aground hurts, and so does ramming another ship. The faster you hit, the
 ### Sinking
 
 When your hull runs out, you sink. You get a few seconds to take a revenge shot before you go down. A sunk ship leaves a wreck. Sail over it to collect stat points.
+
+![A wreck on the water: a glowing white square with a salvage mark](/site/guide/wreck.webp)
 
 ## Level up
 
