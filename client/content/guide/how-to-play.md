@@ -48,7 +48,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 1. You
 2. Aiming Reticle
-3. Upgrade Selection. You can redraw once before the match starts.
+3. Upgrade Selection
 4. Match Status
 5. Main Battery
 6. Secondary Batteries
@@ -64,6 +64,10 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 16. Experience Bar
 
 ## Pick your first upgrade
+
+![The four upgrade cards offered before the match starts, with the REDRAW button beside them](/site/guide/first-upgrade.webp)
+
+Before the match starts, you get your first upgrade. Click a card to take it, or hold [[TAB]] and press its number, [[1]] to [[4]]. Don't like your choices? Click REDRAW for a new set. You can only do this once, before the match begins.
 
 ## Set sail
 
