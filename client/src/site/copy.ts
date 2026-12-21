@@ -126,9 +126,10 @@ export const PLAY_DIALOG = {
   close: 'Close',
   matchmaking: 'Matchmaking',
   privateLobby: 'Private lobby',
-  /** The one caption over the queue choices (Eric 2026-12-21, epic-13 amendment 65:
-   *  "Kind" and "Size" gone, "Queue" in their place). */
-  queue: 'Queue',
+  /** The captions over the kind row and the size ticks (Eric 2026-12-21, epic-13
+   *  amendment 65: "Kind" -> "Queue Type", "Size" -> "Team Size"). */
+  queueType: 'Queue Type',
+  teamSize: 'Team Size',
   kinds: { casual: 'Casual', vsai: 'Vs AI' },
   sizes: { solo: 'Solo' },
   difficulty: 'Difficulty',
