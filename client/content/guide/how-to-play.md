@@ -10,7 +10,39 @@ description: How to steer, shoot, arm and upgrade your battleship in Hullcracker
      Placeholders: [[KEY]] draws a key cap; {{km sight}} prints a game distance in km (names: sight, hullSight, radar, torpedoSight, mineSight).
      A note like this one never shows on the page. -->
 
-Many ships, one ocean, one winner. Last hull floating wins.
+Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's closing in. It will sink you if it catches you, and so will every other ship in here. Only one of you makes it out of this afloat. Here's how to make sure it's you.
+
+<!-- COPY PASS (Eric 2026-12-21, epic-13 amendment 61): written for brand-new players, in the order they play; no hard numbers. Sections below are being rewritten one at a time with Eric. The old page's text sits in the note at the bottom as raw material and is deleted when the pass ends. -->
+
+## Pick your ship
+
+<!-- TODO: labeled ship select screenshot (numbered keys + descriptions). No list of the four ships: they have their own pages. -->
+
+## Hit Play
+
+<!-- TODO: screenshot with the Play dialog open: label the PLAY button, Casual + Solo selected, label "Let's go". -->
+
+## The screen
+
+<!-- TODO: labeled in-game screenshot: where to look for everything. -->
+
+## Pick your first upgrade
+
+## Set sail
+
+<!-- Covers: movement, sight, radar, islands, navigation, the storm, XP crates and drop zones. -->
+
+## Fight
+
+<!-- Covers: shooting, weapons, healing, smoke, sinking ships, collecting wrecks. -->
+
+## Level up
+
+<!-- Covers: enough XP for a level = choose another upgrade; passive XP just for staying alive. -->
+
+## Controls
+
+<!-- OLD PAGE TEXT (raw material only; delete at the end of the pass):
 
 ## The basics
 
@@ -30,8 +62,8 @@ Your shells never hurt your own ship.
 
 Ramming and running aground both hurt. The faster you hit, the more it costs.
 
-<!-- STALE: "Pick your battleship and your Special before you queue: open YOUR SHIP on the home screen." (the home screen is gone; the ship is picked with the setup button in the top bar) -->
-<!-- STALE: "They differ in their five stats, in how their main guns are laid out, and in how far those guns reach." (every ship reaches as far now) -->
+(note: STALE: "Pick your battleship and your Special before you queue: open YOUR SHIP on the home screen." (the home screen is gone; the ship is picked with the setup button in the top bar) )
+(note: STALE: "They differ in their five stats, in how their main guns are laid out, and in how far those guns reach." (every ship reaches as far now) )
 
 ## Controls
 
@@ -78,3 +110,4 @@ The battle sits in the eye of a storm. Rain blocks part of your sight and fills 
 Torpedoes and mines are hard to spot. You only see them up close.
 
 Zoom all the way out to see the whole ocean. Small ships get corner brackets so you can still find them.
+-->
