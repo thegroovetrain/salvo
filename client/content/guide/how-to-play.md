@@ -44,7 +44,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## The screen
 
-![The in-game screen, with each part of the HUD numbered 1 to 15](/site/guide/hud.webp)
+![The in-game screen, with each part of the HUD numbered 1 to 16](/site/guide/hud.webp)
 
 <!-- Outline approved (Eric 2026-12-21); the words under each label are not written yet. -->
 
@@ -63,6 +63,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 13. Experience and Level
 14. Upgrade Selection
 15. You
+16. Aiming Reticle
 
 ## Pick your first upgrade
 
