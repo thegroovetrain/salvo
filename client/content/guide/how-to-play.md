@@ -152,7 +152,7 @@ Some upgrades raise a stat. Others give you a new weapon, or make one you alread
 
 ## Survive
 
-The storm surrounds the ring, and it hurts anyone caught outside. The ring shrinks in phases. Each phase, the next ring is marked on the water with a dashed circle, then the storm closes in to it. Your Match Status shows how long until the next close, and the storm hits harder with every phase. At 16:00 the ring is fully closed, and the storm covers the whole ocean.
+Stay out of the storm. It surrounds the ring and chews through any hull caught outside. The ring shrinks in phases: a dashed circle marks where it's headed, then the storm moves in. Your Match Status counts down to the next push. Every push hits harder, and at 16:00 the storm swallows the whole ocean. If you're still fighting by then, you'd better be winning.
 
 <!-- OLD PAGE TEXT (raw material only; delete at the end of the pass):
 
