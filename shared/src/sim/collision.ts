@@ -120,7 +120,7 @@ import { coastContains, coastDistance, coastSegNear } from './coastIndex.js';
 import {
   pointInPolygon,
   polygonFitLimit,
-  polygonMaxRadius,
+  localHullRadius,
   segPolygonHit,
   transformPolygon,
 } from './silhouette.js';
@@ -185,6 +185,42 @@ interface Attempt {
 const ACC = { x: 0, y: 0, moved: false };
 
 /**
+ * THE ISLANDS NEAR A HULL (cost only): every island of a list whose bounding
+ * circle comes within the hull's radius + `roomU` of (`x`, `y`). While the
+ * hull's centre stays within `roomU` of that point, every island NOT in
+ * `list` fails the resolver's bounding-circle broadphase.
+ */
+export interface NearIslands {
+  readonly x: number;
+  readonly y: number;
+  readonly roomU: number;
+  readonly list: readonly Island[];
+}
+
+/** Slack (u) on both sides of a `NearIslands`, past any float dust of the distances. */
+const NEAR_PAD_U = 1;
+
+/** The islands of `islands` near `at` for a hull of outline `localPoly` (see `NearIslands`). */
+export function nearIslandsOf(islands: readonly Island[], at: Vec2, localPoly: readonly Vec2[], roomU: number): NearIslands {
+  const reach = localHullRadius(localPoly) + roomU + NEAR_PAD_U;
+  const { x, y } = at;
+  return { x, y, roomU, list: islands.filter((isle) => !(Math.hypot(isle.x - x, isle.y - y) > isle.r + reach)) };
+}
+
+/** Is `p` within `u` of the point these islands were taken at? (A non-finite number: no.) */
+export function nearHolds(near: NearIslands, p: Vec2, u: number): boolean {
+  return (p.x - near.x) * (p.x - near.x) + (p.y - near.y) * (p.y - near.y) <= u * u;
+}
+
+/** Has a pose tried since `resolveShipPose` began left the room of its `near` islands? */
+const STRAY: { near: NearIslands | null; out: boolean } = { near: null, out: false };
+
+/** Note a centre the resolver is about to test against the islands. */
+function noteCentre(p: Vec2): void {
+  if (STRAY.near !== null && !nearHolds(STRAY.near, p, STRAY.near.roomU)) STRAY.out = true;
+}
+
+/**
  * Resolve a candidate ship pose (after kinematics) to a valid one via the
  * rollback algorithm described in the file header. `prev` is the previous
  * tick's pose (valid by induction); `ship` holds the candidate and is mutated
@@ -193,6 +229,11 @@ const ACC = { x: 0, y: 0, moved: false };
  * so the 20Hz loop can run allocation-light. POSITIONAL ONLY — feed the result
  * to `applyGroundingDamp` for the speed response (both sides do, so they
  * cannot diverge).
+ *
+ * `near` (optional) changes the cost and never the answer: the pose is
+ * resolved against those few islands, every centre tried is checked against
+ * the room they were taken with, and if one ever left it the candidate is put
+ * back and resolved against the whole list.
  */
 export function resolveShipPose(
   prev: Pose,
@@ -201,8 +242,31 @@ export function resolveShipPose(
   mapRadius: number,
   localPoly: readonly Vec2[],
   scratch: Vec2[] = [],
+  near: NearIslands | null = null,
 ): ShipPoseResult {
-  const polyMax = polygonMaxRadius(localPoly);
+  if (near === null) return resolveAmong(prev, ship, islands, mapRadius, localPoly, scratch);
+  const { x, y, heading } = ship;
+  STRAY.near = near;
+  STRAY.out = false;
+  const res = resolveAmong(prev, ship, near.list, mapRadius, localPoly, scratch);
+  STRAY.near = null;
+  if (!STRAY.out) return res;
+  ship.x = x;
+  ship.y = y;
+  ship.heading = heading;
+  return resolveAmong(prev, ship, islands, mapRadius, localPoly, scratch);
+}
+
+/** `resolveShipPose` against exactly `islands`. */
+function resolveAmong(
+  prev: Pose,
+  ship: ShipState,
+  islands: readonly Island[],
+  mapRadius: number,
+  localPoly: readonly Vec2[],
+  scratch: Vec2[],
+): ShipPoseResult {
+  const polyMax = localHullRadius(localPoly);
   const heading0 = ship.heading;
   const bx = ship.x;
   const by = ship.y;
@@ -222,6 +286,7 @@ export function resolveShipPose(
   // PLACED inside a coastline, and every rollback lands back on the invalid
   // anchor. Production never reaches this branch (spawns are island-clear and
   // every resolved tick returns overlap-free).
+  noteCentre(ship);
   const world = transformPolygon(localPoly, prev.x, prev.y, prev.heading, scratch);
   if (overlapsAny(ship, world, islands, polyMax)) {
     ship.heading = heading0;
@@ -335,6 +400,7 @@ function attemptClear(
   ship.y = baseY;
   ship.heading = heading;
   clampCenter(ship, mapRadius, localPoly);
+  noteCentre(ship);
   const world = transformPolygon(localPoly, ship.x, ship.y, heading, scratch);
   pushClear(ship, world, islands, polyMax, limit);
   const cleared =
@@ -593,6 +659,7 @@ function pushOutOf(
   ACC.y += ny * depth;
   ship.x += nx * depth;
   ship.y += ny * depth;
+  noteCentre(ship);
   for (const p of world) {
     p.x += nx * depth;
     p.y += ny * depth;

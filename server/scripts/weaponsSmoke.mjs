@@ -126,6 +126,7 @@ import { Client } from '@colyseus/sdk';
 import {
   CONFIG,
   DEFAULT_CLASS_ID,
+  FrameDecoder,
   MSG,
   PROTOCOL_VERSION,
   aimPointOf,
@@ -134,6 +135,7 @@ import {
   bearing,
   damageMultiplierFor,
   effectiveStats,
+  encodeInput,
   equipmentMaxAmmo,
   familySlotFor,
   generateMap,
@@ -291,10 +293,11 @@ async function joinClient(name, cls, opts) {
     distinctOwn: new Set(),
     firstSeenDist: new Map(), // enemy mineId -> distance at first sighting
   };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.welcome, (m) => {
     ctx.welcome = m;
   });
-  room.onMessage(MSG.frame, (m) => onFrame(ctx, m));
+  room.onMessage(MSG.frame, (m) => onFrame(ctx, frames.decode(m)));
   // Every other server->client type is a no-op here (the D1 ping loop's 'p',
   // results, queue/lobby chatter) — registered so the SDK does not warn.
   for (const t of Object.values(MSG)) if (t !== MSG.welcome && t !== MSG.frame) room.onMessage(t, () => {});
@@ -411,7 +414,7 @@ async function pilotUntil(clients, done, timeoutMs, label, tickFn) {
     for (const c of clients) {
       const inp = neutralInput(c);
       c.script(c, inp);
-      c.room.send(MSG.input, inp);
+      c.room.sendBytes(MSG.input, encodeInput(inp));
     }
     tickFn?.();
     if (Date.now() - start > timeoutMs) throw new Error(`timeout (${secs(timeoutMs)}): ${label}`);

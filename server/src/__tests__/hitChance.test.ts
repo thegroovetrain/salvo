@@ -27,6 +27,7 @@ import {
   barRangeU,
   classHitChance,
   hitChance,
+  outlineHolds,
   shotHitChance,
 } from '../game/ai/hitChance.js';
 import { scatterOffset } from '../game/ai/tacticKit.js';
@@ -150,5 +151,44 @@ describe('barRangeU — where the side-on chance crosses the bar', () => {
     expect(barRangeU('iowa', reachOf('iowa'), 1.01)).toBe(0);
     expect(barRangeU('iowa', Number.NaN)).toBe(0);
     expect(barRangeU('iowa', 0)).toBe(0);
+  });
+});
+
+describe('the chance\'s own inside test is the shared one (spec-tick-time-halved)', () => {
+  it('answers exactly as pointInPolygon for every hull outline at any aspect, on points across and beyond it — vertices and edge lines included', () => {
+    const rng = mulberry32(0x51de);
+    let inside = 0;
+    let outside = 0;
+    for (const id of SHIP_CLASS_IDS) {
+      for (let k = 0; k < 40; k += 1) {
+        const poly = transformPolygon(hullSilhouette(id), 0, 0, rng.next() * Math.PI * 2);
+        const span = Math.max(...poly.map((v) => Math.hypot(v.x, v.y))) * 1.3;
+        const points: Vec2[] = [];
+        for (let n = 0; n < 400; n += 1) points.push({ x: (rng.next() * 2 - 1) * span, y: (rng.next() * 2 - 1) * span });
+        // The awkward ones: each vertex, and points level with a vertex (the crossing test's ties).
+        for (const v of poly) points.push({ x: v.x, y: v.y }, { x: (rng.next() * 2 - 1) * span, y: v.y }, { x: v.x, y: (rng.next() * 2 - 1) * span });
+        for (const p of points) {
+          const want = pointInPolygon(p, poly);
+          expect(outlineHolds(poly, p.x, p.y)).toBe(want);
+          if (want) inside += 1;
+          else outside += 1;
+        }
+      }
+    }
+    expect(inside).toBeGreaterThan(0);
+    expect(outside).toBeGreaterThan(0);
+  });
+
+  it('holds for an outline longer than any hull\'s (the edge columns grow)', () => {
+    const big: Vec2[] = Array.from({ length: 200 }, (_, i) => {
+      const a = (i / 200) * Math.PI * 2;
+      const r = 50 + 20 * Math.sin(7 * a);
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    });
+    const rng = mulberry32(77);
+    for (let n = 0; n < 2000; n += 1) {
+      const p = { x: (rng.next() * 2 - 1) * 80, y: (rng.next() * 2 - 1) * 80 };
+      expect(outlineHolds(big, p.x, p.y)).toBe(pointInPolygon(p, big));
+    }
   });
 });

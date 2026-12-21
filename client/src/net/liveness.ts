@@ -248,6 +248,13 @@ export function localizeDeadline(p: LivenessPayload, receivedAtMs: number): Live
  * An open stream never re-asks — the Meta API pushes a change (or
  * `unavailable`, which keeps the stream), and its heartbeat keeps the line
  * from looking stalled.
+ *
+ * A HIDDEN TAB LETS GO (Eric 2026-12-20). Once the tab has been hidden for
+ * `hiddenGrace` the stream is closed (`null` is published) and nothing is
+ * re-asked while it stays hidden; a forgotten background tab no longer holds a
+ * Meta API connection and a place in "online" for days. The moment the tab is
+ * visible again the stream reopens at once, with no backoff wait. A shorter
+ * hide changes nothing.
  */
 export const LIVENESS_STREAM = {
   /** The stream must answer (its headers) this soon. */
@@ -257,6 +264,9 @@ export const LIVENESS_STREAM = {
   stallTimeout: LIVENESS_HEARTBEAT_MS * 3,
   retryFirst: 1000,
   retryMax: 30_000,
+  /** A tab hidden this long lets go of the stream; it reopens as soon as the
+   *  tab is visible (Eric 2026-12-20: 5 minutes). */
+  hiddenGrace: 5 * 60_000,
 } as const;
 
 export interface LivenessStream {
@@ -275,6 +285,28 @@ export interface LivenessStreamOpts {
   countMe?: boolean;
   /** Injected in tests — the client clock the skew correction is taken against. */
   now?: () => number;
+  /** Injected in tests — the tab's visibility. Default: `document`'s; null (or
+   *  no `document`) means the stream never lets go. */
+  visibility?: PageVisibility | null;
+}
+
+/** Whether the tab is hidden, and a way to hear when that changes. */
+export interface PageVisibility {
+  isHidden(): boolean;
+  /** Returns the unsubscribe. */
+  onChange(listener: () => void): () => void;
+}
+
+/** The page's own visibility, or null where there is no `document`. */
+function documentVisibility(): PageVisibility | null {
+  if (typeof document === 'undefined') return null;
+  return {
+    isHidden: () => document.hidden,
+    onChange(listener) {
+      document.addEventListener('visibilitychange', listener);
+      return () => document.removeEventListener('visibilitychange', listener);
+    },
+  };
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -364,12 +396,94 @@ function jittered(delay: number): number {
 }
 
 /**
+ * The hidden-tab gate. Each "wanted period" has its own AbortController: a tab
+ * hidden for `hiddenGrace` PARKS (the period is aborted, which ends the open
+ * request or the backoff sleep), and turning visible RESUMES (a fresh period,
+ * and the parked loop is woken). `dispose` (stop) clears the timer, drops the
+ * listener and wakes a parked loop so it can end.
+ */
+interface HiddenGate {
+  /** The current period's signal: aborted on park and on stop. */
+  signal(): AbortSignal;
+  /** Resolves at once unless parked; else when visible again (or stopped). */
+  whileParked(): Promise<void>;
+  dispose(): void;
+}
+
+function makeHiddenGate(cancel: AbortSignal, visibility: PageVisibility | null): HiddenGate {
+  let period = new AbortController();
+  let parked = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wake: (() => void) | null = null;
+  const endPeriod = (): void => period.abort();
+  cancel.addEventListener('abort', endPeriod);
+  const park = (): void => {
+    timer = undefined;
+    // A page woken from sleep can run an overdue timer before its
+    // `visibilitychange`: a tab already visible again is not parked.
+    if (visibility?.isHidden() !== true) return;
+    parked = true;
+    period.abort();
+  };
+  const resume = (): void => {
+    parked = false;
+    period = new AbortController();
+    wake?.();
+    wake = null;
+  };
+  const onChange = (): void => {
+    if (visibility?.isHidden()) {
+      if (timer === undefined && !parked) timer = setTimeout(park, LIVENESS_STREAM.hiddenGrace);
+      return;
+    }
+    clearTimeout(timer);
+    timer = undefined;
+    if (parked) resume();
+  };
+  const unsubscribe = visibility?.onChange(onChange);
+  onChange(); // a tab that opens hidden starts the clock at once
+  return {
+    signal: () => period.signal,
+    whileParked: () => (parked && !cancel.aborted ? new Promise<void>((r) => (wake = r)) : Promise.resolve()),
+    dispose(): void {
+      clearTimeout(timer);
+      unsubscribe?.();
+      cancel.removeEventListener('abort', endPeriod);
+      period.abort();
+      wake?.();
+      wake = null;
+    },
+  };
+}
+
+/** The reconnect loop: follow the stream, publish null when it drops, wait out
+ *  the backoff; while parked, wait for the tab to come back, then connect at
+ *  once with the backoff reset. */
+async function followStream(path: string, cancel: AbortSignal, gate: HiddenGate, publish: (p: LivenessPayload | null) => void): Promise<void> {
+  let delay: number = LIVENESS_STREAM.retryFirst;
+  while (!cancel.aborted) {
+    const signal = gate.signal();
+    if (await streamOnce(path, signal, publish)) delay = LIVENESS_STREAM.retryFirst;
+    publish(null);
+    if (!signal.aborted) {
+      await sleep(jittered(delay), signal);
+      delay = Math.min(delay * 2, LIVENESS_STREAM.retryMax);
+    }
+    if (signal.aborted) {
+      await gate.whileParked();
+      delay = LIVENESS_STREAM.retryFirst;
+    }
+  }
+}
+
+/**
  * Follow the Meta API's live stream (`GET /liveness/stream`) for as long as the
  * caller wants it. Each pushed payload is published (its deadline localized to
  * this client's clock); an `unavailable` event, a dropped stream or one that
  * cannot be opened is published as `null` (unavailable) — a dropped one is
  * re-opened with jittered backoff. Those
  * reconnects are the ONLY repeated requests: an open stream asks nothing.
+ * A tab hidden for `hiddenGrace` lets the stream go until it is visible again.
  * Read with `fetch` (not `EventSource`) so the dev key rides a header.
  */
 export function startLivenessStream(
@@ -387,18 +501,12 @@ export function startLivenessStream(
       // a throwing consumer must not kill the stream
     }
   };
-  void (async () => {
-    let delay: number = LIVENESS_STREAM.retryFirst;
-    while (!cancel.signal.aborted) {
-      if (await streamOnce(path, cancel.signal, publish)) delay = LIVENESS_STREAM.retryFirst;
-      publish(null);
-      await sleep(jittered(delay), cancel.signal);
-      delay = Math.min(delay * 2, LIVENESS_STREAM.retryMax);
-    }
-  })();
+  const gate = makeHiddenGate(cancel.signal, opts.visibility === undefined ? documentVisibility() : opts.visibility);
+  void followStream(path, cancel.signal, gate, publish);
   return {
     stop(): void {
       cancel.abort();
+      gate.dispose();
     },
   };
 }

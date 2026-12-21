@@ -3900,7 +3900,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: THE 10 PX +XP CHART ICON READS AS A SMUDGE AT TRUE SIZE - Eric: "Not sure if it matters. We'll address later if it's an issue."
   evidence: amendment 8(e); `client/src/render/supplyDrops.ts`, `drops.ts` chart-icon handover.
 - source_spec: `_bmad-output/implementation-artifacts/spec-12-4-airdrops-and-supply-drops.md`
-  status: open - Epic 14 (Eric, epic-12 retro 2026-11-20, amendment 12(b)) - 2026-11-19
+  status: open - Epic 15 (was 14 until 2026-12-17; Eric, epic-12 retro 2026-11-20, amendment 12(b)) - 2026-11-19
   summary: THE REMAINING ROOM STREAMS ARE STILL DERIVED FROM THE 32-BIT PSEUDONYM MATERIAL `priv` - track ids `trk-<hex>` (raw mulberry32(priv) outputs, likely brute-forceable to priv), minute-airdrop positions (`dropSeed = priv ^ K`), pickup / wreck rolls (`dropSeed ^ ...`, visible in the own `ib`). Candidate fix: key them by HMAC from the room dispersion key, like the supply-spot / supply-scatter / stat-roll streams.
   evidence: review gate (Fable, reproduced the supply streams' recovery from the public chart); `server/src/game/dispersionKey.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-12-4-airdrops-and-supply-drops.md`
@@ -3931,7 +3931,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: THE RENDER DEV ENVIRONMENT IS NOT SET UP. Owed there: AC 2 (the hosted half of the opening test: link, resume, CORS and build check on Render with Key Value; host-this-match with one Meta API instance) and AC 3 (the capacity run: tickCost old vs new is done locally; the bounded live load run on the hosted game server, never more than 99 matches, until tick p95 passes 40 ms) whose number replaces the placeholder `HC_CAPACITY: "8"`. How the dev services get created while the Blueprint reads `main` is not ruled (Eric, story Open Question 2); the service names are the story's defaults until he confirms them (Open Question 4).
   evidence: `render.yaml` dev stack; story AC 2-4, task T10.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
-  status: open - needs Eric's ruling - 2026-12-08
+  status: PLANNED 2026-12-17 - Story 14.3 runs it on Vultr; was: open - needs Eric's ruling - 2026-12-08
   summary: THE CAPACITY RUN CANNOT READ PER-SERVER TICK NUMBERS ON RENDER AS BUILT. The numbers live only in the logs and the Meta API's `/dev/servers` (amendment 14 (a)); that route exists only with `HC_DEV_OPTIONS=1`, which also opens `POST /dev/host` (creates a match for whoever holds the key) and the other `/dev/*` routes. Options: set it on the dev Meta API for the run only, read the game server's logs, or a narrower key-gated read-only route. Not ruled.
   evidence: `meta/src/devRoutes.ts`, `meta/src/app.ts`, `server/scripts/loadTest.mjs` header.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
@@ -3967,7 +3967,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
   summary: THE LUA SCRIPTS ARE NOT REDIS-CLUSTER-SAFE: several build key names inside the script from prefixes passed as arguments, so the keys they touch are not declared and may sit in different slots. Fine on a single Redis (Render Key Value, Compose).
   evidence: `meta/src/lobbyRedis.ts` (READ and the action scripts take `codePrefix` / `ticketPrefix` / `batchPrefix`), `meta/src/queueRedis.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-3-three-services.md`
-  status: open - WANTED BY ERIC, own story - 2026-12-09
+  status: PLANNED 2026-12-17 - Story 14.1 (sprint-change-proposal-2026-12-17.md); was: open - WANTED BY ERIC, own story - 2026-12-09
   summary: DRAIN BEFORE DEPLOY. Eric 2026-12-09, verbatim: "What I want is to be able to let running games finish and pause the queue so no one can join, then once all games finish, run the deploy. That's fine if it needs to be its own story, but that's what I want." Today a game server told to stop ends every running match at once (Colyseus's default; the same before 13.3), and Render kills a service at most 300 s after asking it to stop, which is shorter than a match. The mechanism is not ruled.
   evidence: `server/src/index.ts` (the shutdown comment); `render.yaml` `maxShutdownDelaySeconds: 300`; 13.3 already lets a game server announce itself closed and the Meta API hold ready matches in the line.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-the-site-shell.md`

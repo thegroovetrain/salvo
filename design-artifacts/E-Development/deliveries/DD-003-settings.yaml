@@ -76,8 +76,8 @@ technical_requirements:
     - name: "Settings store (today's hullcracker.* localStorage keys, unchanged)"
       fields: ["motion", "UI scale", "HUD side", "colorblind assist", "aim color", "aim size", "master volume", "effects volume", "mono", "mute", "weapon select", "analytics"]
   open_questions:
-    - "Sign-out: 14.2 says 'Settings gains SIGN OUT', but Eric's 2026-12-07 ruling puts sign-out on the person icon; the settings spec has no sign-out row (handoff-log)."
-    - "The read-only key list becomes editable with 14.9 Key Rebinding; no design yet."
+    - "Sign-out: 15.2 says 'Settings gains SIGN OUT', but Eric's 2026-12-07 ruling puts sign-out on the person icon; the settings spec has no sign-out row (handoff-log)."
+    - "The read-only key list becomes editable with 15.9 Key Rebinding; no design yet."
     - "Row labels are today's words in sentence case (drafts)."
 
 acceptance_criteria:

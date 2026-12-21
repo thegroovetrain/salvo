@@ -5,7 +5,7 @@
 // Messages: "w" welcome (once), "i" input (client->server), "f" frame
 // (server->client, every tick).
 
-import type { GameConfig, HornId, HullId, ShipClassId } from './constants.js';
+import type { HornId, HullId, ShipClassId } from './constants.js';
 import type { ShiftId } from './sim/loadout.js';
 import type { SecondariesHeat } from './sim/secondaries.js';
 import type { TurretState } from './sim/turrets.js';
@@ -1714,8 +1714,9 @@ export interface ResultsMsg {
 
 /**
  * Server -> client handshake ("w"), sent once on join. Carries the map seed for
- * deterministic client-side island generation plus a CONFIG snapshot so the
- * client shares every tunable.
+ * deterministic client-side island generation. It carries no CONFIG copy
+ * (dropped at PROTOCOL_VERSION 127: no client read it): both sides run the
+ * CONFIG of their own build, and the version gate keeps the builds matched.
  */
 export interface WelcomeMsg {
   sessionId: string;
@@ -1724,5 +1725,4 @@ export interface WelcomeMsg {
   playerCap: number; // the cap the server sized the map against (feeds generateMap)
   fogSeed: number; // uint32 — the fog field's seed (Story 9.10): both sides derive the fog density field from it, the match clock and CONFIG.fog
   t: number; // ms — server time at welcome (seeds the client clock)
-  config: GameConfig;
 }

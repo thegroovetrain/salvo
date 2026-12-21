@@ -439,6 +439,8 @@ function makeRoom(world: SceneWorld, serverT: number): { room: Room; state: Reco
   const room = {
     state,
     send: noop,
+    sendBytes: noop,
+    connection: { isOpen: true }, // the input send (net/inputSend.ts) asks
     leave: () => Promise.resolve(0),
     onMessage: noop,
     onError: noop,

@@ -1,4 +1,4 @@
-# WDS Test Scenario TS-005: Sign-in (validates DD-005 → Story 14.2)
+# WDS Test Scenario TS-005: Sign-in (validates DD-005 → Story 15.2)
 # Paths are relative to design-artifacts/.
 
 test_scenario:
@@ -15,7 +15,7 @@ test_objectives:
   - "Sign-in never leaves the page or loses a queue (pending agent defaults #1, #2)."
 
 test_environment:
-  where: "the dev realm once 14.1 / 14.2 exist (accounts required there)"
+  where: "the dev realm once 15.1 / 15.2 exist (accounts required there)"
   window_sizes: ["1366x768", "1920x1080", "1366x480 (short)"]
   browsers: ["Chromium", "Firefox"]
   test_data:
@@ -78,7 +78,7 @@ edge_cases:
     priority: "medium"
     steps:
       - action: "Set a callsign and ship as a guest; sign in with a fresh account."
-      - expected: "The setup carries over (agent default #3; 14.3 seed-from-local)."
+      - expected: "The setup carries over (agent default #3; 15.3 seed-from-local)."
 
 design_system_checks:
   - id: "DS-001"

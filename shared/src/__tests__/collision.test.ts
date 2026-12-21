@@ -5,6 +5,7 @@ import { MAP_RULES, generateMap, islandFromPolygon } from '../sim/map.js';
 import {
   applyGroundingDamp,
   groundingSpeedFactor,
+  nearIslandsOf,
   polygonOverlapsSolid,
   resolveShipPose,
   solidEscape,
@@ -1033,5 +1034,36 @@ describe('solidEscape — the minimal push-out off a solid', () => {
 
   it('answers null when no push within the cap clears the solid', () => {
     expect(solidEscape(box, block, 0.5)).toBeNull();
+  });
+});
+
+describe('resolveShipPose handed the islands near the hull', () => {
+  it('gives the whole list\'s pose and contact — afloat, pressing land, dropped inside it, at the rim, and far from where they were taken', () => {
+    const map = generateMap(7, CONFIG.map.playerCap);
+    const rng = mulberry32(0x9ea2);
+    const spread = (half: number): number => (rng.next() * 2 - 1) * half;
+    let touched = 0;
+    let free = 0;
+    for (let n = 0; n < 3000; n++) {
+      const isle = map.islands[Math.floor(rng.next() * map.islands.length)];
+      const coast = isle.poly[Math.floor(rng.next() * isle.poly.length)];
+      const ang = rng.next() * 2 * Math.PI;
+      const at = n % 5 === 0 ? { x: Math.cos(ang) * map.radius, y: Math.sin(ang) * map.radius } : n % 11 === 0 ? isle.pole : coast;
+      const poly = hullSilhouette(HULL_IDS[n % HULL_IDS.length]);
+      const prev = { x: at.x + spread(150), y: at.y + spread(150), heading: rng.next() * 2 * Math.PI };
+      const step = n % 13 === 0 ? 90 : 3;
+      const cand = { x: prev.x + spread(step), y: prev.y + spread(step), heading: prev.heading + spread(0.1), speed: spread(40) };
+      const room = n % 3 === 0 ? 20 : 400; // a small room is often left, and then the whole list must decide
+      const near = nearIslandsOf(map.islands, { x: prev.x + spread(room), y: prev.y + spread(room) }, poly, room);
+      const whole = { ...cand };
+      const few = { ...cand };
+      const wantRes = resolveShipPose(prev, whole, map.islands, map.radius, poly, []);
+      const gotRes = resolveShipPose(prev, few, map.islands, map.radius, poly, [], near);
+      expect(few, `#${n}`).toEqual(whole);
+      expect(gotRes, `#${n}`).toEqual(wantRes);
+      if (wantRes.contact) touched += 1;
+      else free += 1;
+    }
+    expect(Math.min(touched, free)).toBeGreaterThan(0);
   });
 });

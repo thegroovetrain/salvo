@@ -72,7 +72,7 @@
 // env: HC_SMOKE_HEADFUL=1 — show the browser; HC_SMOKE_NO_BROWSER=1 — skip step 8.
 
 import { Client } from '@colyseus/sdk';
-import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, MSG, PROTOCOL_VERSION, QUEUE_EVENT, QUEUE_STATE, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
+import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, FrameDecoder, MSG, PROTOCOL_VERSION, QUEUE_EVENT, QUEUE_STATE, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
 import { holdGates, installDevKey, logLines } from './stackLib.mjs';
 import { COUNT_RE, DIALOG, TIMER_RE, assertFaces, assertTrail, fakeQueue, followSlot, openSite, pageUntil, queueFor, setDeploy, siteCopy, slotText, slotState, stateTrail, waitMounted, waitSlot, watchGame } from './siteLib.mjs';
@@ -236,8 +236,9 @@ async function board(captain) {
   const client = new Client(`ws://${seat.publicAddress}`);
   const room = await within(client.consumeSeatReservation(seat), 10000, `${captain.name} consuming the seat`);
   captain.room = room;
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.welcome, (m) => { captain.welcome = m; });
-  room.onMessage(MSG.frame, (f) => { captain.frames.push(f); });
+  room.onMessage(MSG.frame, (f) => { captain.frames.push(frames.decode(f)); });
   room.onMessage(MSG.results, (m) => { captain.results = m; });
   room.onMessage(MSG.ping, (m) => room.send(MSG.ping, { n: m.n }));
   room.onMessage('*', () => {});
@@ -615,8 +616,8 @@ async function stepBrowser(holdMs) {
     await until(async () => (await counts('A')).pooled === 1, 10000, 'the captain pooled again');
     await sleep(1200);
     const t0 = await readQueued(page, 'queued on the front page');
-    await page.locator('a.front-link[href="/how-to-play/"]').first().click();
-    await until(async () => new URL(page.url()).pathname === '/how-to-play/' && (await page.locator('#page').getAttribute('data-page')) === 'how-to-play', 10000, 'the link landing on /how-to-play/', 100);
+    await page.locator('a.front-link[href="/guide/"]').first().click();
+    await until(async () => new URL(page.url()).pathname === '/guide/' && (await page.locator('#page').getAttribute('data-page')) === 'guide', 10000, 'the link landing on /guide/', 100);
     await sleep(1500);
     const t1 = await readQueued(page, 'after the page move');
     assert(t1 > t0, `the timer did not keep counting across the page move (${t0}s, then ${t1}s)`);
@@ -645,7 +646,7 @@ async function stepBrowser(holdMs) {
     await until(() => seen.frames >= 100, 40000, 'the browser receiving frames from a game server', 200);
     assert(!seen.ticketInUrl, 'the browser put a ticket in a request URL');
     const waited = ((Date.now() - joinedAt) / 1000).toFixed(1);
-    return `the built Portal's site queued Casual · Solo through the Meta API (join 200, an event stream, the ticket in its header); X left at once (slot idle, setup enabled, pool 0); queued again, the slot kept counting across a link to /how-to-play/ (${t0}s → ${t1}s) and a reload (→ ${t2}s, re-attached, not re-joined); at the hold's end (${waited}s) the game mounted at /play/${roomId} and played on ${seen.socket} (${seen.frames} frames); the slot read [${rawTrail.join(' → ')}] (the second QUEUE_JOINING: the reload's re-attach), ${shown} faces all obeying Q3 (timer SEARCHING–FINALIZING, counter SEARCHING, X only cancellable); a \`failed\` after Let's go reopened the dialog with "${failedWords}" (= copy.ts QUEUE_ERROR)`;
+    return `the built Portal's site queued Casual · Solo through the Meta API (join 200, an event stream, the ticket in its header); X left at once (slot idle, setup enabled, pool 0); queued again, the slot kept counting across a link to /guide/ (${t0}s → ${t1}s) and a reload (→ ${t2}s, re-attached, not re-joined); at the hold's end (${waited}s) the game mounted at /play/${roomId} and played on ${seen.socket} (${seen.frames} frames); the slot read [${rawTrail.join(' → ')}] (the second QUEUE_JOINING: the reload's re-attach), ${shown} faces all obeying Q3 (timer SEARCHING–FINALIZING, counter SEARCHING, X only cancellable); a \`failed\` after Let's go reopened the dialog with "${failedWords}" (= copy.ts QUEUE_ERROR)`;
   } finally {
     await browser.close();
   }

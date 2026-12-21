@@ -286,21 +286,6 @@ class MinHeap {
     this.size = 0;
   }
 
-  private less(i: number, j: number): boolean {
-    const a = this.keys[i];
-    const b = this.keys[j];
-    return a < b || (a === b && this.ids[i] < this.ids[j]);
-  }
-
-  private swap(i: number, j: number): void {
-    const k = this.keys[i];
-    this.keys[i] = this.keys[j];
-    this.keys[j] = k;
-    const d = this.ids[i];
-    this.ids[i] = this.ids[j];
-    this.ids[j] = d;
-  }
-
   private grow(): void {
     const keys = new Float64Array(this.keys.length * 2);
     keys.set(this.keys);
@@ -310,17 +295,24 @@ class MinHeap {
     this.ids = ids;
   }
 
+  /** Add an entry. The order is (key, then id) — a total order, so the pop
+   *  sequence is the same whatever shape the heap holds inside. */
   push(key: number, id: number): void {
     if (this.size === this.keys.length) this.grow();
+    const keys = this.keys;
+    const ids = this.ids;
     let i = this.size++;
-    this.keys[i] = key;
-    this.ids[i] = id;
+    // Sift the hole up: move each larger parent down, then seat the entry once.
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (!this.less(i, p)) break;
-      this.swap(i, p);
+      const pk = keys[p];
+      if (!(key < pk || (key === pk && id < ids[p]))) break;
+      keys[i] = pk;
+      ids[i] = ids[p];
       i = p;
     }
+    keys[i] = key;
+    ids[i] = id;
   }
 
   /** Key of the top entry (call only when size > 0). */
@@ -332,26 +324,30 @@ class MinHeap {
   pop(): number {
     const top = this.ids[0];
     this.size--;
-    if (this.size > 0) {
-      this.keys[0] = this.keys[this.size];
-      this.ids[0] = this.ids[this.size];
-      this.siftDown();
-    }
+    if (this.size > 0) this.siftDown(this.keys[this.size], this.ids[this.size]);
     return top;
   }
 
-  private siftDown(): void {
+  /** Seat the entry (key, id) from the root: move the smaller child up into
+   *  the hole while it orders before the entry. */
+  private siftDown(key: number, id: number): void {
+    const keys = this.keys;
+    const ids = this.ids;
+    const size = this.size;
     let i = 0;
     for (;;) {
-      const l = 2 * i + 1;
-      const r = l + 1;
-      let m = i;
-      if (l < this.size && this.less(l, m)) m = l;
-      if (r < this.size && this.less(r, m)) m = r;
-      if (m === i) return;
-      this.swap(i, m);
+      let m = 2 * i + 1;
+      if (m >= size) break;
+      const r = m + 1;
+      if (r < size && (keys[r] < keys[m] || (keys[r] === keys[m] && ids[r] < ids[m]))) m = r;
+      const mk = keys[m];
+      if (!(mk < key || (mk === key && ids[m] < id))) break;
+      keys[i] = mk;
+      ids[i] = ids[m];
       i = m;
     }
+    keys[i] = key;
+    ids[i] = id;
   }
 }
 

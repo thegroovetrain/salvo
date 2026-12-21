@@ -140,8 +140,8 @@ import { gunBand, kiteHoldOf, ownLitZones, selfIdOf } from './doctrine.js';
 import { atCover } from './cover.js';
 import { coverUsable } from './posture.js';
 import { probeExit } from './unbeachProbe.js';
-import { crateApproachThrottle, noteSupplyCrates, routeFailedToward, supplyCrateTarget, supplyBarsOf, supplyGoalOf, supplySteerPoint, waitingForSupply, type SupplyReading } from './supplyDrops.js';
-import { laneDrop } from './drops.js';
+import { crateApproachThrottle, noteSupplyCrates, routeFailedToward, supplyCrateTarget, supplyBarsOf, supplyGoalOf, supplyNoteSighted, supplySighted, supplySteerPoint, waitingForSupply, type SupplyReading } from './supplyDrops.js';
+import { laneDrop, laneSighted } from './drops.js';
 import {
   RUDDER_GAIN,
   avoidHulls,
@@ -341,8 +341,8 @@ function chooseShot(
   sit: BotSituation,
   target: BotTrack | null,
   posture: BotPosture,
+  ranked: readonly RankedSlot[] = rankedSlots(self, sit.profile),
 ): Shot | null {
-  const ranked = rankedSlots(self, sit.profile);
   const base: TacticContext = { self, mind, sit, port, target, posture, slot: -1 };
   const placed = firePass('placement', ranked, base);
   if (placed !== null) return placed;
@@ -364,8 +364,9 @@ function chooseAct(
   sit: BotSituation,
   target: BotTrack | null,
   posture: BotPosture,
+  ranked: readonly RankedSlot[] = rankedSlots(self, sit.profile),
 ): number | null {
-  for (const r of rankedSlots(self, sit.profile)) {
+  for (const r of ranked) {
     const tactic = tacticFor(r.id);
     if (tactic === undefined || tactic.kind !== 'ability') continue; // unknown id: fail closed
     if (!slotReady(self, r.slot)) continue;
@@ -642,7 +643,7 @@ function idleBearing(ctx: NavCtx, port: BotWorldPort, sit: BotSituation): number
 function supplyOrIdleBearing(ctx: NavCtx, port: BotWorldPort, sit: BotSituation, posture: BotPosture): number {
   const goal = seekingSupply(ctx.mind, null, posture);
   if (goal === null) return idleBearing(ctx, port, sit);
-  return steerToward(ctx, supplySteerPoint(goal, ctx.mind.view?.drops ?? [], ctx.pos, ctx.now, ctx.mind.supplyCrates));
+  return steerToward(ctx, supplySteerPoint(goal, supplySighted(ctx.mind.view, goal, ctx.now), ctx.pos, ctx.now, ctx.mind.supplyCrates));
 }
 
 /** The supply goal the helm follows this tick: only a `reposition` with NO
@@ -659,9 +660,8 @@ function seekingSupply(mind: BotMind, target: BotTrack | null, posture: BotPostu
  *  "on the line"; the goal's route is kept, so the bearing falls straight
  *  back once the crate is gone). Never while holding. */
 function laneNudged(ctx: NavCtx, posture: BotPosture, goal: number): number {
-  const drops = ctx.mind.view?.drops ?? [];
-  if (drops.length === 0 || posture === 'hold') return goal;
-  const crate = laneDrop(ctx.pos, goal, drops);
+  if (posture === 'hold') return goal;
+  const crate = laneDrop(ctx.pos, goal, laneSighted(ctx.mind.view, ctx.pos));
   return crate !== null && lineClear(ctx.nav.grid, ctx.pos, crate) ? bearing(ctx.pos, crate) : goal;
 }
 
@@ -858,7 +858,7 @@ function helmFor(
 function crateThrottle(self: BotSelf, mind: BotMind, port: BotWorldPort, target: BotTrack | null, posture: BotPosture): number {
   const goal = seekingSupply(mind, target, posture);
   if (goal === null) return 1;
-  const crate = supplyCrateTarget(goal, mind.view?.drops ?? [], self.state, port.now, mind.supplyCrates);
+  const crate = supplyCrateTarget(goal, supplySighted(mind.view, goal, port.now), self.state, port.now, mind.supplyCrates);
   return crate === null ? 1 : crateApproachThrottle(self.state, crate, self.stats.kinematics);
 }
 
@@ -938,16 +938,21 @@ function entryDamped(self: BotSelf, mind: BotMind, port: BotWorldPort, want: num
  * equality test still earns its keep: a test (or a frozen tick) that hands
  * the brain a view it did NOT capture this tick must not re-run the memory
  * prune or re-credit Hit Calls against it.
+ *
+ * Returns the tick's SITUATION, built once here and handed on to the
+ * decision: nothing it reads (the bot's own record, the port, the view's lit
+ * zones, the tier) is touched by the fold.
  */
-function ingest(self: BotSelf, mind: BotMind, port: BotWorldPort): void {
-  if (mind.view === null || mind.viewAt !== port.now) return;
+function ingest(self: BotSelf, mind: BotMind, port: BotWorldPort): BotSituation {
+  const sit = situationOf(self, mind, port);
+  if (mind.view === null || mind.viewAt !== port.now) return sit;
   // Cycle 165: the bot's OWN beam — this tick's angle and the one it remembered
   // from its last fold, as a client compares consecutive frames — and its
   // situation feed the sweep-miss drop.
   const beam = { sweepAngle: self.sweepAngle, lastSweep: mind.lastSweep };
   // No fog on the site: radar sees through fog (amendment 210 retired
   // amendment 169's fogged-plot exemption from the sweep-miss rule).
-  const site = { ...situationOf(self, mind, port), raster: port.map.heightRaster };
+  const site = { ...sit, raster: port.map.heightRaster };
   foldView(mind, mind.view, port.now, { beam, site });
   mind.lastSweep = self.sweepAngle;
   // Story 8.15, amendment 115: the seen-torpedo table (HUNKER's (was DAMAGE CUT until Story 9.9) inbound trigger).
@@ -955,7 +960,11 @@ function ingest(self: BotSelf, mind: BotMind, port: BotWorldPort): void {
   noteMines(mind, port.now); // a late-noticing tier's first-seen table (ai/attention.ts)
   // Story 12.4: the crates seen in the supply goal's circle (Eric
   // 2026-11-19, "Remember if it's not expensive").
-  if (mind.supplyGoal) noteSupplyCrates(mind.supplyGoal, (mind.supplyCrates ??= []), mind.view.drops, self.state, port.map.islands);
+  if (mind.supplyGoal) {
+    const memory = (mind.supplyCrates ??= []);
+    noteSupplyCrates(mind.supplyGoal, memory, supplyNoteSighted(mind.view, mind.supplyGoal, memory), self.state, port.map.islands);
+  }
+  return sit;
 }
 
 /** The trigger half of a decision. A LEVEL shot (the machine gun, Story 8.15)
@@ -1037,16 +1046,17 @@ function deliberateNow(self: BotSelf, mind: BotMind, sit: BotSituation, port: Bo
 function refreshSupplyGoal(self: BotSelf, mind: BotMind, sit: BotSituation, port: BotWorldPort): void {
   const drops = port.supplyDrops?.() ?? [];
   const ctx = navCtxOf(self, mind, port, false);
+  const prev = mind.supplyGoal ?? null;
   const reading: SupplyReading = {
     pos: sit,
     now: port.now,
-    sighted: mind.view?.drops ?? [],
+    // Read only of the previous goal's circle, once it has landed (keptGoal).
+    sighted: prev === null ? [] : supplySighted(mind.view, prev, port.now),
     remembered: mind.supplyCrates,
     slackU: supplySlackU(self),
     heldAshore: (spot) => reachedAshoreGoal(ctx, spot),
     routeFailed: (goal) => routeFailedToward(mind.route, goal),
   };
-  const prev = mind.supplyGoal ?? null;
   mind.supplyBars = supplyBarsOf(drops, mind.supplyBars ?? [], prev, reading);
   mind.supplyGoal = drops.length === 0 ? null : supplyGoalOf(drops, patrolDisc(port, sit), { ...reading, bars: mind.supplyBars }, prev);
   // A new goal, or none: what was remembered was another drop's.
@@ -1091,8 +1101,7 @@ function idleAim(self: BotSelf, sit: BotSituation, target: BotTrack | null): num
  */
 export const COMBAT_BRAIN: BotBrain = {
   decide(self: BotSelf, mind: BotMind, port: BotWorldPort, deliberate = true): BotDecision {
-    ingest(self, mind, port);
-    const sit = situationOf(self, mind, port);
+    const sit = ingest(self, mind, port);
     if (deliberate) deliberateNow(self, mind, sit, port);
     const target = resolveTarget(mind);
     const posture = mind.posture;
@@ -1100,12 +1109,15 @@ export const COMBAT_BRAIN: BotBrain = {
     stampNextPose(self, mind, port.now, helm);
     const guns = gunTargetOf(mind, target); // Normal: its FOCUS (ai/attention.ts); else the target
     const plan = planSecondaries(self, mind, sit, guns, posture); // before the shot: a sweep holds the battery's click
-    const shot = chooseShot(self, mind, port, sit, guns, posture);
+    // The fitted slots in appetite order, ranked ONCE for the shot and the
+    // press: nothing between the two reads touches the loadout or the profile.
+    const ranked = rankedSlots(self, sit.profile);
+    const shot = chooseShot(self, mind, port, sit, guns, posture, ranked);
     return {
       throttle: helm.throttle,
       rudder: helm.rudder,
       ...triggerOf(self, mind, sit, guns, shot, plan),
-      act: chooseAct(self, mind, port, sit, target, posture),
+      act: chooseAct(self, mind, port, sit, target, posture, ranked),
       spendChoice: deliberate ? chooseSpend(sit.profile, spendStateOf(self), undefined, mind.spendRng) : null,
     };
   },
@@ -1121,8 +1133,7 @@ export const COMBAT_BRAIN: BotBrain = {
    * postures that chase one are unreachable), a shot, or an ability press.
    */
   decideHeld(self: BotSelf, mind: BotMind, port: BotWorldPort, deliberate = true): BotDecision {
-    ingest(self, mind, port);
-    const sit = situationOf(self, mind, port);
+    const sit = ingest(self, mind, port);
     mind.targetKey = null; // unconditional: a held bot NEVER carries a target
     if (deliberate) {
       refreshSupplyGoal(self, mind, sit, port);

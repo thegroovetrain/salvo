@@ -50,6 +50,7 @@ import { OwnBattery } from '../sim/ownBattery.js';
 import { OwnLaunchers } from '../sim/ownLaunchers.js';
 import { latchOnOwnFrame, OPEN_LATCHES } from '../sim/abilityLatch.js';
 import type { Connection } from '../net/connection.js';
+import { sendInput } from '../net/inputSend.js';
 import { ServerClock } from '../net/clock.js';
 import { ContactStore, SnapshotBuffer } from '../net/snapshots.js';
 import { bindRoom, type RoomUnbind } from '../net/roomBindings.js';
@@ -175,7 +176,7 @@ export function buildGame(
     camera,
     keyboard,
     mouse,
-    sampler: new InputSampler((type, msg) => conn.room.send(type, msg)),
+    sampler: new InputSampler((type, msg) => sendInput(conn.room, type, msg)),
     ownView,
     contactViews: new ContactViews(stage.layers.ship, nameplates, (x, y) => countermeasure.coverAt(x, y)),
     nameplates,

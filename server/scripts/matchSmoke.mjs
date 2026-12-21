@@ -63,7 +63,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
 import {
-  CONFIG, DEFAULT_CLASS_ID, PROTOCOL_VERSION, bearing, angleDiff, generateMap, islandBlocksSegment, islandDistance,
+  CONFIG, DEFAULT_CLASS_ID, FrameDecoder, PROTOCOL_VERSION, encodeInput, bearing, angleDiff, generateMap, islandBlocksSegment, islandDistance,
   effectiveStats, equipmentMaxAmmo, equipmentReloadMs, damageMultiplierFor, familySlotFor, launcherArcHolds, regenGain, zoneRingRadii,
   launcherAimPoint, launcherStationWorld, torpedoLaunchPoint,
 } from '@salvo/shared';
@@ -322,8 +322,9 @@ async function joinClient(name, { pose, fit } = {}) {
     boomsOnMe: 0, readyHpViolations: 0, activated: false, dmgActive: [],
     sunkSeen: false, sunkBy: 'UNSET', results: null, leftCode: null,
   };
+  const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (m) => (ctx.welcome = m));
-  room.onMessage('f', (m) => onFrame(ctx, m));
+  room.onMessage('f', (m) => onFrame(ctx, frames.decode(m)));
   room.onMessage('r', (m) => {
     ctx.results = m;
     ctx.resultsT = ctx.lastT; // ResultsMsg carries no clock: the last frame's server time
@@ -376,14 +377,14 @@ function input(ctx) {
 
 /** Send a dead-stop input. */
 function idle(ctx) {
-  ctx.room.send('i', input(ctx));
+  ctx.room.sendBytes('i', encodeInput(input(ctx)));
 }
 
 /** AIM WITHOUT A CLICK: dead stop, aim = the bearing to B, the fireSeq not
  *  bumped — the launchers point at the aim inside their bands and nothing
  *  fires. */
 function aimOnly(ctx) {
-  ctx.room.send('i', { ...input(ctx), aim: bearing(A_POSE, B_POSE), aimDist: D });
+  ctx.room.sendBytes('i', encodeInput({ ...input(ctx), aim: bearing(A_POSE, B_POSE), aimDist: D }));
 }
 
 /** True once A's fore launcher sits on LAUNCH_BRG (its derived angle, ON_AIM_TOL_RAD). */
@@ -405,7 +406,7 @@ function fire(ctx) {
   ctx.fireSeq += 1;
   // A positive aim distance names the area (Story 10.6: a torpedo click with
   // none is refused out-of-arc).
-  ctx.room.send('i', { ...input(ctx), aim: bearing(A_POSE, B_POSE), aimDist: D });
+  ctx.room.sendBytes('i', encodeInput({ ...input(ctx), aim: bearing(A_POSE, B_POSE), aimDist: D }));
 }
 
 function phase(ctx) {

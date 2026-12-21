@@ -24,8 +24,11 @@
 //     island met by none of them is "clear" in the reference too;
 //   - each candidate then takes the reference's own `segCircleHit` broadphase
 //     and `core` early-out, and the exact edge test through
-//     `segPolygonBlocked` (silhouette.ts: the reference's edge test behind
-//     per-chunk boxes that only skip edges provably out of reach);
+//     `segPolygonBlockingChunk` (silhouette.ts: the reference's edge test
+//     behind per-chunk boxes that only skip edges provably out of reach).
+//     `losClear` asks the circles and cores of ALL its candidates before any
+//     coastline: "blocked" is an OR over the islands, so the order changes
+//     the cost and never the answer;
 //   - a segment with an end outside the grid (or non-finite) takes the
 //     reference loop.
 // `islandIndex.test.ts` holds both queries equal to the reference on
@@ -37,8 +40,9 @@
 import { segCircleHit } from '../math/geom.js';
 import type { Vec2 } from '../math/vec.js';
 import type { Island } from '../types.js';
+import { coastDistance } from './coastIndex.js';
 import { islandBlocksSegment, islandSegHit } from './island.js';
-import { boxMayTouch, buildPolyChunks, pointInPolygon, pointMayBeInside, segPolygonEdgeBlocked, type PolyChunks } from './silhouette.js';
+import { boxMayTouch, buildPolyChunks, pointInPolygon, pointMayBeInside, segPolygonBlockingChunk, type PolyChunks } from './silhouette.js';
 
 /** Grid cell size (u): a few cells per large island, a few tens along the longest eye ray. */
 const GRID_CELL_U = 250;
@@ -48,6 +52,13 @@ const GRID_PAD = 1;
 
 /** The grid never exceeds this many cells a side (a degenerate island list cannot allocate the heap). */
 const GRID_MAX_SIDE = 512;
+
+/** How deep (u) inside a core a line must run for `blockedSlack` to count on
+ *  it — far past any float dust `segCircleHit` has at board scale. */
+const CORE_MARGIN_U = 0.5;
+
+/** The most room (u) `clearSlack` reports: a hull spends this in tens of ticks. */
+const CLEAR_SLACK_MAX_U = 60;
 
 /** Bearing sectors a `LosHints` memory is cut into (a diamond-angle fan about the eye). */
 const HINT_SECTORS = 32;
@@ -90,6 +101,60 @@ function remember(hints: LosHints, sector: number, i: number): void {
   hints[base] = i;
 }
 
+/** The squared distance between segment a->b and a coastline it does not cross: some
+ *  vertex of one is nearest a point of the other. */
+function coastGap2(a: Vec2, b: Vec2, poly: readonly Vec2[]): number {
+  let best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    best = Math.min(best, segDistance2(poly[i], a, b), segDistance2(a, poly[j], poly[i]), segDistance2(b, poly[j], poly[i]));
+  }
+  return best;
+}
+
+/** A disc that is all land. */
+interface LandDisc extends Vec2 {
+  readonly r: number;
+}
+
+/** Land discs kept per island, and the sample grid (a side) their centres come from. */
+const DISCS_PER_ISLAND = 10;
+const DISC_GRID = 10;
+
+/**
+ * Up to DISCS_PER_ISLAND discs that lie wholly on the island: its core, then
+ * greedily the widest disc about a grid point inland that no kept disc
+ * already covers the middle of. A disc's radius is its centre's distance to
+ * the coastline, so nothing but land is inside it. Cost only: the more land
+ * they cover, the more blocked lines `blockedSlack` is sure of.
+ */
+function landDiscs(isle: Island): LandDisc[] {
+  const kept: LandDisc[] = isle.core > 0 ? [{ x: isle.pole.x, y: isle.pole.y, r: isle.core }] : [];
+  const found: LandDisc[] = [];
+  for (let j = 0; j < DISC_GRID; j++) {
+    for (let i = 0; i < DISC_GRID; i++) {
+      const p = { x: isle.x + ((2 * i + 1) / DISC_GRID - 1) * isle.r, y: isle.y + ((2 * j + 1) / DISC_GRID - 1) * isle.r };
+      if (pointInPolygon(p, isle.poly)) found.push({ ...p, r: coastDistance(p, isle.poly) });
+    }
+  }
+  found.sort((a, b) => b.r - a.r);
+  for (const d of found) {
+    if (kept.length >= DISCS_PER_ISLAND) break;
+    if (kept.every((k) => (k.x - d.x) ** 2 + (k.y - d.y) ** 2 > k.r * k.r)) kept.push(d);
+  }
+  return kept;
+}
+
+/** Squared distance from `p` to segment a->b. */
+function segDistance2(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  const qx = a.x + t * dx - p.x;
+  const qy = a.y + t * dy - p.y;
+  return qx * qx + qy * qy;
+}
+
 /** One axis of the cell walk (Amanatides–Woo): the step, the parametric cell width and the next crossing. */
 interface WalkAxis {
   step: number;
@@ -120,6 +185,7 @@ export class IslandIndex {
   private readonly snapshot: readonly Island[];
   private readonly polys: readonly (readonly Vec2[])[];
   private readonly chunks: readonly PolyChunks[];
+  private readonly discs: Array<readonly LandDisc[] | undefined>;
   private readonly ox: number;
   private readonly oy: number;
   private readonly side: number;
@@ -127,7 +193,12 @@ export class IslandIndex {
   private readonly cellItems: Uint32Array;
   private readonly stamp: Uint32Array;
   private readonly found: Uint32Array;
+  private readonly asked = new Uint32Array(HINT_SLOTS);
+  /** Per island, the coastline chunk that last blocked a ray — asked first by the next one. */
+  private readonly lastChunk: Uint32Array;
   private query = 0;
+  /** The island that blocked the last `losClear`, or -1 (clear, or the reference loop answered). */
+  private lastBlocker = -1;
   // "Is the ray's ORIGIN inside island i?" — one ray-cast per (origin, island),
   // remembered while the origin stays put (an observer's rays share it).
   private originX = NaN;
@@ -141,8 +212,10 @@ export class IslandIndex {
     this.snapshot = [...islands];
     this.polys = islands.map((isle) => isle.poly);
     this.chunks = islands.map((isle) => buildPolyChunks(isle.poly));
+    this.discs = new Array<readonly LandDisc[] | undefined>(islands.length).fill(undefined);
     this.stamp = new Uint32Array(islands.length);
     this.found = new Uint32Array(islands.length);
+    this.lastChunk = new Uint32Array(islands.length);
     this.insideStamp = new Uint32Array(islands.length);
     this.insideIs = new Uint8Array(islands.length);
     const ext = gridExtent(islands);
@@ -177,19 +250,68 @@ export class IslandIndex {
    */
   losClear(a: Vec2, b: Vec2, hints?: LosHints): boolean {
     if (this.islands.length === 0) return true;
+    this.lastBlocker = -1;
     this.setOrigin(a);
     const q = this.nextQuery();
     const sector = hints === undefined ? 0 : hintSector(b.x - a.x, b.y - a.y);
     if (hints !== undefined && this.hintBlocks(a, b, hints, sector, q)) return false;
     const n = this.candidates(a, b, q);
     if (n < 0) return this.losClearReference(a, b);
-    for (let k = 0; k < n; k++) {
-      const i = this.found[k];
-      if (!this.blocks(i, a, b)) continue;
-      if (hints !== undefined) remember(hints, sector, i);
-      return false;
+    const i = this.firstBlocker(this.found, n, a, b);
+    if (i < 0) return true;
+    if (hints !== undefined) remember(hints, sector, i);
+    return false;
+  }
+
+  /**
+   * THE BLOCKED-LINE SLACK: how far (u) BOTH ends of a->b may each move —
+   * any way, at once — with the line certain to stay blocked by a land
+   * disc (`landDiscs`) of the island that blocked the last `losClear` — asked
+   * right after it answered false for this line; 0 when none is that sure. Moving both ends by at most
+   * `s` moves every point of the segment by at most `s`, so a segment `d`
+   * from a disc's centre stays within `d + s` of it: for s <= r -
+   * CORE_MARGIN_U - d the moved segment still runs CORE_MARGIN_U deep through
+   * the disc — over land, so it crosses the coastline or starts ashore and
+   * `islandBlocksSegment` answers "blocked" (the bounding circle, asked
+   * first, is held to the same margin). A caller that keeps
+   * the two ends and the slack may answer "blocked" without asking until
+   * either end has moved farther (`signals.ts`).
+   */
+  blockedSlack(a: Vec2, b: Vec2): number {
+    if (this.lastBlocker < 0) return 0;
+    const isle = this.islands[this.lastBlocker];
+    let best = 0;
+    for (const disc of this.discsOf(this.lastBlocker)) {
+      const need = disc.r - CORE_MARGIN_U - best; // how near the centre the line must pass to beat the best so far
+      if (!(need > 0) || !(segDistance2(disc, a, b) < need * need)) continue; // NaN: no
+      best = disc.r - CORE_MARGIN_U - Math.sqrt(segDistance2(disc, a, b));
     }
-    return true;
+    return Math.min(best, Math.max(0, isle.r - CORE_MARGIN_U - Math.sqrt(segDistance2(isle, a, b))));
+  }
+
+  /**
+   * THE CLEAR-LINE SLACK, `blockedSlack`'s mirror, asked of a line that IS
+   * clear: how far (u) both ends may each move with the line certain to stay
+   * clear — its distance to the nearest coastline less CORE_MARGIN_U, at most
+   * CLEAR_SLACK_MAX_U. A moved segment stays within the move of the old one,
+   * so it cannot reach a coast that far off, nor can its start have come
+   * ashore. An island whose bounding circle is far enough is not looked at
+   * any closer.
+   */
+  clearSlack(a: Vec2, b: Vec2): number {
+    let best = CLEAR_SLACK_MAX_U;
+    for (const isle of this.islands) {
+      const near = isle.r + CORE_MARGIN_U + best; // an island whose circle the line passes this far off cannot lower it
+      if (segDistance2(isle, a, b) >= near * near) continue;
+      best = Math.min(best, Math.sqrt(coastGap2(a, b, isle.poly)) - CORE_MARGIN_U);
+      if (!(best > 0)) return 0;
+    }
+    return best;
+  }
+
+  /** Island `i`'s land discs (`landDiscs`), found the first time they are asked for. */
+  private discsOf(i: number): readonly LandDisc[] {
+    return (this.discs[i] ??= landDiscs(this.islands[i]));
   }
 
   /** Does one of the islands the caller remembers for this bearing block
@@ -197,15 +319,37 @@ export class IslandIndex {
    *  it again. */
   private hintBlocks(a: Vec2, b: Vec2, hints: LosHints, sector: number, q: number): boolean {
     const base = sector * HINT_SLOTS;
+    let n = 0;
     for (let k = 0; k < HINT_SLOTS; k++) {
       const i = hints[base + k];
       if (!(i >= 0 && i < this.islands.length) || this.stamp[i] === q) continue; // empty, from an older index, or a repeat
       this.stamp[i] = q;
-      if (!this.blocks(i, a, b)) continue;
-      remember(hints, sector, i);
-      return true;
+      this.asked[n++] = i;
     }
-    return false;
+    const blocker = this.firstBlocker(this.asked, n, a, b);
+    if (blocker < 0) return false;
+    remember(hints, sector, blocker);
+    return true;
+  }
+
+  /** One of the first `n` islands of `list` that blocks a->b, or -1: every
+   *  bounding circle and core first (cheap, and they decide most blocked
+   *  rays), then the coastlines of the islands those left open. `list` is
+   *  scratch — the open islands are compacted onto its front. */
+  private firstBlocker(list: Uint32Array, n: number, a: Vec2, b: Vec2): number {
+    let open = 0;
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      const isle = this.islands[i];
+      if (segCircleHit(a, b, isle, isle.r) === null) continue;
+      this.narrowTests += 1;
+      if (isle.core > 0 && segCircleHit(a, b, isle.pole, isle.core) !== null) return (this.lastBlocker = i);
+      list[open++] = i;
+    }
+    for (let k = 0; k < open; k++) {
+      if (this.coastBlocks(list[k], a, b)) return (this.lastBlocker = list[k]);
+    }
+    return -1;
   }
 
   /**
@@ -239,16 +383,16 @@ export class IslandIndex {
     return true;
   }
 
-  /** `islandBlocksSegment` for island `i`: the reference's bounding circle
-   *  and core tests, then its edge test as "a inside, or an edge within EPS"
-   *  — the inside half remembered per origin, the edge half through the
-   *  island's chunk boxes. */
-  private blocks(i: number, a: Vec2, b: Vec2): boolean {
-    const isle = this.islands[i];
-    if (segCircleHit(a, b, isle, isle.r) === null) return false;
-    this.narrowTests += 1;
-    if (isle.core > 0 && segCircleHit(a, b, isle.pole, isle.core) !== null) return true;
-    return this.originInside(i, a) || segPolygonEdgeBlocked(a, b, isle.poly, this.chunks[i]);
+  /** The coastline half of `islandBlocksSegment` for island `i` (its circle
+   *  and core already asked): the reference's edge test as "a inside, or an
+   *  edge within EPS" — the inside half remembered per origin, the edge half
+   *  through the island's chunk boxes, its last blocking chunk first. */
+  private coastBlocks(i: number, a: Vec2, b: Vec2): boolean {
+    if (this.originInside(i, a)) return true;
+    const c = segPolygonBlockingChunk(a, b, this.islands[i].poly, this.chunks[i], this.lastChunk[i]);
+    if (c < 0) return false;
+    this.lastChunk[i] = c;
+    return true;
   }
 
   /** Start a query from origin `a`: a new origin forgets the inside answers. */

@@ -80,7 +80,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
-import { CONFIG, MSG, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
+import { CONFIG, MSG, encodeInput, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EVIDENCE_DIR = path.join(REPO, '_bmad-output/implementation-artifacts/perf-gate');
@@ -334,10 +334,10 @@ function makeInputDriver(clients) {
       if (!ctx.arena || ctx.arenaLeft !== null) continue;
       const phase = (ctx.hash + ticks) * 0.037;
       try {
-        ctx.arena.send(MSG.input, {
+        ctx.arena.sendBytes(MSG.input, encodeInput({
           seq: ++ctx.seq, throttle: Math.sin(phase) > 0 ? 1 : 0.5, rudder: Math.sin(phase * 0.31), aim: phase % (Math.PI * 2),
           fireSeq: 0, aimDist: 0, slot: 0, fireT: 0, actSeq: 0, act: 0, hornSeq: 0, held: false, sec: false,
-        });
+        }));
         ctx.inputs += 1;
         sent += 1;
       } catch {
