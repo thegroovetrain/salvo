@@ -47,3 +47,13 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
      - The encoder throws on a required field that is missing or the wrong type; MessagePack sent it silently. That counts as a tick error.
      - The Colyseus SDK's `sendBytes` (0.18.2) queues a view of its one scratch buffer while the socket is down. `client/src/net/inputSend.ts` copies it; re-check on an SDK bump.
      - A client that cannot decode a frame closes its socket so the normal reconnect brings a keyframe.
+
+## Build cycle 281 — a hidden website tab lets go of its live stream (0.20.39, PV 127 unchanged; `spec-hidden-tab-live-stream.md`)
+
+4. **A WEBSITE TAB HIDDEN FOR 5 MINUTES CLOSES ITS LIVE STREAM; IT REOPENS AS SOON AS THE TAB IS VISIBLE.**
+   - (a) **The ask, verbatim** (Eric, 2026-12-20): *"does it ever time out, or could someone just open fifty million tabs and leech my bandwidth forever?"* Answer before this cycle: no — `/liveness/stream` had no time limit, no ticket and no per-address limit, and the client reconnected forever.
+   - (b) **Rulings** (Eric, 2026-12-20, in chat): a hidden tab closes the stream "after a while hidden", the while = **5 minutes** (`LIVENESS_STREAM.hiddenGrace`, client only); **no per-address cap** on streams.
+   - (c) **Built:** `startLivenessStream` (`client/src/net/liveness.ts`) parks after 5 minutes hidden (the request or backoff wait is aborted, the count reads "—", nothing is asked while parked) and connects at once on return. The server drops the tab's presence when the stream closes, so a long-hidden tab stops counting as online.
+   - (d) **What will bite:**
+     - The queue and lobby streams (`client/src/net/metaStream.ts`) are deliberately NOT parked: closing one drops a waiting captain's place.
+     - This only stops honest forgotten tabs. A script ignores the client; with no per-address cap (Eric's ruling), the Meta API still accepts any number of live streams from one address.
