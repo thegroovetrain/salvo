@@ -69,7 +69,7 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ## Set sail
 
-<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar, Islands, The storm, Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
+<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar (with rain and islands), The storm, Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
 
 ### Steering
 
@@ -89,11 +89,13 @@ The closer it is, the easier it is to see. For everything else, there's radar.
 
 The color of a return shows how strong it was when the sweep caught it: green is weak, blue is medium, and red is strong. Returns fade as they age.
 
-### Islands
+Rain makes it harder to see. Looking through a rain band, you may only see part of a ship, or none of it, and the rain fills your radar with clutter that can hide weaker returns.
 
-Islands block sight, radar and ships. Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything.
+Large landmasses block both vision and radar.
 
-Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts.
+<!-- MOVED OUT OF SET SAIL (Eric 2026-12-21: islands and rain belong in Sight and radar); park for Fight:
+     "Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything."
+     "Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts." -->
 
 ## Fight
 
