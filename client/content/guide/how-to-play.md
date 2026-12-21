@@ -148,6 +148,23 @@ Some upgrades raise a stat. Others give you a new weapon, or make one you alread
 
 ## Controls
 
+- [[W]] [[S]] Throttle
+- [[A]] [[D]] Rudder (hold)
+- [[LMB]] Fire your main battery, or your readied weapon
+- [[RMB]] Fire your secondary batteries (hold)
+- [[Q]] [[E]] [[R]] Ready your Torpedo, Mine Rack or Special Shell
+- [[C]] Hull Repair
+- [[V]] Smoke Screen
+- [[SHIFT]] Command Ability
+- [[F]] Taunt
+- [[TAB]] + [[1]] – [[4]] Take an upgrade
+- [[MOUSE WHEEL]] [[Z]] [[X]] Zoom out and in
+- [[MIDDLE DRAG]] [[↑]] [[↓]] [[←]] [[→]] Look around
+- [[SPACE]] Camera back to your ship
+- [[M]] Mute
+- [[ENTER]] Confirm
+- [[ESC]] Close a window, or open Settings
+
 <!-- OLD PAGE TEXT (raw material only; delete at the end of the pass):
 
 ## The basics
