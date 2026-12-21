@@ -101,7 +101,7 @@ Supply crates periodically show up throughout the map. Navigate over them to col
 
 Supply drop zones are marked on the map each ring. A bunch of crates will show up in the marked region a minute later.
 
-![The whole ocean zoomed out, with seven supply drop zones marked as dashed circles](/site/guide/supply-zones.webp)
+![A supply drop zone: a dashed circle on the water](/site/guide/supply-zones.webp)
 
 <!-- MOVED OUT OF SET SAIL (Eric 2026-12-21: islands and rain belong in Sight and radar); park for Fight:
      "Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything."
