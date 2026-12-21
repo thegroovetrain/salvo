@@ -95,9 +95,9 @@ Large landmasses block both vision and radar.
 
 ### Crates and supply drops
 
-Crates float all over the ocean. Sail over one to pick it up and gain experience. New crates drop all through the match, fewer as it goes on.
+Supply crates periodically show up throughout the map. Navigate over them to collect a small XP bonus.
 
-Supply drops are marked on everyone's map at the start of each ring. A little later, a bunch of crates land around each mark.
+Supply drop zones are marked on the map each ring. A bunch of crates will show up in the marked region a minute later.
 
 <!-- MOVED OUT OF SET SAIL (Eric 2026-12-21: islands and rain belong in Sight and radar); park for Fight:
      "Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything."
