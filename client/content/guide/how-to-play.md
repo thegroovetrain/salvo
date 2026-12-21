@@ -89,7 +89,7 @@ The closer it is, the easier it is to see. For everything else, there's radar.
 
 The color of a return shows how strong it was when the sweep caught it: green is weak, blue is medium, and red is strong. Returns fade as they age.
 
-Rain makes it harder to see. Looking through a rain band, you may only see part of a ship, or none of it, and the rain fills your radar with clutter that can hide weaker returns.
+Stormfront clouds near the edge of the ring create rain, which makes it harder to see.
 
 Large landmasses block both vision and radar.
 
