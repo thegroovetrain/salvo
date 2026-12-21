@@ -69,7 +69,7 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ## Set sail
 
-<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar (with rain and islands), The storm, Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
+<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar (with rain and islands), Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
 
 ### Steering
 
@@ -92,8 +92,6 @@ The color of a return shows how strong it was when the sweep caught it: green is
 Stormfront clouds near the edge of the ring create rain, which makes it harder to see.
 
 Large landmasses block both vision and radar.
-
-<!-- THE STORM: skipped for now; Eric has a better idea for it (2026-12-21). It goes here, between Sight and radar and Crates and supply drops. -->
 
 ### Crates and supply drops
 
