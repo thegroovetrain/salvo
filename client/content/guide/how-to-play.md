@@ -69,7 +69,7 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ## Set sail
 
-<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar (with rain and islands), Crates and supply drops. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
+<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar (with rain and islands), Crates and supply drops, Taunt. Each explains its controls; a screenshot only where it shows something the words cannot (Eric: none in Steering). -->
 
 ### Steering
 
@@ -102,6 +102,10 @@ Supply crates periodically show up throughout the map. Navigate over them to col
 Supply drop zones are marked on the map each ring. A bunch of crates will show up in the marked region a minute later.
 
 ![A supply drop zone: a dashed circle on the water](/site/guide/supply-zones.webp)
+
+### Taunt
+
+Press [[F]] to taunt your opponent.
 
 
 ## Fight
@@ -146,24 +150,9 @@ Every level lets you pick an upgrade. Click a card, or hold [[TAB]] and press it
 
 Some upgrades raise a stat. Others give you a new weapon, or make one you already have stronger. Taking the same weapon or upgrade again raises its tier. Hover over a card to see what it would change.
 
-## Controls
+## Survive
 
-- [[W]] [[S]] Throttle
-- [[A]] [[D]] Rudder (hold)
-- [[LMB]] Fire your main battery, or your readied weapon
-- [[RMB]] Fire your secondary batteries (hold)
-- [[Q]] [[E]] [[R]] Ready your Torpedo, Mine Rack or Special Shell
-- [[C]] Hull Repair
-- [[V]] Smoke Screen
-- [[SHIFT]] Command Ability
-- [[F]] Taunt
-- [[TAB]] + [[1]] – [[4]] Take an upgrade
-- [[MOUSE WHEEL]] [[Z]] [[X]] Zoom out and in
-- [[MIDDLE DRAG]] [[↑]] [[↓]] [[←]] [[→]] Look around
-- [[SPACE]] Camera back to your ship
-- [[M]] Mute
-- [[ENTER]] Confirm
-- [[ESC]] Close a window, or open Settings
+The storm surrounds the ring, and it hurts anyone caught outside. The ring shrinks in phases. Each phase, the next ring is marked on the water with a dashed circle, then the storm closes in to it. Your Match Status shows how long until the next close, and the storm hits harder with every phase. At 16:00 the ring is fully closed, and the storm covers the whole ocean.
 
 <!-- OLD PAGE TEXT (raw material only; delete at the end of the pass):
 
