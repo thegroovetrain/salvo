@@ -89,6 +89,12 @@ The closer it is, the easier it is to see. For everything else, there's radar.
 
 The color of a return shows how strong it was when the sweep caught it: green is weak, blue is medium, and red is strong. Returns fade as they age.
 
+### Islands
+
+Islands block sight, radar and ships. Your Main Battery and Secondary Batteries can fire over an island's low shore, but higher ground stops them. Special shells fly over everything.
+
+Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts.
+
 ## Fight
 
 <!-- Covers: shooting, weapons, healing, smoke, sinking ships, collecting wrecks. -->
