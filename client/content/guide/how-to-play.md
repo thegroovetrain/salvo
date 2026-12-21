@@ -95,6 +95,8 @@ Large landmasses block both vision and radar.
 
 ### Crates and supply drops
 
+![A supply crate on the water: a glowing square marked +XP](/site/guide/crate.webp)
+
 Supply crates periodically show up throughout the map. Navigate over them to collect a small XP bonus.
 
 Supply drop zones are marked on the map each ring. A bunch of crates will show up in the marked region a minute later.
