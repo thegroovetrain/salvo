@@ -275,8 +275,8 @@ describe('planeVisibility — the I/O matrix rows that decide what is drawn', ()
     });
   });
 
-  it('idle draws nothing at all', () => {
-    expect(planeVisibility('idle', RING(2400), next)).toEqual({ plane: false, telegraph: false, mark: false });
+  it('idle (pre-match) draws the storm plane, never a telegraph or a mark', () => {
+    expect(planeVisibility('idle', RING(2400), next)).toEqual({ plane: true, telegraph: false, mark: false });
   });
 
   // RETIRED (sudden death, 2026-08-14): "a degenerate r=0 sentinel draws
@@ -309,9 +309,9 @@ describe('planeVisibility — the I/O matrix rows that decide what is drawn', ()
     expect(planeVisibility('closed', COLLAPSE, null).plane).toBe(true);
   });
 
-  it('idle still draws nothing, mark included (the collapse point is not a pre-match cue)', () => {
+  it('idle never draws the mark (the collapse point is not a pre-match cue)', () => {
     expect(planeVisibility('idle', COLLAPSE, COLLAPSE)).toEqual({
-      plane: false,
+      plane: true,
       telegraph: false,
       mark: false,
     });

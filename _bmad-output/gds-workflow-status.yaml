@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-20 cycle 281: a website tab hidden for 5 minutes lets go of its live stream and reopens it when visible again (0.20.39, PV 127 unchanged, epic-14 amendment 4; spec-hidden-tab-live-stream.md)'
+last_updated: '2026-12-21 cycle 283: the site footer and the guide side menu are pinned (sticky, never scroll away); a line between the guide pages main sections (0.20.41, PV 127 unchanged, epic-13 amendment 70; spec-pinned-footer-guide-menu.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

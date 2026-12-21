@@ -90,7 +90,7 @@ export const MODAL_RULES = [
   // A section a kind does not have (Difficulty off Vs AI): invisible, its
   // space kept, so the dialog never resizes and Let's go never moves.
   '.play-pane>[inert]{visibility:hidden}',
-  // Every Matchmaking section after the first (Size, Difficulty) and Let's go
+  // Every Matchmaking section after the first (Team Size, Difficulty) and Let's go
   // sit one section gap below the row above.
   `.play-pane>.lab+*+.lab,.tick-row+.play-action,.difficulty-row+.play-action{margin-top:${SECTION_GAP}}`,
   '.play-action+.lab{margin-top:var(--space-md)}',

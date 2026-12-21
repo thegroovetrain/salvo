@@ -73,9 +73,13 @@ describe('the served page texts', () => {
       expect(skipsNoLevel(headingLevels(parse(html)))).toBe(true);
     });
 
-    it(`${key}: carries no script and loads nothing`, () => {
+    // Guide screenshots are the one thing a page loads (Eric 2026-12-21, epic-13
+    // amendment 63): an <img> from the site's own /site/ folder, nothing else.
+    it(`${key}: carries no script and loads nothing but its own pictures`, () => {
       expect(html).not.toMatch(/<script\b/i);
-      expect(parse(html).querySelectorAll('[src], link, style, iframe, img')).toHaveLength(0);
+      const doc = parse(html);
+      expect(doc.querySelectorAll('link, style, iframe, :not(img)[src]')).toHaveLength(0);
+      for (const img of doc.querySelectorAll('img')) expect(img.getAttribute('src') ?? '').toMatch(/^\/site\//);
     });
 
     it(`${key}: every in-page link names a heading on the page`, () => {

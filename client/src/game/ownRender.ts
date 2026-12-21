@@ -207,13 +207,11 @@ function renderFiring(
   // window — you cannot go down shooting without being able to aim. They tear
   // down at FOUNDER, which is where `conning` goes false.
   //
-  // ...and at the HELD START LINE (Story 6.1, amendment 8), through the SAME
-  // teardown rather than a locked-looking variant of the live one: nothing is
-  // aimed from a held trigger, so the honest presentation is the absence of the
-  // aiming surfaces, not a red one. Taking this branch also puts every denial
-  // channel structurally out of reach — `isClickDenied` is never evaluated, and
-  // a `serverDeniedClick` echo that raced the lock is cleared unpulsed below.
-  if (!conning(status) || atStartLine(g)) {
+  // At the HELD START LINE the reticle and aim preview SHOW (Eric 2026-12-21,
+  // epic-13 amendment 67, over Story 6.1's teardown: "There's no reason the
+  // reticle should be invisible before the match starts"). Nothing fires from
+  // a held trigger, so no denial is ever pulsed there (see `denied` below).
+  if (!conning(status)) {
     g.firing.hide();
     g.aimPreview.hide();
     g.deniedFlash = false;
@@ -262,7 +260,7 @@ function renderFiring(
   // Predicted denial (a fresh click that can't fire) OR an unmatched SERVER
   // weapon denial (Story 1.10 one-shot latch, consumed here) drives the same
   // rate-limited red pulse — the late server case replaces total silence.
-  const denied = isClickDenied({ clicked, ready: hasAmmo, inArc }) || g.serverDeniedClick;
+  const denied = !atStartLine(g) && (isClickDenied({ clicked, ready: hasAmmo, inArc }) || g.serverDeniedClick);
   g.serverDeniedClick = false;
   // The FRAME's timestamp, not a fresh sample: the attention seam (ownTier1)
   // reads this same pulse's liveness later in the same frame, and two

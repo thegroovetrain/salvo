@@ -1,11 +1,11 @@
 ---
-title: Specials
+title: Command Abilities
 order: 50
 ---
 
-Your Special goes on SHIFT, and every ship also carries Hull Repair on C and Smoke Screen on V.
+Your Command Ability goes on SHIFT, and every ship also carries Hull Repair on C and Smoke Screen on V.
 
-## Shift specials
+## Command Abilities
 
 SPEED BOOST makes you faster for a few seconds. INSTANT RELOAD finishes every reload on the ship at once and cools your secondaries. HUNKER gives you a big burst of temporary armor.
 
