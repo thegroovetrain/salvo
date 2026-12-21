@@ -124,7 +124,7 @@ Press [[C]] for Hull Repair, [[V]] for Smoke Screen, and [[SHIFT]] for your Comm
 
 ### Ramming and running aground
 
-Running aground hurts, and so does ramming another ship. The faster you hit, the more it hurts.
+Running aground hurts, and so does ramming another ship. A slow bump barely scratches, a full-speed crash really hurts.
 
 ### Sinking
 
