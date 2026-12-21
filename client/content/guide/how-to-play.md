@@ -108,7 +108,9 @@ Supply drop zones are marked on the map each ring. A bunch of crates will show u
 
 ### Guns
 
-Left click fires your Main Battery at the Aiming Reticle, one turret at a time. Each turret reloads on its own. Hold right click to fire your Secondary Batteries in any direction.
+[[LMB]] fires your main battery, one turret at a time. Each turret has its own reload cooldown.
+
+[[RMB]] fires your secondary batteries. Hold it down for continuous fire. The rate at which it fires will decrease as it is sustained.
 
 Your guns can fire over an island's low shore, but higher ground stops them. Your own shots never hurt you.
 
