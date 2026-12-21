@@ -12,7 +12,7 @@ description: How to steer, shoot, arm and upgrade your battleship in Hullcracker
 
 Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's closing in. It will sink you if it catches you, and so will every other ship in here. Only one of you makes it out of this afloat. Here's how to make sure it's you.
 
-<!-- COPY PASS (Eric 2026-12-21, epic-13 amendment 61): written for brand-new players, in the order they play; no hard numbers. Sections below are being rewritten one at a time with Eric. The old page's text sits in the note at the bottom as raw material and is deleted when the pass ends. -->
+<!-- COPY (Eric 2026-12-21, epic-13 amendments 61-69): written for brand-new players, in the order they play; no hard numbers but Eric's own. Every word here is Eric's or approved by him: change nothing without him. -->
 
 ## Pick your ship
 
@@ -153,73 +153,3 @@ Some upgrades raise a stat. Others give you a new weapon, or make one you alread
 ## Survive
 
 Stay out of the storm. It surrounds the ring and chews through any hull caught outside. The ring shrinks in phases: a dashed circle marks where it's headed, then the storm moves in. Your Match Status counts down to the next push. Every push hits harder, and at 16:00 the storm swallows the whole ocean. If you're still fighting by then, you'd better be winning.
-
-<!-- OLD PAGE TEXT (raw material only; delete at the end of the pass):
-
-## The basics
-
-A nasty storm is closing in. Stay inside the ring or it will drown you.
-
-There are four battleships: Yamato, Bismarck, HMS Warspite and USS Iowa. Every one has 1000 HP.
-
-If you run out of HP, you sink. You have 5 seconds to try and snag a revenge kill before you go down with the ship.
-
-You slowly regenerate HP as long as you haven't taken damage in the last 15 seconds.
-
-Shoot a spotted mine with your secondaries to destroy it.
-
-Islands block sight, radar, and ships. Gunfire clears low ground but not high ground, and special shells arc over everything.
-
-Your shells never hurt your own ship.
-
-Ramming and running aground both hurt. The faster you hit, the more it costs.
-
-(note: STALE: "Pick your battleship and your Special before you queue: open YOUR SHIP on the home screen." (the home screen is gone; the ship is picked with the setup button in the top bar) )
-(note: STALE: "They differ in their five stats, in how their main guns are laid out, and in how far those guns reach." (every ship reaches as far now) )
-
-## Controls
-
-- [[W]] [[S]] Throttle Up/Down. Tap to go to the next step, engine will accelerate/decelerate.
-- [[A]] [[D]] Rudder Left/Right. Hold to turn.
-- [[LEFT CLICK]] Fire your Main Battery (or your currently selected weapon).
-- [[RIGHT CLICK]] Hold to fire your Secondaries.
-- [[Q]] [[E]] [[R]] Select one of your equipped weapons, then click to fire. Press again to cancel.
-- [[SHIFT]] Use your Special.
-- [[C]] Hull Repair.
-- [[V]] Smoke Screen.
-- [[TAB]] [[1]] [[2]] [[3]] [[4]] Hold Tab and press a number to take that upgrade card. Clicking a card works too.
-- [[MOUSE WHEEL]] [[X]] [[Z]] Zoom the camera in/out.
-- [[MIDDLE DRAG]] [[↑]] [[↓]] [[←]] [[→]] Pan the camera.
-- [[SPACE]] Bring the camera back to your ship.
-- [[F]] Sound your horn.
-- [[M]] Mute.
-- [[ESC]] Settings.
-
-## Guns
-
-Left click fires one Main Battery turret at the cursor: the first loaded turret that can turn to face it. Each turret reloads on its own.
-
-Shells scatter a little around where you aim, and the oval around your cursor shows how much. A shell only hurts the ship it lands on.
-
-Hold right click to fire your Secondaries in any direction. They reach about half as far as your main guns, and slow down as they heat up.
-
-Wherever your own shells land, a mark stays on the water for a few seconds: amber for a hit, grey-green for a miss.
-
-## Supply drops and airdrops
-
-Supply drops are marked on everyone's map at the start of each ring. A minute later ten crates land around each mark.
-
-Airdrop crates are scattered across the ocean every minute, fewer as the match goes on. Sail over one for a tenth of a level of experience. The storm destroys any crate it closes over.
-
-A ship sunk in battle leaves a wreck worth one random stat point for each level its captain had. A ship sunk at level 0 leaves no wreck.
-
-## Sight and radar
-
-You can see ships clearly out to {{km sight}}, and they fade out by {{km hullSight}}. Your radar reaches {{km radar}} and paints ships and their wakes, but never tells you who they are.
-
-The battle sits in the eye of a storm. Rain blocks part of your sight and fills your radar with clutter, and the edge of the ring is the wettest.
-
-Torpedoes and mines are hard to spot. You only see them up close.
-
-Zoom all the way out to see the whole ocean. Small ships get corner brackets so you can still find them.
--->
