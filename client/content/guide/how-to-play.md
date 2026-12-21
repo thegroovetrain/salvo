@@ -81,6 +81,14 @@ Hold [[A]] or [[D]] to turn.
 
 Scroll the mouse wheel, or press [[Z]] and [[X]], to zoom out and in. Drag with the middle mouse button, or use the arrow keys, to look around. Press [[SPACE]] to bring the camera back to your ship.
 
+### Sight and radar
+
+![A zoomed-out view of a match, with radar returns in green, blue and red and an enemy ship marked on the left](/site/guide/radar.webp)
+
+Ships close to you are in plain sight: you see the ship itself, with its name and hull bar. Farther out, your radar sweeps around you and paints a return wherever it hits something. A return shows you that something is there, not what it is.
+
+The color of a return shows how strong it was when the sweep caught it: green is weak, blue is medium, and red is strong. Returns fade as they age.
+
 ## Fight
 
 <!-- Covers: shooting, weapons, healing, smoke, sinking ships, collecting wrecks. -->
