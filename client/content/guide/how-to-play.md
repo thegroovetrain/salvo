@@ -71,7 +71,15 @@ Before the match starts, you get your first upgrade. Click a card to take it, or
 
 ## Set sail
 
-<!-- Covers: movement, sight, radar, islands, navigation, the storm, XP crates and drop zones. -->
+<!-- Covers, in this order (Eric 2026-12-21): Steering, Camera, Sight and radar, Islands, The storm, Crates and supply drops. One focused screenshot and its controls each. -->
+
+### Steering
+
+![The throttle gauge set to three-quarters ahead](/site/guide/throttle.webp)
+
+[[W]] and [[S]] move your throttle one step at a time, from full ahead, through stop, to full astern. Your ship speeds up or slows down to match. The box is the speed you've set, and the arrow is how fast you're actually going.
+
+Hold [[A]] or [[D]] to turn.
 
 ## Fight
 
