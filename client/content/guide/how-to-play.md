@@ -134,7 +134,17 @@ When your hull runs out, you sink. You get a few seconds to take a revenge shot 
 
 ## Level up
 
-<!-- Covers: enough XP for a level = choose another upgrade; passive XP just for staying alive. -->
+### Earning experience
+
+You earn experience just by staying afloat. Sinking a ship earns a lot more, and it's shared with everyone who helped damage it. Supply crates add a small bonus. When your Experience Bar fills, you gain a level.
+
+### Spending levels
+
+Every level lets you pick an upgrade. Click a card, or hold [[TAB]] and press its number, [[1]] to [[4]]. You don't have to spend a level right away. Save it and spend it whenever you like, even in the middle of a fight.
+
+### What upgrades do
+
+Some upgrades raise a stat. Others give you a new weapon, or make one you already have stronger. Taking the same weapon again raises its tier, shown by the dots on its row in the HUD. Hover over a card to see what it would change.
 
 ## Controls
 
