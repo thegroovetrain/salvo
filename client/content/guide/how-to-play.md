@@ -16,7 +16,7 @@ Welcome to Hullcracker, Captain! You're stuck in the eye of a storm, and it's cl
 
 ## Pick your ship
 
-<!-- TODO: labeled ship select screenshot, Bismarck selected, numbers 1-8 on the image matching the list below. -->
+![Ship select, with Bismarck selected and each part numbered 1 to 8](/site/guide/ship-select.webp)
 
 1. Open Ship Select.
 2. Enter your name.

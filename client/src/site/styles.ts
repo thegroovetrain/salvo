@@ -264,6 +264,7 @@ const PROSE = [
   '.prose p,.prose ul,.prose ol{margin:0 0 14px;font-size:var(--text-lg);line-height:1.65;color:var(--color-ink-2)}',
   '.prose ul,.prose ol{padding-left:22px}',
   '.prose li+li{margin-top:6px}',
+  '.prose img{display:block;max-width:100%;height:auto;margin:var(--space-md) 0}',
   '.prose .lead{max-width:760px}',
   '.prose a{color:var(--color-ink);text-decoration:underline;text-underline-offset:2px}',
   '.prose code{font:500 .9em var(--font-mono);color:var(--color-ink)}',
