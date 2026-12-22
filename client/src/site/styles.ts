@@ -328,9 +328,10 @@ const GUIDE = [
   '.upgrades{margin-top:18px;padding:var(--space-2xs) 22px 6px;background:var(--color-surface-1);border:1px solid var(--color-line-2);border-radius:var(--radius-md)}',
   '.upgrades>.entry:first-of-type{border-top:0}',
   '.prose .upgrades-h{margin:var(--space-md) 0 var(--space-3xs);font-size:var(--text-lg);font-weight:700;color:var(--color-ink-2)}',
-  // The Ships page: Ship Select's buttons at the text's width.
+  // The Ships page: Ship Select's buttons, two columns at the text's width, the hull centered over its name.
   ...SHIP_ROW_CSS,
-  '.ship-list{display:grid;gap:var(--space-xs);max-width:760px}',
+  '.ship-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs);max-width:760px}',
+  '.ship-list .pk-row{justify-items:center;text-align:center;padding:var(--space-md) var(--space-sm);font-size:var(--text-2xl)}',
   '.prose a.pk-row{color:var(--color-ink-2);text-decoration:none}',
   '.prose a.pk-row:hover{background:var(--tint-hover);color:var(--color-ink)}',
   '.ship-hull{margin:var(--space-xs) 0 var(--space-lg);color:var(--color-phosphor)}',

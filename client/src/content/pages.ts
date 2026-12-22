@@ -11,8 +11,8 @@
 import { escapeHtml } from '../seo/escape.js';
 import { AD_LABEL, GUIDE, NEWS_LIST_LABEL } from '../site/copy.js';
 import { plainFrame } from '../site/pages.js';
-import { gamePxPerU } from '../site/picker/art.js';
-import { shipRowBox, shipRowInner } from '../site/picker/shipRow.js';
+import { panelPxPerU } from '../site/picker/art.js';
+import { shipRowInner } from '../site/picker/shipRow.js';
 import { isShipPage, isShipsPage, type ContentSite, type GuidePage, type NewsPost, type PlainPage } from './manifest.js';
 import { isShipId } from './placeholders.js';
 import { firstSentence, renderBody, type RenderedBody, type TocEntry } from './render.js';
@@ -85,19 +85,18 @@ function describe(own: string | undefined, body: RenderedBody): string {
   return own ?? firstSentence(body.firstParagraph);
 }
 
-/** The Ships page's hulls: the size Ship Select draws them in a 1920 × 1080
- *  window (the page is built once, so it cannot read the window). */
-const SHIP_LIST_PX_PER_U = gamePxPerU(1920, 1080);
+/** The Ships page's hulls: one scale for every ship, the longest 300 px of a
+ *  376 px button (Eric 2026-12-22: "slightly smaller hull"). */
+const SHIP_TILE_PX_PER_U = panelPxPerU(300, 80);
 
-/** The Ships page's buttons: Ship Select's own, wider, one per ship page in
- *  menu order, so a new ship page adds its button by itself (Eric 2026-12-22). */
+/** The Ships page's buttons: Ship Select's, two to a row, the hull over its
+ *  name; one per ship page in menu order, so a new ship page adds its button
+ *  by itself (Eric 2026-12-22). */
 function shipList(site: ContentSite): string {
-  const { height, columns } = shipRowBox(SHIP_LIST_PX_PER_U);
   const rows = site.guide.map(({ ship, path, menu }) =>
     ship === undefined || !isShipId(ship)
       ? ''
-      : `<a class="pk-row" href="${escapeHtml(path)}" style="height:${height}px;grid-template-columns:${columns}">` +
-        `${shipRowInner(ship, escapeHtml(menu), SHIP_LIST_PX_PER_U)}</a>`,
+      : `<a class="pk-row" href="${escapeHtml(path)}">${shipRowInner(ship, escapeHtml(menu), SHIP_TILE_PX_PER_U)}</a>`,
   );
   return `<div class="ship-list">${rows.join('')}</div>`;
 }

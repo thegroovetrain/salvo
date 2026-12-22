@@ -51,7 +51,7 @@ Eric: title, then image (*"Keep these the same size"*), then History, then the i
 
 ### 2026-12-22 — The Ships page (same PR, Eric's next ask)
 
-`/guide/ships/` is Ship Select's ship buttons at 760 px wide, one per ship page (epic-13 amendment 72). New `client/src/site/picker/shipRow.ts` holds the button for both; `content/pages.ts`, `site/styles.ts` and `picker/{styles,view}.ts` use it. This is a code change, which the intent contract's "Never" ruled out for the history text alone.
+`/guide/ships/` is Ship Select's ship buttons in two columns, hull centered over name, one per ship page (epic-13 amendment 72). New `client/src/site/picker/shipRow.ts` holds the button for both; `content/pages.ts`, `site/styles.ts` and `picker/{styles,view}.ts` use it. This is a code change, which the intent contract's "Never" ruled out for the history text alone.
 
 ## Review Triage Log
 

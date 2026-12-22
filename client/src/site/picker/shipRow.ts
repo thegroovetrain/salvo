@@ -1,7 +1,7 @@
 // THE SHIP BUTTON (Eric 2026-12-22: the Ships page is "basically the buttons
-// that are in ship select, just wider"). One look and one inside for both: the
-// ship picker's list row (view.ts, a <button>) and the Ships page's link
-// (content/pages.ts, an <a>). Pure strings, Node-safe: the page is built with it.
+// that are in ship select"). One look and one inside for both: the ship
+// picker's list row (view.ts, a <button>: hull beside name) and the Ships
+// page's link (content/pages.ts, an <a>: hull over name, site/styles.ts). Pure strings, Node-safe: the page is built with it.
 
 import type { ShipClassId } from '@salvo/shared';
 import { hullBox, hullSvg } from './art.js';
