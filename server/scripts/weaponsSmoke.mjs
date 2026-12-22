@@ -127,6 +127,7 @@ import {
   CONFIG,
   DEFAULT_CLASS_ID,
   FrameDecoder,
+  MAP_STOCK_TIMING,
   MSG,
   PROTOCOL_VERSION,
   aimPointOf,
@@ -446,9 +447,10 @@ function checkLane(label, a, b) {
 /** Wait for every client's welcome + first `you`, then check each landed on
  *  its pose (the dev door honored `spawnOverride`) on the pinned map. */
 async function awaitPosed(clients, label) {
-  // Budget: a join's welcome and first frame arrive within a few ticks; 5 s is
-  // a socket allowance, not a sim cadence.
-  await pilotUntil(clients, () => clients.every((c) => c.welcome && c.you), 5000, `${label}: first frames`);
+  // Budget: a linked server asks the map maker for a pinned seed's map and the
+  // welcome waits for it, so the server's own limit for that; 5 s on top is a
+  // socket allowance, not a sim cadence.
+  await pilotUntil(clients, () => clients.every((c) => c.welcome && c.you), MAP_STOCK_TIMING.giveUpMs + 5000, `${label}: first frames`);
   for (const c of clients) {
     // A client checked on an earlier call has since been scripted (a layer
     // sails off its mine — `layOne`): its spawn pose was already proven.
@@ -1245,7 +1247,8 @@ async function secondariesMinePhase(log) {
   await holdFor([a, s], 4 * DT);
   log.push(`sec-mine: ${laid.id} (${CONFIG.mine.hp} hp) at ${aimDist.toFixed(0)}u; ${perRound}/round -> ${landingsNeeded} landings needed; popped on landing ${popAt} in ${secs(took)}; layer's own list holds it: ${a.mines.some((m) => m.id === laid.id)}`);
   assert(seenPresent, 'sec-mine: the shooter never saw the mine (vacuous)');
-  assert(popAt === landingsNeeded, `sec-mine: the mine popped on landing ${popAt}, CONFIG implies ${landingsNeeded}`);
+  const seen = eventsAt(s, laid, reach, ['boom']).map((e) => `${e.id}@${e.ft}`).join(' ');
+  assert(popAt === landingsNeeded, `sec-mine: the mine popped on landing ${popAt}, CONFIG implies ${landingsNeeded} (booms on the marker: ${seen})`);
   assert(!a.mines.some((m) => m.id === laid.id), "sec-mine: the mine is still in its layer's own list");
   await leaveAll([a, s]);
 }
