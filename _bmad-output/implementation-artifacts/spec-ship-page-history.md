@@ -45,6 +45,10 @@ warnings: []
 
 ## Spec Change Log
 
+### 2026-12-22 — Eric's page order (after the first build)
+
+Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same History position on all four pages.
+
 ## Review Triage Log
 
 ### 2026-12-22 — Review pass
