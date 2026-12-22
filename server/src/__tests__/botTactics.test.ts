@@ -289,8 +289,8 @@ function botOfClass(w: World, cls: ShipClassId): ShipRecord {
 
 /** A world whose ocean is empty water — placement, steering and firing tests
  *  are about the bot, not about mapgen. */
-function openWorld(seed: number, cap = 8): World {
-  const w = new World(seed, cap);
+function openWorld(seed: number): World {
+  const w = new World(seed);
   w.map.islands.length = 0;
   w.map.heightRaster = rasterOfIslands([]); // ...and no high ground (epic-11 amendment 8)
   return w;
@@ -318,11 +318,6 @@ const LOST_U = CONFIG.vision.sight + 200;
 const LOST_X = LOST_U / 2;
 const LOST_FROM_X = -LOST_U / 2;
 
-/** The player cap of the board the BEYOND-REACH scenarios run on (Story
- *  11.2): gun reach is longer than a small board is wide, so "a plot beyond
- *  the weapon's reach" exists only where the board is wider than the reach. */
-const WIDE_CAP = 32;
-
 /** Two stations ASTRIDE the map centre on the x axis, `dist` u apart — the
  *  bot's (west) and its plot's (east) — asserted on the water of `w`. */
 function astride(w: World, dist: number): { botX: number; plotX: number } {
@@ -339,7 +334,7 @@ function islandWorld(seed: number, isle: Island, q = 255): World {
 
 describe('steering — the priority order is the policy', () => {
   it('RING ESCAPE outranks target pursuit: outside the ring, the helm turns for its centre', () => {
-    const w = openWorld(101, WIDE_CAP);
+    const w = openWorld(101);
     // The ring sits to the WEST; the target sits to the EAST. A bot pointed
     // north must choose one of two opposite rudders, so the assertion cannot
     // be satisfied by accident.
@@ -611,7 +606,7 @@ describe('steering — the priority order is the policy', () => {
   });
 
   it('a coastline dead ahead biases the rudder away from the NEAREST COAST POINT', () => {
-    const w = new World(104, 8); // islands intact: this test is about them
+    const w = new World(104); // islands intact: this test is about them
     const isle = w.map.islands[0];
     expect(isle).toBeDefined();
     // Stand 60u off the island's real COASTLINE (not its bounding circle —
@@ -637,7 +632,7 @@ describe('steering — the priority order is the policy', () => {
   // opposition and the old arithmetic is the wrong answer by SIGN, not by
   // degree — the strongest form this assertion can take.
   it('a wanted bearing that runs THROUGH a coastline never nets a turn toward it', () => {
-    const w = new World(109, 8); // islands intact
+    const w = new World(109); // islands intact
     const isle = [...w.map.islands].sort((a, b) => b.r - a.r)[0];
     const probe = { x: isle.x - isle.r - 200, y: isle.y };
     const coast = nearestCoastPoint(probe, isle);
@@ -874,7 +869,7 @@ describe('the storm ring is a CONSTRAINT, not only an override', () => {
   });
 
   it('OPEN WATER IS UNTOUCHED: the constraint engages only within one reversal run of the rim', () => {
-    const w = openWorld(304, WIDE_CAP);
+    const w = openWorld(304);
     const rec = mkBot(w, 'bismarck', 0, 0, 0);
     // The tight ring's centre is the hull's berth; it and the seaward plot of
     // the control below stand ASTRIDE the map centre (Story 11.2: a plot
@@ -1119,7 +1114,7 @@ describe('weapons — every shot is a LEGAL shot', () => {
   });
 
   it('a target beyond the weapon\'s reach is not shot at — unless the aim point lies in an OWN live lit zone (amendment 198)', () => {
-    const w = openWorld(207, WIDE_CAP);
+    const w = openWorld(207);
     const port = fakePort(w);
     const rec = mkBot(w, 'yamato', 0, 0, 0);
     // Bot and plot astride the map centre, so the plot past the battery's
@@ -1940,7 +1935,7 @@ describe('the equipment axis — acquired weapons work, doctrine changes behavio
 
 describe('END TO END — a real World full of bots, stepped for half a match-minute', () => {
   it('they move, acquire, fire, and take damage', () => {
-    const w = new World(3101, 8); // ISLANDS INTACT: beaching is the point
+    const w = new World(3101); // ISLANDS INTACT: beaching is the point
     const ids: string[] = [];
     for (let i = 0; i < 4; i += 1) ids.push(w.addBot(undefined, undefined).id);
     // Gather them into open water so they meet inside the 30s window rather
@@ -2014,7 +2009,7 @@ describe('END TO END — a real World full of bots, stepped for half a match-min
     // 3104 -> 3101 (Story 9.1, 2026-10-07): on the archipelago ocean seed
     // 3104's seaward berth no longer grounds the drill; 3101 grounds on tick 0
     // and keeps way while aground (the making-way clause below).
-    const w = new World(3101, 8);
+    const w = new World(3101);
     // RE-STATED (Story 9.13, epic-9 amendment 192): this drove a BOT into the
     // berth, relying on its patrol bearing running through the island; the
     // routed patrol and the graded avoidance now steer a bot off that coast,
@@ -2107,7 +2102,7 @@ describe('END TO END — a real World full of bots, stepped for half a match-min
   // measured number: arm within one dwell of touching, and back off for at
   // most one burst ceiling.
   const beachDrill = (seed: number, cls: ShipClassId) => {
-    const w = new World(seed, 8); // ISLANDS INTACT: this test is the beaching
+    const w = new World(seed); // ISLANDS INTACT: this test is the beaching
     const rec = botOfClass(w, cls);
     const berth = seawardBerth(w);
     rec.state.x = berth.x;
@@ -2184,7 +2179,7 @@ describe('END TO END — a real World full of bots, stepped for half a match-min
 
   it('is deterministic per world seed — same seed, same water', () => {
     const run = (): string => {
-      const w = new World(3102, 8);
+      const w = new World(3102);
       const ids: string[] = [];
       for (let i = 0; i < 3; i += 1) ids.push(w.addBot(undefined, undefined).id);
       for (let t = 0; t < 200; t += 1) w.step();
@@ -2300,18 +2295,14 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
   });
 
   it('INSTANT RELOAD: pressed ONLY with a target in reach AND a weapon reloading', () => {
-    const w = openWorld(8155, WIDE_CAP);
+    const w = openWorld(8155);
     const port = fakePort(w);
     const ml = mkBot(w, 'warspite', 0, 0, 0);
-    // The hull and its out-of-reach plot stand astride the map centre (the
-    // Warspite's battery outreaches a small board).
-    const { botX, plotX: farX } = astride(w, ml.stats.equipment.mainBattery.rangeU + 100);
-    ml.state.x = botX;
     const shift = slotOf(ml, 'instantReload');
     expect(shift).toBe(1);
     const inReach = (): BotMind => {
       const m = mkMind('trapper');
-      plot(m, track(port.now, { x: botX + 300, y: 0, speed: 0 }));
+      plot(m, track(port.now, { x: 300, y: 0, speed: 0 }));
       return m;
     };
     // Nothing reloading: held.
@@ -2319,10 +2310,21 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
     // The gun reloading, target in reach: pressed.
     ml.loadout[0].state = { n: 0, reloadMsLeft: 2100 };
     expect(COMBAT_BRAIN.decide(ml, inReach(), port).act).toBe(abilityCode('shift'));
-    // Same reload, target OUT of the gun's reach: held.
-    const far = mkMind('trapper');
-    plot(far, track(port.now, { x: farX, y: 0, speed: 0 }));
-    expect(COMBAT_BRAIN.decide(ml, far, port).act).not.toBe(abilityCode('shift'));
+    // Same reload, target OUT of the gun's reach: held. A Yamato with the same
+    // Shift, standing astride the map centre from its plot: the Warspite's
+    // battery reaches across the whole ocean, so nothing is out of its reach.
+    const ya = w.addShip('b-far', 'TESTER', 'bot', 'yamato', undefined, { x: 0, y: 0 }, 'instantReload');
+    expect(slotOf(ya, 'instantReload')).toBe(shift);
+    const { botX, plotX: farX } = astride(w, ya.stats.equipment.mainBattery.rangeU + 100);
+    Object.assign(ya.state, { x: botX, y: 0, heading: 0 });
+    ya.loadout[0].state = { n: 0, reloadMsLeft: 2100 };
+    const atRange = (x: number) => {
+      const m = mkMind('trapper');
+      plot(m, track(port.now, { x, y: 0, speed: 0 }));
+      return COMBAT_BRAIN.decide(ya, m, port).act;
+    };
+    expect(atRange(botX + 300)).toBe(abilityCode('shift'));
+    expect(atRange(farX)).not.toBe(abilityCode('shift'));
     // No target at all: held.
     expect(COMBAT_BRAIN.decide(ml, mkMind('trapper'), port).act).not.toBe(abilityCode('shift'));
     // A Q/E/R weapon reloading (the rack) counts too; the gun full again.
@@ -2368,8 +2370,8 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
 
     /** A bulwark Battleship at the origin, bow east; `hurt` drops it under its
      *  disengage fraction so the posture is `disengage`. */
-    function setup(seed: number, hurt: boolean, cap?: number): { bs: ShipRecord; port: FakePort; shift: number; w: World } {
-      const w = openWorld(seed, cap);
+    function setup(seed: number, hurt: boolean): { bs: ShipRecord; port: FakePort; shift: number; w: World } {
+      const w = openWorld(seed);
       const port = fakePort(w);
       const bs = mkBot(w, 'yamato', 0, 0, 0);
       if (hurt) {
@@ -2405,7 +2407,7 @@ describe('Story 8.15 — the pickable guns and the class Shifts (amendment 109)'
       // the gun's reach (amendment 199 presses only with a hostile IN reach),
       // nothing inbound. Hull and chaser stand astride the centre of a board
       // wide enough to hold a plot past the battery's reach.
-      const hurt = setup(8156, true, WIDE_CAP);
+      const hurt = setup(8156, true);
       const { botX, plotX } = astride(hurt.w, hurt.bs.stats.equipment.mainBattery.rangeU + 100);
       hurt.bs.state.x = botX;
       const away = mkMind('bulwark');
@@ -2589,7 +2591,7 @@ describe('SMOKE (`V`) — the cooldown ability on the countermeasure occasion (S
   });
 
   it('END TO END: a real World and its driver — a hurt bot presses BOTH abilities; each cooldown is stamped and one cloud made', () => {
-    const w = openWorld(81624, 4);
+    const w = openWorld(81624);
     const rec = w.addBot('bismarck', 'duelist');
     expect(rec.repairReadyAt).toBe(0); // both ready at spawn
     expect(rec.smokeReadyAt).toBe(0);
@@ -2688,7 +2690,7 @@ describe('Story 8.20 — BOOST INTO FIGHTS (Eric rulings R7, R13; amendment 194)
   let stationX = 0;
 
   function setup(seed: number): { port: FakePort; tb: ShipRecord; boost: number; bandMax: number } {
-    const w = openWorld(seed, WIDE_CAP);
+    const w = openWorld(seed);
     const port = fakePort(w);
     const tb = mkBot(w, 'bismarck', 0, 0, 0);
     const boost = slotOf(tb, 'boost');

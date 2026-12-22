@@ -50,6 +50,6 @@ No kind's win rate moved beyond its interval once the higher fair rate (8.3 % at
 
 ## Proposals
 
-None. No dial was tested. Not measured: a 12-ship lobby on a smaller ocean. Setting the player cap to 12 would shrink the ocean by itself (radius = 5000·√(12/16) ≈ 4,330 u) unless `capRef` moves too, so this arm does not describe that change.
+None. No dial was tested. The ocean is one fixed size whatever the player count (Eric 2026-12-21, epic-14 amendment 5), so this arm describes a 12-ship lobby as it would ship. Eric's reason for 12: it divides evenly into 6 duos or 4 trios. Team play was not simulated.
 
 **Ruling:** none yet.

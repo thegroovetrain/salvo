@@ -21,7 +21,7 @@ import { addMine } from '../../../src/game/equipment/mines.js';
 
 describe('botMetrics — placeables that actually reached the water', () => {
   it('counts a real mine against its OWNER, once', () => {
-    const world = new World(11, 20);
+    const world = new World(11);
     const bot = world.addBot('warspite', undefined);
     const col = new BotCollector([bot.id]);
 
@@ -42,7 +42,7 @@ describe('botMetrics — placeables that actually reached the water', () => {
   });
 
   it('DISCRIMINATES a deployment from a denied request — the whole point', () => {
-    const world = new World(12, 20);
+    const world = new World(12);
     const bot = world.addBot('warspite', undefined);
     const col = new BotCollector([bot.id]);
 
@@ -68,7 +68,7 @@ describe('botMetrics — placeables that actually reached the water', () => {
   });
 
   it('ignores a placement owned by someone who is not an enrolled bot', () => {
-    const world = new World(13, 20);
+    const world = new World(13);
     const bot = world.addBot('warspite', undefined);
     const other = world.addBot('iowa', undefined);
     const col = new BotCollector([bot.id]); // `other` is deliberately NOT enrolled

@@ -17,7 +17,7 @@ import type { Island } from '../types.js';
 import type { Vec2 } from '../math/vec.js';
 
 const SEEDS = [1, 0x9876, 555555];
-const maps = SEEDS.map((s) => generateMap(s, CONFIG.match.fillTo));
+const maps = SEEDS.map((s) => generateMap(s));
 
 /** Probe points on and around one coastline: every vertex, every edge
  *  midpoint, points sharing a vertex's y (the parity edge case), and jitter

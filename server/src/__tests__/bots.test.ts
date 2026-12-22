@@ -291,7 +291,7 @@ describe('perception — exactly once per live bot, EVERY tick (the FIX-1 pin)',
   // essentially continuously (contactMemoryMs 8000 far exceeds the 4s
   // revolution).
   it('a stationary hull in the radar annulus is TRACKED despite sweep aliasing', () => {
-    const w = new World(61, CONFIG.map.playerCap);
+    const w = new World(61);
     w.map.islands.length = 0; // open water: LOS/shadow can never gate the paint
     w.map.heightRaster = flatRaster(); // ...and no retained elevation shadows the long ray across the board
     const bot = w.addBot(undefined, undefined);
@@ -541,8 +541,8 @@ describe('the engage gate — endgame bots hold fire until the terminal ring (wa
   /** Four bots staged close and pointed at each other on an open ocean — the
    *  END-TO-END block's arrangement, minus islands, so acquisition is
    *  immediate and a held trigger is unambiguous. */
-  function stagedWorld(zone?: ConstructorParameters<typeof World>[2]): { w: World; ids: string[] } {
-    const w = new World(3101, 8, zone);
+  function stagedWorld(zone?: ConstructorParameters<typeof World>[1]): { w: World; ids: string[] } {
+    const w = new World(3101, zone);
     w.map.islands.length = 0;
     const ids: string[] = [];
     for (let i = 0; i < 4; i += 1) ids.push(w.addBot(undefined, undefined).id);

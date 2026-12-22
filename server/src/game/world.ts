@@ -1829,7 +1829,6 @@ export function inCombat(ship: Pick<ShipRecord, 'damageFrom'>, now: number): boo
 
 export class World {
   readonly map: GameMap;
-  readonly playerCap: number;
   readonly ships = new Map<string, ShipRecord>();
   /** All in-flight ballistics (gun shells AND torpedoes), keyed by id. */
   readonly shells = new Map<string, ShellState>();
@@ -2442,7 +2441,6 @@ export class World {
 
   constructor(
     seed: number,
-    playerCap: number = CONFIG.map.playerCap,
     zoneCfg: ZoneTimeline = CONFIG.zone,
     opts: WorldOptions = {},
   ) {
@@ -2461,9 +2459,8 @@ export class World {
     // The supply drops' streams are HMACs of the key (never `priv`-derived).
     this.supply = new SupplyField(this.dispersionKey);
     this.paintKey = paintSaltKey(this.dispersionKey);
-    this.playerCap = playerCap;
     this.seed = seed;
-    this.map = generateMap(seed, playerCap);
+    this.map = generateMap(seed);
     this.rng = mulberry32((seed ^ 0x9e3779b9) >>> 0); // spawn stream, decorrelated from mapgen
     // The match's one spawn-lattice phase — see the field's doc for why it gets
     // its own stream rather than a draw off this.rng.

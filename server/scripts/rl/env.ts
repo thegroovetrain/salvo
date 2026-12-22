@@ -110,9 +110,8 @@ export class HullcrackerEnv {
     this.decisionTicks = Math.max(1, opts.decisionTicks ?? DEFAULT_DECISION_TICKS);
     const seed = opts.seed >>> 0;
     const botCount = opts.bots ?? 0;
-    const playerCap = Math.max(CONFIG.map.playerCap, opts.agents + botCount);
     const zoneSeeds = Array.from({ length: zoneGroups(CONFIG.zone) }, (_, i) => mixSeed(seed, ZONE_SEED_ORDINAL + i));
-    const world = new World(seed, playerCap, CONFIG.zone, { zoneSeeds });
+    const world = new World(seed, CONFIG.zone, { zoneSeeds });
     const timings: MatchTimings = {
       countdownMs: COUNTDOWN_MS,
       resultsMs: CONFIG.match.resultsSeconds * 1000,

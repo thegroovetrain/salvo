@@ -871,7 +871,7 @@ function framingControls(
  */
 export function runWorstCaseScene(deps: StageDeps): StageHarness {
   const profile: SceneProfile = sceneProfile(deps.profile);
-  const map = generateMap(STAGE_MAP_SEED, CONFIG.map.playerCap);
+  const map = generateMap(STAGE_MAP_SEED);
   const world = buildSceneWorld(map.radius, STAGE_SEED, profile);
   const now = performance.now();
   const serverT = now + SCENE_EPOCH_MS;

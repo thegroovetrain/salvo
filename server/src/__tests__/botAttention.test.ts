@@ -315,7 +315,7 @@ describe('Easy — threats noticed late', () => {
 
 describe('Normal on the world — no main-battery salvo before focusSwitchMs at the whistle', () => {
   function firstSalvoMs(d: BotDifficulty | undefined): number | null {
-    const w = new World(11, CONFIG.match.fillTo, CONFIG.zone);
+    const w = new World(11, CONFIG.zone);
     w.map.islands.length = 0;
     w.map.heightRaster = flatRaster();
     const bot = w.addBot('yamato', undefined, undefined, d);

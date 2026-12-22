@@ -188,7 +188,7 @@ const SEAT = {
   publicAddress: 'game-2.test:2567',
 };
 
-const WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 };
+const WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 };
 
 /** Wait until the arena room is waiting on its welcome. */
 async function boarding(): Promise<void> {
@@ -455,7 +455,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     const conn = await pending;
     expect(lastReconnectToken).toBe('arena-1:stored');
     // The welcome is consumed HERE, before any Game exists: `welcome.sessionId`
@@ -478,7 +478,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     await pending;
     expect(lastReconnectToken).toBe('arena-1:stored');
     expect(clientEndpoints).toHaveLength(1);
@@ -494,7 +494,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     await pending;
     expect(clientEndpoints[0]).not.toContain('evil.test');
   });
@@ -537,7 +537,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
       if (!room.has(MSG.results)) throw new Error('results handler not yet registered');
     });
     room.fire(MSG.results, { rows: [], winnerId: 'w' });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     const conn = await pending;
     expect(conn?.early.results).toEqual({ rows: [], winnerId: 'w' });
     expect(conn?.early.bound).toBe(false); // bindRoom has not attached yet

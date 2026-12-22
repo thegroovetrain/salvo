@@ -3,7 +3,7 @@
 // Colyseus room needed to exercise every branch.
 
 import { describe, it, expect } from 'vitest';
-import { BOT_DIFFICULTIES, CONFIG, DEFAULT_BOT_DIFFICULTY, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS, mapRadius } from '@salvo/shared';
+import { BOT_DIFFICULTIES, CONFIG, DEFAULT_BOT_DIFFICULTY, DEFAULT_SHIFT, LINK_VERSION, SHIFT_IDS } from '@salvo/shared';
 import {
   DEV_LIST_MAX,
   NAME_MAX,
@@ -202,7 +202,7 @@ describe('sanitizeRoomOptions — fitOverride (the dev spawn fit)', () => {
 // fleetWaves switch, retired with the PvE fleet at Story 10.8.)
 
 describe('sanitizeRoomOptions — spawnOverride (the dev spawn pose)', () => {
-  const R = mapRadius(CONFIG.map.playerCap); // the radius every room's World is built at
+  const R = CONFIG.map.baseRadius; // the radius every room's World is built at
   const POSE = { x: R / 4, y: -R / 8, heading: 1.25 };
 
   it('is honoured under devEnabled as a fresh pose, nothing reported', () => {

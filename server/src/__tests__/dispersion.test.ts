@@ -52,7 +52,7 @@ const BEAM = Math.PI / 2;
 const EPS = 1e-9;
 
 function bareWorld(seed = 7, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

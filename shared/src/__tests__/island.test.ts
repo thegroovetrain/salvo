@@ -244,14 +244,8 @@ describe('generator geometry: no crossing may be missed to float dust', () => {
     let sampled = 0;
     let segMissed = 0;
     let losMissed = 0;
-    for (const [seed, cap] of [
-      [12345, 20],
-      [42, 20],
-      [7, 12],
-      [99991, 6],
-      [2026, 30],
-    ] as const) {
-      for (const isle of generateMap(seed, cap).islands) {
+    for (const seed of [12345, 42, 7, 99991, 2026]) {
+      for (const isle of generateMap(seed).islands) {
         for (const { inner, outer } of interiorProbes(isle)) {
           sampled++;
           if (islandSegHit(outer, inner, isle) === null) segMissed++;
@@ -266,12 +260,8 @@ describe('generator geometry: no crossing may be missed to float dust', () => {
 
   it('chords straight through island POLES are always blocked', () => {
     let chords = 0;
-    for (const [seed, cap] of [
-      [12345, 20],
-      [42, 20],
-      [2026, 30],
-    ] as const) {
-      for (const isle of generateMap(seed, cap).islands) {
+    for (const seed of [12345, 42, 2026]) {
+      for (const isle of generateMap(seed).islands) {
         // The pole is inside the polygon by construction, so a chord through
         // it is unambiguously a land crossing.
         for (let k = 0; k < 24; k++) {

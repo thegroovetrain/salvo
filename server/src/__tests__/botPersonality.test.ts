@@ -64,7 +64,7 @@ const byStyle = (style: 'early' | 'late'): BotProfileId[] =>
 const onePress = (rec: ShipRecord): number => rec.stats.repair.instantHp + rec.stats.repair.regenHp;
 
 describe('HULL REPAIR — the two styles (Story 10.12, R3)', () => {
-  const w = new World(1212, 8);
+  const w = new World(1212);
   w.map.islands.length = 0;
   const port = fakePort(w);
   const wants = (rec: ShipRecord, profile: BotProfileId, posture: BotPosture = 'engage', latchedAt: number | null = null): boolean => {

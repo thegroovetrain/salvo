@@ -17,7 +17,7 @@ import {
   fogFrameAt, fogHullGrid, fogSinCos, makeFogField, type FogField, type FogFrame,
 } from '../sim/fog.js';
 import { fogMaxDepth, fogVisibility } from '../sim/fogDepth.js';
-import { CONFIG, mapRadius } from '../constants.js';
+import { CONFIG } from '../constants.js';
 import {
   rollZoneRings, zoneClosedAtMs, zoneLadderRadiusAt, zoneRingRadii, zoneStateAt, ZONE_BEATS_PER_GROUP, type ZoneTimeline,
 } from '../sim/zone.js';
@@ -26,7 +26,7 @@ const SRC = readFileSync(fileURLToPath(new URL('../sim/fog.ts', import.meta.url)
 
 const CFG = CONFIG.fog;
 const ZONE: ZoneTimeline = CONFIG.zone;
-const OCEAN_R = mapRadius(CONFIG.map.playerCap);
+const OCEAN_R = CONFIG.map.baseRadius;
 const RINGS = rollZoneRings(OCEAN_R, ZONE, [101, 202, 303, 404, 505]);
 const Z0 = 7000; // ms — the match clock at zone start (arbitrary, non-zero)
 const BEAT = ZONE.beatMs;

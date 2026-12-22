@@ -79,8 +79,8 @@ function fakePort(w: World, live: ZoneRing): FakePort {
   };
 }
 
-function openWorld(seed: number, cap = 16): World {
-  const w = new World(seed, cap);
+function openWorld(seed: number): World {
+  const w = new World(seed);
   w.map.islands.length = 0;
   return w;
 }
@@ -294,7 +294,7 @@ describe('P7 (Codex + Blind Hunter): hits are credited per VOLLEY window, not ke
 describe('P8 (Codex): the next ring\'s flow field is built in the zone hook at the reveal, not in a random bot\'s tick', () => {
   it('on the first tick the next ring is revealed, the cache already holds its field (no bot has asked)', () => {
     const cfg = { ...CONFIG.zone, beatMs: 400 };
-    const w = new World(7, CONFIG.map.playerCap, cfg);
+    const w = new World(7, cfg);
     // An AI hull with no controller mind: nothing on it can build the field lazily.
     w.addShip('ai-hull', 'B', 'bot', 'yamato', undefined, { x: 0, y: 0 });
     w.startZone();
@@ -508,7 +508,7 @@ const WEDGE_DOLDRUM: WedgeFixture = {
  *  (World.step: the shared stepShip + resolveShipPose) for `secs` from the
  *  captured pose, on a polygon-only map of the touching islands. */
 function driveWedge(f: WedgeFixture, secs = 30): { disp: number; endContact: boolean } {
-  const w = new World(f.mapSeed, 16);
+  const w = new World(f.mapSeed);
   w.map.islands.length = 0;
   for (const poly of f.islands) w.map.islands.push(islandFromPolygon(poly));
   const rec = mkBot(w, 'yamato', f.pose.x, f.pose.y, f.pose.heading);

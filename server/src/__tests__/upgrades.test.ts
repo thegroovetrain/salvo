@@ -72,7 +72,7 @@ const NO_ROLL = { ...CONFIG.xp.statRoll, faces: [] };
 function bareWorld(seed = 1, opts?: WorldOptions): World {
   // 8.14: there is no deck and no hidden match pool to set up — every captain
   // draws from the whole catalog, bounded by caps and by the slot rules.
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, { statRoll: NO_ROLL, ...opts });
+  const w = new World(seed, CONFIG.zone, { statRoll: NO_ROLL, ...opts });
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

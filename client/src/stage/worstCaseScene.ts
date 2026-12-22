@@ -756,7 +756,6 @@ export function sceneWelcome(mapRadius: number, serverT: number): WelcomeMsg {
     mapSeed: STAGE_MAP_SEED,
     fogSeed: STAGE_MAP_SEED, // any seed: the staged scene starts no zone, so no rain falls and nothing is drawn
     mapRadius,
-    playerCap: CONFIG.map.playerCap,
     t: serverT,
   };
 }

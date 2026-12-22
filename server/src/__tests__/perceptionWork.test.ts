@@ -63,7 +63,7 @@ function ringPoint(w: World, r: number, k: number, n: number): Vec2 {
 }
 
 function scene(seed: number): { w: World; ids: string[] } {
-  const w = new World(seed, HULLS);
+  const w = new World(seed);
   // The real storm: rain bands with clear water between and a clear eye.
   w.setFogFrameForTest(stormFrame(w));
   const ids: string[] = [];

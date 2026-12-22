@@ -80,7 +80,7 @@ function bind(ctx) {
   ctx.room.onMessage(MSG.welcome, (m) => {
     ctx.welcome = m;
     ctx.mapRadius = m.mapRadius;
-    ctx.islands = generateMap(m.mapSeed, m.playerCap).islands;
+    ctx.islands = generateMap(m.mapSeed).islands;
   });
   ctx.room.onMessage(MSG.frame, (m) => { const f = frames.decode(m); if (f.you) ctx.you = f.you; });
   ctx.room.onMessage('*', () => undefined);

@@ -107,7 +107,7 @@ function mkMind(profile: BotProfileId, drops: DropView[], seed = 7): BotMind {
 }
 
 function openWorld(seed: number): World {
-  const w = new World(seed, 8, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   return w;
 }

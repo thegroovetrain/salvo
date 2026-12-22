@@ -138,7 +138,7 @@ function hooks(): MatchHooks {
 
 function buildWorld(seed: number): { world: World; match: Match; observers: Observer[] } {
   const zoneSeeds = Array.from({ length: zoneGroups(CONFIG.zone) }, (_, i) => (seed * 7919 + i * 104729) >>> 0);
-  const world = new World(seed, CONFIG.map.playerCap, CONFIG.zone, {
+  const world = new World(seed, CONFIG.zone, {
     zoneSeeds,
     pseudonymSeed: 0x51ed270b,
     dispersionKey: new Uint8Array(32).fill(7),

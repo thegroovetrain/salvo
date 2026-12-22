@@ -323,11 +323,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /**
-   * The room's World: map sized for the PLAYER CAP (mapRadius(CONFIG.map.
-   * playerCap) — 2800u since Story 5.6's bigger ocean). It rode
-   * CONFIG.match.fillTo until amendment 41 deleted the fill: the constant
-   * meaning "how many drones to top up to" was also the constant meaning "how
-   * big is the ocean". Both are 20, so nothing observable moved.
+   * The room's World: the map is one fixed size (CONFIG.map.baseRadius).
    * zoneOverride (dev-only) reshapes the storm timeline
    * for smokes/tests, undefined => shipped CONFIG.zone.
    *
@@ -358,7 +354,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // SANITIZED matchOverride — the dev-gated door — not off the Match, so a
     // sandbox room (no Match) honours them too. Undefined on every production
     // room.
-    return new World(seed, CONFIG.map.playerCap, zoneCfg, {
+    return new World(seed, zoneCfg, {
       zoneSeeds,
       pseudonymSeed: (Math.random() * 0xffffffff) >>> 0,
       // Story 11.1 review fix: the per-room DISPERSION KEY — 32 random bytes,
@@ -769,8 +765,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * (Story 10.11), so the ocean holds a full lobby either way (a private
    * lobby's count is its host's list instead — doorFleetSize): the count is DERIVED from the cap rather than
    * being a new constant, which keeps it in step with the spawn lattice (also
-   * exactly playerCap candidates) and with the map radius, which is sized off
-   * the same number.
+   * exactly playerCap candidates).
    *
    * A BOT GETS A ROSTER ROW, and that is the point of the story. `syncRoster()`
    * walks `state.players`, and every identity surface downstream of it —
@@ -854,7 +849,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * The WelcomeMsg payload, built identically for BOTH doors (Story 6.7): the
    * join at `onJoin`, and the RE-SEND at `onReconnect` that lets a refreshed
    * page render at all. Everything here is either per-seat-immutable
-   * (`sessionId`, `mapSeed`, `mapRadius`, `playerCap`, the two radar modes) or
+   * (`sessionId`, `mapSeed`, `mapRadius`, the two radar modes) or
    * read live at send time (`t` off `this.world.now`), so the payload is valid
    * mid-match on either path. Nothing phase-dependent belongs here — match
    * phase, countdown, zone, roster and bounty all live in `ArenaState`, which
@@ -874,7 +869,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       sessionId,
       mapSeed: this.state.mapSeed,
       mapRadius: this.world.map.radius,
-      playerCap: this.world.playerCap,
       // The rain field's seed — public weather; the client builds the same
       // shared field from it (Story 9.10; since Story 11.6 every other input is
       // the zone clock and the revealed rings, already on the schema).

@@ -45,7 +45,7 @@ const SCATTER_U = CONFIG.supplyDrops.scatterU;
 // --- fixtures -----------------------------------------------------------------
 
 function openWorld(seed: number): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

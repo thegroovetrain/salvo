@@ -243,7 +243,7 @@ describe('placement (R1 — inside the live ring, off the land)', () => {
 
   it('is deterministic on the private stream: same seeds → same crates; another pseudonymSeed → different', () => {
     const scatter = (pseudonymSeed: number): DropState[] => {
-      const w = new World(4242, CONFIG.map.playerCap, CONFIG.zone, { pseudonymSeed });
+      const w = new World(4242, CONFIG.zone, { pseudonymSeed });
       zoneAfterStep(w, 0);
       w.step();
       return [...w.drops.values()];

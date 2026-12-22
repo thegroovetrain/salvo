@@ -172,7 +172,7 @@ const DT = CONFIG.tick.simDtMs;
 
 /** The pinned map (fogSmoke's seed). */
 const MAP_SEED = 265;
-const MAP = generateMap(MAP_SEED, CONFIG.map.playerCap);
+const MAP = generateMap(MAP_SEED);
 /** mapgen keeps INNER_FRACTION (0.15) of the map radius island-free by
  *  construction (server/src/game/spawn.ts) — every pose lives in that disc. */
 const CENTER_DISC_U = 0.15 * MAP.radius;

@@ -9,14 +9,14 @@
 // It lives HERE because a map generation is a match's own work: the Meta API
 // holds no game code and never runs one.
 
-import { CONFIG, MapGenerationError, cleanSeedText, generateMap, resolveSeedText } from '@salvo/shared';
+import { MapGenerationError, cleanSeedText, generateMap, resolveSeedText } from '@salvo/shared';
 
 /** Seed text in; the uint32 map seed out, or null for "no seed: a random map". */
 export type SeedResolver = (text: string) => number | null;
 
 /** Same arguments as the arena's own map generation. */
 function generateArenaMap(seed: number): unknown {
-  return generateMap(seed, CONFIG.map.playerCap);
+  return generateMap(seed);
 }
 
 /** Does this seed generate a map? Only MapGenerationError means "no"; anything

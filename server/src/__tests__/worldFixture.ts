@@ -23,7 +23,7 @@ export const DT = CONFIG.tick.simDtMs;
 
 /** Open water: no islands, flat raster (nothing shadows, nothing blocks). */
 export function bareWorld(seed = 1008, opts?: WorldOptions, zoneCfg: ZoneTimeline = CONFIG.zone): World {
-  const w = new World(seed, CONFIG.map.playerCap, zoneCfg, opts);
+  const w = new World(seed, zoneCfg, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

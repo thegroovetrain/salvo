@@ -953,7 +953,7 @@ describe('match — AI CAPTAINS are participants (Story 6.5: 1 human + a bot fle
 describe('world storm damage respects the damage policy flag', () => {
   it('bleeds no hp while damage is suppressed, even outside the zone', () => {
     // Fast zone: fully closed on a tiny concentric terminal within a few ticks.
-    const w = new World(1, 6, { beatMs: 1, ringSteps: [1 / 3, 2 / 3], offsetCap: 0, terminalSightFactor: 1 });
+    const w = new World(1, { beatMs: 1, ringSteps: [1 / 3, 2 / 3], offsetCap: 0, terminalSightFactor: 1 });
     w.map.islands.length = 0;
     const a = w.addShip('a', 'A', undefined, undefined, undefined, undefined);
     w.startZone();

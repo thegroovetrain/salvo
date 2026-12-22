@@ -268,7 +268,7 @@ describe('open-ocean pin — pressing the map edge is not grounding', () => {
   const kin = effectiveStats(CONFIG.shipClasses.iowa).kinematics;
   const polyMax = polygonMaxRadius(hullSilhouette('iowa'));
 
-  const map = generateMap(1, 10);
+  const map = generateMap(1);
   /** Ticks for flank speed to cover the 780 u run-in, plus margin. */
   const PRESS_TICKS = Math.ceil(780 / (kin.maxSpeed * DT)) + 200;
 
@@ -498,7 +498,7 @@ describe('ram-and-escape — real hook/bay coastlines', () => {
     let ticksDriven = 0;
     const overTravel: number[] = [];
     for (const seed of [1, 7, 33, 90]) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       // The eight deepest pockets on this ocean — the worst concavities the
       // generator actually produced for this seed.
       const cands = map.islands
@@ -719,7 +719,7 @@ describe('no-escape invariant on a REAL generated map', () => {
     const kin = effectiveStats(CONFIG.shipClasses.yamato).kinematics;
     const polyMax = polygonMaxRadius(hullSilhouette('yamato'));
     for (const seed of [7, 33, 90]) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const isle = map.islands.reduce((a, b) => (b.r > a.r ? b : a));
       // Start just off the biggest island's coast, on its map-centre side, bow
       // pointed straight at its pole (guaranteed land).
@@ -859,7 +859,7 @@ describe('push-out teleport — the arm graze (deterministic repro, synthetic co
 // 46u for a mineLayer, both far under the smallest observed teleport (35u).
 describe('sustained parallel coastal grind — every tick is tick-scaled', () => {
   const GRIND_SEED = 7;
-  const map = generateMap(GRIND_SEED, CONFIG.match.fillTo);
+  const map = generateMap(GRIND_SEED);
 
   /** A clear start pose just off coastline vertex `vi`, roughly tangential. */
   function grindStart(isle: Island, vi: number, hullId: HullId): ShipState | null {
@@ -1039,7 +1039,7 @@ describe('solidEscape — the minimal push-out off a solid', () => {
 
 describe('resolveShipPose handed the islands near the hull', () => {
   it('gives the whole list\'s pose and contact — afloat, pressing land, dropped inside it, at the rim, and far from where they were taken', () => {
-    const map = generateMap(7, CONFIG.map.playerCap);
+    const map = generateMap(7);
     const rng = mulberry32(0x9ea2);
     const spread = (half: number): number => (rng.next() * 2 - 1) * half;
     let touched = 0;

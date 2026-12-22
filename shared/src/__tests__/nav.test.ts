@@ -31,7 +31,7 @@ import {
 } from '../sim/nav.js';
 
 const SEEDS = Array.from({ length: 10 }, (_, i) => 101 + i * 37);
-const maps = SEEDS.map((seed) => generateMap(seed, CONFIG.match.fillTo));
+const maps = SEEDS.map((seed) => generateMap(seed));
 
 /** First navigable cell under the spawn-ring probes (the generator's own seed rule). */
 function spawnSeed(grid: NavGrid, spawnRing: number): number {

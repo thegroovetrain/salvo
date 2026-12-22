@@ -446,7 +446,6 @@ function botHull(spec: RunSpec, index: number, i: number): ShipClassId | undefin
 export function runMatch(index: number, spec: RunSpec): MatchSample {
   const matchSeed = mixSeed(spec.seed, index);
   const botCount = spec.bots ?? 0;
-  const playerCap = Math.max(CONFIG.map.playerCap, spec.captains + botCount);
   // zoneSeeds: production rooms roll independent per-ring nonces (amendment
   // 10); the harness instead derives one per ring from the match seed on its
   // own ordinal band so ring rolls are part of the reproducible run key
@@ -455,7 +454,7 @@ export function runMatch(index: number, spec: RunSpec): MatchSample {
   const zoneSeeds = Array.from({ length: zoneGroups(CONFIG.zone) }, (_, i) => mixSeed(matchSeed, ZONE_SEED_ORDINAL + i));
   // NO POOL SEED ANY MORE (Story 8.14): the hidden match pool is retired, and
   // a draw is a pure read of the drawing ship's own state off its own stream.
-  const world = new World(matchSeed, playerCap, CONFIG.zone, { zoneSeeds, catalog: spec.catalog }); // undefined = shipped
+  const world = new World(matchSeed, CONFIG.zone, { zoneSeeds, catalog: spec.catalog }); // undefined = shipped
   const timings: MatchTimings = {
     countdownMs: COUNTDOWN_MS,
     resultsMs: CONFIG.match.resultsSeconds * 1000,

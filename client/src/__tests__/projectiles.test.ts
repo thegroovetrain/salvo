@@ -8,7 +8,6 @@ import {
   DEFAULT_CLASS_ID,
   FLASH_WINDOW_MS,
   effectiveStats,
-  mapRadius,
   whiteoutReach,
   type BallisticEvent,
   type TorpedoUpdateEvent,
@@ -767,7 +766,7 @@ describe('shell looks by the reveal family `w` (Story 8.15)', () => {
 describe('own track lifetime (Story 11.2, C1)', () => {
   const stats = effectiveStats(CONFIG.shipClasses[DEFAULT_CLASS_ID]);
   const reach = ownReachFromStats(stats);
-  const MAP = mapRadius(CONFIG.map.playerCap);
+  const MAP = CONFIG.map.baseRadius;
   const farOwn = { x: -CONFIG.vision.torpedoSight * 10, y: 0 }; // the firer sailed far away: eye reach never applies
 
   const ownFish = (): { p: Projectiles; endMs: number } => {
