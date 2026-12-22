@@ -2,7 +2,8 @@
 title: 'Matches start fast and never fail on a slow map: the map maker, the loading stage, useful failure logs'
 type: 'bugfix'
 created: '2026-12-22'
-status: 'ready-for-dev'
+status: 'in-progress'
+baseline_revision: 'a9d637be'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
 warnings: ['oversized', 'multiple-goals']
