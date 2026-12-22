@@ -18,6 +18,7 @@ import { hideBanner, showBanner } from '../util/banner.js';
 import { collapseHandBack, matchContext, saveLastReturnTo, wayOutDestination, writeRequeue } from './matchContext.js';
 import type { Game } from './gameTypes.js';
 import { haltShipAudio } from './matchAudio.js';
+import { hideWaitingLine } from './waitingLine.js';
 import { cancelZoomFogRebake } from './zoom.js';
 
 /** How long the DISCONNECTED banner shows before the page leaves the match. */
@@ -201,6 +202,7 @@ function endSession(g: Game): void {
     }
   }
   g.disposers.length = 0;
+  hideWaitingLine(); // a match that ended before its first frame
   hideResults(); // an elimination modal must not survive the teardown
   destroyResultsAd(); // ...nor the ad column beside it
   hideBanner();
@@ -212,6 +214,7 @@ function endSession(g: Game): void {
 /** The room connection ended (server disposal, network death, or own leave). */
 export function handleRoomLeave(g: Game): void {
   if (g.returning) return; // we initiated it; the exit is already on its way
+  hideWaitingLine(); // a match that ended before its first frame
   haltShipAudio(g); // Story 10.13 review P1: no more frames are coming — nothing may drone on
   g.returning = true;
   g.reconnecting = false; // the reconnect window closed (retries exhausted / fast-fail)

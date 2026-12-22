@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { LinkSeat } from '@salvo/shared';
-import { MOUNT_ERROR, PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
+import { GAME_FIRST_FACE, MOUNT_ERROR, PLAY_STORAGE, type MountOptions } from '../play/mountContract.js';
 import { PLAY_DIALOG, QUEUE_WORDS } from '../site/copy.js';
 import {
   DEV_MOUNT_URL,
@@ -173,6 +173,14 @@ describe('preloading while the captain waits', () => {
     await prefetchGame(fetchImpl as unknown as typeof fetch);
     const hrefs = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((l) => l.getAttribute('href'));
     expect(hrefs).toEqual(['/game/cur1/assets/a.js', '/game/cur1/mount.js']);
+  });
+
+  it("asks for the face of the game's first words", async () => {
+    const load = vi.fn(() => Promise.resolve([]));
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
+    await prefetchGame(json({ current: { commit: 'cur1' } }) as unknown as typeof fetch);
+    expect(load).toHaveBeenCalledWith(GAME_FIRST_FACE);
+    Reflect.deleteProperty(document, 'fonts');
   });
 
   it('a build that lists no preload preloads its entry alone', async () => {

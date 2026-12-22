@@ -36,6 +36,7 @@
 
 import type { LinkSeat } from '@salvo/shared';
 import {
+  GAME_FIRST_FACE,
   MOUNT_ERROR,
   MOUNT_FILE,
   PLAY_PATH_PREFIX,
@@ -227,8 +228,10 @@ export function preloadHrefsOf(manifest: BuildsManifest): string[] {
   return (preload.length > 0 ? preload : [MOUNT_FILE]).map((f) => buildFileUrl(commit, f));
 }
 
-/** R2: start the current build's download while the captain waits. Idempotent. */
+/** R2: start the current build's download while the captain waits, and the face
+ *  of the first words it shows. Idempotent. */
 export function prefetchGame(fetchImpl?: typeof fetch): Promise<void> {
+  document.fonts?.load?.(GAME_FIRST_FACE).catch(() => undefined); // best effort
   if (isDev()) return Promise.resolve();
   return fetchManifest(fetchImpl).then((m) => {
     if (m !== null) preloadFiles(preloadHrefsOf(m));

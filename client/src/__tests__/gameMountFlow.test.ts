@@ -10,6 +10,7 @@ import { MSG, type LinkSeat } from '@salvo/shared';
 import { BACK_GUARD_STATE } from '../game/backGuard.js';
 import { RESUME_MOUNT_KEY, RESUME_PRIVATE_KEY, RESUME_TOKEN_KEY } from '../net/resumeToken.js';
 import { MOUNT_ERROR, PLAY_PATH_PREFIX, PLAY_STORAGE } from '../play/mountContract.js';
+import { SYNCHRONIZING_WORDS } from '../ui/phase.js';
 
 const ROOM = 'aB3_x-9Zq';
 const PLAY_PATH = `${PLAY_PATH_PREFIX}${ROOM}`;
@@ -27,6 +28,8 @@ const net = vi.hoisted(() => ({
 }));
 /** What the mount did, in order: 'build', 'loop', and each message sent. */
 const steps = vi.hoisted(() => [] as string[]);
+/** The running loop: draw one frame; the game's state it reads. */
+const loop = vi.hoisted(() => ({ frame: (): void => undefined, state: { phase: 'connecting', spectating: false } }));
 const buildGame = vi.hoisted(() => vi.fn());
 /** Knobs for the failure cases: the stage refuses to build; another tab holds the lock. */
 const knobs = vi.hoisted(() => ({ stageFails: false, lockBusy: false, stageWait: null as Promise<void> | null }));
@@ -71,18 +74,19 @@ vi.mock('../game/session.js', () => ({
   buildGame: (...args: unknown[]) => {
     steps.push('build');
     buildGame(...args);
-    return { disposers: [] };
+    return { disposers: [], state: loop.state };
   },
 }));
 vi.mock('../game/frameLoop.js', () => ({
   bindResize: () => () => undefined,
   bindVisibility: () => () => undefined,
-  makeCallbacks: () => ({}),
+  makeCallbacks: () => ({ render: () => undefined }),
   reportFrameFailure: () => undefined,
 }));
 vi.mock('../app/loop.js', () => ({
-  startLoop: () => {
+  startLoop: (_app: unknown, cb: { render: (alpha: number, frameDt: number) => void }) => {
     steps.push('loop');
+    loop.frame = () => cb.render(0, 0);
     return () => undefined;
   },
 }));
@@ -122,6 +126,7 @@ beforeEach(() => {
   knobs.lockBusy = false;
   knobs.stageWait = null;
   steps.length = 0;
+  Object.assign(loop.state, { phase: 'connecting', spectating: false });
   vi.unstubAllEnvs();
   buildGame.mockClear();
   net.leave.mockClear();
@@ -247,6 +252,99 @@ describe('a room that ends before the game is built', () => {
     await expect(run).resolves.toBeUndefined();
     expect(buildGame).not.toHaveBeenCalled();
     expect(JSON.parse(sessionStorage.getItem(PLAY_STORAGE.requeue) ?? 'null')).toEqual(queues);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('the page while the match is waited for', () => {
+  const page = (): { words: string; canvas: boolean } => ({
+    words: document.body.textContent ?? '',
+    canvas: document.querySelector('canvas') !== null,
+  });
+  const WAITING = { words: SYNCHRONIZING_WORDS, canvas: false };
+  const EMPTY = { words: '', canvas: false };
+
+  /** Mount onto the bare page both documents hand over. The mount is returned
+   *  in an object: a promise returned bare would be awaited. */
+  async function start(kind: 'seat' | 'resume'): Promise<{ run: Promise<void> }> {
+    history.replaceState(null, '', PLAY_PATH);
+    document.body.innerHTML = '<div id="app"></div>';
+    const { mountGame } = await freshMount();
+    const run =
+      kind === 'seat'
+        ? mountGame({ kind, seat: SEAT, private: false, returnTo: '/', queues: [] })
+        : mountGame({ kind, roomId: ROOM });
+    run.catch(() => undefined);
+    return { run };
+  }
+
+  it.each(['seat', 'resume'] as const)('%s: the line is there at once, and stays until the game takes its place', async (kind) => {
+    const { run } = await start(kind);
+    expect(page()).toEqual(WAITING);
+    await settle(); // the stage is up by now, and there is still no map
+    expect(page()).toEqual(WAITING);
+    net.land();
+    await run;
+    loop.frame(); // nothing from the server to draw yet
+    expect(page()).toEqual(WAITING);
+    loop.state.phase = 'active'; // its first frame came
+    loop.frame();
+    expect(page()).toEqual({ words: '', canvas: true });
+  });
+
+  it('gives way to the match of a captain who resumes as a spectator, with no ship of their own', async () => {
+    const { run } = await start('resume');
+    await settle();
+    net.land();
+    await run;
+    loop.state.spectating = true;
+    loop.frame();
+    expect(page()).toEqual({ words: '', canvas: true });
+  });
+
+  it('is empty again once the wait has failed', async () => {
+    const { run } = await start('seat');
+    await settle();
+    net.fail(new Error('closed 4000'));
+    await expect(run).rejects.toThrow('closed 4000');
+    expect(page()).toEqual(EMPTY);
+  });
+
+  it('is empty again when the stage will not build', async () => {
+    knobs.stageFails = true;
+    const { run } = await start('seat');
+    await settle();
+    net.fail(new Error('gave up'));
+    await expect(run).rejects.toThrow('no WebGL');
+    expect(page()).toEqual(EMPTY);
+  });
+
+  it('is empty again when the game will not build', async () => {
+    buildGame.mockImplementationOnce(() => {
+      throw new Error('no context');
+    });
+    const { run } = await start('seat');
+    await settle();
+    net.land();
+    await expect(run).rejects.toThrow('no context');
+    expect(page()).toEqual(EMPTY);
+  });
+
+  it('is empty again when another tab is at sea', async () => {
+    knobs.lockBusy = true;
+    const { run } = await start('seat');
+    await expect(run).rejects.toThrow(MOUNT_ERROR.sessionBusy);
+    expect(page()).toEqual(EMPTY);
+  });
+
+  it('is empty again when the match was disbanded', async () => {
+    const { run } = await start('seat');
+    const { MatchDisbanded } = await import('../net/boarding.js');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined); // jsdom cannot navigate
+    await settle();
+    net.fail(new MatchDisbanded());
+    await run;
+    expect(page()).toEqual(EMPTY);
     vi.restoreAllMocks();
   });
 });

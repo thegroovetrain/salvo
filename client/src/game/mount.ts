@@ -16,7 +16,7 @@
 import { analytics } from '../analytics/index.js';
 import { createAdsAdapter } from '../ads/adsAdapter.js';
 import { isAdsConfigured } from '../ads/adsense.js';
-import { startLoop } from '../app/loop.js';
+import { startLoop, type LoopCallbacks, type LoopPhase } from '../app/loop.js';
 import { acquireSessionLock, releaseSessionLock } from '../app/sessionLock.js';
 import { Audio } from '../audio/context.js';
 import { inStep, MatchDisbanded, stepFailed } from '../net/boarding.js';
@@ -45,6 +45,7 @@ import type { Game } from './gameTypes.js';
 import { publicState } from './ownState.js';
 import { buildGame } from './session.js';
 import { breakSignal, handBackCollapse, returnToPort } from './wayOut.js';
+import { hideWaitingLine, showWaitingLine } from './waitingLine.js';
 import { bindWheelZoom } from './zoom.js';
 
 type SeatMount = Extract<MountOptions, { kind: 'seat' }>;
@@ -197,16 +198,16 @@ function prepareDocument(): HTMLElement {
  * loading/gameplay events, so the ordering is encoded here: init →
  * loadingProgress(0) → stage → loadingProgress(1). The null adapter resolves
  * immediately; the safeAdapter wrap guarantees a misbehaving SDK can never
- * block boot.
+ * block boot. The canvas is NOT put on the page here: until there is a game to
+ * draw on it, the page belongs to the waiting line (game/waitingLine.ts).
  */
-export async function bootShell(app: HTMLElement): Promise<Shell> {
+export async function bootShell(): Promise<Shell> {
   let audioRef: Audio | null = null;
   const portal = buildPortal(() => audioRef);
   await portal.init();
   portal.loadingProgress(0);
   const stage = await createStage();
   portal.loadingProgress(1);
-  app.replaceChildren(stage.app.canvas);
   const audio = new Audio();
   audioRef = audio;
   unlockAudio(audio);
@@ -224,8 +225,30 @@ function dropShell(shell: Shell): void {
   }
 }
 
+/**
+ * THE GAME TAKES THE PAGE on the first frame it has a server frame to draw: the
+ * chart before that has no ship and no HUD on it, so the waiting line keeps the
+ * page for those few frames. One step, inside the tick that draws: the line and
+ * the game are never on the page together, with no empty frame between them.
+ */
+function takePageWhenReady(app: HTMLElement, stage: Stage, game: Game, cb: LoopCallbacks): LoopCallbacks {
+  let taken = false;
+  return {
+    ...cb,
+    render: (alpha, frameDt) => {
+      // A captain resumed after sinking has no ship: a spectator's frames count.
+      if (!taken && (game.state.phase === 'active' || game.state.spectating)) {
+        taken = true;
+        hideWaitingLine();
+        app.replaceChildren(stage.app.canvas);
+      }
+      cb.render(alpha, frameDt);
+    },
+  };
+}
+
 /** Turn a completed connection into the live arena session. */
-function buildSession(shell: Shell, conn: Connection): Game {
+function buildSession(app: HTMLElement, shell: Shell, conn: Connection): Game {
   const { stage } = shell;
   // The chart layer is built inside buildGame — it needs the camera's zoom.
   const game = buildGame(stage, conn, conn.map, shell.audio, loadSavedClass(), shell.portal, shell.settingsOverlay);
@@ -237,7 +260,8 @@ function buildSession(shell: Shell, conn: Connection): Game {
   // P (netcode debug) and M (mute) ride the keyboard chokepoint — Story 2.1's
   // single-chokepoint rule.
   game.disposers.push(bindWheelZoom(game));
-  game.disposers.push(startLoop(stage.app, { ...makeCallbacks(game), onError: (e, p) => reportFrameFailure(game, e, p) }));
+  const callbacks = { ...makeCallbacks(game), onError: (e: unknown, p: LoopPhase) => reportFrameFailure(game, e, p) };
+  game.disposers.push(startLoop(stage.app, takePageWhenReady(app, stage, game, callbacks)));
   hideBanner();
   return game;
 }
@@ -248,9 +272,9 @@ function buildSession(shell: Shell, conn: Connection): Game {
  * SAID ONCE THE LOOP IS ATTACHED, NOT ON ITS FIRST FRAME: a hidden tab draws
  * none, and its captain would hold the whole match's countdown.
  */
-function launchSession(shell: Shell, conn: Connection): Game {
+function launchSession(app: HTMLElement, shell: Shell, conn: Connection): Game {
   try {
-    const game = buildSession(shell, conn);
+    const game = buildSession(app, shell, conn);
     gameBuilt(conn.room);
     return game;
   } catch (err) {
@@ -290,14 +314,13 @@ async function heldForStage(conn: Connection, booting: Promise<Shell>): Promise<
  * otherwise wait half a minute for the server's map.
  */
 async function assemble(
-  app: HTMLElement,
   connect: (signal: AbortSignal) => Promise<Connection>,
   given?: AbortSignal,
 ): Promise<{ shell: Shell; conn: Connection }> {
   const stop = new AbortController();
   const giveUp = (): void => stop.abort();
   given?.addEventListener('abort', giveUp, { once: true });
-  const booting = inStep('building the stage', bootShell(app));
+  const booting = inStep('building the stage', bootShell());
   booting.catch(giveUp);
   const joining = connect(stop.signal).then((conn) => heldForStage(conn, booting));
   const [booted, joined] = await Promise.allSettled([booting, joining]);
@@ -319,6 +342,7 @@ function playPathOf(roomId: string): string {
 /** A fresh seat from the site: consume it and start the match. */
 async function mountSeat(opts: SeatMount): Promise<void> {
   const app = prepareDocument();
+  showWaitingLine(app);
   // BACK STAYS IN THE MATCH from the first moment the game runs, not from the
   // launch: a Back pressed while the game was downloading is undone here.
   armBackGuard(playPathOf(opts.seat.roomId));
@@ -333,8 +357,8 @@ async function mountSeat(opts: SeatMount): Promise<void> {
   // token and are cleared with it.
   savePrivateMatch(opts.private);
   saveResumeMount(ownMountPath());
-  const { shell, conn } = await assemble(app, (signal) => arenaFromSeat(opts.seat, signal));
-  launchSession(shell, conn);
+  const { shell, conn } = await assemble((signal) => arenaFromSeat(opts.seat, signal));
+  launchSession(app, shell, conn);
   // FUNNEL: match_start (Story 7.2, Eric ruling R4 — "room joined + welcome").
   // On the seat path only: a resume is not a match starting.
   matchContext.funnelStartSent = true;
@@ -358,6 +382,7 @@ export const RESUME_CANCELLED = 'resume-cancelled';
 async function mountResume(opts: ResumeMount): Promise<void> {
   const cancelled = (): boolean => opts.signal?.aborted === true;
   const app = prepareDocument();
+  showWaitingLine(app); // the reload's page is as black, and as busy synchronizing
   armBackGuard(playPathOf(opts.roomId)); // as mountSeat: from the first moment
   if (!(await acquireSessionLock())) throw new Error(MOUNT_REFUSED.sessionBusy);
   if (cancelled()) {
@@ -371,10 +396,10 @@ async function mountResume(opts: ResumeMount): Promise<void> {
     if (resumed === null) throw new Error('no resume token');
     return resumed;
   };
-  const { shell, conn } = await assemble(app, rejoin, opts.signal).catch((err: unknown) => {
+  const { shell, conn } = await assemble(rejoin, opts.signal).catch((err: unknown) => {
     throw cancelled() ? new Error(RESUME_CANCELLED, { cause: err }) : err;
   });
-  const game = launchSession(shell, conn);
+  const game = launchSession(app, shell, conn);
   game.resumeDeathCheck = true; // R7: did our hull sink while we were away?
   game.resumeCueSeed = true; // R13: this match predates us — do not fire its start cue
 }
@@ -382,13 +407,14 @@ async function mountResume(opts: ResumeMount): Promise<void> {
 let mounted = false;
 
 /** The mount contract's one export (play/mountContract.ts). Resolves once the
- *  match is on screen, or once the page is on its way out because the match was
+ *  game is running, or once the page is on its way out because the match was
  *  disbanded before it could be; rejects when it could not be started. */
 export const mountGame: MountGame = (opts) => {
   if (mounted) return Promise.reject(new Error(MOUNT_REFUSED.alreadyMounted));
   mounted = true;
   const mounting = opts.kind === 'seat' ? mountSeat(opts) : mountResume(opts);
   return mounting.catch((err: unknown) => {
+    hideWaitingLine();
     if (!(err instanceof MatchDisbanded)) throw err;
     handBackCollapse(); // the captains queue again, as from a built game
   });
