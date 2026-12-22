@@ -96,7 +96,7 @@ export const PING_UNKNOWN = '—';
 export const PLAY_SLOT = {
   /** The X's accessible name. */
   leave: 'Leave the queue',
-  /** Between the wait and the count on line 2: "00:42 · 3/16" (amendment 39 l). */
+  /** Between the wait and the count on line 2: "00:42 · 3/12" (amendment 39 l). */
   separator: '·',
 } as const;
 

@@ -364,7 +364,7 @@ describe('the start', () => {
     const guest = await boarded(copy.lobbies.join(code, { ...captain('GUEST'), shift: pick }));
     await copy.lobbies.addBot(host.ticket, 9, 'hard');
     await copy.lobbies.addBot(host.ticket, 4, 'easy');
-    await copy.lobbies.addBot(host.ticket, 12, 'hard');
+    await copy.lobbies.addBot(host.ticket, CAP - 1, 'hard');
     await copy.lobbies.startNow(host.ticket);
     await runOut(w, [host, guest]);
     await stepLobbies(copy);

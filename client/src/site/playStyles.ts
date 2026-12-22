@@ -43,7 +43,7 @@ export const PLAY_SLOT_RULES = [
   // only when longer than the whole line.
   '.pq-word{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' +
     'font-size:var(--text-lg);font-weight:700;color:var(--color-ink)}',
-  // Line 2: "00:42 · 3/16" — its height kept when empty, so line 1 never moves.
+  // Line 2: "00:42 · 3/12" — its height kept when empty, so line 1 never moves.
   `.pq-line2{display:flex;align-items:baseline;gap:var(--space-xs);min-width:0;height:${LINE2_H};white-space:nowrap;overflow:hidden}`,
   '.pq-line2>:empty{display:none}',
   '.pq-timer{flex:none;font:500 var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--color-phosphor)}',

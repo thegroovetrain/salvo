@@ -5,7 +5,7 @@
 // (the host's controls; everyone else sees the seed read-only IN THE SAME
 // BOX and the autofill row's space empty), Start now (host only; dim with the hint while not allowed, dim once
 // forced; a non-host's box stays empty), Ready / Unready, Leave (and Esc);
-// right, "N/16 aboard", the countdown, sixteen sticky berths (each with its
+// right, "N/12 aboard", the countdown, twelve sticky berths (each with its
 // captain's ship on the right, amendment 47; bots and the host's bot and
 // remove controls in `berths.ts`, Eric 2026-12-14).
 //
@@ -72,7 +72,7 @@ export function startEnabled(m: LobbyModel): boolean {
   return startEligible(m) && m.open && !(m.countdownEndT > 0 && m.forced);
 }
 
-/** "N/16 aboard". */
+/** "N/12 aboard". */
 export function aboardLine(n: number): string {
   return `${n}/${LOBBY_RULES.berths} ${LOBBY_PAGE.aboard}`;
 }

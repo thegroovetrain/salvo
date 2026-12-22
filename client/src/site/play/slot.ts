@@ -14,7 +14,7 @@
 // slot, absent when no queue state shows:
 //   top line   the state's words alone (`QUEUE_WORDS`, `#play-word`; cut with
 //              … only when longer than the whole line)
-//   line 2     (amendment 39 l) "00:42 · 3/16": the MM:SS wait (`#play-timer`)
+//   line 2     (amendment 39 l) "00:42 · 3/12": the MM:SS wait (`#play-timer`)
 //              from SEARCHING through FINALIZING_LOBBY, ticking locally from
 //              the last `elapsedSeconds` (one display timer; nothing is
 //              fetched); the dot (`#play-sep`) only when both show; and
@@ -121,7 +121,7 @@ function paintFace(els: SlotEls, face: QueueFace | null): void {
   els.leave.disabled = face === null || !face.cancellable;
 }
 
-/** Line 2 (amendment 39 l): "00:42 · 3/16" — the dot only when both show.
+/** Line 2 (amendment 39 l): "00:42 · 3/12" — the dot only when both show.
  *  The timer's digits are `startTimer`'s; only its clearing is here. */
 function paintLineTwo(els: SlotEls, face: QueueFace | null): void {
   const count = face?.count ?? '';

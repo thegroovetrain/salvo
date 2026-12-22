@@ -118,10 +118,11 @@ export const CONFIG = {
     // say we drop the lobby capacity (and player count) to 16 and evenly space
     // them around the map … Would 10000 -> 7000 -> 4000 -> 2000 -> 0 fit
     // everyone without any overlap?"* → *"Yes, lets go with that."* Diameter
-    // 10,000; land stays 10 %. Sixteen evenly spaced spawns on the 0.8 R ring
-    // sit a 2·0.8R·sin(π/16) ≈ 1,561 u chord apart — outside radar reach.
+    // 10,000; land stays 10 %. Twelve evenly spaced spawns (16 → 12, Eric
+    // 2026-12-22) on the 0.8 R ring sit a 2·0.8R·sin(π/12) ≈ 2,071 u chord
+    // apart — outside radar reach.
     baseRadius: 5000, // u — map radius (2400 → 2800 amendment 42; 2800 → 5500 → 4000 Story 9.1; 4000 → 5000 Story 9.8, 2026-10-13)
-    playerCap: PLAYER_CAP, // lobbyRules.ts — max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13)
+    playerCap: PLAYER_CAP, // lobbyRules.ts — max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13; 16 → 12 Eric 2026-12-22)
     spawnFraction: 0.8, // spawn ring radius as a fraction of map radius
   },
 
@@ -3050,7 +3051,7 @@ export const CONFIG = {
     counts: [7, 5, 3], // spots per ring cycle, cycle 0 first; past the list = 0 (R2; Eric 2026-11-15, Story 11.7)
     surfaceMs: 60000, // ms — cycle start → the crates land (charted 0:00, land 1:00; the beacons' surface time)
     edgeMarginU: 500, // u — placement: at least this far inside the live ring edge (R10)
-    keepOutU: 500, // u — the captain keep-out disc of the placement, the soft rule. Story 11.7 (Eric 2026-11-15, "Solve the problem"): 1000 -> 500 = the old beacon rangeU, nobody starts a cycle already paid; at 1000 the 16 spawn discs walled off the ring outside ~3,300 u (was 1000 u since Story 11.2, R20)
+    keepOutU: 500, // u — the captain keep-out disc of the placement, the soft rule. Story 11.7 (Eric 2026-11-15, "Solve the problem"): 1000 -> 500 = the old beacon rangeU, nobody starts a cycle already paid; at 1000 the then 16 spawn discs walled off the ring outside ~3,300 u (was 1000 u since Story 11.2, R20)
     // × the placement radius (live ring r − edgeMarginU) — the least distance
     // between two spots of one cycle, a hard rule. Eric 2026-11-15 after
     // playing it at a fixed 1000 u: "They need to be spread out from each
@@ -3137,7 +3138,7 @@ export const CONFIG = {
     // that is what closes the leave/rejoin hostage-cycling vector the 30 s
     // gathering window carried.
     queueTimerMs: 60000,
-    fillTo: 16, // harness-only: the batch-sim lobby size (`--set match.fillTo`); ArenaRoom's fill was deleted at amendment 41 — not the lobby cap. 20 → 16 Story 9.8 (Eric 2026-10-13: player count 16)
+    fillTo: 12, // harness-only: the batch-sim lobby size (`--set match.fillTo`); ArenaRoom's fill was deleted at amendment 41 — not the lobby cap. 20 → 16 Story 9.8 (Eric 2026-10-13: player count 16); 16 → 12 Eric 2026-12-22
     // s — results overlay before the room disposes. 10 -> 45 (Story 5.3, epic-5
     // amendment 27): the old ceiling predates there being anything to READ on
     // that screen. It must now contain the last sinking captain's window closing

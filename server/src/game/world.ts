@@ -2336,9 +2336,9 @@ export class World {
    * each drawing its own. That is what delivers the ruled outcome (*"No
    * participants should start so close to each other that they can see each
    * other, let alone radar scan each other"*): a full lobby fills distinct
-   * slots at the lattice's even pitch, 2·spawnRing·sin(π/playerCap) — ≈1,560.7u
-   * against 1,500u of radar since Story 9.8 (Eric 2026-10-13, 16 captains on a
-   * 10,000 u ocean); 700.8u against 660u at the time of the ruling. Per-hull
+   * slots at the lattice's even pitch, 2·spawnRing·sin(π/playerCap) — ≈2,070.6u
+   * against 1,500u of radar at 12 captains on the 10,000 u ocean (Eric
+   * 2026-12-22); 700.8u against 660u at the time of the ruling. Per-hull
    * phases measured 352-483u then — inside radar on every seed.
    *
    * ITS OWN DECORRELATED STREAM, not a draw off `this.rng`, for two reasons:

@@ -33,7 +33,8 @@ const TAU = Math.PI * 2;
  *
  * The lattice's even spacing is 2·spawnRing·sin(π/playerCap). Since Story 9.8
  * (Eric 2026-10-13: *"16 captains on a 10,000 u ocean"* — R 5000, cap 16) that
- * is ≈1,560.7u against 1,500u of radar, so NO pair starts inside radar; it was
+ * was ≈1,560.7u, and at cap 12 (Eric 2026-12-22) it is ≈2,070.6u, against 1,500u
+ * of radar, so NO pair starts inside radar; it was
  * 700.8u against 660u at cap 20 on the 2800u ocean, where the retired literal
  * 32 gave 439u — INSIDE radar, so two captains could start the match already
  * painting each other. That inequality is pinned as a constraint test in
