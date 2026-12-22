@@ -3,6 +3,13 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  130 — 2026-12-22 THE LOADING STAGE (Eric, spec-map-maker.md). Two arena
+ *  messages: `MSG.loading` (server->client LoadingMsg: the map seed, sent
+ *  before the welcome so the browser builds the map while the server waits for
+ *  its own) and `MSG.loaded` (client->server, no payload: this captain's game
+ *  is built). The countdown waits for `loaded`, so an older client would hold
+ *  every match it boards. No CONFIG change. Perception exception count stays
+ *  SIX.
  *  129 — 2026-12-22 TWELVE PLAYERS (Eric, epic-14 amendment 6). PLAYER_CAP
  *  16 -> 12 (`CONFIG.map.playerCap`, `CONFIG.lobby.berths`), which the client
  *  reads. No message shape changes; the ocean is the same. Perception exception
@@ -1259,7 +1266,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 129;
+export const PROTOCOL_VERSION = 130;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`
@@ -1345,9 +1352,10 @@ export * from './sim/supplyDrops.js';
 export * from './sim/levelRoll.js';
 export * from './sim/drops.js';
 
-// The link between the Meta API and the game servers, and the Meta API's HTTP
-// shapes (Story 13.3)
+// The link between the Meta API and the game servers, the map maker's stock and
+// its asks, and the Meta API's HTTP shapes (Story 13.3)
 export * from './link.js';
+export * from './mapStock.js';
 export * from './metaApi.js';
 export * from './lobbyRules.js';
 

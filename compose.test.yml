@@ -1,7 +1,7 @@
 # THE LOCAL STACK — TEST PROFILE (Story 13.3, AC 22). Production-shaped: each
 # program runs its Dockerfile's default `runtime` stage (compiled, production
-# dependencies only, no reload). Redis, TWO Meta API instances, TWO game
-# servers and the Portal as the built static site. AC 1 and the smokes run here.
+# dependencies only, no reload). Redis, the map maker, TWO Meta API instances,
+# TWO game servers and the Portal as the built static site. AC 1 and the smokes run here.
 #
 #   npm run stack:test        docker compose -f compose.test.yml up --build -d --wait
 #                             (stamped with the current commit unless HC_BUILD is set)
@@ -109,6 +109,22 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+
+  # The map maker. No port: healthy = its loop's mark in Redis is fresh and at
+  # least one map is ready, so `--wait` returns on a stack with a map to give.
+  maps:
+    image: hullcracker-test/maps:local
+    build:
+      context: .
+      dockerfile: maps/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-health
+      test: ["CMD", "node", "dist/health.js"]
 
   meta-a:
     <<: *meta

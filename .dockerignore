@@ -1,4 +1,4 @@
-# The repo root is the build context for all three images (Story 13.3, AC 21).
+# The repo root is the build context for all four images (Story 13.3, AC 21).
 # Each Dockerfile copies only the workspaces it builds; this list keeps the
 # host's installs, build output and everything that is not source out of the
 # context, so a build never sees a macOS node_modules or a stale dist.
