@@ -22,10 +22,9 @@ import {
   type ShiftId,
   type ShipClassId,
 } from '@salvo/shared';
-import { gamePxPerU, hullSvg, panelPxPerU, shapeSvg } from './art.js';
+import { gamePxPerU, hullBox, hullSvg, panelPxPerU, shapeSvg } from './art.js';
 import { shipName, shipSheet } from './sheet.js';
 import { statTableHtml } from './statBlock.js';
-import { shipRowBox, shipRowInner } from './shipRow.js';
 import { SIZES, WINDOW_HEIGHT } from './styles.js';
 
 /** Draft words (1.1-front.md: "Words in the window are drafts"). */
@@ -162,12 +161,14 @@ function dropdown<T extends string>(id: string, ids: readonly T[], names: Readon
 }
 
 function shipRow(id: ShipClassId, pxPerU: number): HTMLButtonElement {
-  const { height, columns } = shipRowBox(pxPerU);
-  const row = sized(button('pk-row', `front-ship-picker-ship-${id}`, ''), null, height);
+  const box = hullBox(pxPerU);
+  const row = sized(button('pk-row', `front-ship-picker-ship-${id}`, ''), null, Math.max(SIZES.rowH, box.h));
   row.setAttribute('role', 'option');
   row.dataset.class = id;
-  row.style.gridTemplateColumns = columns;
-  row.innerHTML = shipRowInner(id, shipName(id), pxPerU);
+  row.style.gridTemplateColumns = `${box.w}px minmax(0,1fr)`;
+  row.innerHTML =
+    `<span class="pk-plan" style="width:${box.w}px;height:${box.h}px">${hullSvg(id, pxPerU)}</span>` +
+    `<span>${shipName(id)}</span>`;
   return row;
 }
 

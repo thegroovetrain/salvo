@@ -29,7 +29,6 @@
 // replaces `<main>`, and `:has()` follows it.
 
 import { SHIPS } from './links.js';
-import { SHIP_ROW_CSS } from './picker/shipRow.js';
 import { STAT_BLOCK_CSS } from './picker/statBlock.js';
 import { CONTROL_RULES, LOBBY_RULES_CSS, MODAL_RULES, PLAY_SLOT_RULES } from './playStyles.js';
 import { siteTokenCss } from './tokens.js';
@@ -82,6 +81,8 @@ const MENU = [
     'padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
   '.pop-item svg{flex:none;display:block}',
   '.pop-item:hover,.pop-item:focus-visible,.pop-item[aria-expanded="true"],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}',
+  // A row that is only a label (Ships) is a button: none of the browser's own look.
+  'button.pop-item{border:0;background-color:transparent;font-family:inherit;text-align:left;cursor:default}',
   '.pop-sub{display:flex;align-items:flex-start}',
   '.pop-sub>.pop-item{flex:1}',
   // Each level starts level with the row that opens it (its panel's edge and
@@ -289,7 +290,18 @@ const SIDE_LIST = [
   '.side-row[data-up="true"]{color:var(--color-ink)}',
   '.side-kid{padding-left:calc(var(--space-xl) + var(--space-3xs))}',
   '.side-sub{font-size:var(--text-md);font-weight:500;padding-left:calc(var(--space-xl) + var(--space-3xs))}',
-  '.side-kid+.side-list .side-sub{padding-left:calc(var(--space-2xl) + var(--space-3xs))}',
+  // A header that opens (the guide's accordion): the row, then an arrow that
+  // turns down while it is open; the open page's tint covers both.
+  '.side-head{display:flex;align-items:stretch;list-style:none;color:var(--color-ink-3);cursor:pointer}',
+  '.side-head::-webkit-details-marker{display:none}',
+  '.side-head>.side-row{flex:1;min-width:0}',
+  '.side-head:hover,.side-head:hover>span.side-row{color:var(--color-ink)}',
+  '.side-head:has(>[aria-current="page"]){background:var(--tint-row);color:var(--color-ink)}',
+  '.side-head>.side-row[aria-current="page"]{background:none}',
+  '.side-arrow{flex:none;display:grid;place-items:center;width:44px}',
+  '.side-arrow svg{transition:transform .15s}',
+  '[open]>.side-head .side-arrow svg{transform:rotate(90deg)}',
+  '@media (prefers-reduced-motion:reduce){.side-arrow svg{transition:none}}',
 ];
 
 /** The guide (2.3-guide.md; amendment 51): side menu 240 · content · the
@@ -328,12 +340,6 @@ const GUIDE = [
   '.upgrades{margin-top:18px;padding:var(--space-2xs) 22px 6px;background:var(--color-surface-1);border:1px solid var(--color-line-2);border-radius:var(--radius-md)}',
   '.upgrades>.entry:first-of-type{border-top:0}',
   '.prose .upgrades-h{margin:var(--space-md) 0 var(--space-3xs);font-size:var(--text-lg);font-weight:700;color:var(--color-ink-2)}',
-  // The Ships page: Ship Select's buttons, two columns at the text's width, the hull centered over its name.
-  ...SHIP_ROW_CSS,
-  '.ship-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-xs);max-width:760px}',
-  '.ship-list .pk-row{justify-items:center;text-align:center;padding:var(--space-md) var(--space-sm);font-size:var(--text-2xl)}',
-  '.prose a.pk-row{color:var(--color-ink-2);text-decoration:none}',
-  '.prose a.pk-row:hover{background:var(--tint-hover);color:var(--color-ink)}',
   '.ship-hull{margin:var(--space-xs) 0 var(--space-lg);color:var(--color-phosphor)}',
   '.ship-hull svg{display:block;max-width:100%;height:auto}',
   '.ship-stats{display:grid;grid-template-columns:360px 280px;column-gap:40px;align-items:center;margin-bottom:var(--space-lg)}',

@@ -49,9 +49,9 @@ warnings: []
 
 Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same text position on all four pages. Then he removed the "History" header from all four ("Completely unnecessary"), so the pages have no side-menu row of their own. Then the four in-game paragraphs replaced the placeholder lines, each approved by him in chat (this overrides the intent contract's "Never"). Last, his answers on the review's wording notes: the Warspite sentence stays; "Fully loaded," takes its comma; Yamato's hits read "at least eleven torpedo hits and six bomb hits" ("Whatever is accurate. Verify."): the figure in the Naval History and Heritage Command's H-Gram 044 (read as a search excerpt; the page would not load) and Wikipedia (Garzke & Dulin; Whitley). Other counts run from 7 to 16 torpedoes.
 
-### 2026-12-22 — The Ships page (same PR, Eric's next ask)
+### 2026-12-22 — No Ships page; the side menu is an accordion (same PR, Eric's next ask)
 
-`/guide/ships/` is Ship Select's ship buttons in two columns, hull centered over name, one per ship page (epic-13 amendment 72). New `client/src/site/picker/shipRow.ts` holds the button for both; `content/pages.ts`, `site/styles.ts` and `picker/{styles,view}.ts` use it. This is a code change, which the intent contract's "Never" ruled out for the history text alone.
+`/guide/ships/` is removed and the guide's side menu headers open and close (epic-13 amendment 72). This is a code change, which the intent contract's "Never" ruled out for the history text alone. Checked in Chromium (1366×768, 1920×1080) and Firefox: arrows, the Ships label, a section link from another page, the keyboard, and the top menu's ships.
 
 ## Review Triage Log
 

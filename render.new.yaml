@@ -39,6 +39,14 @@ projects:
               - type: redirect
                 source: /guide/how-to-play/*
                 destination: /guide/
+              # The Ships page is gone (epic-13 amendment 72); its ship pages stay,
+              # so no wildcard here.
+              - type: redirect
+                source: /guide/ships
+                destination: /guide/
+              - type: redirect
+                source: /guide/ships/
+                destination: /guide/
               - type: rewrite
                 source: /play/*
                 destination: /play/index.html
@@ -174,6 +182,14 @@ projects:
                 destination: /guide/
               - type: redirect
                 source: /guide/how-to-play/*
+                destination: /guide/
+              # The Ships page is gone (epic-13 amendment 72); its ship pages stay,
+              # so no wildcard here.
+              - type: redirect
+                source: /guide/ships
+                destination: /guide/
+              - type: redirect
+                source: /guide/ships/
                 destination: /guide/
               - type: rewrite
                 source: /play/*

@@ -29,8 +29,8 @@ import { escapeHtml } from '../seo/escape.js';
 import { faIconSvg, socialIconSvg } from '../seo/socialIcons.js';
 import type { CommunityLink } from '../ui/communityLinks.js';
 import { hullSvg } from './hullArt.js';
-import { isShipPage, isShipsPage, loadContent, type GuidePage } from '../content/manifest.js';
-import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, PLAY_SLOT, WORDMARK } from './copy.js';
+import { isShipPage, loadContent, type GuidePage } from '../content/manifest.js';
+import { BAR, COPYRIGHT_HOLDER, DRAFT_MARK, FRONT, GUIDE, PLAY_SLOT, WORDMARK } from './copy.js';
 import { FOOTER, MENU, SHIPS, type FooterKey, type MenuKey, type SiteLink } from './links.js';
 
 /** What a page lights: its menu section and/or its footer page. */
@@ -80,21 +80,20 @@ function guideItem(page: GuidePage): string {
   return `<li role="none">${anchor({ label: page.menu, href: page.path }, 'pop-item', false, ' role="menuitem"')}</li>`;
 }
 
-/** The guide's pages (the Markdown files, in menu order); "Ships" sits where
- *  its first ship sorts and opens the ship pages beside it. */
+/** The guide's pages (the Markdown files, in menu order); "Ships", a label with
+ *  no page of its own, sits where its first ship sorts and opens the ship pages
+ *  beside it. */
 function guideTopics(): string {
   const guide = loadContent().guide;
   const ships = guide.filter(isShipPage);
-  const items = guide
-    .filter((page) => !isShipPage(page))
-    .map((page) => {
-      if (!isShipsPage(page)) return guideItem(page);
-      const link = { label: page.menu, href: page.path };
-      return (
-        `<li role="none" class="pop-sub" id="guide-ships">${opener(link, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
-        `${sideLevel('guide-ships-list', page.menu, ships.map(guideItem).join(''), true)}</li>`
-      );
-    });
+  const items = guide.map((page) => {
+    if (!isShipPage(page)) return guideItem(page);
+    if (page !== ships[0]) return '';
+    return (
+      `<li role="none" class="pop-sub" id="guide-ships">${opener(GUIDE.ships, 'ships-row', 'guide-ships-list', false, ' role="menuitem"')}` +
+      `${sideLevel('guide-ships-list', GUIDE.ships, ships.map(guideItem).join(''), true)}</li>`
+    );
+  });
   return sideLevel('guide-topics', MENU.guide.label, items.join(''), false);
 }
 

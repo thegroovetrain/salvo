@@ -69,6 +69,9 @@ const MOVED_PAGES: Readonly<Record<string, string>> = {
   '/how-to-play/': '/guide/',
   '/guide/how-to-play': '/guide/',
   '/guide/how-to-play/': '/guide/',
+  // The Ships page is gone (epic-13 amendment 72); the ship pages under it stay.
+  '/guide/ships': '/guide/',
+  '/guide/ships/': '/guide/',
 };
 
 /**
