@@ -83,3 +83,9 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
    - (c) **Browser-side failures** still reach no server log. Eric will set up Sentry or similar himself; do not build an error route.
    - (d) **Later, its own piece:** the loading screen that shows the map being generated (Eric: *"kinda fun as a player to watch the map get generated"*).
    - (e) **While a match waits for its map** the captain sees "Synchronizing game state...", centered on the black page, in the style the boarding screen already uses, WITHOUT the x/y count (nobody knows it yet). Eric picked it 2026-12-22 over keeping the website up and over leaving the page black. It stands until the loading screen in (d) replaces it.
+   - (f) **What will bite:**
+     - **The map maker must be running before, or with, a game server of this version.** With no stock and no map maker, a linked server's matches wait 30 s and end.
+     - **`MAP_VERSION` (`shared/src/mapStock.ts`) must be bumped whenever a seed's map changes**, tuning of `CONFIG.map` included. A stocked map outlives a deploy, and browsers build theirs from the seed: without the bump they play on different oceans. The digest test in `mapStock.test.ts` fails and says so.
+     - **While a room is loading there is no `world` and no `match`.** Anything new in `ArenaRoom` that reads either checks `this.loading` first.
+     - **A headless client must send `MSG.loaded`** (`sayLoaded` in `server/scripts/stackLib.mjs`), or every formed match it boards waits 15 s.
+     - A dev-door room with a pinned `mapSeed` on a linked server gets its map on request (1–3 s), never from the stock.

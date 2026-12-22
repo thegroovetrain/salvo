@@ -2,7 +2,7 @@
 title: 'Matches start fast and never fail on a slow map: the map maker, the loading stage, useful failure logs'
 type: 'bugfix'
 created: '2026-12-22'
-status: 'in-progress'
+status: 'in-review'
 baseline_revision: 'a9d637be'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
@@ -62,15 +62,15 @@ warnings: ['oversized', 'multiple-goals']
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `shared/src/mapStock.ts` (new), `types.ts`, `index.ts` -- the contract: `MAP_VERSION`, keys, request/reply/entry shapes, `stockTarget(n)`, timings; `MSG.loading` {mapSeed} server->client, `MSG.loaded` client->server; PV 130. A golden hash test over fixed seeds fails when generator output changes, telling the author to bump `MAP_VERSION`.
-- [ ] `maps/` (new workspace `@salvo/maps`) -- the map maker: one loop, wanted maps first, else restock; Dockerfile, tests.
-- [ ] `render.new.yaml`, compose files, Dockerfiles, root `package.json`, `eslint.config.*`, `checkChanged.mjs` -- wire the fourth program in; `type: worker`, plan `0.5c-512mb`, both environments.
-- [ ] `server/src/mapSource.ts` (new), `linkRedis.ts`, `linkSeed.ts`, `linkHost.ts` -- take or ask for a map; seed text travels to the map maker instead of being test-generated here.
-- [ ] `server/src/game/world.ts`, `navCache.ts` -- accept a ready map and its nav data; `generateMap` only when none is given.
-- [ ] `server/src/rooms/ArenaRoom.ts`, `game/match.ts` -- the loading stage and the loaded gate.
-- [ ] `server/src/link.ts`, `meta/src/formMatch.ts` -- the deadline fix and joined-up logs; `queueRoutes.ts`, `queueService.ts` -- the silent failure paths speak.
-- [ ] `client/src/net/connection.ts`, `game/mount.ts`, new map worker -- build the map off the main thread from `loading`; send `loaded` once the game is built.
-- [ ] `server/scripts/*Smoke.mjs`, `scripts/stackSmoke.mjs` -- headless clients send `loaded`; a new map smoke.
+- [x] `shared/src/mapStock.ts` (new), `types.ts`, `index.ts` -- the contract: `MAP_VERSION`, keys, request/reply/entry shapes, `stockTarget(n)`, timings; `MSG.loading` {mapSeed} server->client, `MSG.loaded` client->server; PV 130. A golden hash test over fixed seeds fails when generator output changes, telling the author to bump `MAP_VERSION`.
+- [x] `maps/` (new workspace `@salvo/maps`) -- the map maker: one loop, wanted maps first, else restock; Dockerfile, tests.
+- [x] `render.new.yaml`, compose files, Dockerfiles, root `package.json`, `eslint.config.*`, `checkChanged.mjs` -- wire the fourth program in; `type: worker`, plan `0.5c-512mb`, both environments.
+- [x] `server/src/mapSource.ts` (new), `linkRedis.ts`, `linkSeed.ts`, `linkHost.ts` -- take or ask for a map; seed text travels to the map maker instead of being test-generated here.
+- [x] `server/src/game/world.ts`, `navCache.ts` -- accept a ready map and its nav data; `generateMap` only when none is given.
+- [x] `server/src/rooms/ArenaRoom.ts`, `game/match.ts` -- the loading stage and the loaded gate.
+- [x] `server/src/link.ts`, `meta/src/formMatch.ts` -- the deadline fix and joined-up logs; `queueRoutes.ts`, `queueService.ts` -- the silent failure paths speak.
+- [x] `client/src/net/connection.ts`, `game/mount.ts`, new map worker -- build the map off the main thread from `loading`; send `loaded` once the game is built.
+- [x] `server/scripts/*Smoke.mjs`, `scripts/stackSmoke.mjs` -- headless clients send `loaded`; a new map smoke.
 
 **Acceptance Criteria:**
 - Given a linked game server, when any match is created, then `generateMap` and `buildNavGrid` never run in its process.
@@ -82,6 +82,21 @@ warnings: ['oversized', 'multiple-goals']
 
 ## Review Triage Log
 
+### 2026-12-22 — Review pass (Fable adversarial review + Codex cross-model, same diff)
+- intent_gap: 0
+- bad_spec: 0
+- patch: 7: (high 0, medium 3, low 4)
+- defer: 1: (high 0, medium 0, low 1)
+- reject: 1: (high 0, medium 0, low 1)
+- addressed_findings:
+  - `[medium]` `[patch]` (Codex) an arena whose seat reservation throws was left standing: it is disposed at once.
+  - `[medium]` `[patch]` (Codex) `link.host.failed` named no request: it carries the request id and elapsed ms.
+  - `[medium]` `[patch]` (Fable) a repeated ask did not set its open key again, so a Redis that lost its data left the room without a map: the key is set with every repeat.
+  - `[low]` `[patch]` (both) an ask about to end was still made, holding up the ones behind it: skipped below 1 s of remaining wait.
+  - `[low]` `[patch]` (Fable) shared's searches rebuilt the distance raster that came with the map, and the test could not see it: `supplyDistanceToLand`, with a test that reads the raster's effect.
+  - `[low]` `[patch]` (Fable) no socket timeout on the game server's Redis connections: 10 s, as on the map maker.
+  - `[low]` `[patch]` (Fable) a failed command inside the ask's MULTI was ignored: it is an error.
+
 ## Design Notes
 
 - **Entry format:** gzip of `v8.serialize({ v, seed, draws, buildMs, map, navGrid, distToLand })`, about 180 KB. Gunzip is async (off the event loop); deserialize is about 5 ms.
@@ -89,7 +104,8 @@ warnings: ['oversized', 'multiple-goals']
 - **Lost requests need no queue:** the room asks again with the same id and seed; the same seed gives the same map, and a reply nobody waits for is dropped.
 - **Keys carry `MAP_VERSION`** and a 7-day expiry the map maker keeps refreshing, so a retired version's stock clears itself.
 - **Deadline:** the open key lives for the whole wait less 250 ms. Starting still needs `hostTimeoutMs - hostStartByMs` left, read from the key's remaining TTL. A timeout is never retried.
-- **No new words:** while loading the captain sees what already shows before the game, then the existing "Synchronizing game state... x/y", whose x now counts loaded captains.
+- **No new words:** while a match waits for its map the captain sees "Synchronizing game state..." on the black page, the boarding screen's own line without its count (Eric, 2026-12-22, amendment 7 (e)); then the boarding screen, whose x now counts loaded captains.
+- **Going live (found while measuring):** bots with no waypoint yet descended a flow field built per ship class, three in the tick the match went live. They head for the patrol disc's middle until their first deliberation instead.
 
 ## Verification
 
