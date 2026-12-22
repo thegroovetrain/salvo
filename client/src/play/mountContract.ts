@@ -37,6 +37,11 @@ export const MOUNT_ERROR = Object.freeze({
 /** The game build's entry file name inside `/game/<commit>/` (R1). */
 export const MOUNT_FILE = 'mount.js';
 
+/** The face of the first words the game shows (game/waitingLine.ts), as the font
+ *  API asks for one; any size is the same file. No site page uses this weight,
+ *  so the site asks for it ahead of a match. */
+export const GAME_FIRST_FACE = '400 16px "Geist Mono"';
+
 /** The game's URL during a match: `/play/<roomId>` (amendment 38 d). */
 export const PLAY_PATH_PREFIX = '/play/';
 

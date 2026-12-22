@@ -66,6 +66,7 @@ import {
   CONFIG, DEFAULT_CLASS_ID, FrameDecoder, PROTOCOL_VERSION, encodeInput, bearing, angleDiff, generateMap, islandBlocksSegment, islandDistance,
   effectiveStats, equipmentMaxAmmo, equipmentReloadMs, damageMultiplierFor, familySlotFor, launcherArcHolds, regenGain, zoneRingRadii,
   launcherAimPoint, launcherStationWorld, torpedoLaunchPoint,
+  MAP_STOCK_TIMING,
 } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -484,7 +485,8 @@ function planLine(stormFree) {
 /** Step 1 — waiting -> gathering (unlocked window) -> countdown + room lock. */
 async function stepGathering() {
   const a = await joinClient('ALPHA', { pose: A_POSE, fit: FIT });
-  await runUntil(() => {}, () => a.welcome !== null && phase(a) !== 'unknown', ROUNDTRIP_MS, 'welcome + room state');
+  // A pinned map is made on request: the welcome may take as long as the room waits for one.
+  await runUntil(() => {}, () => a.welcome !== null && phase(a) !== 'unknown', MAP_STOCK_TIMING.giveUpMs + ROUNDTRIP_MS, 'welcome + room state');
   assert(phase(a) === 'waiting', `solo join should idle in waiting (got ${phase(a)})`);
   assert(a.welcome, 'no welcome message received');
   TRACE.push(planLine(assertLane(a.welcome)));

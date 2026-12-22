@@ -510,13 +510,25 @@ function isValid(map: MapShape): boolean {
  * guarantee is worth more.)
  */
 export function generateMap(seed: number): GameMap {
+  return generateMapCounted(seed).map;
+}
+
+/** A generated map and how many draws the generator needed (1 = the first). */
+export interface CountedMap {
+  map: GameMap;
+  draws: number;
+}
+
+/** `generateMap`, also saying how many draws it took: the map maker's logs
+ *  carry the figure (shared/src/mapStock.ts). Same map, byte for byte. */
+export function generateMapCounted(seed: number): CountedMap {
   const radius = CONFIG.map.baseRadius;
   const spawnRing = radius * CONFIG.map.spawnFraction;
   // NO GIVE-UP (Eric 2026-10-07): an invalid draw is reseeded and generation
   // goes on; see MapGenerationError for the one case that still throws.
   for (let attempt = 0; attempt < RESEED_CAP; attempt++) {
     const map = drawMap(drawSeed(seed, attempt), radius, spawnRing);
-    if (map !== null) return map;
+    if (map !== null) return { map, draws: attempt + 1 };
   }
   throw new MapGenerationError(seed, RESEED_CAP);
 }

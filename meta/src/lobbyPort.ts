@@ -46,7 +46,7 @@
 
 import type { HostCaptain, LinkSeat, LobbyPhase } from '@salvo/shared';
 import type { LobbyPolicySnapshot } from './lobby.js';
-import { seatOutcomeOf, type TicketOutcome } from './queuePort.js';
+import { seatOutcomeOf, type AbandonedMatch, type TicketOutcome } from './queuePort.js';
 
 /** The keys and the channel. All Meta API-private: no game server reads them. */
 export const LOBBY_KEYS = {
@@ -234,8 +234,8 @@ export interface LobbyPort {
    *  still marked `forming` takes one. Returns the tickets that took theirs. */
   settle(change: LobbySettle): Promise<string[]>;
   /** Fail and end every started lobby being asked for whose deadline has
-   *  passed. Returns the tickets failed. */
-  failAbandoned(outcomeTtlMs: number): Promise<string[]>;
+   *  passed. Returns the ones that still had a captain to tell. */
+  failAbandoned(outcomeTtlMs: number): Promise<AbandonedMatch[]>;
   /** Each ticket's mark and lobby — and "a stream is open for it": for a
    *  ticket aboard an open lobby its last-seen is set to now and its lobby's
    *  expiry pushed out by `ttlMs`; for a ticket of a started lobby the lobby's

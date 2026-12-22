@@ -81,7 +81,7 @@ function ownFrame(x: number, y: number, you: Record<string, unknown> = {}): unkn
 function setup(extra: Record<string, unknown> = {}) {
   const room = fakeRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-  const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+  const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
   const ownBufferClear = vi.fn();
   const forceSnap = vi.fn();
   const onDrop = vi.fn();
@@ -258,7 +258,7 @@ describe('bindRoom reconnect signals', () => {
 function setupChannels(over: Partial<RoomBindingDeps> = {}) {
   const room = fakeRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-  const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+  const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
   const deps = {
     // spectating:true so a spec frame's onSpectate branch is skipped (the
     // existing spectator-frame tests use the same shortcut).
@@ -432,7 +432,7 @@ function eventFrame(event: unknown): unknown {
 function setupEvents(over: Record<string, unknown> = {}) {
   const room = fakeRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-  const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+  const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
   const onBurst = vi.fn();
   const spawnEffect = vi.fn();
   const onBoom = vi.fn();
@@ -676,7 +676,7 @@ describe('bindRoom own sunk', () => {
   it('reverts BOTH the engine order and the primed skillshot to the gun for the next life', () => {
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const resetThrottle = vi.fn();
     const resetPrime = vi.fn();
     const onSunkObserved = vi.fn();
@@ -728,7 +728,7 @@ describe('bindRoom own sunk', () => {
   it('HOLDS both resets while the hull is inside its sinking window', () => {
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const resetThrottle = vi.fn();
     const resetPrime = vi.fn();
     const onSunkObserved = vi.fn();
@@ -793,7 +793,7 @@ describe('bindRoom own sunk — the respawn ETA', () => {
   function setupEta(armed: boolean) {
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const state = {
       net: { you: null, sessionId: 'me', tick: 0, ackSeq: 0 },
       spectating: false, phase: '', respawnEta: null, killerId: null, mode: 'interp',
@@ -894,7 +894,7 @@ describe('bindRoom own spawn resets the honk cooldown', () => {
   function setupSpawn() {
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const resetThrottle = vi.fn();
     const resetHonkCooldown = vi.fn();
     const onOwnSpawn = vi.fn();
@@ -963,7 +963,7 @@ describe('bindRoom sunk — seen gates the sink plume and the contact teardown',
     let pos = contactPos;
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const spawnEffect = vi.fn();
     const markSunk = vi.fn();
     // THE SINKING BEAT'S two new spatial seams (Story 5.2 fix): the
@@ -1423,7 +1423,7 @@ function rewardFrame(event: unknown, own: { alive: boolean; cards?: string[] } |
 function setupToasts(spectating = false, held = false) {
   const room = fakeRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-  const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+  const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
   const play = vi.fn();
   const onSpendAck = vi.fn();
   const onBoonFitted = vi.fn();
@@ -1719,7 +1719,7 @@ function setupWater(
 ) {
   const room = fakeRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-  const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+  const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
   // A ONE-SHOT stand-in for main.ts's latch (sim/ownFire.ts, pinned in its own
   // suite): claiming CONSUMES, so a second reveal in the same window gets null.
   let held: OwnFire = ownFire;
@@ -2602,7 +2602,7 @@ describe('bindRoom pulse fan-out with the foghorn row present', () => {
   function setupPulses() {
     const room = fakeRoom();
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const onBlip = vi.fn();
     const onSmoke = vi.fn();
     const onFire = vi.fn();
@@ -3126,18 +3126,17 @@ function msgRoom(): MsgRoom {
   };
 }
 
-/** `early` models Story 6.7's pre-bind capture: on a fresh-page resume the
- *  server's one-shot `lastResults` re-send reaches the client BEFORE the welcome,
- *  so it lands in the holder rather than on a binding that does not exist yet. */
-function setupSignals(early: { results: unknown; bound: boolean } = { results: null, bound: false }) {
+/** `early` models the pre-bind capture: what the server sent before the game was
+ *  built lands in the holder rather than on a binding that does not exist yet. */
+function setupSignals(early: { messages: unknown[]; bound: boolean } = { messages: [], bound: false }, spies: { sawFrame?: (t: number) => void; sawResults?: (m: unknown) => void } = {}) {
   const room = msgRoom();
   const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
   const conn = { room, welcome: {}, sink, early } as unknown as Connection;
   const onRequeue = vi.fn();
   const onRoomLeave = vi.fn();
-  const onResults = vi.fn();
+  const onResults = vi.fn(spies.sawResults);
   const onDrop = vi.fn();
-  const addSample = vi.fn();
+  const addSample = vi.fn(spies.sawFrame);
   const deps = {
     // The frame surface, so the SINK can be exercised alongside the messages
     // (it is a binding too — a mutable field rather than a registration).
@@ -3206,15 +3205,15 @@ describe('bindRoom — the requeue signal', () => {
     // to say it again, so without the replay a captain resuming into the results
     // window would never see the final table at all.
     const msg = { winnerId: 'a', rows: [] };
-    const { onResults, deps, early } = setupSignals({ results: msg, bound: false });
+    const { onResults, deps, early } = setupSignals({ messages: [{ results: msg }], bound: false });
     expect(onResults).toHaveBeenCalledTimes(1);
     expect(onResults).toHaveBeenCalledWith(msg);
     // Through the SAME two statements the live handler uses, so a replayed
     // message and a live one cannot come to mean different things.
     expect((deps as unknown as { state: { matchOver: boolean } }).state.matchOver).toBe(true);
-    // Consumed once: the slot is emptied and the capture stands down, so a later
-    // bind can never re-open a stale table.
-    expect(early.results).toBeNull();
+    // Consumed once: the holder is emptied and stands down, so a later bind can
+    // never re-open a stale table.
+    expect(early.messages).toEqual([]);
     expect(early.bound).toBe(true);
   });
 
@@ -3222,6 +3221,30 @@ describe('bindRoom — the requeue signal', () => {
     const { onResults, early } = setupSignals();
     expect(onResults).not.toHaveBeenCalled();
     expect(early.bound).toBe(true);
+  });
+
+  it('replays the frames of the wait in the order they came, results in their place, ahead of any live frame', () => {
+    const seen: unknown[] = [];
+    const f = [ownFrame(1, 1), ownFrame(2, 2), ownFrame(3, 3), ownFrame(4, 4)].map((frame, i) => ({ ...(frame as object), t: 1000 + i * 50 }));
+    const results = { winnerId: 'a', rows: [] };
+    const early = { messages: [{ frame: f[0] }, { frame: f[1] }, { results }, { frame: f[2] }] as unknown[], bound: false };
+    const { sink } = setupSignals(early, { sawFrame: (t) => seen.push(t), sawResults: (m) => seen.push(m) });
+    sink.handler(f[3]);
+    expect(seen).toEqual([f[0].t, f[1].t, results, f[2].t, f[3].t]);
+  });
+
+  it('a replayed message that throws costs that message alone', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const seen: number[] = [];
+    const f = [ownFrame(1, 1), ownFrame(2, 2)].map((frame, i) => ({ ...(frame as object), t: 1000 + i * 50 }));
+    setupSignals({ messages: f.map((frame) => ({ frame })), bound: false }, {
+      sawFrame: (t) => {
+        seen.push(t);
+        if (t === f[0].t) throw new Error('bad frame');
+      },
+    });
+    expect(seen).toEqual([f[0].t, f[1].t]);
+    vi.restoreAllMocks();
   });
 
   // The collapse's real shape on the wire: signal first, socket close a beat
@@ -3316,7 +3339,7 @@ describe('bindRoom — the disposer', () => {
       onReconnect: () => undefined,
     };
     const sink: { handler: (f: unknown) => void } = { handler: () => undefined };
-    const conn = { room, welcome: {}, sink, early: { results: null, bound: false } } as unknown as Connection;
+    const conn = { room, welcome: {}, sink, early: { messages: [], bound: false } } as unknown as Connection;
     const onRequeue = vi.fn();
     const deps = { state: { net: {}, matchOver: false }, onRequeue } as unknown as RoomBindingDeps;
 

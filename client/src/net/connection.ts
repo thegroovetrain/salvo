@@ -1,7 +1,7 @@
 // Colyseus connection: boarding the arena on a seat, the welcome handshake,
-// the resume after a reload, and the deterministic map rebuild from
-// welcome.mapSeed (islands never travel on the wire). Frames are routed through
-// a mutable sink so roomBindings can attach after the welcome resolves without
+// and the resume after a reload. The wait for the welcome and the map is
+// net/boarding.ts (islands never travel on the wire). Frames are routed through
+// a mutable sink so roomBindings can attach once the game is built without
 // re-registering message handlers.
 //
 // THE GAME NO LONGER QUEUES (Story 13.5). The queue, the solo door and the
@@ -18,7 +18,6 @@
 import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
 import {
   FrameDecoder,
-  generateMap,
   MSG,
   type FrameMsg,
   type GameMap,
@@ -27,7 +26,9 @@ import {
   type ResultsMsg,
   type WelcomeMsg,
 } from '@salvo/shared';
+import { awaitMatch, inStep, roomOver } from './boarding.js';
 import {
+  leaveForGood,
   clearResumeToken,
   loadResumeAddress,
   loadResumeToken,
@@ -40,19 +41,6 @@ import { gameEndpoint, isGameAddress } from './meta.js';
 // R7): the site sends them at every door, and this re-export keeps the game's
 // importers finding them here.
 export { joinOptions } from './joinOptions.js';
-
-/**
- * Deadline for the ARENA welcome handshake ONLY.
- *
- * It deliberately does not cover the queue wait: a pooled captain legitimately
- * waits out the queue's hold (`CONFIG.match.queueTimerMs`, or the
- * server's HC_QUEUE_BOT_FILL seconds when bot fill is on, Story 10.11) —
- * indefinitely, while bot fill is off and the pool is still below the arm
- * minimum (`min` on the status) — so applying this to stage 1 would fail every healthy
- * queue and report it as a dead server. The player's exit from the queue is
- * CANCEL, not a timeout.
- */
-const WELCOME_TIMEOUT_MS = 5000;
 
 /**
  * How many same-Room auto-reconnect attempts the SDK makes before giving up.
@@ -81,35 +69,42 @@ export interface FrameSink {
   handler: (f: FrameMsg) => void;
 }
 
+/** One message that came before the game was built. */
+export type EarlyMessage = { frame: FrameMsg } | { results: ResultsMsg };
+
 /**
- * Messages that can land BEFORE `bindRoom` attaches (Story 6.7).
+ * What lands BEFORE `bindRoom` attaches, in the order it came; `bindRoom`
+ * replays it.
  *
- * The fresh-page resume registers its real bindings only once the welcome has
- * resolved and the Game is built — but on a resume the server's `lastResults`
- * re-send is dispatched from the reconnection deferred's `.then`, which core
- * runs BEFORE it calls `onReconnect` (verified against @colyseus/core 0.18.13).
- * So a captain resuming into the results window receives `results` and THEN
- * `welcome`, and without this the re-send would land on no handler at all and
- * the final table would simply never open.
+ * Frames: the server sends them from the welcome on, and the map and the stage
+ * can take seconds more. Their events are said once, so none may be dropped.
+ * (Building the map on the main thread used to hold them back in the socket;
+ * the worker lets them through.)
  *
- * The frame channel has needed nothing equivalent since it has always routed
- * through the mutable `FrameSink` — this is that same idea for a ONE-SHOT
- * message, which cannot rely on the next tick to say it again.
+ * Results (Story 6.7): on a resume the server's `lastResults` re-send is
+ * dispatched from the reconnection deferred's `.then`, which core runs BEFORE
+ * it calls `onReconnect` (verified against @colyseus/core 0.18.13), so they
+ * arrive ahead of the welcome, and no later tick says them again.
  */
 export interface EarlyMessages {
-  /** The last `MSG.results` seen before `bindRoom` attached, or null. */
-  results: ResultsMsg | null;
-  /** Set by bindRoom once the real binding owns the channel — from here this
-   *  holder stops recording, so nothing can read a stale one-shot back. */
+  messages: EarlyMessage[];
+  /** Set by bindRoom once the real binding owns the results channel: nothing
+   *  is recorded from here. */
   bound: boolean;
 }
 
 export interface Connection {
   room: Room;
   welcome: WelcomeMsg;
+  /** The server's map, built here from the welcome's seed. */
+  map: GameMap;
+  /** Rejects when the room ends (net/boarding.ts `roomOver`). Whoever holds a
+   *  connection whose game is not built yet must watch it: until `bindRoom`
+   *  nothing else does. */
+  over: Promise<never>;
   /** Every "f" frame flows through sink.handler — set by bindRoom(). */
   sink: FrameSink;
-  /** Pre-bind one-shot capture — see EarlyMessages. */
+  /** Pre-bind capture — see EarlyMessages. */
   early: EarlyMessages;
 }
 
@@ -127,31 +122,6 @@ export interface Connection {
  */
 export function wsEndpoint(): string {
   return 'ws://localhost:2567';
-}
-
-function waitForWelcome(room: Room): Promise<WelcomeMsg> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('timed out waiting for welcome')),
-      WELCOME_TIMEOUT_MS,
-    );
-    room.onMessage(MSG.welcome, (msg: WelcomeMsg) => {
-      clearTimeout(timer);
-      resolve(msg);
-    });
-    room.onError((code, message) => {
-      clearTimeout(timer);
-      reject(new Error(`room error ${code}: ${message ?? ''}`));
-    });
-    // A socket close during the handshake would otherwise strand the player
-    // on a black screen until the timeout: bindRoom only attaches its onLeave
-    // after the welcome resolves. Reject immediately instead. (Harmless once
-    // settled — the signal keeps this listener, but the promise is done.)
-    room.onLeave((code) => {
-      clearTimeout(timer);
-      reject(new Error(`connection closed during welcome handshake (code ${code})`));
-    });
-  });
 }
 
 /**
@@ -251,12 +221,16 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
   //       retry is refused by the server and the SDK gives up in ~200ms, no loop;
   //   (2) exhaustion — against an unreachable server the retries run out across
   //       the whole grace span before giving up.
+  // OFF UNTIL THE GAME IS BUILT (net/loaded.ts turns it on). Before that a
+  // drop has nothing to resume — the server frees the seat of a match that has
+  // not started — and an `enabled` room up for `minUptime` would spend its
+  // retries instead of failing the wait at once.
   // This is the ARENA room's policy only. The queue is no room at all since
   // Story 13.3: its stream has its own, much shorter reconnect (net/queue.ts).
-  room.reconnection.enabled = true;
+  room.reconnection.enabled = false;
   room.reconnection.maxRetries = RECONNECT_MAX_RETRIES;
-  const sink: FrameSink = { handler: () => undefined };
-  const early: EarlyMessages = { results: null, bound: false };
+  const early: EarlyMessages = { messages: [], bound: false };
+  const sink: FrameSink = { handler: (frame) => void early.messages.push({ frame }) };
   const persistToken = tokenPersister(room);
   persistToken(); // the join's own token, before a single frame has landed
   // The resume ack, one microtask after the SDK rotates the token (see
@@ -272,11 +246,8 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
     persistToken();
     sink.handler(decodeOrResync(room, decoder, bytes));
   });
-  // The one-shot `results` re-send can outrun bindRoom on a resume — see
-  // EarlyMessages. Harmless on the ordinary join path (nothing arrives before
-  // the binding, and the holder stops recording the moment it attaches).
-  room.onMessage(MSG.results, (msg: ResultsMsg) => {
-    if (!early.bound) early.results = msg;
+  room.onMessage(MSG.results, (results: ResultsMsg) => {
+    if (!early.bound) early.messages.push({ results });
   });
   // App-level ping echo (D1 RTT measurement): the server pings on an interval;
   // echo the nonce back IMMEDIATELY so its round-trip is a clean RTT sample.
@@ -292,30 +263,35 @@ function outfitArena(room: Room): { sink: FrameSink; early: EarlyMessages } {
  * queue does, and from there the arena flow is the queue's stage 2 byte for
  * byte — board the game server the seat names, outfit, welcome. net/lobby.ts
  * owns stage 1.
+ *
+ * `signal` gives up on the whole connection: the wait rejects, the map stops
+ * building and the room is left.
  */
-export async function arenaFromSeat(seat: LinkSeat): Promise<Connection> {
-  const room = await boardSeat(seat);
-  const { sink, early } = outfitArena(room);
-  return await settleArena(room, sink, early);
+export async function arenaFromSeat(seat: LinkSeat, signal?: AbortSignal): Promise<Connection> {
+  return await settleArena(await inStep('joining the game server', boardSeat(seat)), signal);
 }
 
 /**
- * Finish a connection: await the welcome, or tear the half-open room down.
+ * Finish a connection: outfit the room and await the welcome and the map, or
+ * tear the half-open room down.
+ *
+ * SYNCHRONOUS UP TO ITS FIRST AWAIT, and called in the microtask the join
+ * resolved into, so no message the server sends after the JOIN_ROOM ack can
+ * outrun the handlers: a socket message is a fresh macrotask.
  *
  * The token is cleared on failure by the same rule that governs every other
  * failure in this story — a token we could not turn into a live session must
  * never be tried again on the next reload.
  */
-async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): Promise<Connection> {
+async function settleArena(room: Room, signal: AbortSignal | undefined): Promise<Connection> {
+  const { sink, early } = outfitArena(room);
+  const over = roomOver(room, signal);
   try {
-    const welcome = await waitForWelcome(room);
-    return { room, welcome, sink, early };
+    const { welcome, map } = await awaitMatch(room, over);
+    return { room, welcome, map, over, sink, early };
   } catch (err) {
-    // Welcome timed out or the room errored — we already joined, so leave to
-    // avoid stranding an occupied room slot the client never uses. Best
-    // effort: swallow any leave() failure and rethrow the original error.
-    clearResumeToken();
-    void room.leave().catch(() => undefined);
+    // We already joined, so leave rather than strand an occupied slot.
+    leaveForGood(room);
     throw err;
   }
 }
@@ -342,10 +318,10 @@ async function settleArena(room: Room, sink: FrameSink, early: EarlyMessages): P
  * feeds `createGameState`, which is NOT idempotent, so a welcome must never be
  * fed into a live Game — and the in-page resume path keeps ignoring its own
  * re-sent welcome exactly as it does today, because that one lands on the
- * already-settled `waitForWelcome` promise (a `clearTimeout` on a dead timer and
- * a `resolve()` on a settled promise: two no-ops).
+ * already-settled wait (net/boarding.ts): a `clearTimeout` on a dead timer and
+ * a `resolve()` on a settled promise, two no-ops.
  */
-export async function resumeConnection(): Promise<Connection | null> {
+export async function resumeConnection(signal?: AbortSignal): Promise<Connection | null> {
   const token = loadResumeToken();
   if (token === null) return null;
   // STRAIGHT TO THE GAME SERVER HOLDING THE SHIP (Story 13.3): the SDK posts a
@@ -356,30 +332,10 @@ export async function resumeConnection(): Promise<Connection | null> {
   const client = new Client(isGameAddress(address) ? gameEndpoint(address) : wsEndpoint());
   let room: Room;
   try {
-    room = await client.reconnect(token);
+    room = await inStep('rejoining the match', client.reconnect(token));
   } catch (err) {
     clearResumeToken();
     throw err;
   }
-  // Registered synchronously in this continuation, so no message the server
-  // sends after the JOIN_ROOM ack (the `results` re-send included) can outrun
-  // the handlers — a socket message is a fresh macrotask, and this is still the
-  // microtask that the reconnect promise resolved into.
-  const { sink, early } = outfitArena(room);
-  return await settleArena(room, sink, early);
-}
-
-/**
- * Regenerate the server's map from the welcome's seed: the ocean is one fixed
- * size, so the seed alone gives an identical island field.
- * Sanity-checked against welcome.mapRadius.
- */
-export function mapFromWelcome(welcome: WelcomeMsg): GameMap {
-  const map = generateMap(welcome.mapSeed);
-  if (Math.abs(map.radius - welcome.mapRadius) > 1e-6) {
-    console.warn(
-      `[net] regenerated map radius ${map.radius} != welcome mapRadius ${welcome.mapRadius}`,
-    );
-  }
-  return map;
+  return await settleArena(room, signal);
 }

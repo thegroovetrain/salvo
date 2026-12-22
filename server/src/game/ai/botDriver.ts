@@ -76,7 +76,6 @@ function freshStory913Seats(): Required<
     | 'ramTargetKey'
     | 'route'
     | 'coverPoint'
-    | 'patrolWaypoint'
     | 'supplyGoal'
     | 'supplyBars'
     | 'supplyCrates'
@@ -91,7 +90,7 @@ function freshStory913Seats(): Required<
     | 'entryDampUntil'
     | 'lastTactic'
   >
-> {
+> & { patrolWaypoint: undefined } {
   return {
     disengagedSince: null,
     lastContactAt: -1,
@@ -99,7 +98,8 @@ function freshStory913Seats(): Required<
     ramTargetKey: null,
     route: null,
     coverPoint: null,
-    patrolWaypoint: null,
+    // Not picked yet (null = none to be had). Named, so a release clears it.
+    patrolWaypoint: undefined,
     supplyGoal: null,
     supplyBars: [],
     supplyCrates: [],

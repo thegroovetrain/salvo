@@ -107,13 +107,45 @@ export default tseslint.config(
           // THE META API HOLDS NO GAME CODE AND RUNS NO MATCH'S WORK (epic-13
           // amendment 12 (b)). A map generation is a full synchronous half
           // second: in this program it would stall every open stream on the
-          // copy. A lobby's seed TEXT crosses the link and the game server
-          // turns it into the map seed (server/src/linkSeed.ts).
+          // copy. A lobby's seed TEXT crosses the link and the map maker
+          // turns it into the map seed (maps/src/makeMap.ts).
           paths: [
             {
               name: '@salvo/shared',
-              importNames: ['generateMap', 'MapGenerationError', 'resolveSeedText', 'hashSeedText'],
-              message: 'meta/ generates no map and resolves no seed: send the seed TEXT over the link; the game server names the map (server/src/linkSeed.ts).',
+              importNames: ['generateMap', 'generateMapCounted', 'MapGenerationError', 'resolveSeedText', 'hashSeedText'],
+              message: 'meta/ generates no map and resolves no seed: send the seed TEXT over the link; the map maker names the map (maps/src/makeMap.ts).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // THE MAP MAKER IS ITS OWN PROGRAM, on the Meta API's terms: maps/ imports
+    // NOTHING from server/, meta/ or client/ and no Colyseus package; from
+    // @salvo/shared it takes the generator and the contract through the barrel.
+    files: ['maps/**/*.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@salvo/server', '@salvo/server/*', '**/server/**', '**/server',
+                '@salvo/meta', '@salvo/meta/*', '**/meta/**', '**/meta',
+                '@salvo/client', '@salvo/client/*', '**/client/**', '**/client',
+              ],
+              message: 'maps/ is a separate program: it imports nothing from server/, meta/ or client/. Shapes both sides share belong in @salvo/shared (mapStock.ts).',
+            },
+            {
+              group: ['colyseus', 'colyseus/*', '@colyseus/*'],
+              message: 'maps/ uses no Colyseus package: it makes maps and writes them to Redis.',
+            },
+            {
+              group: ['@salvo/shared/*', '**/shared/src/**', '**/shared/dist/**'],
+              message: 'maps/ takes @salvo/shared through its barrel only.',
             },
           ],
         },

@@ -198,3 +198,16 @@ export function loadResumeMount(): string | null {
     return null;
   }
 }
+
+/**
+ * Leave a room whose match will not be played here. The leave's ack can re-save
+ * the token (net/connection.ts persists on every ack), so it is forgotten now
+ * and again once the leave settles.
+ */
+export function leaveForGood(room: { leave: () => Promise<unknown> }): void {
+  clearResumeToken();
+  void room
+    .leave()
+    .catch(() => undefined)
+    .finally(clearResumeToken);
+}

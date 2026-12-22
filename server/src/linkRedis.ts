@@ -23,6 +23,9 @@ export interface LinkPort {
   nextRequest(listKey: string, timeoutSec: number): Promise<string | null>;
   /** Is the asker of a request still waiting? */
   isOpen(openKey: string): Promise<boolean>;
+  /** How long the asker of a request will still wait, ms: the life its open
+   *  key has left. 0 when the key is gone. */
+  openForMs(openKey: string): Promise<number>;
   /** Push a reply onto the asker's list, which is swept after `ttlMs`. */
   reply(listKey: string, json: string, ttlMs: number): Promise<void>;
   /** Append one finished match to the results stream. */
@@ -38,10 +41,25 @@ export interface LinkPort {
  *  without bound. */
 const RESULTS_MAX_LEN = 10_000;
 
-function connect(url: string, role: string): Redis {
+/** A connection that has sent a command and heard nothing for this long is
+ *  dropped and dialed again: a dead peer would otherwise leave it waiting in
+ *  silence. Longer than any wait asked for here. */
+const SOCKET_TIMEOUT_MS = 10_000;
+
+/** The error of the first command that failed in a MULTI, thrown: EXEC itself
+ *  resolves when one of its commands fails. */
+export async function allOk(exec: Promise<Array<[error: Error | null, result: unknown]> | null>): Promise<void> {
+  const failed = (await exec)?.find(([err]) => err !== null)?.[0];
+  if (failed) throw failed;
+}
+
+/** One connection, named for the log by its `role`. Also the map stock's
+ *  (mapRedis.ts). */
+export function connect(url: string, role: string): Redis {
   const redis = new Redis(url, {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
+    socketTimeout: SOCKET_TIMEOUT_MS,
     // Never give up reconnecting; back off to 2 s.
     retryStrategy: (attempt: number) => Math.min(attempt * 200, 2000),
   });
@@ -75,6 +93,11 @@ export function createLinkPort(redisUrl: string): LinkPort {
     },
     async isOpen(openKey) {
       return (await commands.exists(openKey)) === 1;
+    },
+    async openForMs(openKey) {
+      // PTTL: -2 = no such key; -1 = a key with no expiry, which no asker
+      // writes — read as gone rather than as "waits forever".
+      return Math.max(0, await commands.pttl(openKey));
     },
     async reply(listKey, json, ttlMs) {
       await commands.multi().rpush(listKey, json).pexpire(listKey, ttlMs).exec();

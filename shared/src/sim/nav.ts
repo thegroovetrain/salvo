@@ -240,6 +240,12 @@ export function distanceToLand(grid: NavGrid): Float32Array {
 
 const dtlCache = new WeakMap<NavGrid, Float32Array>();
 
+/** Give a grid the raster `distanceToLand(grid)` already made for it elsewhere
+ *  (the map maker): the searches below then never build it. */
+export function supplyDistanceToLand(grid: NavGrid, raster: Float32Array): void {
+  dtlCache.set(grid, raster);
+}
+
 /** Cached distanceToLand — internal (the grid is immutable, so the field is too). */
 function dtlOf(grid: NavGrid): Float32Array {
   let d = dtlCache.get(grid);

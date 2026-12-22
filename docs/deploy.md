@@ -1,18 +1,19 @@
-# Deploy and the three services
+# Deploy and the services
 
 Not auto-loaded; read on demand. `render.yaml` is the live source of truth for deploy configuration and the code is canonical for every name and default below. Rulings live in `_bmad-output/implementation-artifacts/epic-13-context-amendments.md` (amendments 12–15 for this shape).
 
 **Production is frozen** (Eric 2026-12-07, epic-13 amendment 12 (i)). The order is: the stack works **locally** → the **Render dev environment** is set up with Eric → **production swaps** to the new stack, Eric's step. Nothing from this work goes to `main` before the swap.
 
-## The three programs
+## The four programs
 
-Three separate programs, each its own npm workspace, start file and Docker image, linked only through Redis.
+Four separate programs, each its own npm workspace, start file and Docker image, linked only through Redis.
 
 | Program | Workspace / image | What it is | What it is NOT |
 |---|---|---|---|
 | **Web Portal** | `client/` — a Render Static Site (`client/Dockerfile` stands in for it locally) | the site pages (the Front page at `/`, `/404.html`) and the game client at `/play/`, built once into static files | any server code |
 | **Meta API / Matchmaking** | `meta/`, `meta/Dockerfile` (builds `shared` + `meta`) — an Express app + Redis | everything before and around a match: the door, the queue, private lobbies, Solo vs AI, forming a match and choosing its game server, the live counts, taking match results | it never runs a match or holds a tick; it imports nothing from `server/`, no Colyseus, no map generation |
-| **Game server** | `server/`, `server/Dockerfile` (builds `shared` + `server`) — Colyseus; one or more | hosts games: told "run this match for these captains", runs it, reports the result | no queue, no lobby, no public join door, no page, no database |
+| **Game server** | `server/`, `server/Dockerfile` (builds `shared` + `server`) — Colyseus; one or more | hosts games: told "run this match for these captains", runs it, reports the result | no queue, no lobby, no public join door, no page, no database; with `REDIS_URL` set it never makes a map |
+| **Map maker** | `maps/`, `maps/Dockerfile` (builds `shared` + `maps`) — a background worker, one copy | makes maps ahead of time and keeps them ready in Redis (epic-14 amendment 7) | no web address, no players, nothing about a match but its map |
 
 **Redis** (Render Key Value on Render) holds everything the Meta API knows between requests — the queue, the lobbies, the line of ready matches, the per-address counts — so any Meta API copy can answer any request. A copy keeps only the open streams of the browsers connected to it.
 
@@ -20,8 +21,8 @@ Three separate programs, each its own npm workspace, start file and Docker image
 
 1. The browser asks the Meta API to play: `POST /queue/join` (its body names the queue: `kind` `casual` or `vsai`) or a lobby route. It gets a **ticket** (a private id for that captain's wait).
 2. The browser opens one **pushed stream** for that ticket (`GET /queue/stream` or `GET /lobby/stream`: server-sent events, read with `fetch` so the dev key rides a header). The Meta API pushes the captain's state down it as it changes (epic-13 amendment 13: pushed live, not polled).
-3. When a match is ready, the Meta API asks a game server to host it, through Redis. The game server creates the match and answers with one **seat** per captain. Each seat names its game server.
-4. The seat arrives down the stream. The browser connects **straight to the game server** the seat names and plays.
+3. When a match is ready, the Meta API asks a game server to host it, through Redis. The game server creates the match and answers with one **seat** per captain. Each seat names its game server. The match exists before its map: the game server takes a finished one from Redis meanwhile.
+4. The seat arrives down the stream. The browser connects **straight to the game server** the seat names, builds the same map from its seed, and says when it has loaded. The countdown starts once every captain has, or 15 s after a slow one came aboard.
 5. A reload goes straight back to that game server: the browser remembers its address beside the resume token. The Meta API is not involved.
 6. At match end the game server sends the result to the Meta API through Redis.
 
@@ -32,10 +33,18 @@ The whole contract between the Meta API and the game servers is `shared/src/link
 | Message | Direction | What happens |
 |---|---|---|
 | **Announce** | game server → all | every 2 s, with a 6 s expiry: address, region, name (optional), build, protocol version, `HC_CAPACITY`, matches and players now, tick timings, and whether its admission gate is open. Counts and timings only. A stopped server drops out by itself. |
-| **Host this match** | Meta API → one game server | the captains (name, hull, horn, shift) and the match options. The server creates the arena, reserves the seats with Colyseus's own calls and replies with the seats, or a refusal. The Meta API waits up to 5 s. |
+| **Host this match** | Meta API → one game server | the captains (name, hull, horn, shift) and the match options. The server creates the arena, reserves the seats with Colyseus's own calls and replies with the seats, or a refusal. The Meta API waits up to 5 s; its open key in Redis lives 250 ms less, and the server neither starts nor answers a request whose key says it is too late. |
 | **Result** | game server → Meta API | each finished match's record, on a Redis stream read by a consumer group, so exactly one Meta API copy takes it and logs one `match.result` line (counts only). |
 
 A Redis failure on the game server logs and never touches a running match.
+
+## The map stock
+
+The whole contract between the map maker and the game servers is `shared/src/mapStock.ts`. All keys carry `MAP_VERSION`: **bump it whenever the same seed would give a different map**, or a game server plays an old stocked map its players' browsers do not build.
+
+- **The stock** is `10 + 10 × (live game servers)` finished maps. Each one taken is replaced. It is never cut back when a server leaves.
+- **An empty stock, or a lobby's own seed:** the game server asks for that map. Asked-for maps are made before the stock is refilled and never come out of it. The game server repeats its ask every 10 s and ends the match after 30 s.
+- **A map maker that is down** hurts nobody until the stock runs out. After that no match can start on a linked server. Logs to look for: `map.wait` (a match found the stock empty), `map.unavailable` (a match ended for want of a map), and on the map maker `maps.filled`, `map.made`, `map.wanted`.
 
 ## Admission: a hard cap, a tick gate, and a line
 
@@ -106,6 +115,12 @@ There is no `/metrics` on either program (amendment 14 (a)). The ops numbers are
 | `HC_TICK_ERROR_TOLERANCE` | no | 3 in production, else 1 | consecutive tick errors before a match is abandoned (unchanged by 13.3). |
 | `HC_DEBUG` | no | off | `1` turns on debug log lines (unchanged by 13.3). |
 
+### Map maker (`maps/src/settings.ts`)
+
+| Name | Required | Default | What it does |
+|---|---|---|---|
+| `REDIS_URL` | yes | — | the same Redis the game servers use. |
+
 ### Web Portal (build time — Vite bakes these into the bundle)
 
 | Name | Required | What it does |
@@ -121,14 +136,14 @@ Needs only Docker.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | `docker compose up --build`: Redis, one Meta API (http://localhost:2570), one game server (http://localhost:2567), the Portal on Vite (http://localhost:5173). Ctrl-C stops it. |
+| `npm run dev` | `docker compose up --build`: Redis, the map maker, one Meta API (http://localhost:2570), one game server (http://localhost:2567), the Portal on Vite (http://localhost:5173). Ctrl-C stops it. |
 | `npm run dev:down` | `docker compose down -v`. |
 
 - **Reload on save:** `meta/src` and `server/src` restart under `tsx watch`; `shared/src` is recompiled inside each container and they restart; the client reloads through Vite. A change to a `package.json`, the lockfile or a `tsconfig` needs the image rebuilt (`npm run dev` rebuilds on start).
 - Locally the door is open, both per-address limits are off, bot fill is on (`60`), the dev routes and dev door are on, and the game server's `HC_CAPACITY` is a local `8`.
 - Host ports can be moved with `HC_META_PORT`, `HC_GAME_PORT`, `HC_PORTAL_PORT`.
 
-**The test stack** (`compose.test.yml`, its own Compose project and ports): production-shaped images, no reload. Redis, two Meta API copies (http://localhost:2580 and :2581), two game servers (http://localhost:2577 and :2578), the built Portal (http://localhost:5183). Bot fill `15` s on both Meta copies. Every image is stamped with the current commit.
+**The test stack** (`compose.test.yml`, its own Compose project and ports): production-shaped images, no reload. Redis, the map maker, two Meta API copies (http://localhost:2580 and :2581), two game servers (http://localhost:2577 and :2578), the built Portal (http://localhost:5183). Bot fill `15` s on both Meta copies. Every image is stamped with the current commit.
 
 | Command | What it does |
 |---|---|
@@ -150,7 +165,7 @@ The load test runs against an up stack: `node server/scripts/loadTest.mjs` (the 
 
 | | `production` | `dev` |
 |---|---|---|
-| Services | `hullcracker-portal` (static), `hullcracker-meta` (Docker, `1c-2g`), `hullcracker-game-us1` (Docker, `1c-2g`, one instance), `hullcracker-kv` (Key Value, `256mb`) | `hullcracker-dev-portal`, `hullcracker-dev-meta` (`0.5c-512mb`), `hullcracker-dev-game-us1` (`0.5c-512mb`), `hullcracker-dev-kv` |
+| Services | `hullcracker-portal` (static), `hullcracker-meta` (Docker, `1c-2g`), `hullcracker-game-us1` (Docker, `1c-2g`, one instance), `hullcracker-maps` (Docker worker, `0.5c-512mb`), `hullcracker-kv` (Key Value, `256mb`) | `hullcracker-dev-portal`, `hullcracker-dev-meta` (`0.5c-512mb`), `hullcracker-dev-game-us1` (`0.5c-512mb`), `hullcracker-dev-maps` (`0.5c-512mb`), `hullcracker-dev-kv` |
 | Branch | `main` | `development` |
 | Address | https://hullcracker.io/ | the Portal's `onrender.com` address |
 | Analytics / ads / community links | GA4, AdSense, Discord, Reddit | none |
@@ -178,6 +193,7 @@ If anything ever lands on `main` directly, merge `main` back into `development` 
 - **Production must not get this code.** `main`'s service runs the old all-in-one program, which no longer exists on `development`.
 - **A game-server deploy ends every match running on it.** On SIGTERM the server stops taking new matches and Colyseus disconnects the running ones at once. Letting them finish is Story 14.1; Render would still kill the service after `maxShutdownDelaySeconds` (300, its maximum), so game servers move to Vultr (Epic 14).
 - **No sticky sessions.** A browser's stream and its POSTs can land on different Meta API copies, so queue, lobby and line state must never live in a copy's memory. A game server is never more than one instance: add another named server instead.
+- **The map maker must be up before, or with, a game server that needs it.** Until it has run once there is no stock, and matches on that server wait up to 30 s and end.
 - **Seats expire.** Colyseus holds an unclaimed seat 15 s (its installed default, not raised); the Meta API's 5 s wait for seats sits inside it.
 - **The dev containers watch files by polling** (`CHOKIDAR_USEPOLLING`): Docker Desktop bind mounts can miss atomic saves otherwise. It costs some CPU.
 - **Docker on a Mac is never a capacity verdict.** The capacity number comes only from the hosted game server.

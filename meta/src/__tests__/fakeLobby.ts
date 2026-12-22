@@ -33,7 +33,7 @@ import {
   type TicketRead,
   type WriteResult,
 } from '../lobbyPort.js';
-import { encodeOutcome } from '../queuePort.js';
+import { encodeOutcome, type AbandonedMatch } from '../queuePort.js';
 import { FakeLine } from './fakeLine.js';
 import type { FakeClock } from './fakeQueue.js';
 
@@ -271,16 +271,14 @@ export class FakeLobbyStore implements LobbyPort {
     return settled;
   }
 
-  async failAbandoned(outcomeTtlMs: number): Promise<string[]> {
+  async failAbandoned(outcomeTtlMs: number): Promise<AbandonedMatch[]> {
     this.check();
-    const failed: string[] = [];
+    const failed: AbandonedMatch[] = [];
     for (const [lobbyId, deadline] of [...this.forming]) {
       if (deadline > this.clock.now) continue;
-      for (const ticket of this.live(this.batches, lobbyId) ?? []) {
-        if (this.live(this.marks, ticket) !== formingMark(lobbyId)) continue;
-        this.marks.set(ticket, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + outcomeTtlMs });
-        failed.push(ticket);
-      }
+      const told = (this.live(this.batches, lobbyId) ?? []).filter((ticket) => this.live(this.marks, ticket) === formingMark(lobbyId));
+      for (const ticket of told) this.marks.set(ticket, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + outcomeTtlMs });
+      if (told.length > 0) failed.push({ id: lobbyId, captains: told.length });
       const hit = this.live(this.lobbies, lobbyId);
       if (hit !== undefined) this.releaseCode(hit.code, lobbyId);
       this.lobbies.delete(lobbyId);

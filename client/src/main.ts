@@ -30,7 +30,12 @@ async function resume(roomId: string, signal: AbortSignal): Promise<void> {
     foreign: (path) => import(/* @vite-ignore */ path) as Promise<MountModule>,
   });
   if (signal.aborted) return; // the cap ran out during the download
-  await mountGame({ kind: 'resume', roomId, signal });
+  try {
+    await mountGame({ kind: 'resume', roomId, signal });
+  } catch (err) {
+    console.warn('[game] the match could not be resumed', err); // the page only leaves
+    throw err;
+  }
 }
 
 /**

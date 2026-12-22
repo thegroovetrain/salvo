@@ -21,6 +21,7 @@ COPY package.json package-lock.json ./
 # Every workspace's manifest, so `npm ci` sees the lockfile's whole workspace set;
 # only the workspaces named with -w are installed.
 COPY shared/package.json shared/
+COPY maps/package.json maps/
 COPY meta/package.json meta/
 COPY server/package.json server/
 COPY client/package.json client/

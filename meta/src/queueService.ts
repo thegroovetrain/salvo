@@ -54,10 +54,10 @@
 // read from Redis, so any copy can show it.
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { LINK_TIMING, isBotDifficulty, type BotDifficulty, type HostCaptain } from '@salvo/shared';
-import type { FormRequest, FormResult } from './formMatch.js';
+import { LINK_TIMING, isBotDifficulty, isLinkId, type BotDifficulty, type HostCaptain } from '@salvo/shared';
+import type { FormRequest, FormResult, StartIds } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
-import type { LogFields } from './log.js';
+import { errorText, type LogFields } from './log.js';
 import { captainFrom } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
 import { defaultQueueConfig, queueStep, type QueueConfig, type QueueDecision } from './queue.js';
@@ -194,8 +194,12 @@ function soloDifficulty(mode: BatchMode, members: BatchMember[]): Pick<FormReque
   return isBotDifficulty(tier) ? { botDifficulty: tier } : {};
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : 'unknown';
+/** A ready match's ids for the log: its batch, and — for a queue match — the
+ *  joins in it, kept beside each captain in the stored JSON. (A Solo vs AI's
+ *  join already logged its batch.) */
+function startIds(batchId: string, mode: BatchMode, members: BatchMember[]): StartIds {
+  if (mode === 'soloVsAi') return { batchId };
+  return { batchId, joinIds: members.map((m) => bagOf(m.captain).joinId).filter(isLinkId) };
 }
 
 export class QueueService implements LineSource {
@@ -248,8 +252,11 @@ export class QueueService implements LineSource {
   async join(captain: HostCaptain): Promise<string> {
     // 192 random bits: the ticket is the captain's whole identity here.
     const ticket = randomBytes(24).toString('base64url');
-    await this.deps.store.join(ticket, JSON.stringify(captain));
-    this.deps.log.info('queue.join', {});
+    // The join's own id, for the log: never the ticket, nor made from it. It
+    // rides the stored captain JSON to the match they are taken into.
+    const joinId = randomBytes(6).toString('base64url');
+    await this.deps.store.join(ticket, JSON.stringify({ ...captain, joinId }));
+    this.deps.log.info('queue.join', { joinId });
     await this.nudge();
     this.kick();
     return ticket;
@@ -264,8 +271,9 @@ export class QueueService implements LineSource {
   async solo(captain: HostCaptain, difficulty?: BotDifficulty): Promise<string> {
     const ticket = randomBytes(24).toString('base64url');
     const stored = difficulty === undefined ? captain : { ...captain, difficulty };
-    await this.deps.store.ready({ ticket, captainJson: JSON.stringify(stored), batchId: randomUUID() });
-    this.deps.log.info('queue.solo', {});
+    const batchId = randomUUID();
+    await this.deps.store.ready({ ticket, captainJson: JSON.stringify(stored), batchId });
+    this.deps.log.info('queue.solo', { batchId });
     this.deps.onReady?.();
     return ticket;
   }
@@ -302,7 +310,7 @@ export class QueueService implements LineSource {
       await this.armDeadline();
     } catch (err) {
       // One line per outage, not one per tick.
-      if (this.sawRedis) this.deps.log.warn('queue.step', { state: 'failed', message: messageOf(err) });
+      if (this.sawRedis) this.deps.log.warn('queue.step', { state: 'failed', message: errorText(err) });
       this.sawRedis = false;
     }
   }
@@ -356,7 +364,9 @@ export class QueueService implements LineSource {
     const dropped = this.sawRedis ? await store.dropAbsent(this.timing.presenceGraceMs) : [];
     if (dropped.length > 0) log.info('queue.dropped', { captains: dropped.length });
     const abandoned = await store.failAbandoned(this.timing.outcomeTtlMs);
-    if (abandoned.length > 0) log.warn('queue.formAbandoned', { affected: abandoned.length });
+    for (const { id, captains } of abandoned) {
+      log.warn('queue.formAbandoned', { batchId: id, affected: captains, limitMs: this.timing.formDeadlineMs });
+    }
     const decided = await this.decide();
     return { ...decided, changed: decided.changed || dropped.length > 0 || abandoned.length > 0 };
   }
@@ -372,7 +382,7 @@ export class QueueService implements LineSource {
       const change = this.changeFor(snapshot, decision);
       const result = await store.apply(change);
       if (!result.applied) continue;
-      if (result.taken.length > 0) this.deps.log.info('queue.ready', { captains: result.taken.length });
+      if (result.taken.length > 0) this.deps.log.info('queue.ready', { batchId: change.batchId, captains: result.taken.length });
       return { changed: true, ready: result.taken.length > 0, again: change.finalize };
     }
     return { changed: false, ready: false };
@@ -422,6 +432,7 @@ export class QueueService implements LineSource {
         captains: members.map((m) => captainOf(m.captain)),
       },
       tickets: members.map((m) => m.ticket),
+      ids: startIds(batchId, mode, members),
     };
   }
 
@@ -454,15 +465,19 @@ export class QueueService implements LineSource {
     const settled = await store.settle(batchId, outcomes, this.timing.outcomeTtlMs);
     await this.nudge();
     const seated = outcomes.filter((o) => o.outcome.k === 'seat').length;
-    log.info('queue.form', {
+    const failed = match.tickets.length - seated;
+    const fields = {
+      ...match.ids,
       mode: match.request.mode,
       captains: match.tickets.length,
       seated,
-      failed: match.tickets.length - seated,
+      failed,
       // Outcomes that arrived after the batch's deadline had already failed it.
       late: match.tickets.length - settled.length,
       botFill: fill.botFill,
-    });
+    };
+    if (failed > 0) log.warn('queue.form', fields);
+    else log.info('queue.form', fields);
   }
 
   /** Tell every copy the queue changed. A lost nudge costs at most one tick:
@@ -471,7 +486,7 @@ export class QueueService implements LineSource {
     try {
       await this.deps.push.publish(QUEUE_KEYS.channel, '1');
     } catch (err) {
-      this.deps.log.warn('queue.nudge', { state: 'failed', message: messageOf(err) });
+      this.deps.log.warn('queue.nudge', { state: 'failed', message: errorText(err) });
     }
   }
 }

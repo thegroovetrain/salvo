@@ -184,7 +184,10 @@ const STORM_STYLE = { fontFamily: MONO, fontSize: 19, fill: STORM_PURPLE, letter
 const BAR_STYLE = {
   fontFamily: MONO, fontSize: CB.fontSize, fontWeight: CB.fontWeight, letterSpacing: CB.letterSpacing,
 } as const;
-const MATCH_LINE_STYLE = { fontFamily: MONO, fontSize: 22, fill: GREEN, letterSpacing: 3 } as const;
+/** The match line's type and top edge (HUD px). Exported for the same line on
+ *  the page before there is a HUD (game/waitingLine.ts). */
+export const MATCH_LINE_STYLE = { fontFamily: MONO, fontSize: 22, fill: GREEN, letterSpacing: 3 } as const;
+export const MATCH_LINE_Y = MARGIN + 24;
 const MATCH_TAG_STYLE = { fontFamily: MONO, fontSize: 18, fill: GREEN, letterSpacing: 3 } as const;
 const COUNTDOWN_STYLE = { fontFamily: MONO, fontSize: 112, fill: GREEN, letterSpacing: 4 } as const;
 const SPECTATE_STYLE = { fontFamily: MONO, fontSize: 28, fill: AMBER, letterSpacing: 3 } as const;
@@ -360,7 +363,7 @@ export class Hud {
     this.matchLine.visible = match.topLine !== '';
     this.matchTag.visible = match.tag !== '';
     this.countdownBig.visible = match.countdown !== '';
-    this.matchLine.position.set(screenW / 2, MARGIN + 24);
+    this.matchLine.position.set(screenW / 2, MATCH_LINE_Y);
     this.matchTag.position.set(screenW / 2, MARGIN + 46);
     this.countdownBig.position.set(screenW / 2, screenH * 0.35);
   }

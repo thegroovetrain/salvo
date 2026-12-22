@@ -565,14 +565,14 @@ describe('metrics feeds', () => {
     const room = new ArenaRoom() as unknown as {
       metrics: FakeMetrics | null;
       initOperability(rejectedKeys: string[]): void;
-      finishCreate(): void;
+      openRoom(): void;
       onCreate(options?: unknown): void;
     };
     const metrics = fakeMetrics();
     room.initOperability = () => {
       room.metrics = metrics;
     };
-    room.finishCreate = () => {
+    room.openRoom = () => {
       throw new Error('create-failed');
     };
     expect(() => room.onCreate({})).toThrow('create-failed');
@@ -622,6 +622,7 @@ function driveCollapse(hooks: MatchHooks): void {
   const m = new Match(w, SEALED, hooks);
   for (const id of ['a', 'b']) {
     w.addShip(id, id.toUpperCase(), undefined, undefined, undefined, undefined);
+    m.captainLoaded(id); // its game is built (the loaded gate: loadedGate.test.ts)
     m.notifyRosterChanged();
   }
   expect(m.phase).toBe('countdown');

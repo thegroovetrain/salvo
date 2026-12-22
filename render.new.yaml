@@ -127,6 +127,30 @@ projects:
               - key: HC_CAPACITY
                 value: "8"
 
+          - type: worker
+            name: hullcracker-maps
+            runtime: docker
+            dockerfilePath: ./maps/Dockerfile
+            dockerContext: .
+            plan: 0.5c-512mb
+            region: oregon
+            branch: main
+            autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - maps/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
+            numInstances: 1
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-kv
+                  property: connectionString
+
           - type: keyvalue
             name: hullcracker-kv
             region: oregon

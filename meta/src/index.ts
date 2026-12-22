@@ -19,7 +19,7 @@ import { createLobbyPort } from './lobbyRedis.js';
 import { LobbyMatches } from './lobbyForming.js';
 import { LOBBY_TIMING, LobbyService } from './lobbyService.js';
 import { LobbyStreams } from './lobbyStreams.js';
-import { logInfo, logWarn } from './log.js';
+import { logError, logInfo, logWarn } from './log.js';
 import { createPushPort } from './pushRedis.js';
 import { queueFillSettings } from './queueFill.js';
 import { createQueuePort } from './queueRedis.js';
@@ -45,7 +45,7 @@ const port = createMetaLinkPort({
   replies: connectRedis(settings.redisUrl, 'replies'),
   results: connectRedis(settings.redisUrl, 'results'),
 });
-const log = { info: logInfo, warn: logWarn };
+const log = { info: logInfo, warn: logWarn, error: logError };
 const former = new MatchFormer({ port, metaId, region: settings.region, log });
 const intake = new ResultsIntake({ port, metaId, log });
 former.start();
@@ -127,10 +127,11 @@ const liveStreams = new LiveStreams({ live, log });
 
 const app = createApp({
   build,
+  log,
   portalOrigins: settings.portalOrigins,
   proxyHops: settings.proxyHops,
-  queue: { queue, streams: queueStreams, door, admitJoin, admitCreate },
-  lobby: { lobbies, streams: lobbyStreams, door, admitCreate },
+  queue: { log, queue, streams: queueStreams, door, admitJoin, admitCreate },
+  lobby: { log, lobbies, streams: lobbyStreams, door, admitCreate },
   live: { live, streams: liveStreams },
   dev: settings.devOptions
     ? { former, door, servers, metaId, queue: () => queue.liveCounts(), lobbies: () => lobbies.aboard(), line: () => line.held() }

@@ -29,6 +29,11 @@
 // bucket (epic-13 amendment 14 b); a Vs AI join starts a match, so it spends
 // the match-start bucket it shares with `POST /lobby/create`. The stream and
 // the leave are not metered.
+//
+// EVERY START THAT ENDS HERE LEAVES A LINE (`guarded`): an error behind a route
+// (`door.error`), or a request this door cannot take (`door.refused`). A
+// captain over the limit has the throttle's own line, and a lobby that is full,
+// started or not there is ordinary play.
 
 import type { Request, RequestHandler, Response, Router } from 'express';
 import express from 'express';
@@ -41,12 +46,12 @@ import {
   type BotDifficulty,
   type HostCaptain,
   type PlayErrorKind,
-  type PlayErrorResponse,
   type QueueJoinResponse,
   type QueueLeaveResponse,
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
-import { admitCreate, captainFrom, difficultyFrom, enterBody } from './play.js';
+import { errorText, type LogFields } from './log.js';
+import { REFUSED_KIND, admitCreate, captainFrom, difficultyFrom, enterBody, refuse } from './play.js';
 import type { LeaveResult, TicketState } from './queuePort.js';
 import { openSse, type SseStream } from './sse.js';
 
@@ -66,7 +71,13 @@ export interface QueueStreamHolder {
   attach(ticket: string, stream: SseStream): Promise<void>;
 }
 
+export interface DoorLog {
+  warn(event: string, fields?: LogFields): void;
+  error(event: string, fields?: LogFields): void;
+}
+
 export interface QueueRouteDeps {
+  log: DoorLog;
   queue: QueueDoor;
   streams: QueueStreamHolder;
   /** THE DOOR (AC 7) — runs before every queue route, the stream included. */
@@ -90,11 +101,6 @@ export function isBag(v: unknown): v is Bag {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-export function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {
-  const body: PlayErrorResponse = { error, kind };
-  res.status(status).json(body);
-}
-
 export type Handler = (req: Request, res: Response) => Promise<void>;
 
 /** A stream request's ticket: its header, and nowhere else. A ticket is a
@@ -103,14 +109,41 @@ export function streamTicket(req: Request): string | undefined {
   return req.get(TICKET_HEADER);
 }
 
+/** The refusals that get a line: a request no page of ours should send, a
+ *  stale bundle, and a ticket that names nobody any more. The rest are play,
+ *  or have a line of their own (see the header). */
+const LOGGED_REFUSALS: readonly PlayErrorKind[] = ['bad-request', 'version', 'gone'];
+
+/** What a door's line says of the request. Nothing a browser typed is copied
+ *  but its protocol number; the kind is one of our own two. */
+function requestFields(route: string, req: Request): LogFields {
+  const body: Bag = isBag(req.body) ? req.body : {};
+  return {
+    route,
+    kind: isQueueKind(body.kind) ? body.kind : undefined,
+    clientPv: Number.isInteger(body.pv) ? body.pv : undefined,
+  };
+}
+
+function logRefusal(log: DoorLog, route: string, req: Request, res: Response): void {
+  const refused = LOGGED_REFUSALS.find((k) => k === res.locals[REFUSED_KIND]);
+  if (refused !== undefined) log.warn('door.refused', { ...requestFields(route, req), status: res.statusCode, refused });
+}
+
 /** Redis being away is "could not start a match", in the API's own shape —
- *  never an unhandled rejection, never Express's HTML page. */
-export function guarded(handler: Handler): Handler {
+ *  never an unhandled rejection, never Express's HTML page — and one line that
+ *  says what really happened. `route` names the route in it. */
+export function guarded(log: DoorLog, route: string, handler: Handler): Handler {
   return async (req, res) => {
     try {
       await handler(req, res);
-    } catch {
-      if (!res.headersSent) refuse(res, 503, 'unavailable', FORM_FAILED_ERROR);
+      logRefusal(log, route, req, res);
+    } catch (err) {
+      // `streaming`: the answer had begun, so the browser saw its stream end
+      // rather than this status.
+      const streaming = res.headersSent;
+      log.error('door.error', { ...requestFields(route, req), status: streaming ? res.statusCode : 503, streaming, message: errorText(err) });
+      if (!streaming) refuse(res, 503, 'unavailable', FORM_FAILED_ERROR);
       else res.end();
     }
   };
@@ -171,12 +204,13 @@ function streamHandler(streams: QueueStreamHolder): Handler {
 }
 
 export function queueRouter(deps: QueueRouteDeps): Router {
+  const { log } = deps;
   const router = express.Router();
   router.use(deps.door);
   // A queue request is a handful of short strings.
   router.use(express.json({ limit: '4kb' }));
-  router.post('/join', guarded(joinHandler(deps)));
-  router.post('/leave', guarded(leaveHandler(deps.queue)));
-  router.get('/stream', guarded(streamHandler(deps.streams)));
+  router.post('/join', guarded(log, 'queue/join', joinHandler(deps)));
+  router.post('/leave', guarded(log, 'queue/leave', leaveHandler(deps.queue)));
+  router.get('/stream', guarded(log, 'queue/stream', streamHandler(deps.streams)));
   return router;
 }
