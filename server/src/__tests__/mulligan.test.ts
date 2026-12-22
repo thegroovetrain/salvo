@@ -34,7 +34,7 @@ import { expectLevelZeroPlan } from './offerPlanFixture.js';
 function bareWorld(seed = 4, opts = {}): World {
   // 8.14: there is no deck and no match pool to set up — every captain draws
   // from the whole catalog, bounded by caps and slots.
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

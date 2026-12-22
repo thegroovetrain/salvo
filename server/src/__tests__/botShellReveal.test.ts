@@ -24,7 +24,7 @@ function openWater(w: World): Vec2 {
 }
 
 function scene(): { w: World; captain: string; bot: string } {
-  const w = new World(11, 4);
+  const w = new World(11);
   const at = openWater(w);
   const cap = w.addShip('cap', 'CAP', 'captain', undefined, undefined, undefined);
   Object.assign(cap.state, { x: at.x, y: at.y, heading: 0, speed: 0 });

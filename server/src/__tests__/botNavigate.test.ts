@@ -89,8 +89,8 @@ function mkMind(profile: BotProfileId, seed = 7): BotMind {
 }
 
 /** An empty ocean (the islands are the test's own). */
-function openWorld(seed: number, cap = 16): World {
-  const w = new World(seed, cap);
+function openWorld(seed: number): World {
+  const w = new World(seed);
   w.map.islands.length = 0;
   return w;
 }
@@ -341,7 +341,7 @@ describe('the wave-1 wiring at the helm', () => {
 describe('determinism', () => {
   it('two worlds on one seed produce identical bot inputs over 200 ticks', () => {
     const run = (): string => {
-      const w = new World(9137, 8);
+      const w = new World(9137);
       const ids: string[] = [];
       for (let i = 0; i < 4; i += 1) ids.push(w.addBot(undefined, undefined).id);
       const out: number[] = [];

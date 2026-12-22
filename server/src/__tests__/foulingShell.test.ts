@@ -37,7 +37,7 @@ const SLOT = familySlotFor('foulingShell')!; // the special-shell slot (Story 10
 /** Islands cleared and the raster flattened: open water, nothing to stop a
  *  shell or shadow a sensor. */
 function bareWorld(seed = 3): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

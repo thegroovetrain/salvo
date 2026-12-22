@@ -33,7 +33,7 @@ function setInput(ship: ShipRecord, patch: Partial<InputMsg>): void {
 
 /** Open water but for one far rock. */
 function farRockWorld(): World {
-  const w = new World(3, CONFIG.map.playerCap, CONFIG.zone);
+  const w = new World(3, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   w.map.islands.push(circleIsland(-1500, -1500, 80));
@@ -89,7 +89,7 @@ describe('settled-pose skip — byte-identical poses', () => {
    *  (including stops) into coasts and each other. */
   function run(skip: boolean): { samples: Sample[]; resolves: number } {
     calls.clear();
-    const w = new World(0x9876, 20, CONFIG.zone);
+    const w = new World(0x9876, CONFIG.zone);
     w.settledPoseSkip = skip;
     const ids = ['bismarck', 'yamato', 'warspite'] as const;
     const recs: ShipRecord[] = [];

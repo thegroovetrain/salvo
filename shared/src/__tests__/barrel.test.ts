@@ -33,7 +33,6 @@ import {
   burstVictims,
   parallelOffsets,
   straddleOffsets,
-  mapRadius,
   stepShip,
   generateMap,
   wrapAngle,
@@ -121,7 +120,6 @@ describe('shared barrel', () => {
   it('re-exports config, wire tags, and functions', () => {
     expect(MSG.input).toBe('i');
     expect(SLOT_COUNT).toBe(2 + WEAPON_SLOTS.length); // gun, Shift, Q/E/R — the kit slots left with Story 10.5
-    expect(typeof mapRadius).toBe('function');
     expect(typeof stepShip).toBe('function');
     expect(typeof generateMap).toBe('function');
     expect(typeof wrapAngle).toBe('function');

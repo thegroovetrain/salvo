@@ -370,13 +370,12 @@ export async function resumeConnection(): Promise<Connection | null> {
 }
 
 /**
- * Regenerate the server's map from the welcome. The server sends the exact
- * `playerCap` it sized the map against, so the client feeds it straight into
- * generateMap (no radius-formula inversion) for an identical island field.
+ * Regenerate the server's map from the welcome's seed: the ocean is one fixed
+ * size, so the seed alone gives an identical island field.
  * Sanity-checked against welcome.mapRadius.
  */
 export function mapFromWelcome(welcome: WelcomeMsg): GameMap {
-  const map = generateMap(welcome.mapSeed, welcome.playerCap);
+  const map = generateMap(welcome.mapSeed);
   if (Math.abs(map.radius - welcome.mapRadius) > 1e-6) {
     console.warn(
       `[net] regenerated map radius ${map.radius} != welcome mapRadius ${welcome.mapRadius}`,

@@ -32,7 +32,7 @@ const FLOOR = CONFIG.offer.weighting.floor;
 const WEAPON: LineId = 'heavyTorpedo';
 
 function bareWorld(seed = 9): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

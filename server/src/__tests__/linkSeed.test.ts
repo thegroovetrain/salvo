@@ -72,7 +72,7 @@ class RecordingMaker implements ArenaMaker {
 /** A generator that refuses the listed seeds the way the real one does. */
 function refusing(...seeds: number[]): (seed: number) => unknown {
   return (seed) => {
-    if (seeds.includes(seed)) throw new MapGenerationError(seed, CONFIG.map.playerCap, 1);
+    if (seeds.includes(seed)) throw new MapGenerationError(seed, 1);
     return {};
   };
 }
@@ -125,7 +125,7 @@ describe('seed text → map seed', () => {
     expect(mapSeedFromText('bananas', broken, (err) => errors.push(err))).toBeUndefined();
     expect(errors).toHaveLength(1);
     const never = seedResolver(() => {
-      throw new MapGenerationError(1, CONFIG.map.playerCap, 1);
+      throw new MapGenerationError(1, 1);
     });
     expect(mapSeedFromText('bananas', never, (err) => errors.push(err))).toBeUndefined();
     expect(errors).toHaveLength(2);

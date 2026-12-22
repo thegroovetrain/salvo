@@ -780,7 +780,7 @@ describe('controls — determinism', () => {
    *  world could not change a single emitted byte (cycle 110 — the omniscient
    *  gunner this block used to drive is deleted). */
   function inputStream(worldSeed: number, controlSeed: number, ticks: number): string {
-    const w = new World(worldSeed, CONFIG.match.fillTo);
+    const w = new World(worldSeed);
     w.addShip('cap-1', 'CAP-01', 'captain', 'warspite', undefined, undefined);
     const control = CONTROL_REGISTRY.pacifist('cap-1', controlSeed);
     const lines: string[] = [];
@@ -932,7 +932,7 @@ describe('controls — the pacifist posture is the SCRIPT, not a deck (Story 8.1
   });
 
   it('a harness captain draws from the COMMON POOL on the default Shift', () => {
-    const w = new World(1, CONFIG.map.playerCap, CONFIG.zone);
+    const w = new World(1, CONFIG.zone);
     w.map.islands.length = 0;
     const rec = w.addShip('cap-1', 'CAP-01', 'captain', 'warspite', undefined, undefined);
     expect(rec.shift).toBe(DEFAULT_SHIFT);
@@ -944,7 +944,7 @@ describe('controls — the pacifist posture is the SCRIPT, not a deck (Story 8.1
   });
 
   it('bots in the harness lobby draw from the same pool, on the same terms', () => {
-    const w = new World(2, CONFIG.map.playerCap, CONFIG.zone);
+    const w = new World(2, CONFIG.zone);
     w.map.islands.length = 0;
     const rec = w.addBot(undefined, undefined);
     expect(SHIP_CLASS_IDS).toContain(rec.hullId as (typeof SHIP_CLASS_IDS)[number]);
@@ -966,7 +966,7 @@ describe('controls — the pacifist storm-pacing control (Story 3.1)', () => {
     // below are checking a property the type of the emitted input carries,
     // not a behaviour that happened to be quiet on this seed. Lethality now
     // comes from BOTS (--bots), which are pinned in server/src/__tests__.
-    const w = new World(7, CONFIG.match.fillTo);
+    const w = new World(7);
     w.map.islands.length = 0;
     w.addShip('cap-1', 'CAP-01', 'captain', 'warspite', undefined, undefined);
     const target = w.addShip('tgt-1', 'TGT-01', 'captain', 'bismarck', undefined, undefined);
@@ -994,7 +994,7 @@ describe('controls — the pacifist storm-pacing control (Story 3.1)', () => {
     // The control's whole purpose is economy + pacing evidence, so "never
     // fires" must not read as "never acts". FAIL-PROOF for a control that
     // stopped calling world.spendPoint when the hunt plumbing came out.
-    const w = new World(7, CONFIG.match.fillTo);
+    const w = new World(7);
     // A REAL DECK, not the empty list: Story 8.10 deleted the spawn seed, so a
     // deckless hull holds nothing AND can draw nothing — the assertion below
     // would pass or fail on the seed rather than on the spend. With the hull's
@@ -1013,7 +1013,7 @@ describe('controls — the pacifist storm-pacing control (Story 3.1)', () => {
 
   it('is deterministic per seed', () => {
     const run = (): string => {
-      const w = new World(9, CONFIG.match.fillTo);
+      const w = new World(9);
       w.addShip('cap-1', 'CAP-01', 'captain', 'bismarck', undefined, undefined);
       const control = CONTROL_REGISTRY.pacifist('cap-1', 5);
       const lines: string[] = [];
@@ -1055,7 +1055,7 @@ describe('controls — un-beach seamanship (Story 3.4, amendment 25)', () => {
     ticks: number,
     opts: { pin: boolean; islandOffsetRad?: number; hull?: HullId } = { pin: true },
   ): { throttles: number[]; rudders: number[]; headings: number[]; fireSeq: number } {
-    const w = new World(7, CONFIG.match.fillTo);
+    const w = new World(7);
     w.map.islands.length = 0;
     w.addShip('cap-1', 'CAP-01', 'captain', opts.hull ?? slowestHull(), undefined, undefined); // slowest hull by default
     const cap = w.ships.get('cap-1')!;
@@ -1150,7 +1150,7 @@ describe('controls — un-beach seamanship (Story 3.4, amendment 25)', () => {
   it('the grace window steers back to the stored exit heading, not at a goal (v2)', () => {
     // Run to the first grace tick, then force the hull off the exit heading and
     // read the rudder the control answers with.
-    const w = new World(7, CONFIG.match.fillTo);
+    const w = new World(7);
     w.map.islands.length = 0;
     w.addShip('cap-1', 'CAP-01', 'captain', 'bismarck', undefined, undefined);
     const cap = w.ships.get('cap-1')!;
@@ -1200,7 +1200,7 @@ describe('controls — un-beach seamanship (Story 3.4, amendment 25)', () => {
     const firstAstern = ref.findIndex((v) => v < 0);
     expect(firstAstern).toBeGreaterThan(0); // sanity: the reference run really beached
 
-    const w = new World(7, CONFIG.match.fillTo);
+    const w = new World(7);
     w.map.islands.length = 0;
     w.addShip('cap-1', 'CAP-01', 'captain', 'bismarck', undefined, undefined);
     const cap = w.ships.get('cap-1')!;
@@ -1270,7 +1270,7 @@ describe('controls — un-beach seamanship (Story 3.4, amendment 25)', () => {
 
 describe('botMetrics — endCause reads the contact kind, not only the killer (Story 9.5 review gate)', () => {
   it('a death by wreck contact is sunkByContact (hull contact, nobody credited); the coast is ranAground; the bleed is contact too', () => {
-    const w = new World(1, CONFIG.map.playerCap, CONFIG.zone);
+    const w = new World(1, CONFIG.zone);
     const v = w.addShip('v', 'V', 'captain', 'warspite', undefined, undefined);
     v.lastDamageSrc = 'contact';
     v.lastContactWasLand = false;
@@ -1390,7 +1390,7 @@ describe('runner — at-cap classification keeps a real conclusion (review FIX 5
     // activation), then classify it through the cap seam directly. FAIL-PROOF:
     // without the finished-guard, capSample routes to unresolvedSample and
     // this reads endedBy 'unresolved' with a cap-measured duration.
-    const world = new World(21, 4);
+    const world = new World(21);
     const hooks = { lock: () => {}, unlock: () => {}, broadcastResults: () => {}, requeue: () => {}, disconnect: () => {} };
     const match = new Match(world, { countdownMs: 100, resultsMs: 1000, joinWindowMs: 0, minHumans: 1 }, hooks);
     world.addShip('cap-1', 'CAP-01', 'captain', 'warspite', undefined, undefined);
@@ -1505,7 +1505,7 @@ describe('--shift (Story 10.4 — the --gun arm\'s successor) and the tune famil
 
   it('the harness lobby seats the dealt Shift in slot 1 and the main battery in slot 0 — forced, and the enrolled roll', () => {
     const seated = (spec: { botShift?: ShiftId }, matchSeed: number): { slot0: string[]; shift: string[] } => {
-      const world = new World(matchSeed, 20);
+      const world = new World(matchSeed);
       const ids = buildBotLobby(world, { seed: 1, matches: 1, captains: 0, ...spec }, 12, 0);
       const ships = ids.map((id) => world.ships.get(id)!);
       for (const ship of ships) expect(ship.loadout[SLOT_BOOST].equipmentId).toBe(ship.shift);
@@ -1520,7 +1520,7 @@ describe('--shift (Story 10.4 — the --gun arm\'s successor) and the tune famil
     // World built bare through addBot with no Shift seats the same sequence,
     // byte-identical for the same match seed.
     const expected = (() => {
-      const world = new World(99, 20);
+      const world = new World(99);
       return Array.from({ length: 12 }, () => world.addBot(undefined, undefined).shift);
     })();
     expect(seated({}, 99).shift).toEqual(expected);

@@ -75,7 +75,7 @@ function placeClear(world: World, id: string, d: number): void {
 
 describe('zone lifecycle — starts ONLY via startZone', () => {
   it('is idle (full map, no storm) until startZone is called', () => {
-    const w = new World(1, CONFIG.match.fillTo, instant(1));
+    const w = new World(1, instant(1));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     placeClear(w, 'a', w.map.radius * 0.8); // well outside the eventual terminal ring
     expect(w.zonePhase).toBe('idle');
@@ -88,7 +88,7 @@ describe('zone lifecycle — starts ONLY via startZone', () => {
   });
 
   it('startZone anchors the timeline and is idempotent (rings roll once)', () => {
-    const w = new World(2, CONFIG.match.fillTo, instant(1, 1));
+    const w = new World(2, instant(1, 1));
     w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     w.step(); // now = one tick
     w.startZone(); // anchors at now = one tick, rolls the ring set
@@ -105,7 +105,7 @@ describe('zone lifecycle — starts ONLY via startZone', () => {
 
   it('rings are deterministic per zone seed set (harness reproducibility)', () => {
     const roll = (seed: number, zoneSeeds?: number[]): ZoneRing => {
-      const w = new World(seed, CONFIG.match.fillTo, instant(1, 1), { zoneSeeds });
+      const w = new World(seed, instant(1, 1), { zoneSeeds });
       w.startZone();
       w.step();
       return w.zoneLiveRing;
@@ -121,7 +121,7 @@ describe('zone lifecycle — starts ONLY via startZone', () => {
     // nothing a client can derive from the welcome's mapSeed pins where rings
     // land when the room supplies its private nonces (ArenaRoom always does).
     const roll = (zoneSeeds: number[]): ZoneRing => {
-      const w = new World(7, CONFIG.match.fillTo, instant(1, 1), { zoneSeeds });
+      const w = new World(7, instant(1, 1), { zoneSeeds });
       w.startZone();
       w.step();
       return w.zoneLiveRing;
@@ -140,7 +140,7 @@ describe('zone phases — beat boundaries are tick-exact', () => {
 
   /** A started world plus its private ring set read back through the getters. */
   function started(seed = 3): World {
-    const w = new World(seed, CONFIG.match.fillTo, paced(), { zoneSeeds: ZONE_SEEDS });
+    const w = new World(seed, paced(), { zoneSeeds: ZONE_SEEDS });
     w.startZone(0);
     return w;
   }
@@ -233,7 +233,7 @@ describe('the collapse group — the whole map is storm at closure', () => {
   const GROUP = 4 * TICKS_PER_BEAT;
 
   function started(): World {
-    const w = new World(21, CONFIG.match.fillTo, collapsing());
+    const w = new World(21, collapsing());
     w.startZone(0);
     return w;
   }
@@ -289,7 +289,7 @@ describe('the collapse group — the whole map is storm at closure', () => {
   });
 
   it('bites EVERY afloat hull once collapsed — including one sitting on the collapse point itself', () => {
-    const w = new World(21, CONFIG.match.fillTo, collapsing());
+    const w = new World(21, collapsing());
     const crew = [w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined), w.addShip('b', 'BRAVO', undefined, undefined, undefined, undefined), w.addShip('c', 'CHARLIE', undefined, undefined, undefined, undefined)];
     w.startZone(0);
     // Parked inside the terminal ring at three different radii — including one
@@ -328,7 +328,7 @@ describe('the collapse group — the whole map is storm at closure', () => {
   it('sinks a full-HP battleship — the geometry TERMINATES the match (no damage ramp needed)', () => {
     // The Endgame Guarantee's teeth: the toughest hull in the game, alone in a
     // fully collapsed storm, must go down.
-    const w = new World(22, CONFIG.match.fillTo, collapsing());
+    const w = new World(22, collapsing());
     const rec = w.addShip('a', 'ALPHA', 'captain', 'yamato', undefined, undefined);
     w.startZone(0);
     placeClear(w, 'a', 0); // on the collapse point: nothing survives there either
@@ -362,7 +362,7 @@ describe('the collapse group — the whole map is storm at closure', () => {
 
 describe('storm damage', () => {
   it('accumulates at the live rung × dt per tick outside (an instant timeline is fully closed: the last rung)', () => {
-    const w = new World(3, CONFIG.match.fillTo, instant(1));
+    const w = new World(3, instant(1));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     placeClear(w, 'a', w.map.radius * 0.8);
     w.startZone();
@@ -380,7 +380,7 @@ describe('storm damage', () => {
     // Group 0's clear beat can't show this (ring 0 IS the map), so pin it on
     // group 1's clear beat: ring 1 is held, smaller than the map, and a ship
     // stranded outside it must bleed even though nothing is closing.
-    const w = new World(5, CONFIG.match.fillTo, paced(0));
+    const w = new World(5, paced(0));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     w.startZone(0);
     // Advance to group 1 CLEAR (ring 1 held, radius < map) — a holding beat.
@@ -399,7 +399,7 @@ describe('storm damage', () => {
     // ring 1: a ship outside the live radius but INSIDE ring 0 must bleed —
     // and one just inside the live radius must not. Concentric cfg so the
     // boundary is a pure radius; positions are set after the ring is known.
-    const w = new World(8, CONFIG.match.fillTo, paced(0));
+    const w = new World(8, paced(0));
     const outside = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     const inside = w.addShip('b', 'BRAVO', undefined, undefined, undefined, undefined);
     w.startZone(0);
@@ -419,7 +419,7 @@ describe('storm damage', () => {
   });
 
   it('deals NO damage to a ship inside the safe radius', () => {
-    const w = new World(4, CONFIG.match.fillTo, instant(4)); // a wide terminal ring > the test position
+    const w = new World(4, instant(4)); // a wide terminal ring > the test position
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     // Comfortably inside the terminal ring (concentric — offsetCap 0). DERIVED
     // from the timeline's own terminal radius (the shared generating function),
@@ -434,7 +434,7 @@ describe('storm damage', () => {
   });
 
   it('deals NO damage to a ship exactly ON the ring (boundary inclusive-safe)', () => {
-    const w = new World(5, CONFIG.match.fillTo, instant(2));
+    const w = new World(5, instant(2));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     w.startZone();
     w.step(); // establish the closed terminal ring
@@ -445,7 +445,7 @@ describe('storm damage', () => {
   });
 
   it('is center-aware: outside an OFFSET ring bites even nearer the map center', () => {
-    const w = new World(11, CONFIG.match.fillTo, instant(1, 1));
+    const w = new World(11, instant(1, 1));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     w.startZone();
     w.step();
@@ -465,7 +465,7 @@ describe('storm damage', () => {
   });
 
   it('storm kill sinks with NO killer (by=undefined) and no kill credited', () => {
-    const w = new World(6, CONFIG.match.fillTo, instant(1));
+    const w = new World(6, instant(1));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     const other = w.addShip('b', 'BRAVO', undefined, undefined, undefined, undefined); // must not be credited a kill
     placeClear(w, 'a', w.map.radius * 0.8);
@@ -480,7 +480,7 @@ describe('storm damage', () => {
   });
 
   it('emits no per-tick dmg event for storm damage (relies on OwnShip.hp)', () => {
-    const w = new World(7, CONFIG.match.fillTo, instant(1));
+    const w = new World(7, instant(1));
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     placeClear(w, 'a', w.map.radius * 0.8);
     w.startZone();
@@ -497,7 +497,7 @@ describe('THE DAMAGE RAMP (Eric 2026-10-07, Story 9.1) — the bite follows the 
     // hull sits at 0.95 R — outside every ring the moment close 1 starts.
     const dt = CONFIG.tick.simDtMs;
     const cfg: ZoneTimeline = { beatMs: dt, ringRadii: [1200, 800, 500], offsetCap: 0, suddenDeath: true };
-    const w = new World(5, CONFIG.match.fillTo, cfg);
+    const w = new World(5, cfg);
     w.map.islands.length = 0;
     const rec = w.addShip('a', 'ALPHA', undefined, undefined, undefined, undefined);
     placeClear(w, 'a', w.map.radius * 0.95);

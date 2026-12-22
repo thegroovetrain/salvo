@@ -128,7 +128,7 @@ const LADDER_CATALOG: Catalog = { twinPlating: TWIN_PLATING };
 const OPTS: WorldOptions = { hookRegistry: TEST_HOOKS, catalog: TEST_CATALOG };
 
 function bareWorld(seed = 1, opts: WorldOptions = OPTS): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }

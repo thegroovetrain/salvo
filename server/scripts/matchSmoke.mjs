@@ -439,7 +439,7 @@ async function runUntil(tick, done, timeoutMs, label) {
  *  A->B lane, and a storm-free window that covers the fight. */
 function assertLane(welcome) {
   assert(welcome.mapSeed === MAP_SEED, `welcome mapSeed ${welcome.mapSeed} !== pinned ${MAP_SEED}`);
-  const map = generateMap(welcome.mapSeed, welcome.playerCap);
+  const map = generateMap(welcome.mapSeed);
   for (const [name, p] of [['A', A_POSE], ['B', B_POSE]]) {
     precondition(Math.hypot(p.x, p.y) <= CENTER_FRACTION * map.radius, `${name} pose outside ${CENTER_FRACTION} x map radius`);
     for (const isle of map.islands) {

@@ -399,7 +399,7 @@ describe('the input rate cap counts ARRIVALS, not sim time (Story 11.2 follow-up
   const SIM_STEPS = Math.round(1000 / CONFIG.tick.simDtMs);
 
   function slowSim(): { w: World; id: string; sent: number } {
-    const w = new World(11, CONFIG.match.fillTo);
+    const w = new World(11);
     w.map.islands.length = 0;
     const id = 'cap';
     w.addShip(id, 'CAP', 'captain', undefined, undefined, undefined);
@@ -433,7 +433,7 @@ describe('the input rate cap counts ARRIVALS, not sim time (Story 11.2 follow-up
   });
 
   it('with no arrival clock given the sim clock is the arrival clock (a bot submits once per step)', () => {
-    const w = new World(12, CONFIG.match.fillTo);
+    const w = new World(12);
     w.map.islands.length = 0;
     w.addShip('bot', 'BOT', 'captain', undefined, undefined, undefined);
     for (let n = 1; n <= INPUT_RATE_CAP * 3; n++) {

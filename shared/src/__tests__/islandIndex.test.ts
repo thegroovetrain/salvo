@@ -107,7 +107,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
     let blocked = 0;
     let clear = 0;
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.map.playerCap);
+      const map = generateMap(seed);
       const index = new IslandIndex(map.islands);
       const hints = newLosHints();
       const rng = mulberry32(seed ^ 0x51ab);
@@ -125,7 +125,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 
   it('many rays from ONE origin (the per-origin memory) and a non-finite end answer as the reference', () => {
-    const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
+    const map = generateMap(SEEDS[0]);
     const index = new IslandIndex(map.islands);
     const rng = mulberry32(99);
     for (const origin of [map.islands[0].pole, map.islands[map.islands.length - 1].poly[0], onDisc(rng, map.radius)]) {
@@ -145,7 +145,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   it('earliestHit is the reference scan\'s hit — the same fraction and the same island', () => {
     let hits = 0;
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.map.playerCap);
+      const map = generateMap(seed);
       const index = new IslandIndex(map.islands);
       const rng = mulberry32(seed ^ 0x77);
       for (let n = 0; n < 6000; n++) {
@@ -163,7 +163,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 
   it('asks the coastline only of islands whose bounding circle the segment meets, each at most once', () => {
-    const map = generateMap(SEEDS[1], CONFIG.map.playerCap);
+    const map = generateMap(SEEDS[1]);
     const index = new IslandIndex(map.islands);
     const rng = mulberry32(5);
     for (let n = 0; n < 2000; n++) {
@@ -182,7 +182,7 @@ describe('IslandIndex — the same answers as the reference scan', () => {
   });
 
   it('a list rewritten in place is no longer current: islandIndexFor and sharedIslandIndex hand out a fresh index that answers for the new list', () => {
-    const islands = [...generateMap(SEEDS[0], CONFIG.map.playerCap).islands];
+    const islands = [...generateMap(SEEDS[0]).islands];
     const first = islandIndexFor(undefined, islands);
     expect(islandIndexFor(first, islands)).toBe(first);
     expect(sharedIslandIndex(islands)).toBe(sharedIslandIndex(islands));
@@ -209,7 +209,7 @@ describe('blockedSlack / clearSlack — how far both ends may move with the answ
   it('while neither end has moved past the slack, the reference still gives the line the answer it had — blocked and clear alike', () => {
     const certain = { blocked: 0, clear: 0 };
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.map.playerCap);
+      const map = generateMap(seed);
       const index = new IslandIndex(map.islands);
       const rng = mulberry32(seed ^ 0xce27);
       /** `p` moved up to `s` any way — as often as not by all of it. */
@@ -234,7 +234,7 @@ describe('blockedSlack / clearSlack — how far both ends may move with the answ
   });
 
   it('is never sure of a line with a non-finite end, nor of a blocked one when nothing is blocked', () => {
-    const map = generateMap(SEEDS[0], CONFIG.map.playerCap);
+    const map = generateMap(SEEDS[0]);
     const index = new IslandIndex(map.islands);
     const rng = mulberry32(8);
     expect(new IslandIndex([]).blockedSlack({ x: 0, y: 0 }, { x: 9, y: 0 })).toBe(0);
@@ -250,7 +250,7 @@ describe('segPolygonBlocked — the line-of-sight form of segPolygonHit at radiu
   it('equals `segPolygonHit(a, b, poly, 0) !== null` on generated coastlines', () => {
     let blocked = 0;
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.map.playerCap);
+      const map = generateMap(seed);
       const rng = mulberry32(seed ^ 0xbeef);
       for (const isle of map.islands) {
         const chunks = buildPolyChunks(isle.poly);

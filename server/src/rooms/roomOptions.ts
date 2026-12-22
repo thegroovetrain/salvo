@@ -11,7 +11,6 @@ import {
   DEFAULT_BOT_DIFFICULTY,
   isBotDifficulty,
   isShiftId,
-  mapRadius,
   NAME_MAX,
   protocolVersionError,
   sanitizeName,
@@ -188,7 +187,7 @@ function admitDevIdList(
 /**
  * A dev placement pose, or undefined when the value is not an object carrying
  * three FINITE numbers `x`, `y`, `heading` with `(x, y)` inside the map disc
- * (`mapRadius(CONFIG.map.playerCap)`, the radius every room's World is built
+ * (`CONFIG.map.baseRadius`, the radius every room's World is built
  * at). A fresh frozen object — nothing downstream aliases the raw join options
  * — with the heading wrapped by the shared `wrapAngle`. This is a cheap
  * shape/finite/disc check only; water vs island is judged by the World, which
@@ -201,7 +200,7 @@ function sanitizeSpawnPose(v: unknown): SpawnPose | undefined {
   if (typeof v !== 'object' || v === null) return undefined;
   const { x, y, heading } = v as { x?: unknown; y?: unknown; heading?: unknown };
   if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(heading)) return undefined;
-  if (Math.hypot(x, y) > mapRadius(CONFIG.map.playerCap)) return undefined;
+  if (Math.hypot(x, y) > CONFIG.map.baseRadius) return undefined;
   return Object.freeze({ x, y, heading: wrapAngle(heading) });
 }
 

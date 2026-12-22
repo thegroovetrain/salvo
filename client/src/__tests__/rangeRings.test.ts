@@ -5,7 +5,7 @@
 // only — never a pinned ring size (standing rule: test the generating function).
 
 import { describe, expect, it } from 'vitest';
-import { CONFIG, hmToU, mapRadius, uToHm } from '@salvo/shared';
+import { CONFIG, hmToU, uToHm } from '@salvo/shared';
 import { CLIENT_CONFIG } from '../config.js';
 import {
   BEZEL_INSET_PX,
@@ -34,7 +34,7 @@ describe('ringSpacingHm — spacing follows zoom in round hectometers', () => {
   it('keeps the on-screen ring count within two of the target across the whole zoom range, at common aspects', () => {
     for (const [w, h] of [[1920, 1080], [1280, 800], [2560, 1080], [800, 1200]] as const) {
       // The alive framings: close → default → the whole-board fit.
-      for (let span = Z.closeSpanU; span <= 2 * mapRadius(CONFIG.map.playerCap) * 1.2; span *= 1.05) {
+      for (let span = Z.closeSpanU; span <= 2 * CONFIG.map.baseRadius * 1.2; span *= 1.05) {
         const zoom = Math.min(w, h) / span;
         const step = viewRingSpacingHm(w, h, zoom);
         const halfLongHm = uToHm(Math.max(w, h) / 2 / zoom);

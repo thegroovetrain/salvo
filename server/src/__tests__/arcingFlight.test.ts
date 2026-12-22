@@ -38,7 +38,7 @@ import { fitClassWeapons } from './classWeapons.js';
 const BEAM = 0; // every case fires due east, along +x
 
 function bareWorld(seed = 7): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster(2000);
   return w;

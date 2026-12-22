@@ -39,7 +39,7 @@ function hq(ax: number, ay: number, cx: number, cy: number, heading: number, len
 
 function pair(build: (w: World) => FogFrame): { gate: World; ref: World } {
   const make = (): World => {
-    const w = new World(SEED, CONFIG.match.fillTo);
+    const w = new World(SEED);
     w.setFogFrameForTest(build(w));
     return w;
   };

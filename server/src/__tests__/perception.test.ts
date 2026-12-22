@@ -954,7 +954,7 @@ function shadowVisibleFrom(w: World, o: { x: number; y: number }, p: { x: number
  *  height raster is flattened too (Story 4.11): the real generated terrain
  *  must not radar-shadow a world the test built as empty water. */
 function bareWorld(seed = 1, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   // CLEAR WATER: a World rains from the start line (Eric 2026-11-15), so a
@@ -5007,7 +5007,7 @@ describe('perception — THE INVARIANT (random worlds, seeded)', () => {
     let fSeen = 0; // epic-10 amendment 5: proves a FLASH-tagged burst reached the oracle
     let reReveals = 0; // Story 8.13: proves the per-visit ledger saw a re-entry
     for (let world = 0; world < 20; world++) {
-      const w = new World(rng.int(0, 2 ** 31 - 1), CONFIG.match.fillTo, CONFIG.zone);
+      const w = new World(rng.int(0, 2 ** 31 - 1), CONFIG.zone);
       const ids: string[] = [];
       const shipCount = rng.int(3, 6);
       for (let i = 0; i < shipCount; i++) {

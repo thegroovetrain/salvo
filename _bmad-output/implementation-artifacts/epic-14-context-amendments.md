@@ -57,3 +57,11 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
    - (d) **What will bite:**
      - The queue and lobby streams (`client/src/net/metaStream.ts`) are deliberately NOT parked: closing one drops a waiting captain's place.
      - This only stops honest forgotten tabs. A script ignores the client; with no per-address cap (Eric's ruling), the Meta API still accepts any number of live streams from one address.
+
+## Build cycle 284 — the map is one fixed size (0.20.42, PV 128; `spec-fixed-map-size.md`)
+
+5. **THE OCEAN IS ONE FIXED SIZE. NOTHING ABOUT IT DEPENDS ON PLAYER COUNT, AND THE CODE THAT COULD MAKE IT DEPEND IS DELETED.**
+   - (a) **The ruling, verbatim** (Eric, 2026-12-21): *"That was supposed to be fucking deleted AGES ago. The map is a fixed size, it is not dependent on player count."* He had already ruled it on 2026-08-15 (epic-6 amendment 11: *"We won't be scaling the map size"*); an agent kept the formula "deliberately". That part of amendment 11, and the deferred-work note that says the same, are void.
+   - (b) **Deleted:** `CONFIG.map.capRef`, `mapRadius()`, the `playerCap` argument of `generateMap` and of `World`, `WelcomeMsg.playerCap` (hence PV 128). The radius is `CONFIG.map.baseRadius`.
+   - (c) **Same oceans:** 12 seeds hashed before and after are identical, height field included.
+   - (d) **What will bite:** `CONFIG.map.playerCap` still sets the lobby size and the number of spawn slots (`SPAWN_CANDIDATES`). Changing it re-spaces the start ring and nothing else about the map.

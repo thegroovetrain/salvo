@@ -11,7 +11,7 @@
 // config / the shared map sizing, never a literal span.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, mapRadius } from '@salvo/shared';
+import { CONFIG } from '@salvo/shared';
 import { Camera, detentSpanU, ringFitSpanU, stepZoom, zoomOutSpanU, type CameraOptions } from '../render/camera.js';
 import { wheelZoom } from '../render/spectate.js';
 import { fogBakeSize, fogFrameRects } from '../render/fog.js';
@@ -20,7 +20,7 @@ import { CLIENT_CONFIG } from '../config.js';
 
 const Z = CLIENT_CONFIG.zoom;
 const MARGIN = CLIENT_CONFIG.reveal.mapFitMargin;
-const MAP_R = mapRadius(CONFIG.map.playerCap);
+const MAP_R = CONFIG.map.baseRadius;
 const MAP_SPAN = ringFitSpanU(MAP_R, MARGIN);
 const VW = 1600;
 const VH = 900; // short axis

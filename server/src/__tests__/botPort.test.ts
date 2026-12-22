@@ -22,7 +22,7 @@ const CFG: ZoneTimeline = { ...CONFIG.zone, beatMs: 400 };
 const EPS = 1e-6;
 
 function world(): { w: World; port: BotWorldPort } {
-  const w = new World(7, CONFIG.map.playerCap, CFG);
+  const w = new World(7, CFG);
   // The port the BotController actually holds (private on the controller).
   const port = (w.bots as unknown as { port: BotWorldPort }).port;
   return { w, port };

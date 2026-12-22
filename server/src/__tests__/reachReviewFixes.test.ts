@@ -40,7 +40,7 @@ import { wirePaint, wireWakePaint } from './paintFixture.js';
 const CELL = CONFIG.vision.radarCellU;
 const V = CONFIG.vision;
 function bareWorld(seed: number, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return clearWater(w); // clear water: the eye must hold every seated hull (a World rains from the start line)

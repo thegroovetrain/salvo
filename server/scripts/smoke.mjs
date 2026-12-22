@@ -54,7 +54,6 @@ function checkClient(ctx, otherId) {
   assert(welcome.sessionId === ctx.room.sessionId, `${name}: welcome sessionId mismatch`);
   assert(Number.isFinite(welcome.mapSeed), `${name}: welcome missing mapSeed`);
   assert(welcome.mapRadius > 0, `${name}: welcome missing mapRadius`);
-  assert(Number.isFinite(welcome.playerCap), `${name}: welcome missing playerCap`);
 
   assert(frames.length >= 10, `${name}: expected >=10 frames, got ${frames.length}`);
   const first = frames.find((f) => f.you);

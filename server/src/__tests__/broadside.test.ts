@@ -81,7 +81,7 @@ const BROADSIDE_LADDERS: Catalog = {
 
 /** World whose islands are cleared, for exact-geometry cases. */
 function bareWorld(seed = 7, opts: WorldOptions = { catalog: BROADSIDE_LADDERS }): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }

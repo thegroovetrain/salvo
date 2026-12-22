@@ -764,7 +764,7 @@ async function phaseShellReveal(a, b, log) {
 const log = [];
 
 async function main() {
-  const map = generateMap(MAP_SEED, CONFIG.map.playerCap);
+  const map = generateMap(MAP_SEED);
   const far = diameterPair(map);
   const toQ = bearing(far.p, far.q);
   const a = await joinClient('FOG-A', { x: far.p.x, y: far.p.y, heading: toQ });

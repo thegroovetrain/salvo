@@ -37,7 +37,7 @@ const FAR_DIST = 1e7;
 import { fireTorpedo } from '../game/equipment/torpedoes.js';
 
 function bareWorld(seed = 11, opts?: WorldOptions): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }

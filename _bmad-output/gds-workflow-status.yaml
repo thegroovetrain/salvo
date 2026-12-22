@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-21 cycle 283: the site footer and the guide side menu are pinned (sticky, never scroll away); a line between the guide pages main sections (0.20.41, PV 127 unchanged, epic-13 amendment 70; spec-pinned-footer-guide-menu.md)'
+last_updated: '2026-12-21 cycle 284: the map is one fixed size, the player-count scaling is deleted (0.20.42, PV 128, epic-14 amendment 5; spec-fixed-map-size.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

@@ -3,6 +3,11 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  128 — 2026-12-21 ONE FIXED MAP SIZE (Eric, epic-14 amendment 5). WelcomeMsg
+ *  loses `playerCap`, and generateMap takes the seed alone: the ocean radius is
+ *  `CONFIG.map.baseRadius` and nothing scales it by a player count
+ *  (`CONFIG.map.capRef` and mapRadius() deleted). Same oceans as 127, cell for
+ *  cell. Perception exception count stays SIX.
  *  127 — 2026-12-19 BINARY GAME MESSAGES (Eric, epic-14 amendment 3). The
  *  frame (`MSG.frame`) and the input (`MSG.input`) travel as raw bytes made by
  *  the hand-written codec in `wire/` (FrameEncoder / FrameDecoder,
@@ -1250,7 +1255,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 127;
+export const PROTOCOL_VERSION = 128;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

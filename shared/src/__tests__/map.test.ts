@@ -20,7 +20,7 @@ import {
   type MapShape,
 } from '../sim/map.js';
 import { TERRAIN_PARAMS } from '../sim/heightField.js';
-import { mapRadius, CONFIG, SHIP_CLASS_IDS } from '../constants.js';
+import { CONFIG, SHIP_CLASS_IDS } from '../constants.js';
 import {
   closestPointOnPolygon,
   pointInPolygon,
@@ -32,17 +32,15 @@ import type { Island } from '../types.js';
 
 const P = TERRAIN_PARAMS;
 
-// --- The 100-seed sweep at the PRODUCTION cap ---------------------------------
+// --- The 100-seed sweep ----------------------------------------------------
 //
-// ArenaRoom always builds `new World(seed, CONFIG.match.fillTo)` with fillTo a
-// constant (spec ruling 2026-08-06: the roster-scaled framing was dead code),
-// so the production ocean is cap `fillTo` — the sweep runs
-// there, read off CONFIG, seed 0 included (the ratified degenerate-seed case).
+// One fixed ocean size (CONFIG.map.baseRadius), seed 0 included (the ratified
+// degenerate-seed case).
 
 const SWEEP_SEEDS = 100;
 const sweep: { seed: number; map: GameMap }[] = [];
 for (let seed = 0; seed < SWEEP_SEEDS; seed++) {
-  sweep.push({ seed, map: generateMap(seed, CONFIG.match.fillTo) });
+  sweep.push({ seed, map: generateMap(seed) });
 }
 
 /** FNV-1a over a byte array — the raster/geometry fingerprint. */
@@ -101,20 +99,12 @@ describe('MAP_RULES pinning', () => {
   });
 });
 
-describe('mapRadius', () => {
-  it('scales as base * sqrt(cap / capRef)', () => {
-    expect(mapRadius(CONFIG.map.capRef)).toBeCloseTo(CONFIG.map.baseRadius);
-    // Read off CONFIG rather than a second literal, so this pin can't itself go stale on the next retune.
-    expect(mapRadius(5)).toBeCloseTo(CONFIG.map.baseRadius * Math.sqrt(5 / CONFIG.map.capRef));
-  });
-});
-
 // --- Determinism (absolute) ---------------------------------------------------
 
 describe('generateMap determinism', () => {
-  it('identical (seed, playerCap) is deep-equal — vertex, pole, contour, height cell', () => {
+  it('an identical seed is deep-equal — vertex, pole, contour, height cell', () => {
     for (const { seed, map } of sweep.filter((_, i) => i % 10 === 0)) {
-      const again = generateMap(seed, CONFIG.match.fillTo);
+      const again = generateMap(seed);
       expect(again).toEqual(map);
       expect(mapFingerprint(again)).toBe(mapFingerprint(map));
     }
@@ -125,17 +115,9 @@ describe('generateMap determinism', () => {
   });
 
   it('sets radius and spawn ring from CONFIG', () => {
-    const m = generateMap(5, 10);
-    expect(m.radius).toBeCloseTo(mapRadius(10));
-    expect(m.spawnRing).toBeCloseTo(mapRadius(10) * CONFIG.map.spawnFraction);
-  });
-
-  it('non-production caps generate and validate too (smoke)', () => {
-    for (const cap of [2, 5, 10]) {
-      const m = generateMap(3, cap);
-      expect(m.islands.length).toBeGreaterThanOrEqual(1);
-      expect(m).toEqual(generateMap(3, cap));
-    }
+    const m = generateMap(5);
+    expect(m.radius).toBe(CONFIG.map.baseRadius);
+    expect(m.spawnRing).toBeCloseTo(CONFIG.map.baseRadius * CONFIG.map.spawnFraction);
   });
 });
 
@@ -559,23 +541,22 @@ describe('THERE IS NO GIVE-UP (Eric 2026-10-07) — an invalid draw is reseeded,
       expect(map.islands.length, `seed ${seed}`).toBeGreaterThanOrEqual(1);
       expect(validateMap(map), `seed ${seed}`).toBe(true);
     }
-    for (const seed of [1234, 99991, 424242]) expect(() => generateMap(seed, CONFIG.match.fillTo)).not.toThrow();
+    for (const seed of [1234, 99991, 424242]) expect(() => generateMap(seed)).not.toThrow();
   });
 
   it('the reseed chain is deterministic and seed-specific (both sides rebuild the same ocean from the wire seed)', () => {
-    const a = generateMap(52, CONFIG.match.fillTo);
-    const b = generateMap(52, CONFIG.match.fillTo);
+    const a = generateMap(52);
+    const b = generateMap(52);
     expect(a.islands.length).toBe(b.islands.length);
     expect(a.islands.map((i) => [i.x, i.y, i.r])).toEqual(b.islands.map((i) => [i.x, i.y, i.r]));
-    const other = generateMap(53, CONFIG.match.fillTo);
+    const other = generateMap(53);
     expect(a.islands.map((i) => [i.x, i.y])).not.toEqual(other.islands.map((i) => [i.x, i.y]));
   });
 
   it('MapGenerationError survives only as the bug guard, and still carries the deterministic context', () => {
-    const err = new MapGenerationError(7, CONFIG.map.playerCap, RESEED_CAP);
+    const err = new MapGenerationError(7, RESEED_CAP);
     expect(err.name).toBe('MapGenerationError');
     expect(err.seed).toBe(7);
-    expect(err.playerCap).toBe(CONFIG.map.playerCap);
     expect(err.message).toContain('seed=7');
   });
 });
