@@ -181,12 +181,12 @@ function sameValue(a: unknown, b: unknown): boolean {
  *  machine must not turn a slow unpack into a give-up. */
 const LONG_WAIT_MS = 20000;
 
-function linked(port: FakeStock, over: { giveUpMs?: number; askAgainMs?: number } = {}): LinkedMapSource {
+function linked(port: FakeStock, over: { giveUpMs?: number; askAgainMs?: number; slowMs?: number } = {}): LinkedMapSource {
   let n = 0;
   let id = 0;
   return new LinkedMapSource({
     port, serverId: SERVER, log: recorder().log,
-    askAgainMs: over.askAgainMs ?? 20, giveUpMs: over.giveUpMs ?? LONG_WAIT_MS, retryMs: 5, replyWaitSec: 0.01,
+    askAgainMs: over.askAgainMs ?? 20, giveUpMs: over.giveUpMs ?? LONG_WAIT_MS, slowMs: over.slowMs, retryMs: 5, replyWaitSec: 0.01,
     newSeed: () => SEEDS[n++ % SEEDS.length],
     newId: () => `ask-${++id}`,
   });
@@ -242,7 +242,40 @@ describe('a linked server takes a finished map from the stock', () => {
     const unpacked = await unpackEntry(PACKED);
     expect(unpacked?.entry.map.heightRaster.height).toBeInstanceOf(Uint8Array);
     expect(sameValue(unpacked?.entry, ENTRY)).toBe(true);
-    expect(await unpackEntry(new Uint8Array(0))).toBeUndefined();
+  });
+
+  it('unpacks in one piece: a busy event loop costs it a few turns, not one for every 16 KB', async () => {
+    const pieces = serialize(ENTRY).length / (16 * 1024);
+    let turns = 0;
+    let unpacking = true;
+    // Every turn of the loop is busy for 20 ms, as on an overloaded server:
+    // time enough for the unpacking to fill whatever buffer it has.
+    const spin = (): void => {
+      if (!unpacking) return;
+      turns++;
+      const end = performance.now() + 20;
+      while (performance.now() < end);
+      setImmediate(spin);
+    };
+    setImmediate(spin);
+    const unpacked = await unpackEntry(PACKED);
+    unpacking = false;
+    expect(unpacked?.entry.seed).toBe(SEED);
+    expect(pieces).toBeGreaterThan(40); // the map is large enough to tell the two apart
+    expect(turns).toBeLessThan(pieces / 4);
+  });
+
+  it('bytes that are not a whole entry are undefined, never a throw, whatever size they claim', async () => {
+    const claiming = (size: number): Uint8Array => {
+      const bytes = Buffer.from(PACKED);
+      bytes.writeUInt32LE(size, bytes.length - 4);
+      return bytes;
+    };
+    const bad = [
+      new Uint8Array(0), new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3, 4, 5]),
+      PACKED.slice(0, PACKED.length / 2), claiming(0), claiming(0xffff_ffff),
+    ];
+    for (const bytes of bad) expect(await unpackEntry(bytes)).toBeUndefined();
   });
 });
 
@@ -295,10 +328,16 @@ describe('an empty stock: the room asks for a map', () => {
     await until(() => port.asks.length >= 1, 'the ask');
     const key = MAP_STOCK_KEYS.open('ask-1');
     expect(port.open.has(key)).toBe(true);
+    const hadMapAtClose: boolean[] = [];
+    const close = port.closeAsk.bind(port);
+    port.closeAsk = (openKey) => {
+      hadMapAtClose.push(out.ready !== null);
+      return close(openKey);
+    };
     port.replies.push(replyFor(parseWantedMap(port.asks[0])!));
-    await until(() => !port.open.has(key), 'the key gone');
-    expect(out.ready).toBeNull(); // gunzip has not come back yet
     await out.done;
+    expect(hadMapAtClose).toEqual([false]);
+    expect(port.open.has(key)).toBe(false);
     expect(out.ready?.seed).toBe(SEEDS[0]);
   });
 
@@ -391,6 +430,73 @@ describe('a rolled seed the map maker could not make', () => {
     expect(out.seeds).toEqual([SEEDS[0], SEEDS[1]]);
     expect(events(out, 'map.failed')).toEqual([{ seed: SEEDS[0], reason: 'no valid map' }]);
     expect(port.open.size).toBe(0);
+  });
+});
+
+describe('a wait that is slow', () => {
+  const slow = (out: Outcome): Outcome['lines'] => out.lines.filter((l) => l.event === 'map.slow');
+
+  it('is logged once, as a warning, with how long and that it is asking', async () => {
+    const port = new FakeStock();
+    const out = ask(linked(port, { slowMs: 30, askAgainMs: 10 }));
+    await until(() => slow(out).length > 0, 'the slow line');
+    await sleep(80); // more than twice as long again
+    expect(slow(out)).toHaveLength(1);
+    expect(slow(out)[0].level).toBe('warn');
+    expect(slow(out)[0].fields).toMatchObject({ stage: 'asking' });
+    expect(slow(out)[0].fields.waitedMs).toBeGreaterThanOrEqual(25);
+    out.cancel();
+  });
+
+  it('names the stock while the take does not come back', async () => {
+    const port = new FakeStock();
+    port.takeReady = () => new Promise(() => undefined);
+    const out = ask(linked(port, { slowMs: 10 }));
+    await until(() => slow(out).length > 0, 'the slow line');
+    expect(slow(out)[0].fields).toMatchObject({ stage: 'stock' });
+    out.cancel();
+  });
+
+  it('names the unpacking, for a stocked map and for a reply', async () => {
+    // Fake time runs out between two turns of the event loop, after the bytes
+    // are handed over: the unpacked map needs a turn to come back.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stocked = new FakeStock();
+      stocked.ready.push(PACKED);
+      const fromStock = ask(linked(stocked, { slowMs: 50 }));
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      vi.advanceTimersByTime(50);
+      await fromStock.done;
+      expect(slow(fromStock).map((l) => l.fields.stage)).toEqual(['unpacking']);
+
+      const asked = new FakeStock();
+      asked.onAsk = (a) => void asked.replies.push(replyFor(a));
+      asked.nextReply = () => new Promise((resolve) => setImmediate(() => resolve(asked.replies.shift() ?? null)));
+      const close = asked.closeAsk.bind(asked);
+      asked.closeAsk = (key) => {
+        queueMicrotask(() => vi.advanceTimersByTime(50));
+        return close(key);
+      };
+      const fromReply = ask(linked(asked, { slowMs: 50 }));
+      await fromReply.done;
+      expect(slow(fromReply).map((l) => l.fields.stage)).toEqual(['unpacking']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says nothing when the map comes in time, or the room is gone', async () => {
+    const port = new FakeStock();
+    port.ready.push(PACKED);
+    const source = linked(port, { slowMs: 1000 });
+    const served = ask(source);
+    await served.done;
+    const gone = ask(source);
+    gone.cancel();
+    await sleep(1100);
+    expect(slow(served)).toEqual([]);
+    expect(slow(gone)).toEqual([]);
   });
 });
 

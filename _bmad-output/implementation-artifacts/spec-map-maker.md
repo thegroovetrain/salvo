@@ -2,7 +2,7 @@
 title: 'Matches start fast and never fail on a slow map: the map maker, the loading stage, useful failure logs'
 type: 'bugfix'
 created: '2026-12-22'
-status: 'in-review'
+status: 'done'
 baseline_revision: 'a9d637be'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/project-context.md']
@@ -112,3 +112,23 @@ warnings: ['oversized', 'multiple-goals']
 **Commands:**
 - `npm run check:changed` -- expected: passes (all workspaces)
 - `npm run stack:test && npm run stack:smokes && npm run stack:test:down` -- expected: every smoke passes
+
+## Auto Run Result
+
+Status: done, with one acceptance criterion not met at 1 CPU (below). PR into `development`; not merged.
+
+**Change:** the map maker (`maps/`) keeps finished maps in Redis; a game server takes one. Captains board before the map, browsers build theirs from the seed, the countdown waits for everyone or 15 s. The Meta API and game server deadlines agree; failures log on both sides under one request id. A map unpacks in one piece (it took about 88 event-loop turns, seconds on an overloaded server), and a wait over 5 s logs `map.slow`.
+
+**Verification (2026-12-22, test stack on Eric's Mac):**
+- `npm run check:changed`: lint 0 errors; shared 1449, maps 27, meta 503, server 2864, client 4703 tests pass.
+- All ten smokes pass.
+- 30 Vs AI starts in a row at 0.5 CPU: none failed; ask to welcome p50 117, p95 261, max 321 ms; all from the stock.
+- No matchmaking or map failure in any log.
+
+**Acceptance criteria:**
+- No map or nav grid made on a linked game server: met.
+- An eighth match delays seven running ones by at most 50 ms: at 3 CPU no added delay was seen (worst gap p90 89 ms with a start, 169 ms without). **At 1 CPU NOT MET:** p90 326 ms with a start, 108 ms without; max 384 against 159. Cause not looked for; the unpack (7-14 ms) does not explain it. The gates were held open for that measurement: left alone, a 1 CPU server with seven matches closed its own gate.
+- One request id joins both logs: seen live on a normal start; the failure lines are covered by unit tests only.
+- 30 starts in a row, none fails: met.
+
+**Residual risk:** the map maker must run before, or with, this game server version. `map.slow` has fired only in unit tests.

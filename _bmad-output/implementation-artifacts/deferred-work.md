@@ -4031,3 +4031,7 @@ Eric-approved 2026-11-04. Append-only entry — the older text in this ledger st
 - source_spec: `_bmad-output/implementation-artifacts/spec-map-maker.md`
   summary: A game server that was idle can shut its admission gate for about 2 s right after a match starts — the gate judges the p95 of the last minute, and with a second of samples one slow first tick IS the p95. A match arriving then waits in line and is seated about 2 s later; nothing fails.
   evidence: test stack, 2026-12-22: `link.gate closed p95 67.52 matches 1`, open again 2 s later. `server/src/link.ts` judgeGate, `admission.ts` nextGate (Story 13.3). Older than this change.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-map-maker.md`
+  summary: On a 1 CPU game server already running seven matches, starting an eighth makes the others' updates stutter by about 0.3 s (worst gap p90 326 ms against 108 ms with nothing starting); at 3 CPU it does not. Cause unknown; unpacking the map is 7-14 ms of it.
+  evidence: test stack, 2026-12-22, 30 windows each, admission gates held open. With the gates live, such a server closed itself at seven matches.

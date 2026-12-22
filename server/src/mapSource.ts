@@ -13,8 +13,9 @@
 //     · no map within `giveUpMs` of the request: `map.unavailable`, and the
 //       room is told so. It ends.
 //     THIS SOURCE NEVER MAKES A MAP AND NEVER BUILDS A NAV GRID: the generator
-//     is not imported here at all. Gunzip runs off the event loop; what is left
-//     on it is one `v8.deserialize`.
+//     is not imported here at all. Gunzip runs off the event loop, in ONE
+//     piece (see `unpackSize`); what is left on it is one `v8.deserialize`;
+//   · a wait that passes `slowMs` says so once, with the stage it is in.
 //
 //   LOCAL (no REDIS_URL: unit tests, the smokes that boot their own server)
 //     the map is generated here, SYNCHRONOUSLY — the room is called back before
@@ -178,6 +179,7 @@ export interface LinkedMapDeps {
   /** Test seams; the defaults are the stock's real clocks. */
   askAgainMs?: number;
   giveUpMs?: number;
+  slowMs?: number;
   retryMs?: number;
   replyWaitSec?: number;
   newSeed?: () => number;
@@ -192,9 +194,33 @@ interface Unpacked {
   deserializeMs: number;
 }
 
+/** The most room set aside for one entry's raw bytes, whatever the entry
+ *  claims. A map is about 1.4 MB. */
+const MAX_UNPACK_BYTES = 8 * 1024 * 1024;
+/** The least: a damaged size must not cut the unpacking into tiny pieces. */
+const MIN_UNPACK_BYTES = 256 * 1024;
+
+/**
+ * THE OUTPUT BUFFER THAT HOLDS A WHOLE ENTRY. Every time the buffer fills, the
+ * unpacking waits for a turn of the event loop before it goes on. With zlib's
+ * own 16 KB pieces a map needs about 88 turns, which is seconds on a busy
+ * server; in one piece it needs one or two.
+ *
+ * A gzip's last 4 bytes are its raw size. The match keeps this buffer (the
+ * map's typed arrays are views of it), so it is no larger than the entry needs.
+ * The one spare byte tells zlib that the output is complete. The size is only a
+ * claim: a wrong one costs a few turns or up to the cap in memory, and zlib itself
+ * refuses the entry.
+ */
+function unpackSize(bytes: Uint8Array): number {
+  if (bytes.length < 4) return MIN_UNPACK_BYTES;
+  const claimed = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(bytes.length - 4, true);
+  return Math.min(MAX_UNPACK_BYTES, Math.max(MIN_UNPACK_BYTES, claimed + 1));
+}
+
 function gunzipAsync(bytes: Uint8Array): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    gunzip(bytes, (err, out) => (err === null ? resolve(out) : reject(err)));
+    gunzip(bytes, { chunkSize: unpackSize(bytes) }, (err, out) => (err === null ? resolve(out) : reject(err)));
   });
 }
 
@@ -230,18 +256,23 @@ function round(ms: number): number {
 }
 
 const RETRY_MS = 1000;
+/** A wait this long is worth a line in the log. */
+const SLOW_WAIT_MS = 5000;
 const REPLY_WAIT_SEC = 1;
+
+type WaitStage = 'stock' | 'asking' | 'unpacking';
 
 /** ONE ROOM'S WAIT for its map. */
 class MapWait {
   private readonly startedAt = performance.now();
-  private state: 'stock' | 'asking' | 'unpacking' | 'done' = 'stock';
+  private state: WaitStage | 'done' = 'stock';
   private ask: Ask | null = null;
   /** What was last asked for, for the give-up line. */
   private asked: number | 'text' | null = null;
   private toldSeed: number | undefined;
   private redisDown = false;
   private giveUp: ReturnType<typeof setTimeout> | undefined;
+  private slow: ReturnType<typeof setTimeout> | undefined;
   private wake: (() => void) | null = null;
 
   constructor(
@@ -252,6 +283,7 @@ class MapWait {
 
   start(): void {
     this.giveUp = setTimeout(() => this.unavailable('timeout'), this.source.giveUpMs);
+    this.slow = setTimeout(() => this.saySlow(), this.source.slowMs);
     const text = this.want.seedText ?? '';
     // A seed text or a pinned seed is always asked for: it never touches the stock.
     if (text !== '') this.beginAsk('text', undefined, text);
@@ -262,6 +294,11 @@ class MapWait {
   /** The room stopped waiting (it was disposed): say nothing more. */
   cancel(): void {
     if (this.state !== 'done') this.end();
+  }
+
+  /** The wait is long, and this is what it is stuck on. Once per wait. */
+  private saySlow(): void {
+    this.want.log.warn('map.slow', { stage: this.state, waitedMs: Math.round(performance.now() - this.startedAt) });
   }
 
   // --- the loop -----------------------------------------------------------------
@@ -283,7 +320,7 @@ class MapWait {
   private step(): Promise<void> {
     if (this.state === 'stock') return this.takeStock();
     if (this.state === 'asking' && this.ask !== null) return this.askOnce(this.ask);
-    // Unpacking a reply: nothing to do until that settles.
+    // Unpacking a reply (a stocked map unpacks inside takeStock): nothing to do until that settles.
     return this.pause(this.source.askAgainMs);
   }
 
@@ -315,9 +352,11 @@ class MapWait {
       this.beginAsk('rolled', this.source.newSeed());
       return;
     }
+    this.state = 'unpacking';
     const unpacked = await unpackEntry(bytes);
-    if (this.state !== 'stock') return;
+    if (this.state !== 'unpacking') return;
     if (unpacked === undefined) {
+      this.state = 'stock';
       this.want.log.warn('map.stock', { state: 'unreadable', bytes: bytes.length });
       return; // the loop takes the next one
     }
@@ -431,6 +470,7 @@ class MapWait {
   private end(): void {
     this.state = 'done';
     clearTimeout(this.giveUp);
+    clearTimeout(this.slow);
     this.dropAsk();
     this.stir();
   }
@@ -470,6 +510,7 @@ export class LinkedMapSource implements MapSource {
   readonly serverId: string;
   readonly askAgainMs: number;
   readonly giveUpMs: number;
+  readonly slowMs: number;
   readonly retryMs: number;
   readonly newSeed: () => number;
   readonly newId: () => string;
@@ -486,6 +527,7 @@ export class LinkedMapSource implements MapSource {
     this.log = deps.log;
     this.askAgainMs = deps.askAgainMs ?? MAP_STOCK_TIMING.askAgainMs;
     this.giveUpMs = deps.giveUpMs ?? MAP_STOCK_TIMING.giveUpMs;
+    this.slowMs = deps.slowMs ?? SLOW_WAIT_MS;
     this.retryMs = deps.retryMs ?? RETRY_MS;
     this.replyWaitSec = deps.replyWaitSec ?? REPLY_WAIT_SEC;
     this.newSeed = deps.newSeed ?? rollSeed;
