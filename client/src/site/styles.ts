@@ -29,6 +29,7 @@
 // replaces `<main>`, and `:has()` follows it.
 
 import { SHIPS } from './links.js';
+import { SHIP_ROW_CSS } from './picker/shipRow.js';
 import { STAT_BLOCK_CSS } from './picker/statBlock.js';
 import { CONTROL_RULES, LOBBY_RULES_CSS, MODAL_RULES, PLAY_SLOT_RULES } from './playStyles.js';
 import { siteTokenCss } from './tokens.js';
@@ -327,6 +328,11 @@ const GUIDE = [
   '.upgrades{margin-top:18px;padding:var(--space-2xs) 22px 6px;background:var(--color-surface-1);border:1px solid var(--color-line-2);border-radius:var(--radius-md)}',
   '.upgrades>.entry:first-of-type{border-top:0}',
   '.prose .upgrades-h{margin:var(--space-md) 0 var(--space-3xs);font-size:var(--text-lg);font-weight:700;color:var(--color-ink-2)}',
+  // The Ships page: Ship Select's buttons at the text's width.
+  ...SHIP_ROW_CSS,
+  '.ship-list{display:grid;gap:var(--space-xs);max-width:760px}',
+  '.prose a.pk-row{color:var(--color-ink-2);text-decoration:none}',
+  '.prose a.pk-row:hover{background:var(--tint-hover);color:var(--color-ink)}',
   '.ship-hull{margin:var(--space-xs) 0 var(--space-lg);color:var(--color-phosphor)}',
   '.ship-hull svg{display:block;max-width:100%;height:auto}',
   '.ship-stats{display:grid;grid-template-columns:360px 280px;column-gap:40px;align-items:center;margin-bottom:var(--space-lg)}',

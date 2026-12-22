@@ -200,6 +200,14 @@ describe('the pages', () => {
     expect([...crumb].map((a) => a.getAttribute('href'))).toEqual(['/guide/', '/guide/ships/']);
   });
 
+  it('the Ships page has one button per ship page, in menu order, linking it', () => {
+    const page = site.guide.find((p) => p.path === '/guide/ships/')!;
+    const rows = [...parse(guideMarkup(page, site).html).querySelectorAll('.ship-list a')];
+    const ships = site.guide.filter((p) => p.ship !== undefined);
+    expect(rows.map((a) => [a.getAttribute('href'), a.textContent])).toEqual(ships.map((p) => [p.path, p.menu]));
+    expect(rows.every((a) => a.querySelector('svg') !== null)).toBe(true);
+  });
+
   it('a post: the list of every post, the open one lit; description from the first sentence when none is given', () => {
     const post = site.posts.find((p) => p.slug === 'one')!;
     const out = postMarkup(post, site);

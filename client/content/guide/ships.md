@@ -1,13 +1,7 @@
 ---
 title: Ships
+description: The battleships of Hullcracker, a free naval battle royale.
 order: 20
 ---
 
-<!-- The Ships page (/guide/ships/): the parent of the four ship pages, which show under it in the side menu. Starting text: Eric writes it. The ships' own order is their files' `order`. -->
-
-Four battleships, every one with 1000 HP. Pick one before a match from the ship button beside PLAY.
-
-- [Yamato](/guide/ships/yamato/)
-- [Bismarck](/guide/ships/bismarck/)
-- [HMS Warspite](/guide/ships/hms-warspite/)
-- [USS Iowa](/guide/ships/uss-iowa/)
+<!-- The Ships page (/guide/ships/). The build adds one button per ship page (the files in ships/, by their `order`): a new ship shows up here by itself. Anything written below goes above the buttons. -->

@@ -12,6 +12,7 @@
 // the dropdowns stack their icons over the native `<select>` with a one-cell
 // grid.
 
+import { SHIP_ROW_CSS, SHIP_ROW_H } from './shipRow.js';
 import { STAT_BLOCK_CSS } from './statBlock.js';
 
 /** The fixed boxes (px). One size for every ship; nothing reads its content. */
@@ -25,7 +26,7 @@ export const SIZES = {
   controlH: 44,
   /** The ship list column and its rows (the locked mock's). */
   listW: 240,
-  rowH: 72,
+  rowH: SHIP_ROW_H,
   /** `size-btn` (N13) × the mock's 160. */
   buttonW: 160,
   buttonH: 52,
@@ -87,13 +88,9 @@ const FIELDS = [
 const MAIN = [
   `.pk-main{display:grid;grid-template-columns:${SIZES.listW}px minmax(0,1fr);gap:var(--space-lg);min-height:0}`,
   '.pk-list{display:grid;gap:var(--space-xs);align-content:start;min-height:0;overflow-y:auto;margin:0;padding:0}',
-  '.pk-row{box-sizing:border-box;display:grid;align-items:center;' +
-    'gap:var(--space-sm);padding:0 var(--space-sm);background:var(--color-field);border:1px solid var(--color-line-3);' +
-    'border-radius:var(--radius-sm);color:var(--color-ink-2);font:700 var(--text-lg)/1.2 var(--font-sans);' +
-    'text-align:left;cursor:pointer}',
+  ...SHIP_ROW_CSS,
   '.pk-row[aria-selected="true"]{border-color:var(--color-phosphor);background:var(--tint-picked);color:var(--color-ink)}',
-  '.pk-plan{display:flex;align-items:center;justify-content:center}',
-  '.pk-plan svg,.pk-big svg{display:block;flex:none}',
+  '.pk-big svg{display:block;flex:none}',
   '.pk-data{box-sizing:border-box;min-height:0;overflow-y:auto;display:grid;align-content:start;gap:var(--space-xs);' +
     'padding:var(--space-md) var(--space-lg);background:var(--color-page);border:1px solid var(--color-line-2);' +
     'border-radius:var(--radius-md)}',

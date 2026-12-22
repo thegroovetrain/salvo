@@ -11,7 +11,10 @@
 import { escapeHtml } from '../seo/escape.js';
 import { AD_LABEL, GUIDE, NEWS_LIST_LABEL } from '../site/copy.js';
 import { plainFrame } from '../site/pages.js';
+import { gamePxPerU } from '../site/picker/art.js';
+import { shipRowBox, shipRowInner } from '../site/picker/shipRow.js';
 import { isShipPage, isShipsPage, type ContentSite, type GuidePage, type NewsPost, type PlainPage } from './manifest.js';
+import { isShipId } from './placeholders.js';
 import { firstSentence, renderBody, type RenderedBody, type TocEntry } from './render.js';
 
 /** A content page as served: its `<main>` content and its head words. */
@@ -82,11 +85,28 @@ function describe(own: string | undefined, body: RenderedBody): string {
   return own ?? firstSentence(body.firstParagraph);
 }
 
+/** The Ships page's hulls: the size Ship Select draws them in a 1920 × 1080
+ *  window (the page is built once, so it cannot read the window). */
+const SHIP_LIST_PX_PER_U = gamePxPerU(1920, 1080);
+
+/** The Ships page's buttons: Ship Select's own, wider, one per ship page in
+ *  menu order, so a new ship page adds its button by itself (Eric 2026-12-22). */
+function shipList(site: ContentSite): string {
+  const { height, columns } = shipRowBox(SHIP_LIST_PX_PER_U);
+  const rows = site.guide.map(({ ship, path, menu }) =>
+    ship === undefined || !isShipId(ship)
+      ? ''
+      : `<a class="pk-row" href="${escapeHtml(path)}" style="height:${height}px;grid-template-columns:${columns}">` +
+        `${shipRowInner(ship, escapeHtml(menu), SHIP_LIST_PX_PER_U)}</a>`,
+  );
+  return `<div class="ship-list">${rows.join('')}</div>`;
+}
+
 export function guideMarkup(page: GuidePage, site: ContentSite): ContentMarkup {
   const body = renderBody(page.body, page);
   const main =
     `<article class="guide-main">${crumb(page, site)}<h1 class="h-page">${escapeHtml(page.title)}</h1>` +
-    `<div class="prose guide-body">${body.html}</div></article>`;
+    `<div class="prose guide-body">${body.html}${isShipsPage(page) ? shipList(site) : ''}</div></article>`;
   return {
     html: `<div class="guide">${sideMenu(site, page, body.toc)}${main}${adColumn()}</div>`,
     title: page.title,
