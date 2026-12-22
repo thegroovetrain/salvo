@@ -254,6 +254,17 @@ describe('idle — the always-safe disc and the routed, cover-weighted patrol (a
     }
   });
 
+  it('before its first deliberation an idle bot steers without building a flow field', () => {
+    const w = openWorld(9135);
+    const port = fakePort(w, { cx: 0, cy: 0, r: w.map.radius });
+    port.safe = { cx: 1800, cy: 0, r: 500 };
+    const rec = mkBot(w, 'bismarck', -1200, 0, 0);
+    const nav = navCacheFor(w.map);
+    const built = nav.builds;
+    COMBAT_BRAIN.decide(rec, mkMind('bulwark'), port, false);
+    expect(nav.builds).toBe(built);
+  });
+
   it('a patrol waypoint is never on land, and solid fog is preferred when there is some', () => {
     const map = { radius: 2000, islands: [circleIsland(0, 0, 700)] };
     const grid = buildNavGrid(map);

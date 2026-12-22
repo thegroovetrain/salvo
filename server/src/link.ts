@@ -373,7 +373,7 @@ class GameLink<H extends ArenaHandle> implements Link {
     const startByMs = this.deps.hostStartByMs ?? LINK_TIMING.hostStartByMs;
     const needMs = this.hostTimeoutMs - startByMs - LINK_TIMING.replyTripMs;
     if (leftMs >= needMs) return false;
-    this.deps.log.info('link.host.stale', {
+    this.deps.log.warn('link.host.stale', {
       requestId: request.id,
       elapsedMs: Math.round(this.now() - pickedUpAt),
       createMs: 0,

@@ -612,7 +612,12 @@ function patrolSpent(ctx: NavCtx, disc: ZoneRing, reachU: number): boolean {
 
 /** THE ROUTED PATROL: steer (routed) for the current waypoint, re-picking it
  *  on a deliberation once spent. With no water waypoint to be had (a disc
- *  wholly ashore) the disc's own flow field leads to its nearest water. */
+ *  wholly ashore) the disc's own flow field leads to its nearest water.
+ *
+ *  A WAYPOINT NOT PICKED YET (undefined: the bot's first deliberation is up to
+ *  one cadence away) is not that case: the bot heads for the disc's middle. The
+ *  field it would otherwise descend differs per class, so a match going live
+ *  built three of them in one tick and froze every other room for 60 ms. */
 export function patrolBearing(ctx: NavCtx, port: BotWorldPort, sit: BotSituation, reachU: number): number {
   const disc = patrolDisc(port, sit);
   if (ctx.deliberate && patrolSpent(ctx, disc, reachU)) {
@@ -620,6 +625,7 @@ export function patrolBearing(ctx: NavCtx, port: BotWorldPort, sit: BotSituation
     ctx.mind.patrolBestU = Infinity;
     ctx.mind.patrolProgressAt = ctx.now;
   }
-  const wp = ctx.mind.patrolWaypoint ?? null;
+  const wp = ctx.mind.patrolWaypoint;
+  if (wp === undefined) return bearing(ctx.pos, { x: disc.cx, y: disc.cy });
   return wp !== null ? steerToward(ctx, wp) : ringRunBearing(ctx.pos, ctx.nav, disc);
 }

@@ -602,7 +602,8 @@ export interface BotMind {
   route?: BotRoute | null;
   /** The cover point a HIDE / HOLD posture steers to (amendment 199). */
   coverPoint?: Vec2 | null;
-  /** The routed idle-patrol waypoint (amendment 202). */
+  /** The routed idle-patrol waypoint (amendment 202): undefined = not picked
+   *  yet, null = picked and there is none (a disc wholly ashore). */
   patrolWaypoint?: Vec2 | null;
   /** THE SUPPLY DROP BEING SOUGHT (Story 12.4, ai/supplyDrops.ts): a copy
    *  of the public chart row this bot sails for (and waits on until its
