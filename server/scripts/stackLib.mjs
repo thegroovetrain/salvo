@@ -173,19 +173,33 @@ export async function soloSeat(copy, name, extra = {}, timeoutMs = 20000) {
 
 // --- a scripted captain aboard a game server --------------------------------------
 
+/**
+ * THE LOADED GATE. A formed match's countdown waits for every captain to say
+ * their game is built (`MSG.loaded`), or 15 s for one who never does. A browser
+ * says it once the game is on screen; a headless captain has nothing to build,
+ * so it says it as soon as its welcome lands. Every scripted captain that
+ * boards a formed match goes through here — or each match waits out the 15 s.
+ */
+export function sayLoaded(room) {
+  room.onMessage(MSG.welcome, () => room.send(MSG.loaded));
+}
+
 /** Every room this run joined, for the teardown. */
 const aboard = [];
 
 /**
  * Consume a seat the way the browser does: a Client built for the address the
- * seat names. Resolves once the welcome has landed.
+ * seat names. Resolves once the welcome has landed. `loaded: false` boards a
+ * captain who never says their game is built (mapSmoke.mjs's slow browser).
  */
-export async function board(seat, label = 'a captain') {
+export async function board(seat, label = 'a captain', { loaded = true } = {}) {
   assert(GAME.includes(seat?.publicAddress), `${label}: the seat names "${seat?.publicAddress}", not one of this stack's game servers`);
   const room = await within(new Client(`ws://${seat.publicAddress}`).consumeSeatReservation(seat), 15000, `${label} boarding ${seat.publicAddress}`);
-  const ctx = { room, seat, welcome: null, frames: 0, results: null, leftCode: null };
+  const ctx = { room, seat, welcome: null, loading: null, frames: 0, results: null, leftCode: null };
   aboard.push(ctx);
   room.onMessage(MSG.welcome, (m) => (ctx.welcome = m));
+  room.onMessage(MSG.loading, (m) => (ctx.loading = m));
+  if (loaded) sayLoaded(room);
   const decoder = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.frame, (bytes) => { decoder.decode(bytes); ctx.frames += 1; });
   room.onMessage(MSG.results, (m) => (ctx.results = m));

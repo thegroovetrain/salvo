@@ -1,8 +1,8 @@
 // The game server's two additions to the link in Story 13.3's door task:
-//   THE SEED — a private lobby's seed TEXT arrives in "host this match" and is
-//   turned into the map seed HERE (hash, test-generate, suffix retry), exactly
-//   as the old LobbyRoom did, then admitted through sanitizeRoomOptions under
-//   the link ticket like every other trusted option;
+//   THE SEED — a private lobby's seed TEXT arrives in "host this match" and
+//   travels on to the arena as text, admitted through sanitizeRoomOptions under
+//   the link ticket like every other trusted option (the map maker turns it
+//   into the map: mapSource.test.ts);
 //   THE CENSUS — who is aboard this server's matches and the per-mode split,
 //   folded from the arenas' own listings, for the Meta API's live counts.
 // No Redis and no Colyseus process.
@@ -22,7 +22,7 @@ import { startLink } from '../link.js';
 import { createOptionsFor, hostMatch, sanitizeHostRequest, type ArenaMaker, type HostRequest } from '../linkHost.js';
 import { emptyCensus, foldArenaLoad } from '../linkLoad.js';
 import type { LinkPort } from '../linkRedis.js';
-import { linkSeedText, mapSeedFromText, seedResolver } from '../linkSeed.js';
+import { linkSeedText } from '../linkSeed.js';
 import type { Logger } from '../log.js';
 import { sanitizeRoomOptions, type RoomOptions } from '../rooms/roomOptions.js';
 
@@ -91,99 +91,30 @@ describe('the seed text off the link', () => {
   });
 });
 
-describe('seed text → map seed', () => {
-  it('is the text’s hash when that seed generates — the same function the lobby always used', () => {
-    const resolve = seedResolver(() => ({}));
-    expect(resolve('bananas')).toBe(hashSeedText('bananas'));
-    expect(resolve('bananas')).toBe(resolveSeedText('bananas', () => true)?.seed);
-    // The same text, the same seed, every time.
-    expect(resolve('bananas')).toBe(resolve('bananas'));
-    expect(resolve('  bananas  ')).toBe(resolve('bananas'));
-  });
-
-  it('retries text0, text1, … past seeds whose map does not generate', () => {
-    const resolve = seedResolver(refusing(hashSeedText('bananas'), hashSeedText('bananas0')));
-    expect(resolve('bananas')).toBe(hashSeedText('bananas1'));
-  });
-
-  it('blank text is no seed', () => {
-    expect(seedResolver(() => ({}))('')).toBeNull();
-    expect(mapSeedFromText('', () => 7, () => undefined)).toBeUndefined();
-  });
-
-  it('with the REAL generator, a seed it names is one the arena can build', () => {
-    const seed = seedResolver()('bananas');
-    const candidates = ['bananas', 'bananas0', 'bananas1', 'bananas2'].map(hashSeedText);
-    expect(candidates).toContain(seed);
-  });
-
-  it('any other failure falls back to NO seed (a random map) and is reported — a started lobby still gets its match', () => {
-    const errors: unknown[] = [];
-    const broken = seedResolver(() => {
-      throw new Error('the generator broke');
-    });
-    expect(mapSeedFromText('bananas', broken, (err) => errors.push(err))).toBeUndefined();
-    expect(errors).toHaveLength(1);
-    const never = seedResolver(() => {
-      throw new MapGenerationError(1, 1);
-    });
-    expect(mapSeedFromText('bananas', never, (err) => errors.push(err))).toBeUndefined();
-    expect(errors).toHaveLength(2);
-  });
-});
-
 describe('hosting a seeded private match', () => {
-  it('creates the arena on the map the text names, admitted through sanitizeRoomOptions under the link ticket', async () => {
+  it('the text travels to the arena as text, admitted through sanitizeRoomOptions under the link ticket', async () => {
     const maker = new RecordingMaker();
-    const asked: string[] = [];
-    const reply = await hostMatch(okRequest({ seedText: 'bananas' }), maker, WHO, undefined, (text) => {
-      asked.push(text);
-      return 4242;
-    });
+    const reply = await hostMatch(okRequest({ seedText: '  bananas ' }), maker, WHO);
     expect(reply.ok).toBe(true);
-    expect(asked).toEqual(['bananas']);
     expect(maker.created).toHaveLength(1);
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(maker.created[0], false);
-    expect(sanitized).toMatchObject({ mapSeed: 4242, mode: 'private', expectedCaptains: 2 });
+    expect(sanitized).toMatchObject({ seedText: 'bananas', mode: 'private', expectedCaptains: 2 });
     expect(rejectedKeys).toEqual([]);
   });
 
-  it('the seed text itself never reaches the arena’s options', async () => {
+  it('without the ticket the text is stripped like any client\u2019s', async () => {
     const maker = new RecordingMaker();
-    await hostMatch(okRequest({ seedText: 'bananas' }), maker, WHO, undefined, () => 4242);
-    expect(JSON.stringify(maker.created[0])).not.toContain('bananas');
-    expect(createOptionsFor(okRequest({ seedText: 'bananas' }))).not.toHaveProperty('seedText');
-  });
-
-  it('without the ticket the resolved seed is stripped like any client’s', async () => {
-    const maker = new RecordingMaker();
-    await hostMatch(okRequest({ seedText: 'bananas' }), maker, WHO, undefined, () => 4242);
+    await hostMatch(okRequest({ seedText: 'bananas' }), maker, WHO);
     const { linkTicket: _ticket, ...bag } = maker.created[0];
     const { sanitized, rejectedKeys } = sanitizeRoomOptions(bag, false);
-    expect(sanitized.mapSeed).toBeUndefined();
-    expect(rejectedKeys).toContain('mapSeed');
+    expect(sanitized.seedText).toBeUndefined();
+    expect(rejectedKeys).toContain('seedText');
   });
 
-  it('a request with no seed text never asks the resolver, and keeps a pinned seed', async () => {
-    const maker = new RecordingMaker();
-    let asks = 0;
-    const count = (): number => ++asks;
-    await hostMatch(okRequest(), maker, WHO, undefined, count);
-    await hostMatch(okRequest({ mapSeed: 99 }), maker, WHO, undefined, count);
-    expect(asks).toBe(0);
-    expect(maker.created[0].mapSeed).toBeUndefined();
-    expect(maker.created[1].mapSeed).toBe(99);
-  });
-
-  it('a seed that cannot be resolved still hosts the match, on a random map', async () => {
-    const maker = new RecordingMaker();
-    const errors: unknown[] = [];
-    const reply = await hostMatch(okRequest({ seedText: 'bananas' }), maker, WHO, (err) => errors.push(err), () => {
-      throw new Error('no generating seed');
-    });
-    expect(reply.ok).toBe(true);
-    expect(errors).toHaveLength(1);
-    expect(maker.created[0].mapSeed).toBeUndefined();
+  it('a request with no seed text carries none, and keeps a pinned seed', () => {
+    expect(createOptionsFor(okRequest()).seedText).toBeUndefined();
+    expect(createOptionsFor(okRequest()).mapSeed).toBeUndefined();
+    expect(createOptionsFor(okRequest({ mapSeed: 99 })).mapSeed).toBe(99);
   });
 });
 
@@ -250,6 +181,9 @@ describe('the announcement carries the census', () => {
     }
     async isOpen(): Promise<boolean> {
       return false;
+    }
+    async openForMs(): Promise<number> {
+      return 0;
     }
     async reply(): Promise<void> {}
     async addResult(): Promise<void> {}

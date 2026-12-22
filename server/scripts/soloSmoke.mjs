@@ -34,7 +34,7 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, MSG, PROTOCOL_VERSION } from '@salvo/shared';
 import {
-  GAME, assert, board, installDevKey, joinOptions, logLines, phaseOf, post, rosterOf, run, sleep, soloSeat, until, within,
+  GAME, assert, board, installDevKey, joinOptions, logLines, phaseOf, post, rosterOf, run, sayLoaded, sleep, soloSeat, until, within,
 } from './stackLib.mjs';
 
 installDevKey();
@@ -142,6 +142,7 @@ async function proveResultsBroadcast() {
     `the dev door on ${GAME[0]}`,
   );
   const ctx = { room, results: null, leftCode: null };
+  sayLoaded(room); // a solo room is a formed one-captain cohort
   room.onMessage(MSG.results, (m) => (ctx.results = m));
   room.onMessage('*', () => undefined);
   room.onLeave((code) => (ctx.leftCode = code));

@@ -36,7 +36,7 @@ import {
   type LinkSeat,
   type ShiftId,
 } from '@salvo/shared';
-import { linkSeedText, mapSeedFromText, seedResolver, type SeedResolver } from './linkSeed.js';
+import { linkSeedText } from './linkSeed.js';
 import { linkTicket } from './rooms/linkTicket.js';
 import { sanitizeName, sanitizeShift, type JoinOptions, type RoomOptions } from './rooms/roomOptions.js';
 
@@ -57,8 +57,8 @@ export interface HostRequest {
   mode: LinkMatchMode;
   botFill: boolean;
   mapSeed: number | undefined;
-  /** A private lobby host's seed text, cleaned; '' = none. Turned into the map
-   *  seed here, at host time (linkSeed.ts). */
+  /** A private lobby host's seed text, cleaned; '' = none. It rides the
+   *  arena's room-create options; the map maker turns it into the map. */
   seedText: string;
   /** A Solo vs AI's bot tier (epic-13 amendment 59), when the request named a
    *  valid one; anything else is dropped (the room's default applies). */
@@ -162,16 +162,21 @@ export function sanitizeHostRequest(raw: unknown): HostRequestRead {
 
 /**
  * The arena's room-create options for a request, stamped with the link ticket
- * so `sanitizeRoomOptions` admits bot fill, the private mode and a pinned map.
- * `mapSeed` is the seed the request's seed text resolved to, when it had one.
+ * so `sanitizeRoomOptions` admits bot fill, the private mode, a pinned map and
+ * a seed text. The host's seed text travels as text: the arena asks the map
+ * maker for its map (mapSource.ts).
  * A private lobby's bot list rides as `botTiers` (sanitizeBody keeps it on
  * private requests only).
  * Solo vs AI uses the arena's own `solo` flag: it derives the one-captain
  * cohort and the full bot roster itself, exactly as the solo door does today —
  * at the request's bot difficulty, the one mode that carries one.
  */
-export function createOptionsFor(request: HostRequest, mapSeed: number | undefined = request.mapSeed): RoomOptions {
-  const base: RoomOptions = { linkTicket: linkTicket(), mapSeed };
+export function createOptionsFor(request: HostRequest): RoomOptions {
+  const base: RoomOptions = {
+    linkTicket: linkTicket(),
+    mapSeed: request.mapSeed,
+    seedText: request.seedText === '' ? undefined : request.seedText,
+  };
   if (request.mode === 'soloVsAi') return { ...base, solo: true, botDifficulty: request.botDifficulty };
   return {
     ...base,
@@ -240,24 +245,18 @@ function linkSeat(built: BuiltSeat, who: HostIdentity): LinkSeat {
  * a throw from the create or the reservation is a `failed` refusal.
  * Never rejects.
  *
- * A seed text that cannot be resolved is reported to `onSeedError` (by default
- * `onError`) and the match is hosted on a random map — exactly what the old
- * LobbyRoom did (`lobby.seedFailed`, then no seed): a started lobby still gets
- * its match.
+ * THE ARENA EXISTS BEFORE ITS MAP: the create returns at once and the room
+ * asks for its map itself, so a seed text that turns out to name no map is
+ * the room's to handle (a random map instead — mapSource.ts).
  */
 export async function hostMatch<H extends ArenaHandle>(
   request: HostRequest,
   maker: ArenaMaker<H>,
   who: HostIdentity,
   onError: (err: unknown) => void = () => undefined,
-  resolveSeed: SeedResolver = seedResolver(),
-  onSeedError: (err: unknown) => void = onError,
 ): Promise<HostMatchReply> {
   try {
-    // The host's seed text names the map; a request with none keeps whatever
-    // seed it pinned (the dev route) or lets the arena roll one.
-    const mapSeed = mapSeedFromText(request.seedText, resolveSeed, onSeedError) ?? request.mapSeed;
-    const arena = await maker.create(createOptionsFor(request, mapSeed));
+    const arena = await maker.create(createOptionsFor(request));
     const sessionIds = request.captains.map(() => maker.newSessionId());
     const reserved = await maker.reserve(
       arena,

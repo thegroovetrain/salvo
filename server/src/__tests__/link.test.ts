@@ -11,6 +11,7 @@ import {
   CONFIG,
   DEFAULT_SHIFT,
   LINK_KEYS,
+  LINK_TIMING,
   LINK_VERSION,
   NAME_MAX,
   SHIFT_IDS,
@@ -68,9 +69,19 @@ class FakePort implements LinkPort {
     if (next !== undefined) return Promise.resolve(next);
     return new Promise((resolve) => setTimeout(() => resolve(null), 5));
   }
+  /** Fail only the "is it still open" check that follows a create. */
+  checkDown = false;
   async isOpen(openKey: string): Promise<boolean> {
     this.check();
+    if (this.checkDown) throw new Error('redis is down');
     return this.open.has(openKey);
+  }
+  /** The life an open key has left, ms; a key with none set is freshly opened. */
+  left = new Map<string, number>();
+  async openForMs(openKey: string): Promise<number> {
+    this.check();
+    if (!this.open.has(openKey)) return 0;
+    return this.left.get(openKey) ?? LINK_TIMING.hostTimeoutMs - LINK_TIMING.replyTripMs;
   }
   async reply(listKey: string, json: string): Promise<void> {
     this.check();
@@ -446,6 +457,109 @@ describe('a request past its deadline', () => {
   });
 });
 
+describe('the start check reads how long the asker will still wait', () => {
+  // The least key life a request may be started with: the asker's key goes
+  // `replyTripMs` before its wait ends.
+  const NEED = LINK_TIMING.hostTimeoutMs - LINK_TIMING.hostStartByMs - LINK_TIMING.replyTripMs;
+
+  it('starts a request whose key still has a little more life than an arena needs', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker);
+    openFor(port, 'req-1');
+    port.left.set(LINK_KEYS.hostOpen('req-1'), NEED + 50);
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.created).toHaveLength(1);
+    expect(port.replies[0].reply).toMatchObject({ ok: true, id: 'req-1' });
+  });
+
+  it('starts an ask made with the whole start-by window still ahead of it', async () => {
+    // What a second ask sees: the key's life is the asker's remaining wait less
+    // the reply's trip, so needing the trip on top would refuse every one.
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const l = link(port, maker);
+    openFor(port, 'req-1');
+    port.left.set(LINK_KEYS.hostOpen('req-1'), LINK_TIMING.hostTimeoutMs - LINK_TIMING.hostStartByMs - LINK_TIMING.replyTripMs);
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.created).toHaveLength(1);
+  });
+
+  it('drops one whose key has clearly less left, key still there, and says how late', async () => {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const { log, lines } = recorder();
+    const l = link(port, maker, { log });
+    openFor(port, 'req-1');
+    port.left.set(LINK_KEYS.hostOpen('req-1'), NEED - 250);
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.created).toHaveLength(0);
+    expect(port.replies).toHaveLength(0);
+    const stale = lines.filter((x) => x.event === 'link.host.stale');
+    expect(stale).toHaveLength(1);
+    expect(stale[0].fields).toMatchObject({ requestId: 'req-1', leftMs: NEED - 250, needMs: NEED, limitMs: LINK_TIMING.hostTimeoutMs });
+    expect(stale[0].fields).toHaveProperty('elapsedMs');
+  });
+});
+
+describe('an arena that took a while to make', () => {
+  /** A link whose clock the test moves; the create takes `createMs` of it. */
+  function slowCreate(createMs: number, keyGone: boolean) {
+    const port = new FakePort();
+    const maker = new FakeMaker();
+    const { log, lines } = recorder();
+    let now = 1000;
+    const l = startLink({
+      port, maker, log, ...WHO, region: 'us', build: 'abc123', version: '9.9.9', capacity: 8,
+      load: () => loadOf(0), roomTick: () => ({ p50: 1, p95: 2, max: 3 }),
+      announceEveryMs: 10_000, retryDelayMs: 5, now: () => now,
+    });
+    links.push(l);
+    openFor(port, 'req-1');
+    maker.duringCreate = () => {
+      now += createMs;
+      if (keyGone) port.open.delete(LINK_KEYS.hostOpen('req-1'));
+    };
+    return { port, maker, lines, l };
+  }
+
+  it('finished inside the asker\'s wait — past the start-by mark — is answered with its seats', async () => {
+    const createMs = LINK_TIMING.hostStartByMs + 500;
+    expect(createMs).toBeLessThan(LINK_TIMING.hostTimeoutMs - LINK_TIMING.replyTripMs);
+    const { port, maker, l } = slowCreate(createMs, false);
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.disposed).toEqual([]);
+    expect(port.replies[0].reply).toMatchObject({ ok: true, id: 'req-1' });
+  });
+
+  it('finished after the wait is disposed, and the line says how long it took against the limit', async () => {
+    const createMs = LINK_TIMING.hostTimeoutMs + 500;
+    const { port, maker, lines, l } = slowCreate(createMs, true);
+    await l.handleRequest(JSON.stringify(request()));
+    expect(maker.disposed).toEqual(['room-1']);
+    expect(port.replies).toHaveLength(0);
+    const late = lines.filter((x) => x.event === 'link.host.late');
+    expect(late).toHaveLength(1);
+    expect(late[0].fields).toMatchObject({ requestId: 'req-1', createMs, elapsedMs: createMs, limitMs: LINK_TIMING.hostTimeoutMs });
+  });
+
+  it('a Redis failure in that check is logged as a failed check, not as late', async () => {
+    const { port, maker, lines, l } = slowCreate(10, false);
+    const during = maker.duringCreate;
+    maker.duringCreate = () => {
+      during();
+      port.checkDown = true;
+    };
+    await l.handleRequest(JSON.stringify(request()));
+    expect(lines.filter((x) => x.event === 'link.host.late')).toHaveLength(0);
+    const failed = lines.filter((x) => x.event === 'link.host.checkFailed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0].fields).toMatchObject({ requestId: 'req-1', message: 'redis is down' });
+    // The reply would most likely fail too: the arena is ended all the same.
+    expect(maker.disposed).toEqual(['room-1']);
+  });
+});
+
 describe('a request whose asker gave up while the arena was being made', () => {
   it('is not answered with seats: the arena is disposed at once and its place freed', async () => {
     const port = new FakePort();
@@ -506,6 +620,11 @@ describe('refusals', () => {
     const port = new FakePort();
     const maker = new FakeMaker();
     const l = link(port, maker);
+    const { log, lines } = recorder();
+    const noisy = link(port, maker, { log });
+    await noisy.handleRequest(JSON.stringify(request({ id: 'req-bad', captains: [] })));
+    expect(lines.filter((x) => x.event === 'link.host.badRequest').map((x) => x.fields)).toEqual([{ requestId: 'req-bad', metaId: 'meta-a' }]);
+    port.replies.length = 0;
     await l.handleRequest(JSON.stringify(request({ captains: [] })));
     await l.handleRequest('{not json');
     await l.handleRequest(JSON.stringify({ hello: 'there' }));

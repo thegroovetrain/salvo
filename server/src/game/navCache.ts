@@ -14,6 +14,11 @@
 // fixture that edits `map.islands` after construction — the suites clear or
 // push islands on a generated map — gets a fresh grid rather than a stale one;
 // a production map never changes, so the check never fires there.
+//
+// A READY GRID (the map maker, shared/src/mapStock.ts): a match whose map came
+// finished from the map maker hands its grid and distance raster to
+// `supplyNav`, and this cache then builds neither. The island check above still
+// applies: a map edited afterwards gets a grid built here.
 
 import {
   CONFIG,
@@ -89,15 +94,24 @@ export function nearestWaterCell(grid: NavGrid, p: Vec2): number {
   return best;
 }
 
+/** A map's nav grid (`buildNavGrid(map)`) and its distance raster
+ *  (`distanceToLand(grid)`), built by another program. */
+export interface ReadyNav {
+  grid: NavGrid;
+  distToLand: Float32Array;
+}
+
 export class NavCache {
   readonly grid: NavGrid;
-  private dtl: Float32Array | null = null;
+  private dtl: Float32Array | null;
   private readonly fields = new Map<string, FlowField>();
   /** Fields built so far (inspection: the once-per-ring contract). */
   builds = 0;
 
-  constructor(map: NavSource) {
-    this.grid = buildNavGrid(map);
+  /** `ready`: the map's grid and distance raster, already built elsewhere. */
+  constructor(map: NavSource, ready?: ReadyNav) {
+    this.grid = ready?.grid ?? buildNavGrid(map);
+    this.dtl = ready?.distToLand ?? null;
   }
 
   /** Clearance (cells) to the nearest non-navigable cell — built on first read. */
@@ -153,13 +167,22 @@ function fresh(e: Entry, map: NavSource): boolean {
   return e.islands === isl && e.count === isl.length && e.first === isl[0] && e.last === isl[isl.length - 1] && e.radius === map.radius;
 }
 
+function remember(map: NavSource, cache: NavCache): NavCache {
+  const isl = map.islands;
+  CACHES.set(map, { cache, islands: isl, count: isl.length, first: isl[0], last: isl[isl.length - 1], radius: map.radius });
+  return cache;
+}
+
 /** THE nav cache of a map (built on first use, rebuilt if its islands were
  *  edited — see the header). */
 export function navCacheFor(map: NavSource): NavCache {
   const hit = CACHES.get(map);
   if (hit !== undefined && fresh(hit, map)) return hit.cache;
-  const isl = map.islands;
-  const cache = new NavCache(map);
-  CACHES.set(map, { cache, islands: isl, count: isl.length, first: isl[0], last: isl[isl.length - 1], radius: map.radius });
-  return cache;
+  return remember(map, new NavCache(map));
+}
+
+/** Make `ready` THE nav cache of `map`: nothing is built for it here unless
+ *  the map's islands are edited afterwards. */
+export function supplyNav(map: NavSource, ready: ReadyNav): NavCache {
+  return remember(map, new NavCache(map, ready));
 }

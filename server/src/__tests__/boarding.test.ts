@@ -54,8 +54,11 @@ function setup(timings: Partial<MatchTimings>): Ctx {
   return { w, m: new Match(w, { ...BASE, boardingGraceMs: GRACE_MS, ...timings }, noopHooks()) };
 }
 
+/** A captain comes aboard with their game already built (the loaded gate has
+ *  its own suite, loadedGate.test.ts). */
 function join(ctx: Ctx, id: string): void {
   ctx.w.addShip(id, id.toUpperCase(), undefined, undefined, undefined, undefined);
+  ctx.m.captainLoaded(id);
   ctx.m.notifyRosterChanged();
 }
 

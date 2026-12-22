@@ -80,6 +80,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
+import { sayLoaded } from './stackLib.mjs';
 import { CONFIG, MSG, encodeInput, PROTOCOL_VERSION, QUEUE_EVENT, SHIP_CLASS_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -295,6 +296,7 @@ function bindArena(ctx, room) {
 async function board(cfg, ctx) {
   const client = new Client(gameOrigin(cfg, ctx.seat.publicAddress));
   const room = await withDeadline(client.consumeSeatReservation(ctx.seat), 30000, `${ctx.id} consumeSeatReservation`);
+  sayLoaded(room);
   bindArena(ctx, room);
 }
 
