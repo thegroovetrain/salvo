@@ -1226,7 +1226,10 @@ async function secondariesMinePhase(log) {
   // Landings = the shooter's own fall-of-shot booms ON the marker; the frame
   // that no longer lists the mine is the pop.
   let popAt = null;
-  const landings = () => eventsAt(s, laid, reach, ['boom'], laid.id).length;
+  // Every mine's own pop is a `boom` too, and the layer may have dropped a
+  // SECOND mine on the marker (its next click left before its list showed the
+  // first): one round pops both, and neither pop is a landing.
+  const landings = () => eventsAt(s, laid, reach, ['boom']).filter((e) => !s.distinctEnemy.has(e.id)).length;
   s.script = (_ctx, inp) => {
     inp.aim = aim;
     inp.aimDist = aimDist;
