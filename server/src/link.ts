@@ -320,12 +320,14 @@ class GameLink<H extends ArenaHandle> implements Link {
     const { log } = this.deps;
     // The pickup: every elapsed figure a host line carries runs from here.
     const pickedUpAt = this.now();
+    let requestId: string | undefined;
     try {
       const read = sanitizeHostRequest(this.parse(raw));
       if (read.kind === 'unreadable') {
         log.warn('link.host.unreadable', {});
         return;
       }
+      requestId = read.kind === 'refused' ? read.id : read.request.id;
       if (read.kind === 'refused') {
         log.warn('link.host.badRequest', { requestId: read.id, metaId: read.metaId });
         await this.answer(read.metaId, refusal(read.id, this.deps.serverId, 'bad-request'));
@@ -337,7 +339,7 @@ class GameLink<H extends ArenaHandle> implements Link {
       const reply = await this.ledger.once(request.id, () => this.decideInTime(request, pickedUpAt));
       if (reply !== null) await this.answer(request.metaId, reply);
     } catch (err) {
-      log.warn('link.host.failed', { message: errorText(err) });
+      log.warn('link.host.failed', { requestId, elapsedMs: Math.round(this.now() - pickedUpAt), message: errorText(err) });
     }
   }
 

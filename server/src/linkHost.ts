@@ -242,7 +242,8 @@ function linkSeat(built: BuiltSeat, who: HostIdentity): LinkSeat {
 /**
  * Create the arena and reserve one seat per captain. A seat the arena refused
  * is null in its captain's slot (reserveMultipleSeatsFor answers per seat);
- * a throw from the create or the reservation is a `failed` refusal.
+ * a throw from the create or the reservation is a `failed` refusal, and an arena
+ * already made is ended.
  * Never rejects.
  *
  * THE ARENA EXISTS BEFORE ITS MAP: the create returns at once and the room
@@ -255,17 +256,22 @@ export async function hostMatch<H extends ArenaHandle>(
   who: HostIdentity,
   onError: (err: unknown) => void = () => undefined,
 ): Promise<HostMatchReply> {
+  let arena: H | undefined;
   try {
-    const arena = await maker.create(createOptionsFor(request));
+    const made = await maker.create(createOptionsFor(request));
+    arena = made;
     const sessionIds = request.captains.map(() => maker.newSessionId());
     const reserved = await maker.reserve(
-      arena,
+      made,
       request.captains.map((c, i) => ({ sessionId: sessionIds[i], options: c.options, auth: { shift: c.shift } })),
     );
-    const seats = sessionIds.map((sessionId, i) => (reserved[i] ? linkSeat(maker.seat(arena, sessionId), who) : null));
-    return { v: LINK_VERSION, id: request.id, ok: true, serverId: who.serverId, roomId: arena.roomId, seats };
+    const seats = sessionIds.map((sessionId, i) => (reserved[i] ? linkSeat(maker.seat(made, sessionId), who) : null));
+    return { v: LINK_VERSION, id: request.id, ok: true, serverId: who.serverId, roomId: made.roomId, seats };
   } catch (err) {
     onError(err);
+    // An arena nobody was given a seat in must not hold a place under the hard
+    // cap, or take a map.
+    if (arena !== undefined) await maker.dispose(arena.roomId).catch(onError);
     return refusal(request.id, who.serverId, 'failed');
   }
 }

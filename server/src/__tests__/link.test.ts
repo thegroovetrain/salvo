@@ -107,6 +107,7 @@ class FakeMaker implements ArenaMaker {
   /** Per-seat verdicts for the next reservation; default: every seat granted. */
   refuseSeats: number[] = [];
   failCreate = false;
+  failReserve = false;
   /** Run inside the create, before it returns (a test's "meanwhile"). */
   duringCreate: () => void = () => undefined;
   disposed: string[] = [];
@@ -122,6 +123,7 @@ class FakeMaker implements ArenaMaker {
     this.disposed.push(roomId);
   }
   async reserve(_arena: { roomId: string }, seats: Reserved[]): Promise<boolean[]> {
+    if (this.failReserve) throw new Error('reserve failed');
     this.reserved.push(seats);
     return seats.map((_s, i) => !this.refuseSeats.includes(i));
   }
@@ -396,6 +398,13 @@ describe('hosting a match', () => {
     maker.failCreate = true;
     expect(await hostMatch(okRequest(), maker, WHO)).toMatchObject({ ok: false, reason: 'failed' });
   });
+
+  it('a reservation that throws is a refusal, and the arena already made is ended', async () => {
+    const maker = new FakeMaker();
+    maker.failReserve = true;
+    expect(await hostMatch(okRequest(), maker, WHO)).toMatchObject({ ok: false, reason: 'failed' });
+    expect(maker.disposed).toEqual(['room-1']);
+  });
 });
 
 describe('one arena per request id', () => {
@@ -557,6 +566,20 @@ describe('an arena that took a while to make', () => {
     expect(failed[0].fields).toMatchObject({ requestId: 'req-1', message: 'redis is down' });
     // The reply would most likely fail too: the arena is ended all the same.
     expect(maker.disposed).toEqual(['room-1']);
+  });
+});
+
+describe('a reply that cannot be sent', () => {
+  it('leaves a line that names the request', async () => {
+    const port = new FakePort();
+    const { log, lines } = recorder();
+    const l = link(port, new FakeMaker(), { log });
+    openFor(port, 'req-1');
+    port.reply = () => Promise.reject(new Error('redis is down'));
+    await l.handleRequest(JSON.stringify(request()));
+    const failed = lines.filter((x) => x.event === 'link.host.failed');
+    expect(failed).toHaveLength(1);
+    expect(failed[0].fields).toMatchObject({ requestId: 'req-1', message: 'redis is down' });
   });
 });
 
