@@ -74,3 +74,11 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
    - (c) **Not changed:** the ocean (10,000 u), storm, supply drops, airdrops, and every ship and weapon number. Duos and trios are not built.
    - (d) **Measured before the change** (`batch-sim-evidence-2026-12-21.md`): match time unchanged; 74 % of ships alive at 4:00 against 69 %; Warspite's win share read 38 % (28–47), not proven against its 25 % at 16. Watch it.
    - (e) **What will bite:** the balance-sim skill's defaults (`--bots 16`, its 16-ship targets) are untracked files outside this repo's history; run it with `--bots 12`. No `--spawn-rings` flag is needed any more.
+
+## Build cycle 286 — the map maker and the loading stage (0.20.44, PV 130; `spec-map-maker.md`)
+
+7. **MAPS ARE MADE BY THEIR OWN SERVICE, AND A MATCH EXISTS BEFORE ITS MAP.**
+   - (a) **The rulings** (Eric, 2026-12-22, in chat): *"Yeah, I think we make the map service."* The stock: *"its 10 + (10 \* N) where N is the number of game servers. So 3 workers = 40 build-to."* The loading stage: *"What if, when the match is ready, players immediately join it, and then the map generates? … once everything is loaded and ready, THEN the upgrade options and countdown timer are presented"*; start without a slow player after about 15 s: *"It sounds about right."* No map making on a separate thread of the game server, and nothing that interrupts other rooms. The plan: *"Settled, plan approved."*
+   - (b) **The cause it fixes:** map generation (0.7–4.8 s at 0.5 CPU, one draw is already slow; reseeding is about 3 % of draws) ran synchronously in room creation, and `decideInTime` destroyed arenas finished between 3.5 s and 5 s while the Meta API still waited.
+   - (c) **Browser-side failures** still reach no server log. Eric will set up Sentry or similar himself; do not build an error route.
+   - (d) **Later, its own piece:** the loading screen that shows the map being generated (Eric: *"kinda fun as a player to watch the map get generated"*).
