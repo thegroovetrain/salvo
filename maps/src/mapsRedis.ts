@@ -79,8 +79,8 @@ export function createMapsPort(redisUrl: string): MapsRedis {
     async dropCopies(listKey, raw) {
       await commands.run((r) => r.lrem(listKey, 0, raw));
     },
-    async isOpen(openKey) {
-      return (await commands.run((r) => r.exists(openKey))) === 1;
+    async openForMs(openKey) {
+      return Math.max(0, await commands.run((r) => r.pttl(openKey)));
     },
     async reply(listKey, bytes, ttlMs) {
       await commands.run((r) => answers(r.multi().rpush(listKey, Buffer.from(bytes)).pexpire(listKey, ttlMs).exec()));

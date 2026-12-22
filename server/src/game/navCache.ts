@@ -33,6 +33,7 @@ import {
   pointOf,
   routeTo,
   snapToWater,
+  supplyDistanceToLand,
   type FlowField,
   type Island,
   type NavGrid,
@@ -184,5 +185,6 @@ export function navCacheFor(map: NavSource): NavCache {
 /** Make `ready` THE nav cache of `map`: nothing is built for it here unless
  *  the map's islands are edited afterwards. */
 export function supplyNav(map: NavSource, ready: ReadyNav): NavCache {
+  supplyDistanceToLand(ready.grid, ready.distToLand); // the searches' own copy (shared sim/nav.ts)
   return remember(map, new NavCache(map, ready));
 }

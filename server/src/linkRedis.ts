@@ -41,12 +41,25 @@ export interface LinkPort {
  *  without bound. */
 const RESULTS_MAX_LEN = 10_000;
 
+/** A connection that has sent a command and heard nothing for this long is
+ *  dropped and dialed again: a dead peer would otherwise leave it waiting in
+ *  silence. Longer than any wait asked for here. */
+const SOCKET_TIMEOUT_MS = 10_000;
+
+/** The error of the first command that failed in a MULTI, thrown: EXEC itself
+ *  resolves when one of its commands fails. */
+export async function allOk(exec: Promise<Array<[error: Error | null, result: unknown]> | null>): Promise<void> {
+  const failed = (await exec)?.find(([err]) => err !== null)?.[0];
+  if (failed) throw failed;
+}
+
 /** One connection, named for the log by its `role`. Also the map stock's
  *  (mapRedis.ts). */
 export function connect(url: string, role: string): Redis {
   const redis = new Redis(url, {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
+    socketTimeout: SOCKET_TIMEOUT_MS,
     // Never give up reconnecting; back off to 2 s.
     retryStrategy: (attempt: number) => Math.min(attempt * 200, 2000),
   });

@@ -41,7 +41,7 @@ import {
   type WantedMap,
 } from '@salvo/shared';
 import { ClientState } from 'colyseus';
-import { navCacheFor } from '../game/navCache.js';
+import { navCacheFor, supplyNav } from '../game/navCache.js';
 import { World } from '../game/world.js';
 import type { LogFields, Logger } from '../log.js';
 import {
@@ -272,10 +272,20 @@ describe('an empty stock: the room asks for a map', () => {
     const out = ask(source);
     await until(() => port.asks.length >= 3, 'three asks');
     expect(new Set(port.asks).size).toBe(1);
-    expect(port.ops.filter((op) => op.startsWith('open ')).length).toBe(1); // set once
     const ttl = port.ttl.get(MAP_STOCK_KEYS.open('ask-1')) ?? 0;
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(LONG_WAIT_MS);
+    out.cancel();
+  });
+
+  it('sets the open key again with a repeat: a Redis that lost its data mid-wait still gets the map made', async () => {
+    const port = new FakeStock();
+    const out = ask(linked(port, { askAgainMs: 10, giveUpMs: LONG_WAIT_MS }));
+    await until(() => port.asks.length >= 1, 'the ask');
+    port.open.clear();
+    port.asks.length = 0;
+    await until(() => port.asks.length >= 1, 'the repeat');
+    expect(port.open.has(MAP_STOCK_KEYS.open('ask-1'))).toBe(true);
     out.cancel();
   });
 
@@ -595,6 +605,18 @@ describe('a match on a map that arrived finished plays as one that built its own
     expect(vi.mocked(buildNavGrid)).toHaveBeenCalled(); // the control: bots do need a grid
     expect(a).toBe(b);
   }, 120_000);
+
+  it('the searches read the raster that came with the map, not one they make', () => {
+    const map = generateMap(SEED);
+    const ring = { cx: 0, cy: 0, r: 1500 };
+    const field = (raster: (real: Float32Array) => Float32Array): string => {
+      const grid = buildNavGrid(map);
+      const nav = supplyNav(map, { grid, distToLand: raster(distanceToLand(grid)) });
+      return JSON.stringify([...nav.fieldFor(ring).dist.filter((_d, i) => i % 97 === 0)]);
+    };
+    // A raster that calls every cell shore costs every step the shore penalty.
+    expect(field((real) => real.map(() => 0))).not.toBe(field((real) => real));
+  });
 
   it('a fixture that edits the islands of a supplied map still gets a fresh grid', () => {
     const map = generateMap(SEED);

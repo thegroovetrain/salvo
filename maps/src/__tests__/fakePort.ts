@@ -1,7 +1,7 @@
 // The maps port in memory: Redis's lists and keys as plain maps, an outage
 // switch, and a record of every call the loop made.
 
-import { LINK_KEYS, MAP_STOCK_KEYS, MAP_VERSION, type MapReply, parseMapReply } from '@salvo/shared';
+import { LINK_KEYS, MAP_STOCK_KEYS, MAP_STOCK_TIMING, MAP_VERSION, type MapReply, parseMapReply } from '@salvo/shared';
 import type { MapsPort } from '../mapsPort.js';
 
 export class FakePort implements MapsPort {
@@ -11,6 +11,8 @@ export class FakePort implements MapsPort {
   readonly live = new Set<string>();
   /** The `open` keys of the asks somebody still waits for. */
   readonly open = new Set<string>();
+  /** ...and how much longer, ms; one not named here was just asked. */
+  readonly left = new Map<string, number>();
   /** How each look at the wanted list was made. */
   readonly looks: Array<'at once' | 'waiting'> = [];
   readonly expiries = new Map<string, number>();
@@ -98,9 +100,9 @@ export class FakePort implements MapsPort {
     this.wanted.splice(0, this.wanted.length, ...kept);
   }
 
-  async isOpen(openKey: string): Promise<boolean> {
+  async openForMs(openKey: string): Promise<number> {
     this.gate();
-    return this.open.has(openKey);
+    return this.open.has(openKey) ? (this.left.get(openKey) ?? MAP_STOCK_TIMING.giveUpMs) : 0;
   }
 
   async reply(listKey: string, bytes: Uint8Array, ttlMs: number): Promise<void> {

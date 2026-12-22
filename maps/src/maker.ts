@@ -13,7 +13,8 @@
 //
 // ONE ASK, ONE MAP. A room that has waited long asks again with the same bytes:
 // the copies still queued are dropped when the first is taken. An ask whose
-// `open` key is gone has nobody waiting and nothing is made for it. A copy that
+// `open` key is gone, or about to go, has nobody to give a map to: nothing is
+// made for it, and the asks behind it do not wait. A copy that
 // comes later, with the key still there, IS made again: its first reply was
 // lost.
 //
@@ -63,6 +64,10 @@ export interface MakerDeps {
   newSeed?: () => number;
   pause?: (ms: number) => Promise<void>;
 }
+
+/** An ask whose wait ends sooner than this is not made, ms: its map would come
+ *  too late. About the quickest a map is made on the map maker's half a CPU. */
+const LEAST_WAIT_MS = 1000;
 
 /** How long one look at the wanted list waits, s. */
 const WANTED_WAIT_SEC = 1;
@@ -166,7 +171,7 @@ export class MapMaker {
       return;
     }
     await this.port.dropCopies(MAP_STOCK_KEYS.wanted, raw);
-    if (!(await this.port.isOpen(MAP_STOCK_KEYS.open(ask.id)))) {
+    if ((await this.port.openForMs(MAP_STOCK_KEYS.open(ask.id))) < LEAST_WAIT_MS) {
       this.log.info('map.wanted', { state: 'stale', id: ask.id });
       return;
     }

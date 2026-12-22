@@ -10,8 +10,8 @@ export interface MapsPort {
   waitWanted(listKey: string, timeoutSec: number): Promise<string | null>;
   /** Remove every ask on `listKey` that is the same bytes as `raw`. */
   dropCopies(listKey: string, raw: string): Promise<void>;
-  /** Does somebody still wait for this ask? */
-  isOpen(openKey: string): Promise<boolean>;
+  /** How much longer somebody waits for this ask, ms; 0 when nobody does. */
+  openForMs(openKey: string): Promise<number>;
   /** Push a reply onto the asker's list, which is swept after `ttlMs`. */
   reply(listKey: string, bytes: Uint8Array, ttlMs: number): Promise<void>;
   /** Append a map to the ready list and restart its expiry; how many it now

@@ -8,7 +8,7 @@
 // Neither queues commands while Redis is away: a call fails at once and the
 // room's wait tries again (mapSource.ts).
 
-import { connect } from './linkRedis.js';
+import { allOk, connect } from './linkRedis.js';
 import type { MapStockPort } from './mapSource.js';
 
 export interface MapStockRedis extends MapStockPort {
@@ -24,7 +24,7 @@ export function createMapStockPort(redisUrl: string): MapStockRedis {
       await commands.set(openKey, '1', 'PX', ttlMs);
     },
     async ask(listKey, json, ttlMs) {
-      await commands.multi().rpush(listKey, json).pexpire(listKey, ttlMs).exec();
+      await allOk(commands.multi().rpush(listKey, json).pexpire(listKey, ttlMs).exec());
     },
     async closeAsk(openKey) {
       await commands.del(openKey);

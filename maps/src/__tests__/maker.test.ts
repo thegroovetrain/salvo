@@ -202,6 +202,15 @@ describe('an asked-for map', () => {
     expect(linesOf('map.wanted')).toEqual([{ level: 'info', event: 'map.wanted', fields: { state: 'stale', id: 'room-1' } }]);
   });
 
+  it('whose wait is all but over is not made: the ask behind it is', async () => {
+    port.ask('room-1', { seed: 7 });
+    port.left.set(MAP_STOCK_KEYS.open('room-1'), 50);
+    port.ask('room-2', { seed: 8 });
+    await steps(2);
+    expect(seeds).toEqual([8]);
+    expect(port.replies().map((r) => r.id)).toEqual(['room-2']);
+  });
+
   it('that cannot be made is answered with a failure and the loop goes on', async () => {
     during = (seed) => {
       if (seed === 7) throw new Error('boom');

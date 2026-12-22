@@ -223,7 +223,6 @@ interface Ask {
   seed: number | undefined;
   /** The ask's bytes: pushed again unchanged. */
   json: string;
-  opened: boolean;
 }
 
 function round(ms: number): number {
@@ -331,7 +330,7 @@ class MapWait {
     const id = this.source.newId();
     const base = { v: MAP_VERSION, id, serverId: this.source.serverId };
     const wanted: WantedMap = seed !== undefined ? { ...base, seed } : { ...base, seedText: seedText ?? '' };
-    this.ask = { id, kind, seed, json: JSON.stringify(wanted), opened: false };
+    this.ask = { id, kind, seed, json: JSON.stringify(wanted) };
     this.asked = seed ?? 'text';
     this.state = 'asking';
     this.source.expect(id, this);
@@ -342,19 +341,18 @@ class MapWait {
 
   private async askOnce(ask: Ask): Promise<void> {
     const { port } = this.source;
-    if (!ask.opened) {
-      // The key lives as long as this wait has left, and no longer.
-      const left = Math.max(1, Math.ceil(this.startedAt + this.source.giveUpMs - performance.now()));
-      await port.openAsk(MAP_STOCK_KEYS.open(ask.id), left);
-      ask.opened = true;
-      // The wait ended, or moved on to another ask, while the key was being
-      // set: `dropAsk` saw it unopened, so it is taken back here.
-      if (this.ask !== ask) {
-        this.closeKey(ask);
-        return;
-      }
+    // The key lives as long as this wait has left, and no longer. Set with every
+    // repeat: a Redis that lost its data has lost the key too, and the map maker
+    // makes nothing for an ask without one.
+    const left = Math.max(1, Math.ceil(this.startedAt + this.source.giveUpMs - performance.now()));
+    await port.openAsk(MAP_STOCK_KEYS.open(ask.id), left);
+    // The wait ended, or moved on to another ask, while the key was being set:
+    // whichever landed last, it is taken back.
+    if (this.ask !== ask) {
+      this.closeKey(ask);
+      return;
     }
-    if (this.ask !== ask || this.state !== 'asking') return;
+    if (this.state !== 'asking') return;
     await port.ask(MAP_STOCK_KEYS.wanted, ask.json, MAP_STOCK_TIMING.wantedTtlMs);
     if (this.ask !== ask || this.state !== 'asking') return;
     await this.pause(this.source.askAgainMs);
@@ -420,7 +418,7 @@ class MapWait {
     if (ask === null) return;
     this.ask = null;
     this.source.forget(ask.id);
-    if (ask.opened) this.closeKey(ask);
+    this.closeKey(ask);
   }
 
   /** Best effort: the key expires with the wait anyway. */
