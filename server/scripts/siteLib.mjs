@@ -277,7 +277,7 @@ export async function followSlot(page) {
     const read = () => {
       const slot = document.querySelector('#play-slot');
       if (slot?.dataset.queueState === undefined) window.__hcLeaving = false;
-      // Line 2 reads "00:42 · 3/16" (amendment 39 l): a separator dot,
+      // Line 2 reads "00:42 · 3/12" (amendment 39 l): a separator dot,
       // whichever element carries it, is not part of the timer or the count.
       const text = (id) => (document.querySelector(id)?.textContent ?? '').replace(/^[\s·]+|[\s·]+$/g, '');
       const leave = document.querySelector('#play-leave');
@@ -360,7 +360,7 @@ export async function wordFits(page) {
 }
 
 /** A line-2 part as the slot shows it (`#play-timer`, `#play-queues`), the
- *  separator dot of "00:42 · 3/16" (amendment 39 l) stripped. */
+ *  separator dot of "00:42 · 3/12" (amendment 39 l) stripped. */
 export const slotText = (text) => (text ?? '').replace(/^[\s·]+|[\s·]+$/g, '');
 /** The counter (`humanCount/maxPlayers`) and the timer (MM:SS), stripped. */
 export const COUNT_RE = /^\d+\/\d+$/;

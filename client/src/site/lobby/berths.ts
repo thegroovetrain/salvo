@@ -1,4 +1,4 @@
-// THE LOBBY'S SIXTEEN BERTHS (3.4-lobby.md § Berths; host-managed bots, Eric
+// THE LOBBY'S BERTHS (3.4-lobby.md § Berths; host-managed bots, Eric
 // 2026-12-14). Each served berth (site/pages.ts `berth`) has every box for
 // every viewer — dot, callsign, "(Host)", the bot's tier, the ship, the × —
 // so no state moves anything; this only fills them.

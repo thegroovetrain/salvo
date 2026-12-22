@@ -52,7 +52,7 @@ describe('the lobby address', () => {
 });
 
 describe('the lobby page', () => {
-  it('serves every box (sixteen berths, the host-only boxes) with no state painted', () => {
+  it('serves every box (every berth, the host-only boxes) with no state painted', () => {
     const main = lobbyDocument();
     expect(main.dataset.page).toBe('lobby');
     expect(main.querySelectorAll('.lobby-berth')).toHaveLength(LOBBY_RULES.berths);

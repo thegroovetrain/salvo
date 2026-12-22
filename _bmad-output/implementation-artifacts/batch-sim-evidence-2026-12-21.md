@@ -52,4 +52,4 @@ No kind's win rate moved beyond its interval once the higher fair rate (8.3 % at
 
 None. No dial was tested. The ocean is one fixed size whatever the player count (Eric 2026-12-21, epic-14 amendment 5), so this arm describes a 12-ship lobby as it would ship. Eric's reason for 12: it divides evenly into 6 duos or 4 trios. Team play was not simulated.
 
-**Ruling:** none yet.
+**Ruling (Eric 2026-12-22):** *"lets just go ahead and adjust the game to 12 players in solo."* — ACCEPTED (epic-14 amendment 6, 0.20.43).

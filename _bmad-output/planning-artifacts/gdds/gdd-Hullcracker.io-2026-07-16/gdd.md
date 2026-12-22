@@ -366,7 +366,7 @@ Desktop keyboard + mouse. Design intent: **hands describe the fantasy** — left
 
 *(SUPERSEDED AGAIN 2026-10-07, cycle 170, epic-9 amendment 12: radius 4,000 u — Eric after playing the 5,500 u ocean: "11000 diameter is too big.")*
 
-*(Superseded 2026-11-16, Story 11.11 — epic-9 amendment 130 and epic-11 amendment 1(g): the board is 10,000 u across (radius 5,000) for sixteen captains, and it stays that size on the big ocean — reach grows by real ratio, the ocean does not.)*
+*(Superseded 2026-11-16, Story 11.11 — epic-9 amendment 130 and epic-11 amendment 1(g): the board is 10,000 u across (radius 5,000) for twelve captains (16 → 12, Eric 2026-12-22, epic-14 amendment 6), and it stays that size on the big ocean — reach grows by real ratio, the ocean does not.)*
 
 **Islands** are the terrain system: they block line of sight (the LOS rule for every sensor tier), block shells and torpedoes (~~the arcing MONITOR GUN shell is the one exception — catalog v3 R30~~ no exception since 2026-09-21: the monitor gun is cut), and impose collision. They are what makes needle-threading a skill shot, radar shadows a hiding place, and positioning a deduction input.
 

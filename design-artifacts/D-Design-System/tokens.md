@@ -108,7 +108,7 @@ Moved here from 1.1 Front on 2026-12-07 (1.1 keeps a pointer). Phosphor (`color-
 | `text-sm` | 15px | labels over controls, footer links, breadcrumbs, the plain-page date line, tooltip titles |
 | `text-md` | 16px | default UI text, tooltip rows, list titles, berth callsigns |
 | `text-lg` | 18px | body text on reading pages, menu items, row labels, button labels, tab labels |
-| `text-xl` | 20px | lead lines, PLAY, Let's go, counts ("N/16 aboard"), entry names |
+| `text-xl` | 20px | lead lines, PLAY, Let's go, counts ("N/12 aboard"), entry names |
 | `text-2xl` | 24px | wordmark, window titles, H2 section heads |
 | `title-post` | 40px | the News post title (H1 in a 640px column) — a named variant |
 | `title-page` | 48px | the H1 on every page (plain pages, guide) |

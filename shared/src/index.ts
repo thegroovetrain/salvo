@@ -3,6 +3,10 @@
 // the Colyseus server and the Pixi client (client-side prediction).
 
 /** Bumped on any breaking change to the client/server wire protocol.
+ *  129 — 2026-12-22 TWELVE PLAYERS (Eric, epic-14 amendment 6). PLAYER_CAP
+ *  16 -> 12 (`CONFIG.map.playerCap`, `CONFIG.lobby.berths`), which the client
+ *  reads. No message shape changes; the ocean is the same. Perception exception
+ *  count stays SIX.
  *  128 — 2026-12-21 ONE FIXED MAP SIZE (Eric, epic-14 amendment 5). WelcomeMsg
  *  loses `playerCap`, and generateMap takes the seed alone: the ocean radius is
  *  `CONFIG.map.baseRadius` and nothing scales it by a player count
@@ -1255,7 +1259,7 @@
  *  constant IS a runtime join gate (since 1.4): a mismatched-or-missing client
  *  `pv` is refused with a clean version error (protocolVersionError, below)
  *  before any seat is reserved — at the Meta API's door since Story 13.3. */
-export const PROTOCOL_VERSION = 128;
+export const PROTOCOL_VERSION = 129;
 
 /**
  * THE PROTOCOL_VERSION JOIN GATE (story 0.2). Null when the bundle's `pv`

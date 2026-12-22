@@ -65,3 +65,12 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
    - (b) **Deleted:** `CONFIG.map.capRef`, `mapRadius()`, the `playerCap` argument of `generateMap` and of `World`, `WelcomeMsg.playerCap` (hence PV 128). The radius is `CONFIG.map.baseRadius`.
    - (c) **Same oceans:** 12 seeds hashed before and after are identical, height field included.
    - (d) **What will bite:** `CONFIG.map.playerCap` still sets the lobby size and the number of spawn slots (`SPAWN_CANDIDATES`). Changing it re-spaces the start ring and nothing else about the map.
+
+## Build cycle 285 — twelve players (0.20.43, PV 129; `spec-twelve-players.md`)
+
+6. **A MATCH IS 12 PLAYERS, NOT 16.**
+   - (a) **The ruling, verbatim** (Eric, 2026-12-22): *"lets just go ahead and adjust the game to 12 players in solo."* His reason (2026-12-21): *"12 divides by 2 and 3 cleanly into 6 and 4 teams without changing the number of players in the game."*
+   - (b) **Built:** `PLAYER_CAP` 16 → 12 (and the harness lobby size `match.fillTo`). The queue, Vs AI, bot fill, private lobby berths, spawn slots and room size all read it. Private lobbies are 12 too: they play the same solo match. The lobby page shows two columns of six.
+   - (c) **Not changed:** the ocean (10,000 u), storm, supply drops, airdrops, and every ship and weapon number. Duos and trios are not built.
+   - (d) **Measured before the change** (`batch-sim-evidence-2026-12-21.md`): match time unchanged; 74 % of ships alive at 4:00 against 69 %; Warspite's win share read 38 % (28–47), not proven against its 25 % at 16. Watch it.
+   - (e) **What will bite:** the balance-sim skill's defaults (`--bots 16`, its 16-ship targets) are untracked files outside this repo's history; run it with `--bots 12`. No `--spawn-rings` flag is needed any more.

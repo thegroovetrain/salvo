@@ -159,8 +159,8 @@ function lobbyLeft(): string {
   );
 }
 
-/** The right column (3.4 § Right column): the count, the countdown, sixteen
- *  berths in two columns of eight. */
+/** The right column (3.4 § Right column): the count, the countdown, twelve
+ *  berths in two columns of six. */
 function lobbyRight(): string {
   const berths = Array.from({ length: LOBBY_RULES.berths }, (_, i) => berth(i)).join('');
   return (
