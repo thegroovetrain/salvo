@@ -19,9 +19,11 @@ import { isAdsConfigured } from '../ads/adsense.js';
 import { startLoop } from '../app/loop.js';
 import { acquireSessionLock, releaseSessionLock } from '../app/sessionLock.js';
 import { Audio } from '../audio/context.js';
-import { arenaFromSeat, mapFromWelcome, resumeConnection, type Connection } from '../net/connection.js';
+import { inStep, MatchDisbanded, stepFailed } from '../net/boarding.js';
+import { arenaFromSeat, resumeConnection, type Connection } from '../net/connection.js';
 import { adoptDevKey } from '../net/devKey.js';
-import { clearResumeToken, savePrivateMatch, saveResumeMount } from '../net/resumeToken.js';
+import { gameBuilt } from '../net/loaded.js';
+import { clearResumeToken, leaveForGood, savePrivateMatch, saveResumeMount } from '../net/resumeToken.js';
 import { MOUNT_ERROR, PLAY_PATH_PREFIX, type MountGame, type MountOptions } from '../play/mountContract.js';
 import { createNullAdapter } from '../portal/nullAdapter.js';
 import type { PortalAdapter } from '../portal/portalAdapter.js';
@@ -42,7 +44,7 @@ import { bindResize, bindVisibility, makeCallbacks, reportFrameFailure } from '.
 import type { Game } from './gameTypes.js';
 import { publicState } from './ownState.js';
 import { buildGame } from './session.js';
-import { breakSignal, returnToPort } from './wayOut.js';
+import { breakSignal, handBackCollapse, returnToPort } from './wayOut.js';
 import { bindWheelZoom } from './zoom.js';
 
 type SeatMount = Extract<MountOptions, { kind: 'seat' }>;
@@ -223,12 +225,10 @@ function dropShell(shell: Shell): void {
 }
 
 /** Turn a completed connection into the live arena session. */
-function launchSession(shell: Shell, conn: Connection): Game {
-  // The server's map, regenerated deterministically from the welcome seed + cap.
-  // The chart layer is built inside buildGame — it needs the camera's zoom.
-  const map = mapFromWelcome(conn.welcome);
+function buildSession(shell: Shell, conn: Connection): Game {
   const { stage } = shell;
-  const game = buildGame(stage, conn, map, shell.audio, loadSavedClass(), shell.portal, shell.settingsOverlay);
+  // The chart layer is built inside buildGame — it needs the camera's zoom.
+  const game = buildGame(stage, conn, conn.map, shell.audio, loadSavedClass(), shell.portal, shell.settingsOverlay);
   gameRef = game; // the settings overlay's late-bound view of the live match
   // Everything that outlives a frame is collected here and dropped by the
   // collapse hand-back's teardown (game/wayOut.ts endSession).
@@ -242,6 +242,24 @@ function launchSession(shell: Shell, conn: Connection): Game {
   return game;
 }
 
+/**
+ * Build the session, then tell the server this captain has loaded.
+ *
+ * SAID ONCE THE LOOP IS ATTACHED, NOT ON ITS FIRST FRAME: a hidden tab draws
+ * none, and its captain would hold the whole match's countdown.
+ */
+function launchSession(shell: Shell, conn: Connection): Game {
+  try {
+    const game = buildSession(shell, conn);
+    gameBuilt(conn.room);
+    return game;
+  } catch (err) {
+    leaveForGood(conn.room);
+    releaseSessionLock();
+    throw stepFailed('building the game', err);
+  }
+}
+
 /** Why a mount was refused before it started (`Error.message`). */
 export const MOUNT_REFUSED = Object.freeze({
   /** Another tab of this browser is in a match (app/sessionLock.ts) — the
@@ -251,27 +269,43 @@ export const MOUNT_REFUSED = Object.freeze({
   alreadyMounted: 'already-mounted',
 });
 
+/** Hold a finished connection until the stage is up. The room can still end in
+ *  that time, and a stage that fails has no use for it. */
+async function heldForStage(conn: Connection, booting: Promise<Shell>): Promise<Connection> {
+  try {
+    await inStep('waiting for the stage', Promise.race([conn.over, booting]));
+    return conn;
+  } catch (err) {
+    leaveForGood(conn.room);
+    throw err;
+  }
+}
+
 /**
  * Build the shell and make the connection SIDE BY SIDE (a seat is held for a
  * short time only, and the stage waits on fonts), then undo whichever half
  * succeeded if the other did not: the lock is freed, the token cleared, the
- * room left and the stage dropped, and the mount rejects with the reason.
+ * room left and the stage dropped, and the mount rejects with the reason. A
+ * stage that fails, or `given` aborting, also stops the connection, which can
+ * otherwise wait half a minute for the server's map.
  */
-async function assemble(app: HTMLElement, connect: () => Promise<Connection>): Promise<{ shell: Shell; conn: Connection }> {
-  const [booted, joined] = await Promise.allSettled([bootShell(app), connect()]);
+async function assemble(
+  app: HTMLElement,
+  connect: (signal: AbortSignal) => Promise<Connection>,
+  given?: AbortSignal,
+): Promise<{ shell: Shell; conn: Connection }> {
+  const stop = new AbortController();
+  const giveUp = (): void => stop.abort();
+  given?.addEventListener('abort', giveUp, { once: true });
+  const booting = inStep('building the stage', bootShell(app));
+  booting.catch(giveUp);
+  const joining = connect(stop.signal).then((conn) => heldForStage(conn, booting));
+  const [booted, joined] = await Promise.allSettled([booting, joining]);
+  given?.removeEventListener('abort', giveUp);
   if (booted.status === 'fulfilled' && joined.status === 'fulfilled') {
     return { shell: booted.value, conn: joined.value };
   }
   if (booted.status === 'fulfilled') dropShell(booted.value);
-  // The leave's ack can re-save the token (net/connection.ts persists on every
-  // ack), so the resume keys are forgotten again once it settles — as the
-  // cancelled resume does.
-  if (joined.status === 'fulfilled') {
-    void joined.value.room
-      .leave()
-      .catch(() => undefined)
-      .finally(clearResumeToken);
-  }
   clearResumeToken();
   releaseSessionLock();
   throw (booted.status === 'rejected' ? booted.reason : (joined as PromiseRejectedResult).reason) as Error;
@@ -299,7 +333,7 @@ async function mountSeat(opts: SeatMount): Promise<void> {
   // token and are cleared with it.
   savePrivateMatch(opts.private);
   saveResumeMount(ownMountPath());
-  const { shell, conn } = await assemble(app, () => arenaFromSeat(opts.seat));
+  const { shell, conn } = await assemble(app, (signal) => arenaFromSeat(opts.seat, signal));
   launchSession(shell, conn);
   // FUNNEL: match_start (Story 7.2, Eric ruling R4 — "room joined + welcome").
   // On the seat path only: a resume is not a match starting.
@@ -311,49 +345,35 @@ async function mountSeat(opts: SeatMount): Promise<void> {
 export const RESUME_CANCELLED = 'resume-cancelled';
 
 /**
- * The page gave up on this resume (its cap ran out, main.ts) while it was
- * still assembling: leave the room it may have joined and forget the resume
- * keys (a late ack may have re-saved the token). Nothing else — no session, no
- * history, no storage.
- */
-function abandonCancelledResume(conn: Connection | null): never {
-  clearResumeToken();
-  releaseSessionLock();
-  if (conn !== null) {
-    void conn.room
-      .leave()
-      .catch(() => undefined)
-      .finally(clearResumeToken);
-  }
-  throw new Error(RESUME_CANCELLED);
-}
-
-/**
  * THE REFRESH RESUME (Story 6.7; Story 13.5, R3): a reload of `/play/<id>`
  * puts the captain back in the match the tab's stored token addresses.
  *
  * Every failure REJECTS, with the lock handed back and the token cleared; the
  * page (main.ts) then goes to the front page. A refused session lock is a
  * failure like any other: this tab cannot have the match while another tab of
- * the browser is at sea. `signal` is the page's cap: once it is aborted the
- * resume is checked after every await and stops before the launch.
+ * the browser is at sea. `signal` is the page's cap: once it aborts, the resume
+ * stops wherever it is, leaves the room it may have joined, forgets the resume
+ * keys and launches nothing.
  */
 async function mountResume(opts: ResumeMount): Promise<void> {
   const cancelled = (): boolean => opts.signal?.aborted === true;
   const app = prepareDocument();
   armBackGuard(playPathOf(opts.roomId)); // as mountSeat: from the first moment
   if (!(await acquireSessionLock())) throw new Error(MOUNT_REFUSED.sessionBusy);
-  if (cancelled()) abandonCancelledResume(null);
+  if (cancelled()) {
+    clearResumeToken();
+    releaseSessionLock();
+    throw new Error(RESUME_CANCELLED);
+  }
   adoptResumeContext(); // BEFORE the rejoin: a failed resume clears what it reads
-  const { shell, conn } = await assemble(app, async () => {
-    const resumed = await resumeConnection();
+  const rejoin = async (signal: AbortSignal): Promise<Connection> => {
+    const resumed = await resumeConnection(signal);
     if (resumed === null) throw new Error('no resume token');
     return resumed;
+  };
+  const { shell, conn } = await assemble(app, rejoin, opts.signal).catch((err: unknown) => {
+    throw cancelled() ? new Error(RESUME_CANCELLED, { cause: err }) : err;
   });
-  if (cancelled()) {
-    dropShell(shell);
-    abandonCancelledResume(conn);
-  }
   const game = launchSession(shell, conn);
   game.resumeDeathCheck = true; // R7: did our hull sink while we were away?
   game.resumeCueSeed = true; // R13: this match predates us — do not fire its start cue
@@ -362,11 +382,16 @@ async function mountResume(opts: ResumeMount): Promise<void> {
 let mounted = false;
 
 /** The mount contract's one export (play/mountContract.ts). Resolves once the
- *  match is on screen; rejects when it could not be started. */
+ *  match is on screen, or once the page is on its way out because the match was
+ *  disbanded before it could be; rejects when it could not be started. */
 export const mountGame: MountGame = (opts) => {
   if (mounted) return Promise.reject(new Error(MOUNT_REFUSED.alreadyMounted));
   mounted = true;
-  return opts.kind === 'seat' ? mountSeat(opts) : mountResume(opts);
+  const mounting = opts.kind === 'seat' ? mountSeat(opts) : mountResume(opts);
+  return mounting.catch((err: unknown) => {
+    if (!(err instanceof MatchDisbanded)) throw err;
+    handBackCollapse(); // the captains queue again, as from a built game
+  });
 };
 
 /** Adopt a game built outside a match (the dev/perf staged scene) as the live

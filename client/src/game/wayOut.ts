@@ -149,6 +149,14 @@ export function requeueAfterCollapse(g: Game): void {
   g.requeue();
 }
 
+/** The hand-back itself. The mount calls it alone for a match that collapsed
+ *  before its game was built: there is no session to tear down then, and it has
+ *  already let go of the room. */
+export function handBackCollapse(): void {
+  writeRequeue(collapseHandBack(matchContext));
+  leaveToPage();
+}
+
 /**
  * THE COLLAPSE REQUEUE (Story 6.3, epic-6 amendment 18; Story 13.5, R11): the
  * arena told us this lobby is gone and can never refill.
@@ -163,10 +171,7 @@ export function requeueAfterCollapse(g: Game): void {
 export function makeGameRequeue(getG: () => Game | null): () => void {
   return makeRequeue({
     leaveRoom: () => getG()?.room.leave() ?? Promise.resolve(),
-    handBack: () => {
-      writeRequeue(collapseHandBack(matchContext));
-      leaveToPage();
-    },
+    handBack: handBackCollapse,
     onStart: () => {
       const g = getG();
       if (!g) return;

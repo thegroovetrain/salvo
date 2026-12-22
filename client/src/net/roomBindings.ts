@@ -609,14 +609,20 @@ export function bindRoom(conn: Connection, deps: RoomBindingDeps): RoomUnbind {
       if (latch.live) fn(...a);
     };
 
-  conn.sink.handler = gate((f: FrameMsg) => handleFrame(f, deps, s));
+  const onFrame = gate((f: FrameMsg) => handleFrame(f, deps, s));
+  const onResults = gate((msg: ResultsMsg) => {
+    deps.state.matchOver = true;
+    deps.onResults(msg);
+  });
+  conn.sink.handler = onFrame;
   // The sink is a mutable field, not a registration: restore the no-op the
   // connection was built with (connection.ts) rather than leave ours in place.
   undo.push(() => {
     conn.sink.handler = () => undefined;
   });
-  bindMessages(conn, deps, gate, undo);
+  bindMessages(conn, deps, onResults, gate, undo);
   bindRoomSignals(conn, deps, s, gate, undo);
+  replayEarly(conn, onFrame, onResults);
 
   return () => {
     if (!latch.live) return; // idempotent — see RoomUnbind (the SDK's remove() is not)
@@ -656,17 +662,14 @@ function freshBindState(): BindState {
 }
 
 /** The two server→client MESSAGE channels. */
-function bindMessages(conn: Connection, deps: RoomBindingDeps, gate: Gate, undo: RoomUnbind[]): void {
-  collectUnbind(
-    undo,
-    conn.room.onMessage(
-      MSG.results,
-      gate((msg: ResultsMsg) => {
-        deps.state.matchOver = true;
-        deps.onResults(msg);
-      }),
-    ),
-  );
+function bindMessages(
+  conn: Connection,
+  deps: RoomBindingDeps,
+  onResults: (msg: ResultsMsg) => void,
+  gate: Gate,
+  undo: RoomUnbind[],
+): void {
+  collectUnbind(undo, conn.room.onMessage(MSG.results, onResults));
   // Story 6.3: the cohort collapsed. Delegated verbatim — main.ts owns the
   // teardown, the copy and the latch; net's job is only to carry the reason.
   collectUnbind(
@@ -679,32 +682,26 @@ function bindMessages(conn: Connection, deps: RoomBindingDeps, gate: Gate, undo:
       }),
     ),
   );
-  replayEarlyResults(conn, deps);
 }
 
 /**
- * THE RESULTS RE-SEND THAT ARRIVED BEFORE US (Story 6.7).
+ * WHAT ARRIVED BEFORE US (net/connection.ts `EarlyMessages`), in its order and
+ * through the live channels' own handlers, so a replayed message and a live one
+ * cannot mean different things. Consumed once: the holder is emptied and stops
+ * recording.
  *
- * A fresh-page resume binds only once the welcome has resolved and the Game is
- * built, but on a resume core runs the reconnection deferred's `.then` — which
- * is where `ArenaRoom` re-sends `lastResults` — BEFORE it calls `onReconnect`,
- * where the welcome goes out. So a captain resuming into the results window
- * receives `results` first, and without this replay the final table would never
- * open: `results` is a ONE-SHOT, with no next tick to say it again.
- *
- * Handled through the SAME two statements the live handler above uses, so the
- * replayed message and a live one cannot mean different things. Consumed once —
- * `bound` stops the capture recording from here, and the slot is emptied — so a
- * later re-bind (the auto-requeue builds a fresh Connection anyway) can never
- * re-open a stale table.
+ * A message whose handler throws costs that message, as a live one does.
  */
-function replayEarlyResults(conn: Connection, deps: RoomBindingDeps): void {
-  const pending = conn.early.results;
+function replayEarly(conn: Connection, onFrame: (f: FrameMsg) => void, onResults: (msg: ResultsMsg) => void): void {
   conn.early.bound = true;
-  conn.early.results = null;
-  if (!pending) return;
-  deps.state.matchOver = true;
-  deps.onResults(pending);
+  for (const m of conn.early.messages.splice(0)) {
+    try {
+      if ('frame' in m) onFrame(m.frame);
+      else onResults(m.results);
+    } catch (err) {
+      console.error('[net] a message from before the game was built failed', err);
+    }
+  }
 }
 
 /** The four room SIGNALS: error/leave, plus Story 0.2's same-Room drop/resume

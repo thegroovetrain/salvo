@@ -733,17 +733,18 @@ function sceneCounts(stage: Stage, world: SceneWorld, game: StagedGameHandle): S
  */
 function stageConnection(
   world: SceneWorld,
-  mapRadius: number,
+  map: GameMap,
   serverT: number,
 ): { conn: Connection; sink: FrameSink; state: Record<string, unknown> } {
   const { room, state } = makeRoom(world, serverT);
   const sink: FrameSink = { handler: () => undefined };
   const conn: Connection = {
     room,
-    welcome: sceneWelcome(mapRadius, serverT), sink,
-    // Story 6.7's pre-bind capture: the staged scene has no server to re-send a
-    // one-shot, so it starts empty and already bound.
-    early: { results: null, bound: true },
+    welcome: sceneWelcome(map.radius, serverT), sink,
+    map, over: new Promise<never>(() => undefined), // a stub room never ends
+    // The pre-bind capture: the staged scene has no server to send anything
+    // early, so it starts empty and already bound.
+    early: { messages: [], bound: true },
   };
   return { conn, sink, state };
 }
@@ -875,7 +876,7 @@ export function runWorstCaseScene(deps: StageDeps): StageHarness {
   const world = buildSceneWorld(map.radius, STAGE_SEED, profile);
   const now = performance.now();
   const serverT = now + SCENE_EPOCH_MS;
-  const { conn, sink, state } = stageConnection(world, map.radius, serverT);
+  const { conn, sink, state } = stageConnection(world, map, serverT);
 
   const game = deps.start(conn, map, OWN_CLASS);
   game.camera.snapTo(world.ownStart);
