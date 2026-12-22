@@ -15,8 +15,9 @@
 //                                           only saves a KEYS scan
 //   host match  hc:gs:<serverId>:host       LIST of requests for ONE server
 //               hc:host:<requestId>:open    exists while the asker still waits:
-//                                           its expiry IS the deadline (no two
-//                                           hosts' clocks are ever compared)
+//                                           its expiry IS the deadline, less
+//                                           `replyTripMs` (no two hosts' clocks
+//                                           are ever compared)
 //               hc:meta:<metaId>:replies    LIST of replies for ONE Meta copy
 //   results     hc:results                  STREAM, read by the consumer group
 //                                           `meta`: one copy takes each entry

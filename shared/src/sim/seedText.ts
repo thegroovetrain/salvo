@@ -9,8 +9,8 @@
 // decimal suffix — text, text0, text1, text2, … — and is never surfaced to
 // players. Same failing text → same final seed, every time.
 //
-// The probe is injected so shared stays ignorant of who validates: the server
-// passes a test-generate of the map (catching only MapGenerationError).
+// The probe is injected so shared stays ignorant of who validates: the map
+// maker passes a test-generate of the map (catching only MapGenerationError).
 
 import { CONFIG } from '../constants.js';
 
