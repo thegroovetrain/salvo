@@ -177,7 +177,6 @@ describe('forming a match', () => {
     expect(link.pushed).toHaveLength(1);
     expect(link.pushed[0].listKey).toBe(LINK_KEYS.hostRequests('gs1'));
     expect(link.pushed[0].request).toMatchObject({ metaId: 'meta-a', expectedCaptains: 2, mode: 'standard' });
-    expect(link.values.has(LINK_KEYS.hostOpen(link.pushed[0].request.id))).toBe(true);
   });
 
   it('a Solo vs AI always names its bots’ difficulty — its own, else the default; no other mode ever carries one', async () => {

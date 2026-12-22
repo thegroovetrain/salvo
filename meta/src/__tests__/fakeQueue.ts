@@ -26,6 +26,7 @@ import {
   type QueuePort,
   type SoloEntry,
   type StoredBatch,
+  type AbandonedMatch,
   type TicketOutcome,
   type TicketState,
 } from '../queuePort.js';
@@ -384,16 +385,14 @@ export class FakeQueueStore implements QueuePort {
     return settled;
   }
 
-  async failAbandoned(ttlMs: number): Promise<string[]> {
+  async failAbandoned(ttlMs: number): Promise<AbandonedMatch[]> {
     this.check();
-    const failed: string[] = [];
+    const failed: AbandonedMatch[] = [];
     for (const [id, deadline] of [...this.forming]) {
       if (deadline > this.clock.now) continue;
-      for (const { t } of this.batch(id)?.m ?? []) {
-        if (this.mark(t) !== formingMark(id)) continue;
-        this.marks.set(t, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + ttlMs });
-        failed.push(t);
-      }
+      const told = (this.batch(id)?.m ?? []).filter(({ t }) => this.mark(t) === formingMark(id));
+      for (const { t } of told) this.marks.set(t, { value: encodeOutcome({ k: 'failed' }), until: this.clock.now + ttlMs });
+      if (told.length > 0) failed.push({ id, captains: told.length });
       this.endBatch(id);
     }
     return failed;

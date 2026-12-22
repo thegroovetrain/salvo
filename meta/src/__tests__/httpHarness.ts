@@ -76,10 +76,11 @@ export async function bootHttp(w: World, o: HttpOptions = {}): Promise<HttpCopy>
   const aboard = () => copy.lobbies.aboard();
   const app = createApp({
     build: { version: '9.9.9-test', build: 'abc123' },
+    log: copy.log,
     portalOrigins: [PORTAL],
     proxyHops: o.proxyHops,
-    queue: { queue: copy.queue, streams: queueStreams, door, admitJoin, admitCreate },
-    lobby: { lobbies: copy.lobbies, streams: lobbyStreams, door, admitCreate },
+    queue: { log: copy.log, queue: copy.queue, streams: queueStreams, door, admitJoin, admitCreate },
+    lobby: { log: copy.log, lobbies: copy.lobbies, streams: lobbyStreams, door, admitCreate },
     live: { live: new LiveCounts({ servers, queue: queueCounts, lobbies: aboard, counters: w.counters, now: () => w.clock.now }) },
     dev: o.dev === true
       ? { former: o.former ?? w.former, door, servers, metaId: 'meta-test', queue: queueCounts, lobbies: aboard, line: () => copy.line.held() }

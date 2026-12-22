@@ -45,6 +45,11 @@ export const LINK_TIMING = {
    *  by the time an arena takes to build, so a match that is started is one
    *  whose seats still reach a waiting asker. */
   hostStartByMs: 3500,
+  /** The reply's trip back: the asker's open key goes this much before its wait
+   *  ends, so a server that still sees the key can answer in time. A server
+   *  therefore starts only with `hostTimeoutMs - hostStartByMs - replyTripMs` of
+   *  the key's life left — the same moment, seen from its side. */
+  replyTripMs: 250,
   /** A request or reply nobody collected is swept after this long. */
   mailboxTtlMs: 30000,
   /** A result a Meta API copy took but never acknowledged is taken over by

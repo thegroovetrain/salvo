@@ -469,7 +469,7 @@ describe('one step’s walk down the line', () => {
     const source: LineSource = {
       async freeze(ref) {
         onFreeze(ref, clock);
-        return { request: { mode: 'standard', botFill: false, captains: [captain(ref)] }, tickets: [ref] };
+        return { request: { mode: 'standard', botFill: false, captains: [captain(ref)] }, tickets: [ref], ids: { batchId: ref } };
       },
       async release() {},
       async settle() {},

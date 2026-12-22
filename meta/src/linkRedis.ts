@@ -66,8 +66,15 @@ export function createMetaLinkPort(conn: LinkConnections): MetaLinkPort {
     async openRequest(openKey, ttlMs) {
       await commands.set(openKey, '1', 'PX', ttlMs);
     },
+    async closeRequest(openKey) {
+      await commands.del(openKey);
+    },
     async pushRequest(listKey, json, ttlMs) {
-      await commands.multi().rpush(listKey, json).pexpire(listKey, ttlMs).exec();
+      const done = await commands.multi().rpush(listKey, json).pexpire(listKey, ttlMs).exec();
+      // A transaction resolves even when a command in it failed: a request that
+      // was never pushed must be an error here, not a silent wait for a reply.
+      const failed = done?.find(([err]) => err !== null)?.[0];
+      if (failed) throw failed;
     },
     async nextReply(listKey, timeoutSec) {
       const hit = await replies.blpop(listKey, timeoutSec);

@@ -132,6 +132,9 @@ export class LobbyStreams {
       stream.send(next.event, next.data);
       return;
     }
+    // Usually the captain's own leave; the same word also ends a lobby Redis
+    // lost. `<lobby id>:<version>` is what the stream was last told.
+    if (next.event === LOBBY_EVENT.gone) this.deps.log.info('lobby.stream.gone', { lobbyId: this.pushed.get(ticket)?.split(':')[0] });
     stream.send(next.event, next.data);
     this.pushed.delete(ticket);
     this.hub.end(ticket);

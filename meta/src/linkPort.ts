@@ -25,6 +25,8 @@ export interface MetaLinkPort {
   // --- host this match --------------------------------------------------------
   /** Mark a request as still wanted for `ttlMs` (its deadline). */
   openRequest(openKey: string, ttlMs: number): Promise<void>;
+  /** The request is no longer wanted: the asker stopped waiting. */
+  closeRequest(openKey: string): Promise<void>;
   /** Push a request onto ONE game server's list, swept after `ttlMs`. */
   pushRequest(listKey: string, json: string, ttlMs: number): Promise<void>;
   /** Block up to `timeoutSec` for the next reply on this copy's list. */
