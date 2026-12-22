@@ -17,4 +17,4 @@ She was 24 years old when World War II began, and she fought through most of it.
 
 {{ship warspite}}
 
-HMS Warspite's own text goes here: how it plays, what it is good at, and what to watch out for.
+Warspite fires faster than any other ship. Her guns, torpedoes and mines all reload sooner, so she can keep shooting while other captains wait. Stay on your target and keep the shells coming.

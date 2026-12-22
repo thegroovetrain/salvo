@@ -47,7 +47,7 @@ warnings: []
 
 ### 2026-12-22 — Eric's page order (after the first build)
 
-Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same text position on all four pages. Then he removed the "History" header from all four ("Completely unnecessary"), so the pages have no side-menu row of their own.
+Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same text position on all four pages. Then he removed the "History" header from all four ("Completely unnecessary"), so the pages have no side-menu row of their own. Then the four in-game paragraphs replaced the placeholder lines, each approved by him in chat (this overrides the intent contract's "Never").
 
 ## Review Triage Log
 
@@ -112,4 +112,4 @@ She spent the rest of the war in the Pacific and was in Tokyo Bay for the Japane
 - **Built:** the four ship pages (`description`, `## History`, picture, two paragraphs) and four pictures in `client/public/site/guide/ships/`. No code changed.
 - **Reviews:** two Fable passes (one with a web fact check) and Codex: no confirmed factual error, no rendering defect, pictures match their sources.
 - **Verified:** lint, client type-check and client tests pass; the site build's four pages carry the description, picture and text and not the source comments; in a browser at 1366×768 and 1920×1080 every picture is within the 760 px text width with no sideways scroll.
-- **Residual:** the placeholder line for the in-game paragraph is still public on each page until Eric writes it. Pictures push the text down as they load, as on How to Play.
+- **Residual:** pictures push the text down as they load, as on How to Play.

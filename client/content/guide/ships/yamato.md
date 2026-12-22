@@ -17,4 +17,4 @@ She fought enemy ships with her main guns only once, off Samar in October 1944. 
 
 {{ship yamato}}
 
-Yamato's own text goes here: how it plays, what it is good at, and what to watch out for.
+Yamato has the biggest guns and the heaviest armor in the game. Every shell that lands hurts, and she can take a beating while she lines up the next one. You pay for it in speed. She is the slowest ship on the water and her guns take a long time to reload, so make each shot count and don't expect to outrun anything, including the storm.

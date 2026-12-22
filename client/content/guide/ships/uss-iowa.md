@@ -17,4 +17,4 @@ She spent the rest of the war in the Pacific and was in Tokyo Bay for the Japane
 
 {{ship iowa}}
 
-USS Iowa's own text goes here: how it plays, what it is good at, and what to watch out for.
+Iowa is the fastest ship in the game, and she has the best radar. Her picture of the water is always the freshest, and she has the speed to act on it: chase down a damaged ship, or leave a fight that's going badly. She can't take a beating like the heavier ships can, so pick your fights.

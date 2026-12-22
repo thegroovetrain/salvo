@@ -17,4 +17,4 @@ On 24 May, in the Denmark Strait, a shell from Bismarck hit the British battlecr
 
 {{ship bismarck}}
 
-Bismarck's own text goes here: how it plays, what it is good at, and what to watch out for.
+Bismarck is a bruiser. She has heavy armor, a steady rate of fire and no glaring weakness. She can take a hit, give one back and keep going, so don't be afraid of a straight fight.
