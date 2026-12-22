@@ -71,9 +71,16 @@ export function createMapsPort(redisUrl: string): MapsRedis {
   const commands = connect(redisUrl);
   const blocking = connect(redisUrl);
   return {
-    async nextWanted(listKey, timeoutSec) {
+    takeWanted: (listKey) => commands.run((r) => r.lpop(listKey)),
+    async waitWanted(listKey, timeoutSec) {
       const hit = await blocking.run((r) => r.blpop(listKey, timeoutSec));
       return hit === null ? null : hit[1];
+    },
+    async dropCopies(listKey, raw) {
+      await commands.run((r) => r.lrem(listKey, 0, raw));
+    },
+    async isOpen(openKey) {
+      return (await commands.run((r) => r.exists(openKey))) === 1;
     },
     async reply(listKey, bytes, ttlMs) {
       await commands.run((r) => answers(r.multi().rpush(listKey, Buffer.from(bytes)).pexpire(listKey, ttlMs).exec()));

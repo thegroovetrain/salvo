@@ -4,8 +4,14 @@
 // Redis is away; none of them waits for it to come back.
 
 export interface MapsPort {
+  /** The next ask on `listKey` if one is there now; null on none. */
+  takeWanted(listKey: string): Promise<string | null>;
   /** Block up to `timeoutSec` for the next ask on `listKey`; null on none. */
-  nextWanted(listKey: string, timeoutSec: number): Promise<string | null>;
+  waitWanted(listKey: string, timeoutSec: number): Promise<string | null>;
+  /** Remove every ask on `listKey` that is the same bytes as `raw`. */
+  dropCopies(listKey: string, raw: string): Promise<void>;
+  /** Does somebody still wait for this ask? */
+  isOpen(openKey: string): Promise<boolean>;
   /** Push a reply onto the asker's list, which is swept after `ttlMs`. */
   reply(listKey: string, bytes: Uint8Array, ttlMs: number): Promise<void>;
   /** Append a map to the ready list and restart its expiry; how many it now

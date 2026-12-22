@@ -38,6 +38,8 @@ let lines: Line[];
 let seeds: number[];
 /** Runs inside the generator, before it answers: the middle of a map. */
 let during: (seed: number) => void;
+/** The pauses the loop took after a Redis failure. */
+let pauses: number;
 let maker: MapMaker;
 
 function build(): MapMaker {
@@ -53,7 +55,7 @@ function build(): MapMaker {
       return tinyMap();
     },
     newSeed: () => STOCK_SEED,
-    retryMs: 0,
+    pause: async () => void (pauses += 1),
   });
 }
 
@@ -61,6 +63,7 @@ beforeEach(() => {
   port = new FakePort();
   lines = [];
   seeds = [];
+  pauses = 0;
   during = () => undefined;
   maker = build();
 });
@@ -169,11 +172,34 @@ describe('an asked-for map', () => {
     expect(answered('room-1').seed).toBe(7);
   });
 
-  it('asked twice gives the same map twice', async () => {
+  it('asked again while still queued is made once, and other asks keep their place', async () => {
+    port.ask('room-1', { seedText: 'bänanas' });
+    port.ask('room-2', { seed: 8 });
+    port.ask('room-1', { seedText: 'bänanas' });
+    port.ask('room-3', { seed: 9 });
+    port.ask('room-1', { seedText: 'bänanas' });
+    await steps(3);
+    expect(port.replies().map((r) => r.id)).toEqual(['room-1', 'room-2', 'room-3']);
+    expect(port.wanted).toEqual([]);
+  });
+
+  it('asked again after its reply, by a room still waiting, is made again: the reply was lost', async () => {
     port.ask('room-1', { seed: 7 });
+    await maker.step();
     port.ask('room-1', { seed: 7 });
-    await steps(2);
+    await maker.step();
     expect(port.replies().map((r) => r.ok && entryIn(r.entry).seed)).toEqual([7, 7]);
+  });
+
+  it('that nobody waits for any more is skipped with one line, and the next is made', async () => {
+    port.ask('room-1', { seed: 7 });
+    port.ask('room-1', { seed: 7 });
+    port.stopWaiting('room-1');
+    port.ask('room-2', { seed: 8 });
+    await steps(2);
+    expect(seeds).toEqual([8]);
+    expect(port.replies().map((r) => r.id)).toEqual(['room-2']);
+    expect(linesOf('map.wanted')).toEqual([{ level: 'info', event: 'map.wanted', fields: { state: 'stale', id: 'room-1' } }]);
   });
 
   it('that cannot be made is answered with a failure and the loop goes on', async () => {
@@ -194,6 +220,41 @@ describe('an asked-for map', () => {
     await steps(3);
     expect(linesOf('map.wanted').length).toBe(2);
     expect(port.replies().map((r) => r.id)).toEqual(['room-2']);
+  });
+});
+
+describe('the look at the wanted list', () => {
+  it('does not wait while the stock fills, and waits once it is full', async () => {
+    await fill();
+    port.looks.length = 0;
+    await steps(3);
+    expect(port.looks).toEqual(['waiting', 'waiting', 'waiting']);
+    port.take();
+    port.take();
+    port.looks.length = 0;
+    await steps(3);
+    expect(port.looks).toEqual(['waiting', 'at once', 'waiting']);
+  });
+
+  it('waits after a stock map that could not be made: no busy loop', async () => {
+    await steps(2); // filling: the next look is at once
+    during = () => {
+      throw new Error('boom');
+    };
+    port.looks.length = 0;
+    await steps(4);
+    expect(port.looks).toEqual(['at once', 'waiting', 'waiting', 'waiting']);
+  });
+
+  it('is followed by a pause on every pass a Redis failure ends, filling or not', async () => {
+    await steps(2);
+    port.down = true;
+    await steps(3);
+    expect(pauses).toBe(3);
+    port.down = false;
+    port.full = true; // reads answer, the append does not
+    await steps(3);
+    expect(pauses).toBe(6);
   });
 });
 

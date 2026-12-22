@@ -1,10 +1,21 @@
 // THE LOOP. One pass at a time, one map at a time:
 //
-//   1. wait up to a second for an ask on the wanted list. One came: make that
-//      map and push the reply. A match is waiting, so this always comes first,
-//      and it is looked at again between any two maps;
+//   1. look at the wanted list. An ask is there: make that map and push the
+//      reply. A match is waiting, so this always comes first, and it is looked
+//      at again between any two maps;
 //   2. nothing asked: if the ready list is shorter than the target for the game
 //      servers live now, make ONE map from a fresh random seed and append it.
+//
+// THE LOOK WAITS up to a second, except in the middle of filling the stock: a
+// pass that just appended a map and left the list short is followed at once by
+// the next. Nothing else hurries, so a stock map that will not make, or a full
+// stock, costs one look a second, and a Redis failure has its own pause.
+//
+// ONE ASK, ONE MAP. A room that has waited long asks again with the same bytes:
+// the copies still queued are dropped when the first is taken. An ask whose
+// `open` key is gone has nobody waiting and nothing is made for it. A copy that
+// comes later, with the key still there, IS made again: its first reply was
+// lost.
 //
 // An asked-for map goes to its asker and never into the stock. Nothing here
 // ever shortens the ready list: with fewer servers it simply is not refilled
@@ -50,7 +61,7 @@ export interface MakerDeps {
   /** Test seams; the defaults are the real ones. */
   generate?: Generate;
   newSeed?: () => number;
-  retryMs?: number;
+  pause?: (ms: number) => Promise<void>;
 }
 
 /** How long one look at the wanted list waits, s. */
@@ -76,6 +87,10 @@ function stockFailure(err: unknown): string {
   return err instanceof MapGenerationError ? `no valid map in ${err.attempts} draws` : messageOf(err);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function newRandomSeed(): number {
   return randomInt(0x1_0000_0000);
 }
@@ -85,7 +100,7 @@ export class MapMaker {
   private readonly log: MakerLog;
   private readonly generate: Generate;
   private readonly newSeed: () => number;
-  private readonly retryMs: number;
+  private readonly pause: (ms: number) => Promise<void>;
 
   private stopping = false;
   private running: Promise<void> | undefined;
@@ -95,13 +110,16 @@ export class MapMaker {
   private servers = 0;
   private level: Level = { stock: 0, target: stockTarget(0) };
   private filled = false;
+  /** The last stock pass appended a map and left the list short: look at the
+   *  wanted list without waiting. */
+  private filling = false;
 
   constructor(deps: MakerDeps) {
     this.port = deps.port;
     this.log = deps.log;
     this.generate = deps.generate ?? generateMapCounted;
     this.newSeed = deps.newSeed ?? newRandomSeed;
-    this.retryMs = deps.retryMs ?? RETRY_MS;
+    this.pause = deps.pause ?? sleep;
   }
 
   start(): void {
@@ -121,7 +139,7 @@ export class MapMaker {
   /** One pass. Never throws. */
   async step(): Promise<void> {
     try {
-      const raw = await this.port.nextWanted(MAP_STOCK_KEYS.wanted, WANTED_WAIT_SEC);
+      const raw = await this.nextWanted();
       if (raw !== null) await this.answer(raw);
       else if (!this.stopping) await this.restock();
       // Only a WHOLE pass ends an outage: a Redis that answers reads and
@@ -129,8 +147,14 @@ export class MapMaker {
       this.redisAnswered();
     } catch (err) {
       this.redisFailed(err);
-      await new Promise((resolve) => setTimeout(resolve, this.retryMs));
+      await this.pause(RETRY_MS);
     }
+  }
+
+  private nextWanted(): Promise<string | null> {
+    return this.filling
+      ? this.port.takeWanted(MAP_STOCK_KEYS.wanted)
+      : this.port.waitWanted(MAP_STOCK_KEYS.wanted, WANTED_WAIT_SEC);
   }
 
   // --- a match is waiting -----------------------------------------------------
@@ -139,6 +163,11 @@ export class MapMaker {
     const ask = parseWantedMap(raw);
     if (ask === undefined) {
       this.log.warn('map.wanted', { state: 'unreadable', length: raw.length });
+      return;
+    }
+    await this.port.dropCopies(MAP_STOCK_KEYS.wanted, raw);
+    if (!(await this.port.isOpen(MAP_STOCK_KEYS.open(ask.id)))) {
+      this.log.info('map.wanted', { state: 'stale', id: ask.id });
       return;
     }
     const made = this.make(() => this.wantedEntry(ask));
@@ -164,6 +193,7 @@ export class MapMaker {
   // --- the stock --------------------------------------------------------------
 
   private async restock(): Promise<void> {
+    this.filling = false; // until this pass has appended a map
     await this.readLevel();
     if (this.level.stock >= this.level.target) return;
     const made = this.make(() => mapFromSeed(this.newSeed(), this.generate));
@@ -173,6 +203,7 @@ export class MapMaker {
     }
     const stock = await this.port.addReady(MAP_STOCK_KEYS.ready, made.bytes, MAP_STOCK_TIMING.readyTtlMs);
     this.level = { ...this.level, stock };
+    this.filling = stock < this.level.target;
     const { draws, buildMs } = made.entry;
     this.log.info('map.made', { for: 'stock', draws, buildMs, bytes: made.bytes.length, ...this.level });
     this.noteFilled();

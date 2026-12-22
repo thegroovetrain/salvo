@@ -9,6 +9,10 @@ export class FakePort implements MapsPort {
   readonly wanted: string[] = [];
   readonly index = new Set<string>();
   readonly live = new Set<string>();
+  /** The `open` keys of the asks somebody still waits for. */
+  readonly open = new Set<string>();
+  /** How each look at the wanted list was made. */
+  readonly looks: Array<'at once' | 'waiting'> = [];
   readonly expiries = new Map<string, number>();
   /** Every call rejects, as with Redis away. */
   down = false;
@@ -27,9 +31,15 @@ export class FakePort implements MapsPort {
     }
   }
 
-  /** Push an ask exactly as a game server does. */
+  /** Ask exactly as a game server does: the open key, then the ask. */
   ask(id: string, what: { seed: number } | { seedText: string }, serverId = 'gs1'): void {
+    this.open.add(MAP_STOCK_KEYS.open(id));
     this.wanted.push(JSON.stringify({ v: MAP_VERSION, id, serverId, ...what }));
+  }
+
+  /** The asker's wait is over. */
+  stopWaiting(id: string): void {
+    this.open.delete(MAP_STOCK_KEYS.open(id));
   }
 
   /** A game server taking a map. */
@@ -67,9 +77,30 @@ export class FakePort implements MapsPort {
 
   // --- the port ---------------------------------------------------------------
 
-  async nextWanted(): Promise<string | null> {
+  async takeWanted(): Promise<string | null> {
+    return this.look('at once');
+  }
+
+  /** Never really waits: an empty list answers null at once. */
+  async waitWanted(): Promise<string | null> {
+    return this.look('waiting');
+  }
+
+  private look(how: 'at once' | 'waiting'): string | null {
+    this.looks.push(how);
     this.gate();
     return this.wanted.shift() ?? null;
+  }
+
+  async dropCopies(_listKey: string, raw: string): Promise<void> {
+    this.gate();
+    const kept = this.wanted.filter((ask) => ask !== raw);
+    this.wanted.splice(0, this.wanted.length, ...kept);
+  }
+
+  async isOpen(openKey: string): Promise<boolean> {
+    this.gate();
+    return this.open.has(openKey);
   }
 
   async reply(listKey: string, bytes: Uint8Array, ttlMs: number): Promise<void> {
