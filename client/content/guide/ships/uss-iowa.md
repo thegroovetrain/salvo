@@ -9,8 +9,6 @@ ship: iowa
 
 ![USS Iowa firing her 16-inch guns to starboard in August 1984](/site/guide/ships/uss-iowa.webp)
 
-## History
-
 USS Iowa was the lead ship of her class, built at the New York Navy Yard and commissioned on 22 February 1943. She carried nine 16-inch guns and could make 33 knots. In November 1943 she took President Roosevelt across the Atlantic on his way to the Cairo and Tehran conferences. On the way, the destroyer USS William D. Porter accidentally fired a torpedo at her during a drill. Iowa turned hard, and it exploded astern.
 
 She spent the rest of the war in the Pacific and was in Tokyo Bay for the Japanese surrender. She came back into service for the Korean War, and again in 1984 with Tomahawk and Harpoon missiles added to her guns. In April 1989 an explosion in her Number Two turret killed 47 of her crew. She was decommissioned for the last time in 1990, and since July 2012 she has been a museum ship at the Port of Los Angeles.
