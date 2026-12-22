@@ -47,7 +47,7 @@ warnings: []
 
 ### 2026-12-22 — Eric's page order (after the first build)
 
-Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same text position on all four pages. Then he removed the "History" header from all four ("Completely unnecessary"), so the pages have no side-menu row of their own. Then the four in-game paragraphs replaced the placeholder lines, each approved by him in chat (this overrides the intent contract's "Never").
+Eric: title, then image (*"Keep these the same size"*), then History, then the in-game paragraph. This replaces the order in the task list and the picture sizes in the Code Map and Auto Run Result: pictures are all 760×570 crops, and the stat block moved below History, with the in-game paragraph. Checked in a browser at 1366×768 and 1920×1080: same order, same picture box and same text position on all four pages. Then he removed the "History" header from all four ("Completely unnecessary"), so the pages have no side-menu row of their own. Then the four in-game paragraphs replaced the placeholder lines, each approved by him in chat (this overrides the intent contract's "Never"). Last, his answers on the review's wording notes: the Warspite sentence stays; "Fully loaded," takes its comma; Yamato's hits read "at least eleven torpedo hits and six bomb hits" ("Whatever is accurate. Verify."): the figure in the Naval History and Heritage Command's H-Gram 044 (read as a search excerpt; the page would not load) and Wikipedia (Garzke & Dulin; Whitley). Other counts run from 7 to 16 torpedoes.
 
 ## Review Triage Log
 
@@ -79,9 +79,9 @@ The archive's other Bismarck battle frames (Bundesarchiv, Lagemann) are CC BY-SA
 
 **yamato** description: The history of Yamato, the World War II battleship with the largest guns ever put to sea, and her stats in Hullcracker, a free naval battle royale.
 
-The Japanese battleship Yamato was built in secret at Kure and commissioned on 16 December 1941, nine days after the attack on Pearl Harbor. Fully loaded she displaced about 72,000 tons, and her nine 18.1-inch guns were the largest ever mounted on a warship. She served as Admiral Yamamoto's flagship during the Battle of Midway, but her battle group was too far from the fighting to take part.
+The Japanese battleship Yamato was built in secret at Kure and commissioned on 16 December 1941, nine days after the attack on Pearl Harbor. Fully loaded, she displaced about 72,000 tons, and her nine 18.1-inch guns were the largest ever mounted on a warship. She served as Admiral Yamamoto's flagship during the Battle of Midway, but her battle group was too far from the fighting to take part.
 
-She fought enemy ships with her main guns only once, off Samar in October 1944. In April 1945 she was sent toward Okinawa on a one-way mission, with orders to beach herself and fight on as a gun battery. American carrier aircraft caught her on 7 April. After at least nine torpedo hits and ten bomb hits she rolled over and a magazine exploded. About 3,000 of her 3,332 crew died. Her wreck was found in 1985, in two main pieces, under 340 meters of water.
+She fought enemy ships with her main guns only once, off Samar in October 1944. In April 1945 she was sent toward Okinawa on a one-way mission, with orders to beach herself and fight on as a gun battery. American carrier aircraft caught her on 7 April. After at least eleven torpedo hits and six bomb hits she rolled over and a magazine exploded. About 3,000 of her 3,332 crew died. Her wreck was found in 1985, in two main pieces, under 340 meters of water.
 
 **bismarck** description: The history of Bismarck, the German battleship that sank HMS Hood and was hunted down in 1941, and her stats in Hullcracker, a free naval battle royale.
 
