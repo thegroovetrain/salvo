@@ -26,10 +26,10 @@
 // transcendental on the generation path (Math.sqrt is IEEE-exact and allowed;
 // PI below is the pi double inlined as a literal so the source-scanning guard
 // in map.test.ts stays uniform with noise.ts/heightField.ts). Identical
-// (seed, playerCap) yields a deep-equal map — vertex, pole, contour and
+// seed yields a deep-equal map — vertex, pole, contour and
 // height cell — on every engine.
 
-import { CONFIG, mapRadius } from '../constants.js';
+import { CONFIG } from '../constants.js';
 import type { Vec2 } from '../math/vec.js';
 import type { Contour, Island } from '../types.js';
 import {
@@ -469,12 +469,11 @@ export function mapIsNavigable(map: MapShape): boolean {
 export class MapGenerationError extends Error {
   constructor(
     readonly seed: number,
-    readonly playerCap: number,
     readonly attempts: number,
   ) {
     super(
       `generateMap: no map satisfying all invariants for seed=${seed} ` +
-        `playerCap=${playerCap} after ${attempts} reseeded draws ` +
+        `after ${attempts} reseeded draws ` +
         `(coverage band [${P.coverMin}, ${P.coverMax}] + navigability + >=1 landmass) — the terrain panel is broken`,
     );
     this.name = 'MapGenerationError';
@@ -499,8 +498,8 @@ function isValid(map: MapShape): boolean {
 }
 
 /**
- * Generate the map for `seed` and `playerCap`. Deterministic: identical
- * (seed, playerCap) always yields a deep-equal map — vertex, pole, contour
+ * Generate the map for `seed`. The ocean is one fixed size
+ * (`CONFIG.map.baseRadius`). Deterministic: an identical seed always yields a deep-equal map — vertex, pole, contour
  * and height cell — on every platform (integer-hashed noise, fixed pass
  * order, no transcendentals, no unordered iteration).
  *
@@ -510,16 +509,28 @@ function isValid(map: MapShape): boolean {
  * — would differ between the two sides. (~5ms of the budget; the deep-equal
  * guarantee is worth more.)
  */
-export function generateMap(seed: number, playerCap: number = CONFIG.map.playerCap): GameMap {
-  const radius = mapRadius(playerCap);
+export function generateMap(seed: number): GameMap {
+  return generateMapCounted(seed).map;
+}
+
+/** A generated map and how many draws the generator needed (1 = the first). */
+export interface CountedMap {
+  map: GameMap;
+  draws: number;
+}
+
+/** `generateMap`, also saying how many draws it took: the map maker's logs
+ *  carry the figure (shared/src/mapStock.ts). Same map, byte for byte. */
+export function generateMapCounted(seed: number): CountedMap {
+  const radius = CONFIG.map.baseRadius;
   const spawnRing = radius * CONFIG.map.spawnFraction;
   // NO GIVE-UP (Eric 2026-10-07): an invalid draw is reseeded and generation
   // goes on; see MapGenerationError for the one case that still throws.
   for (let attempt = 0; attempt < RESEED_CAP; attempt++) {
     const map = drawMap(drawSeed(seed, attempt), radius, spawnRing);
-    if (map !== null) return map;
+    if (map !== null) return { map, draws: attempt + 1 };
   }
-  throw new MapGenerationError(seed, playerCap, RESEED_CAP);
+  throw new MapGenerationError(seed, RESEED_CAP);
 }
 
 /** One draw of the generator at `seed`; null when the finished field fails an

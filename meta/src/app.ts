@@ -34,7 +34,8 @@ import { corsMiddleware } from './cors.js';
 import { devRouter, type DevDeps } from './devRoutes.js';
 import { liveRouter, type LiveRouteDeps } from './liveness.js';
 import { lobbyRouter, type LobbyRouteDeps } from './lobbyRoutes.js';
-import { queueRouter, type QueueRouteDeps } from './queueRoutes.js';
+import { errorText, logError, logWarn } from './log.js';
+import { queueRouter, type DoorLog, type QueueRouteDeps } from './queueRoutes.js';
 
 export interface AppDeps {
   build: BuildInfo;
@@ -52,19 +53,32 @@ export interface AppDeps {
   /** Trusted proxies in front of this program (HC_PROXY_HOPS); 0 / absent =
    *  none, and `X-Forwarded-For` is ignored. */
   proxyHops?: number;
+  /** Where a request that never reached its route is logged; stdout when
+   *  absent. */
+  log?: DoorLog;
 }
+
+/** A path as our own routes are written, and nothing longer: a ticket pasted
+ *  into a URL must not reach the log. */
+const OWN_PATH = /^\/[a-z/]{1,32}$/;
 
 /** A body that is not JSON (or is too big) is a bad request, answered in the
  *  API's own shape rather than Express's HTML page. Anything else is a 500
- *  with no detail. */
-function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
-  const status = (err as { status?: unknown } | null)?.status;
-  if (typeof status === 'number' && status >= 400 && status < 500) {
-    const body: PlayErrorResponse = { error: FORM_FAILED_ERROR, kind: 'bad-request' };
-    res.status(status).json(body);
-    return;
-  }
-  res.status(500).json({ error: 'internal error' });
+ *  with no detail. Each leaves one line — the parser's own error text is not in
+ *  it, because it quotes the body. */
+function errorHandler(log: DoorLog) {
+  return (err: unknown, req: Request, res: Response, _next: NextFunction): void => {
+    const { status, type } = (err ?? {}) as { status?: unknown; type?: unknown };
+    const path = OWN_PATH.test(req.path) ? req.path : 'other';
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      log.warn('door.unreadable', { path, status, type });
+      const body: PlayErrorResponse = { error: FORM_FAILED_ERROR, kind: 'bad-request' };
+      res.status(status).json(body);
+      return;
+    }
+    log.error('door.error', { path, status: 500, message: errorText(err) });
+    res.status(500).json({ error: 'internal error' });
+  };
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -87,6 +101,6 @@ export function createApp(deps: AppDeps): Express {
   if (deps.dev !== undefined) app.use('/dev', devRouter(deps.dev));
   if (deps.live !== undefined) app.use(liveRouter(deps.live));
 
-  app.use(errorHandler);
+  app.use(errorHandler(deps.log ?? { warn: logWarn, error: logError }));
   return app;
 }

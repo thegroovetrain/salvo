@@ -227,7 +227,7 @@ describe('botReport — the quality bars', () => {
   });
 
   it('the collector counts afloat ticks whose ship.draft is positive (Story 8.19)', () => {
-    const world = new World(7, 20);
+    const world = new World(7);
     const bot = world.addBot(undefined, undefined);
     const collector = new BotCollector([bot.id]);
     bot.draft = 0;
@@ -365,7 +365,7 @@ describe('runner — the bot lobby', () => {
   });
 
   it('bots are participants: they are NOT humans and never arm a countdown', () => {
-    const world = new World(7, 20);
+    const world = new World(7);
     const bot = world.addBot(undefined, undefined);
     expect(bot.role).toBe('bot');
     expect(world.bots.profileOf(bot.id)).not.toBeNull();
@@ -475,7 +475,7 @@ describe('runner — forced test profiles and the engage gate (wave 4)', () => {
 
 describe('botMetrics/botReport — hull layout and Shift (Story 10.4)', () => {
   it('a bot row carries its seat\'s Shift and its hull\'s layout off the shared turret mounts', () => {
-    const world = new World(31, 20);
+    const world = new World(31);
     for (const hull of SHIP_CLASS_IDS) {
       for (const shift of SHIFT_IDS) {
         const bot = world.addBot(hull, undefined, shift);
@@ -660,7 +660,7 @@ describe('Story 9.13 — the bot readouts on a real match', () => {
 
 describe('Story 9.13 — the readout counters on a staged world', () => {
   it('MAIN-BATTERY HIT SHARE BY RANGE BAND (Story 11.1): a shell is filed by muzzle → target over the owner\'s reach, and counted a hit when its landing boom came with the owner\'s `hc` (direct hits only, epic-11 amendment 8)', () => {
-    const world = new World(44, 20);
+    const world = new World(44);
     const bot = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id]);
     const reach = bot.stats.equipment.mainBattery.rangeU;
@@ -686,7 +686,7 @@ describe('Story 9.13 — the readout counters on a staged world', () => {
   });
 
   it('stuckEpisodes counts a staged stuck-length landContact run once; groundedTicks counts every contact tick', () => {
-    const world = new World(43, 20);
+    const world = new World(43);
     const bot = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id]);
     const twoS = Math.ceil(CONFIG.bots.stuckMs / CONFIG.tick.simDtMs) + 1; // past stuckMs
@@ -703,7 +703,7 @@ describe('Story 9.13 — the readout counters on a staged world', () => {
   });
 
   it('a storm death while aground stamps stormDeathStuck and stormDeathAground', () => {
-    const world = new World(44, 20);
+    const world = new World(44);
     const bot = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id]);
     bot.landContact = true;
@@ -718,7 +718,7 @@ describe('Story 9.13 — the readout counters on a staged world', () => {
   });
 
   it('killsBySource buckets a participant kill by the victim\'s last blow', () => {
-    const world = new World(45, 20);
+    const world = new World(45);
     const killer = world.addBot(undefined, undefined);
     const victim = world.addBot(undefined, undefined);
     const col = new BotCollector([killer.id, victim.id]);
@@ -729,7 +729,7 @@ describe('Story 9.13 — the readout counters on a staged world', () => {
   });
 
   it('lastTwoS clocks a 2-bot world; a non-storm hit on a survivor breaks the no-contact run, a storm tick does not', () => {
-    const world = new World(46, 20);
+    const world = new World(46);
     const a = world.addBot(undefined, undefined);
     const b = world.addBot(undefined, undefined);
     const col = new BotCollector([a.id, b.id]);
@@ -747,7 +747,7 @@ describe('Story 9.13 — the readout counters on a staged world', () => {
   });
 
   it('three hulls afloat is not the endgame', () => {
-    const world = new World(47, 20);
+    const world = new World(47);
     const ids = [0, 1, 2].map(() => world.addBot(undefined, undefined).id);
     const col = new BotCollector(ids);
     for (let i = 0; i < 5; i += 1) col.observe(world, 1);
@@ -828,7 +828,7 @@ const totalGuns = (hull: Hull): number => turretMounts(hull).reduce((a, m) => a 
 describe('Story 10.12 — GUNS BEARING on the nearest hull in main reach', () => {
   it('counts, per tick in reach, every gun and the guns whose turret arc holds the target centre', () => {
     for (const hull of SHIP_CLASS_IDS) {
-      const world = new World(61, 20);
+      const world = new World(61);
       const bot = world.addBot(hull, undefined);
       const foe = world.addBot(undefined, undefined);
       const reach = bot.stats.equipment.mainBattery.rangeU;
@@ -848,7 +848,7 @@ describe('Story 10.12 — GUNS BEARING on the nearest hull in main reach', () =>
   });
 
   it('counts nothing with no afloat hull in reach, and picks the NEAREST hull', () => {
-    const world = new World(62, 20);
+    const world = new World(62);
     const bot = world.addBot(undefined, undefined);
     const far = world.addBot(undefined, undefined);
     const reach = bot.stats.equipment.mainBattery.rangeU;
@@ -880,7 +880,7 @@ describe('Story 10.12 — MINES SWEPT, attributed off a landing on the mine mark
     burstRadius?: number;
     direct?: boolean;
   }): number {
-    const world = new World(63, 20);
+    const world = new World(63);
     const bot = world.addBot(undefined, undefined);
     const layer = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id, layer.id]);
@@ -918,7 +918,7 @@ describe('Story 10.12 — MINES SWEPT, attributed off a landing on the mine mark
 
 describe('Story 10.12 — the hull at a HULL REPAIR press', () => {
   it('records hp / maxHp from the last afloat tick before each accepted press (the heal event)', () => {
-    const world = new World(64, 20);
+    const world = new World(64);
     const bot = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id]);
     stageEvents(world, [{ k: 'heal', id: bot.id } as GameEvent]);
@@ -936,7 +936,7 @@ describe('Story 10.12 — the hull at a HULL REPAIR press', () => {
   });
 
   it('the row carries its profile\'s repair style, and the aggregate pools the mean by style', () => {
-    const world = new World(65, 20);
+    const world = new World(65);
     const bot = world.addBot(undefined, undefined);
     const col = new BotCollector([bot.id]);
     col.observe(world, 1);

@@ -40,7 +40,7 @@ const LIFT = CONFIG.wake.draft.lift;
 const NO_ROLL = { ...CONFIG.xp.statRoll, faces: [] };
 
 function bareWorld(seed = 1): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, { statRoll: NO_ROLL });
+  const w = new World(seed, CONFIG.zone, { statRoll: NO_ROLL });
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

@@ -57,6 +57,7 @@ import {
   type StoredLobby,
   type WriteResult,
 } from './lobbyPort.js';
+import { errorText } from './log.js';
 import { withLock, type PushPort } from './pushPort.js';
 
 export { LOBBY_TIMING, type LobbyLog, type LobbyTiming };
@@ -98,10 +99,6 @@ function newId(): string {
 /** 192 random bits: the ticket is the captain's whole identity here. */
 function newTicket(): string {
   return randomBytes(24).toString('base64url');
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : 'unknown';
 }
 
 /** A seat carrying `browserHash` (the current request's), or none. */
@@ -559,7 +556,7 @@ export class LobbyService {
       await this.arm();
     } catch (err) {
       // One line per outage, not one per tick.
-      if (this.sawRedis) this.deps.log.warn('lobby.step', { state: 'failed', message: messageOf(err) });
+      if (this.sawRedis) this.deps.log.warn('lobby.step', { state: 'failed', message: errorText(err) });
       this.sawRedis = false;
     }
   }
@@ -608,7 +605,9 @@ export class LobbyService {
       for (const ticket of await store.absent(this.timing.presenceGraceMs)) await this.depart(ticket, this.timing.presenceGraceMs);
     }
     const abandoned = await store.failAbandoned(this.timing.outcomeTtlMs);
-    if (abandoned.length > 0) log.warn('lobby.formAbandoned', { affected: abandoned.length });
+    for (const { id, captains } of abandoned) {
+      log.warn('lobby.formAbandoned', { lobbyId: id, affected: captains, limitMs: this.timing.formDeadlineMs });
+    }
     const result: StepResult = { changed: abandoned.length > 0, started: 0 };
     for (const lobbyId of (await store.due()).due) {
       const attempt = await this.tryStart(lobbyId);
@@ -661,7 +660,7 @@ export class LobbyService {
     try {
       await this.deps.push.publish(LOBBY_KEYS.channel, '1');
     } catch (err) {
-      this.deps.log.warn('lobby.nudge', { state: 'failed', message: messageOf(err) });
+      this.deps.log.warn('lobby.nudge', { state: 'failed', message: errorText(err) });
     }
   }
 }

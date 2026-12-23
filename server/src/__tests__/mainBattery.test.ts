@@ -43,7 +43,7 @@ import { flatRaster } from './islandFixture.js';
 const DT = CONFIG.tick.simDtMs;
 
 function bareWorld(seed = 7): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return w;

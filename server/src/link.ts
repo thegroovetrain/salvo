@@ -9,7 +9,8 @@
 //              whole server's tick, and announces it as `open`.
 //   HOST       answer "host this match": create the arena and reserve the
 //              seats with Colyseus's own calls (linkHost.ts), reply with one
-//              seat per captain, or a refusal. A NEW match is refused when
+//              seat per captain, or a refusal. The arena exists before its
+//              map (rooms/ArenaRoom.ts), so the create returns at once. A NEW match is refused when
 //              the server holds HC_CAPACITY matches (`full` — the hard cap) or
 //              its gate is shut (`closed`); running matches are never touched.
 //   REPORT     send each finished match's record (the AccountWriter seam).
@@ -48,7 +49,6 @@ import {
 } from './linkHost.js';
 import { emptyCensus, type LinkCensus } from './linkLoad.js';
 import type { LinkPort } from './linkRedis.js';
-import type { SeedResolver } from './linkSeed.js';
 import type { Logger } from './log.js';
 
 /** p50 / p95 / max, ms. */
@@ -94,10 +94,10 @@ export interface LinkDeps<H extends ArenaHandle = ArenaHandle> {
    *  Absent, or failing: the announcement carries `load().players` and an
    *  empty split. */
   census?: () => Promise<LinkCensus>;
-  /** The host's seed text → the map seed; the default test-generates the map
-   *  (linkSeed.ts). */
-  resolveSeed?: SeedResolver;
   /** Test seams; the defaults are the link's real clocks. */
+  hostTimeoutMs?: number;
+  hostStartByMs?: number;
+  now?: () => number;
   announceEveryMs?: number;
   requestWaitSec?: number;
   retryDelayMs?: number;
@@ -318,24 +318,38 @@ class GameLink<H extends ArenaHandle> implements Link {
 
   async handleRequest(raw: string): Promise<void> {
     const { log } = this.deps;
+    // The pickup: every elapsed figure a host line carries runs from here.
+    const pickedUpAt = this.now();
+    let requestId: string | undefined;
     try {
       const read = sanitizeHostRequest(this.parse(raw));
       if (read.kind === 'unreadable') {
         log.warn('link.host.unreadable', {});
         return;
       }
+      requestId = read.kind === 'refused' ? read.id : read.request.id;
       if (read.kind === 'refused') {
+        log.warn('link.host.badRequest', { requestId: read.id, metaId: read.metaId });
         await this.answer(read.metaId, refusal(read.id, this.deps.serverId, 'bad-request'));
         return;
       }
       const request = read.request;
       // ONE ARENA PER REQUEST ID: a second delivery of the same id waits on the
       // first one's answer and re-sends it.
-      const reply = await this.ledger.once(request.id, () => this.decideInTime(request));
+      const reply = await this.ledger.once(request.id, () => this.decideInTime(request, pickedUpAt));
       if (reply !== null) await this.answer(request.metaId, reply);
     } catch (err) {
-      log.warn('link.host.failed', { message: errorText(err) });
+      log.warn('link.host.failed', { requestId, elapsedMs: Math.round(this.now() - pickedUpAt), message: errorText(err) });
     }
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  /** The asker's whole wait, ms: the limit the late and stale lines carry. */
+  private get hostTimeoutMs(): number {
+    return this.deps.hostTimeoutMs ?? LINK_TIMING.hostTimeoutMs;
   }
 
   private parse(raw: string): unknown {
@@ -346,16 +360,36 @@ class GameLink<H extends ArenaHandle> implements Link {
     }
   }
 
+  /**
+   * THE START CHECK. The asker holds a key open for its whole wait less the
+   * reply's trip back (`hostTimeoutMs - replyTripMs`), so the key's remaining
+   * life says how long the asker will still wait. A request must BEGIN within
+   * `hostStartByMs` of being asked, which seen from here is: at least
+   * `hostTimeoutMs - hostStartByMs - replyTripMs` of the key's life is left.
+   * Later than that — or with the key gone, the asker having given up —
+   * nothing is created for a match no captain will be handed a seat to.
+   * True = too late to start (logged).
+   */
+  private async tooLateToStart(request: HostRequest, pickedUpAt: number): Promise<boolean> {
+    const leftMs = await this.deps.port.openForMs(LINK_KEYS.hostOpen(request.id));
+    const startByMs = this.deps.hostStartByMs ?? LINK_TIMING.hostStartByMs;
+    const needMs = this.hostTimeoutMs - startByMs - LINK_TIMING.replyTripMs;
+    if (leftMs >= needMs) return false;
+    this.deps.log.warn('link.host.stale', {
+      requestId: request.id,
+      elapsedMs: Math.round(this.now() - pickedUpAt),
+      createMs: 0,
+      leftMs,
+      needMs,
+      limitMs: this.hostTimeoutMs,
+    });
+    return true;
+  }
+
   /** The answer to a request seen for the first time; null = say nothing. */
-  private async decide(request: HostRequest): Promise<HostMatchReply | null> {
-    const { port, serverId, log } = this.deps;
-    // THE DEADLINE. The asker holds a key open for exactly as long as it will
-    // wait; once it is gone nobody is listening, so no arena is created for a
-    // match no captain will ever be handed a seat to.
-    if (!(await port.isOpen(LINK_KEYS.hostOpen(request.id)))) {
-      log.info('link.host.stale', { requestId: request.id });
-      return null;
-    }
+  private async decide(request: HostRequest, pickedUpAt: number): Promise<HostMatchReply | null> {
+    const { serverId, log } = this.deps;
+    if (await this.tooLateToStart(request, pickedUpAt)) return null;
     const matches = this.deps.load().matches;
     const noRoom = this.noRoom(matches);
     if (noRoom !== null) {
@@ -374,10 +408,6 @@ class GameLink<H extends ArenaHandle> implements Link {
         this.deps.maker,
         { serverId, address: this.deps.address },
         (err) => log.error('link.host.createFailed', { requestId: request.id, message: errorText(err) }),
-        this.deps.resolveSeed,
-        // A seed text that does not resolve: the match is hosted on a random
-        // map, as the old lobby room did (its `lobby.seedFailed`).
-        (err) => log.error('link.host.seedFailed', { requestId: request.id, message: errorText(err) }),
       );
       this.logHosted(request, reply);
       return reply;
@@ -387,12 +417,17 @@ class GameLink<H extends ArenaHandle> implements Link {
   }
 
   /**
-   * `decide`, and then THE DEADLINE ONCE MORE. The asker may have given up
-   * while the arena was being made (its bounded wait ended, and it told the
-   * captains the match failed — a timeout is never asked again). Seats handed
-   * to nobody must not hold a place under the hard cap: the arena is ended at
-   * once and nothing is sent. (Should the re-check itself fail, the reply
-   * would most likely fail too, so the arena is ended all the same.)
+   * `decide`, and then THE DEADLINE ONCE MORE: does the asker's open key still
+   * exist? It lives for (almost) the asker's whole wait, so an arena made
+   * while it stands is answered — its seats reach a waiting asker. Once it is
+   * gone the asker has given up (its bounded wait ended, and it told the
+   * captains the match failed — a timeout is never asked again): seats handed
+   * to nobody must not hold a place under the hard cap, so the arena is ended
+   * at once and nothing is sent.
+   *
+   * A REDIS FAILURE IN THIS CHECK IS NOT "LATE" and is logged as what it is
+   * (`link.host.checkFailed`). The reply would most likely fail too, so the
+   * arena is ended all the same.
    *
    * An arena whose seats WERE handed over but never claimed needs nothing
    * here: Colyseus ends it by itself when the seats lapse. @colyseus/core
@@ -403,17 +438,33 @@ class GameLink<H extends ArenaHandle> implements Link {
    * clients). ArenaRoom keeps `autoDispose = true` and its onDispose takes it
    * out of `arenaCount()` (metrics.ts), which is what the hard cap counts.
    */
-  private async decideInTime(request: HostRequest): Promise<HostMatchReply | null> {
-    const reply = await this.decide(request);
+  private async decideInTime(request: HostRequest, pickedUpAt: number): Promise<HostMatchReply | null> {
+    const startedAt = this.now();
+    const reply = await this.decide(request, pickedUpAt);
     if (reply === null || !reply.ok) return reply;
-    const open = await this.deps.port.isOpen(LINK_KEYS.hostOpen(request.id)).catch(() => false);
-    if (open) return reply;
-    const seated = reply.seats.filter((seat) => seat !== null).length;
-    this.deps.log.warn('link.host.late', { requestId: request.id, seated });
+    const timing = {
+      requestId: request.id,
+      elapsedMs: Math.round(this.now() - pickedUpAt),
+      createMs: Math.round(this.now() - startedAt),
+      limitMs: this.hostTimeoutMs,
+    };
+    if (await this.stillOpen(request, timing)) return reply;
     await this.deps.maker.dispose(reply.roomId).catch((err: unknown) => {
       this.deps.log.error('link.host.disposeFailed', { requestId: request.id, message: errorText(err) });
     });
     return null;
+  }
+
+  /** The post-create check; false (logged, as late or as a failed check) when
+   *  the arena must be ended. */
+  private async stillOpen(request: HostRequest, timing: Record<string, unknown>): Promise<boolean> {
+    try {
+      if (await this.deps.port.isOpen(LINK_KEYS.hostOpen(request.id))) return true;
+      this.deps.log.warn('link.host.late', timing);
+    } catch (err) {
+      this.deps.log.warn('link.host.checkFailed', { ...timing, message: errorText(err) });
+    }
+    return false;
   }
 
   /**

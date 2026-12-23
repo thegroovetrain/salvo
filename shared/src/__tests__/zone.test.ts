@@ -4,7 +4,6 @@ import {
   ZONE_BEATS_PER_GROUP,
   ZONE_FORMULA_UNIT_U,
   isOutside,
-  mapRadius,
   rollZoneRings,
   zoneClosedAtMs,
   zoneEndgameAtMs,
@@ -20,7 +19,7 @@ import {
 } from '../index.js';
 import { zoneCollapses } from '../sim/zone.js';
 
-const MAP_R = mapRadius(CONFIG.match.fillTo); // the production board
+const MAP_R = CONFIG.map.baseRadius; // the production board
 const START = 10_000; // arbitrary non-zero anchor to prove startT is honored
 const BEAT = CONFIG.zone.beatMs;
 const GROUP_MS = ZONE_BEATS_PER_GROUP * BEAT;

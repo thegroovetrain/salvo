@@ -152,7 +152,6 @@ import {
   HULL_IDS,
   hullEnvelope,
   hullSilhouette,
-  mapRadius,
   polygonMaxRadius,
   sampleHeight,
   wrapPositive,
@@ -1526,14 +1525,13 @@ const MAX_COVERAGE_SPAN = ((): number => {
 
 /**
  * The largest absolute cell index a legitimate footprint can carry — DERIVED
- * from the biggest map the game can build (the roster-scaled radius at the
- * player cap) and the shared lattice, doubled as slack. Huge indices would
+ * from the map's fixed radius and the shared lattice, doubled as slack. Huge indices would
  * break `cellKey`'s `KEY_ROW = 1e6` injectivity premise (radarField.ts) and
  * the heatmap's integer cell math, producing phantom on-scope paints — so the
  * validator makes them unrepresentable rather than trusting every consumer to
  * re-check (cycle-63 review gate).
  */
-const MAX_CELL_INDEX = Math.ceil((2 * mapRadius(CONFIG.map.playerCap)) / CONFIG.vision.radarCellU);
+const MAX_CELL_INDEX = Math.ceil((2 * CONFIG.map.baseRadius) / CONFIG.vision.radarCellU);
 
 /** How far in the future (ms) a paint's `t` may sit past the latest
  *  authoritative sweep sample before it is dropped as malformed. A conforming

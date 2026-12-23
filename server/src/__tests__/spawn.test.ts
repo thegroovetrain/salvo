@@ -9,7 +9,7 @@ const SEEDS = Array.from({ length: 25 }, (_, i) => i * 7919 + 1);
 describe('pickSpawn — placement constraints across seeds', () => {
   it('always lands exactly on the spawn ring', () => {
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const rng = mulberry32(seed);
       const p = pickSpawn(map, [], rng);
       expect(Math.hypot(p.x, p.y)).toBeCloseTo(map.spawnRing, 6);
@@ -18,7 +18,7 @@ describe('pickSpawn — placement constraints across seeds', () => {
 
   it('never spawns inside or hugging an island', () => {
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const rng = mulberry32(seed ^ 0xabcdef);
       const placed: Array<{ x: number; y: number }> = [];
       for (let i = 0; i < 6; i++) {
@@ -35,7 +35,7 @@ describe('pickSpawn — placement constraints across seeds', () => {
 
   it('maximizes distance from existing ships (second spawn ~antipodal)', () => {
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const rng = mulberry32(seed ^ 0x55aa);
       const first = pickSpawn(map, [], rng);
       const second = pickSpawn(map, [first], rng);
@@ -47,7 +47,7 @@ describe('pickSpawn — placement constraints across seeds', () => {
 
   it('keeps later spawns spread out (min pairwise distance stays sane)', () => {
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const rng = mulberry32(seed ^ 0x1234);
       const placed: Array<{ x: number; y: number }> = [];
       for (let i = 0; i < 6; i++) placed.push(pickSpawn(map, placed, rng));
@@ -116,7 +116,7 @@ describe('spawn ring candidate count — derived from the player cap', () => {
 
   it('a full lobby still lands every hull on the ring, island-clear', () => {
     for (const seed of SEEDS.slice(0, 5)) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const rng = mulberry32(seed ^ 0x5eed);
       const placed: Array<{ x: number; y: number }> = [];
       for (let i = 0; i < CONFIG.map.playerCap; i++) placed.push(pickSpawn(map, placed, rng));
@@ -185,7 +185,7 @@ describe('the shared spawn lattice — the phase is per-MATCH, not per-hull', ()
     // pickSpawn's 4th parameter is optional precisely so every direct caller
     // that does not pass one is untouched: the offset is still drawn from the
     // supplied rng, so two calls with the SAME occupancy still differ.
-    const map = generateMap(99, CONFIG.match.fillTo);
+    const map = generateMap(99);
     const rng = mulberry32(99);
     const a = pickSpawn(map, [], rng);
     const b = pickSpawn(map, [], rng);

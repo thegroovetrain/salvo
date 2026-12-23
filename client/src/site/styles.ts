@@ -81,6 +81,8 @@ const MENU = [
     'padding:0 var(--space-md);font-size:var(--text-md);color:var(--color-ink-2);text-decoration:none;white-space:nowrap;outline-offset:-2px}',
   '.pop-item svg{flex:none;display:block}',
   '.pop-item:hover,.pop-item:focus-visible,.pop-item[aria-expanded="true"],.pop-item[aria-current="page"]{background:var(--tint-row);color:var(--color-ink)}',
+  // A row that is only a label (Ships) is a button: none of the browser's own look.
+  'button.pop-item{border:0;background-color:transparent;font-family:inherit;text-align:left;cursor:default}',
   '.pop-sub{display:flex;align-items:flex-start}',
   '.pop-sub>.pop-item{flex:1}',
   // Each level starts level with the row that opens it (its panel's edge and
@@ -288,7 +290,18 @@ const SIDE_LIST = [
   '.side-row[data-up="true"]{color:var(--color-ink)}',
   '.side-kid{padding-left:calc(var(--space-xl) + var(--space-3xs))}',
   '.side-sub{font-size:var(--text-md);font-weight:500;padding-left:calc(var(--space-xl) + var(--space-3xs))}',
-  '.side-kid+.side-list .side-sub{padding-left:calc(var(--space-2xl) + var(--space-3xs))}',
+  // A header that opens (the guide's accordion): the row, then an arrow that
+  // turns down while it is open; the open page's tint covers both.
+  '.side-head{display:flex;align-items:stretch;list-style:none;color:var(--color-ink-3);cursor:pointer}',
+  '.side-head::-webkit-details-marker{display:none}',
+  '.side-head>.side-row{flex:1;min-width:0}',
+  '.side-head:hover,.side-head:hover>span.side-row{color:var(--color-ink)}',
+  '.side-head:has(>[aria-current="page"]){background:var(--tint-row);color:var(--color-ink)}',
+  '.side-head>.side-row[aria-current="page"]{background:none}',
+  '.side-arrow{flex:none;display:grid;place-items:center;width:44px}',
+  '.side-arrow svg{transition:transform .15s}',
+  '[open]>.side-head .side-arrow svg{transform:rotate(90deg)}',
+  '@media (prefers-reduced-motion:reduce){.side-arrow svg{transition:none}}',
 ];
 
 /** The guide (2.3-guide.md; amendment 51): side menu 240 · content · the

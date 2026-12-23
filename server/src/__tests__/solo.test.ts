@@ -118,6 +118,8 @@ function join(r: SoloRoom, id: string, options: Record<string, unknown> = {}): F
   const c = fakeClient(id);
   r.clients.push(c);
   r.onJoin(c, options);
+  // ...with their game already built (the loaded gate: loadedGate.test.ts).
+  r.match?.captainLoaded(id);
   return c;
 }
 
@@ -195,8 +197,8 @@ describe('the solo room — construction', () => {
     const r = soloRoom();
     for (const b of bots(r)) counts.set(b.hullId, (counts.get(b.hullId) ?? 0) + 1);
     expect([...counts.keys()].sort()).toEqual([...SHIP_CLASS_IDS].sort());
-    // Derived from the cap (16 captains since Eric 2026-10-13): every class
-    // flies floor(BOTS / 3) or ceil(BOTS / 3) hulls, never a literal split.
+    // Derived from the cap: every class flies an even share of BOTS, give or
+    // take one hull, never a literal split.
     const n = SHIP_CLASS_IDS.length;
     const want = SHIP_CLASS_IDS.map((_, i) => Math.floor(BOTS / n) + (i < BOTS % n ? 1 : 0)).sort();
     expect([...counts.values()].sort()).toEqual(want);
@@ -252,11 +254,8 @@ describe('the solo room — construction', () => {
 
   it('varies the class DEAL ORDER across rooms (the order is rolled, not fixed)', () => {
     // The shuffle rides the room's seeded stream, which is keyed off the map
-    // seed — so across many rooms the class dealt FIRST (the one that takes
-    // the odd seat whenever cap − 1 is not a multiple of three) must not be
-    // constant. Read off the first-dealt bot rather than the odd seat: at the
-    // 16-captain cap (Story 9.8) the 15 bots split 5/5/5 and there is no odd
-    // seat to observe.
+    // seed — so across many rooms the class dealt FIRST must not be
+    // constant.
     const first = new Set<string>();
     for (let i = 0; i < 12 && first.size < 2; i += 1) first.add(bots(soloRoom())[0].hullId);
     expect(first.size).toBeGreaterThan(1);
@@ -403,6 +402,7 @@ describe('bots one tick late — the failure the timing pin exists to catch', ()
     const calls: string[] = [];
     const m = new Match(w, TIMINGS, hooks(calls));
     w.addShip('alice', 'ALICE', undefined, undefined, undefined, undefined);
+    m.captainLoaded('alice');
     m.notifyRosterChanged();
     for (let i = 0; i < 10; i += 1) {
       w.step(DT);
@@ -421,6 +421,7 @@ describe('bots one tick late — the failure the timing pin exists to catch', ()
     const m = new Match(w, TIMINGS, hooks(calls));
     for (let i = 0; i < 5; i += 1) w.addBot(undefined, undefined);
     w.addShip('alice', 'ALICE', undefined, undefined, undefined, undefined);
+    m.captainLoaded('alice');
     m.notifyRosterChanged();
     for (let i = 0; i < 10; i += 1) {
       w.step(DT);

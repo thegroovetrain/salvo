@@ -152,7 +152,7 @@ describe('preloadClosure', () => {
   const emitted: Record<string, string> = {
     'mount.js': 'import{a as t}from"./assets/mount-1.js";import"./assets/shared-2.js";export{t as mountGame};',
     'assets/mount-1.js':
-      'import{x}from"./shared-2.js";import{y}from "@colyseus/schema";const r=()=>import("./WebGLRenderer-3.js"),s=()=>import( "./stagedScene-9.js" );',
+      'import{x}from"./shared-2.js";import{y}from "@colyseus/schema";const w=new Worker(new URL("/game/abc123/assets/mapWorker-0.js",import.meta.url),{type:"module"}),r=()=>import("./WebGLRenderer-3.js"),s=()=>import( "./stagedScene-9.js" );',
     'assets/shared-2.js': 'export const x=1;',
     'assets/WebGLRenderer-3.js': 'import{z}from"./Buffer-4.js";export{};',
     'assets/Buffer-4.js': 'export const z=1;',
@@ -161,13 +161,15 @@ describe('preloadClosure', () => {
     'assets/play-6.js': 'import("../mount.js");import"./playOnly-7.js";',
     'assets/playOnly-7.js': '',
     'assets/style-8.css': '',
+    'assets/mapWorker-0.js': 'self.onmessage=()=>{};',
   };
   const files = Object.keys(emitted);
 
-  it("is mount.js plus every file its static and dynamic imports reach, never the staged scene's, never a bare package", () => {
+  it("is mount.js plus every file its static and dynamic imports reach and the workers they start, never the staged scene's, never a bare package", () => {
     expect(preloadClosure('mount.js', files, (f) => emitted[f])).toEqual([
       'assets/Buffer-4.js',
       'assets/WebGLRenderer-3.js',
+      'assets/mapWorker-0.js',
       'assets/mount-1.js',
       'assets/shared-2.js',
       'mount.js',

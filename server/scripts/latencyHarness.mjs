@@ -607,7 +607,7 @@ async function runPass(label, honest, opts) {
   assert(shooter.room.roomId === target.room.roomId, 'clients joined different rooms');
   await waitForWelcomes(shooter, target);
   assert(shooter.welcome.mapSeed === MAP_SEED, `mapSeed not pinned (got ${shooter.welcome.mapSeed}) — is HC_DEV_OPTIONS reaching the server?`);
-  const map = generateMap(shooter.welcome.mapSeed, shooter.welcome.playerCap);
+  const map = generateMap(shooter.welcome.mapSeed);
   ISLANDS = map.islands; // arm sail-in avoidance for both pilots (see islandAvoid)
   shooter.pred = makePredictor(map, SHOOTER_CLS);
   shooter.track = { samples: [], lastWall: -Infinity };

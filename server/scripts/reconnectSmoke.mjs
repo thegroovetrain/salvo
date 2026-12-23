@@ -43,7 +43,7 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, FrameDecoder, MSG, QUEUE_EVENT, angleDiff, bearing, encodeInput, generateMap, segPolygonHit } from '@salvo/shared';
 import {
-  GAME, assert, follow, installDevKey, joinOptions, post, run, sleep, until, within,
+  GAME, assert, follow, installDevKey, joinOptions, post, run, sayLoaded, sleep, until, within,
 } from './stackLib.mjs';
 
 installDevKey();
@@ -72,6 +72,7 @@ async function queueCaptain(copy, name) {
 async function boardCaptain(seat, name) {
   assert(GAME.includes(seat.publicAddress), `${name}: the seat names "${seat.publicAddress}", not one of this stack's game servers`);
   const room = await within(new Client(`ws://${seat.publicAddress}`).consumeSeatReservation(seat), 15000, `${name} boarding`);
+  sayLoaded(room);
   return bind({ name, room, welcome: null, you: null, seq: 0, islands: [], mapRadius: 0 });
 }
 
@@ -80,7 +81,7 @@ function bind(ctx) {
   ctx.room.onMessage(MSG.welcome, (m) => {
     ctx.welcome = m;
     ctx.mapRadius = m.mapRadius;
-    ctx.islands = generateMap(m.mapSeed, m.playerCap).islands;
+    ctx.islands = generateMap(m.mapSeed).islands;
   });
   ctx.room.onMessage(MSG.frame, (m) => { const f = frames.decode(m); if (f.you) ctx.you = f.you; });
   ctx.room.onMessage('*', () => undefined);

@@ -18,6 +18,7 @@ import { hideBanner, showBanner } from '../util/banner.js';
 import { collapseHandBack, matchContext, saveLastReturnTo, wayOutDestination, writeRequeue } from './matchContext.js';
 import type { Game } from './gameTypes.js';
 import { haltShipAudio } from './matchAudio.js';
+import { hideWaitingLine } from './waitingLine.js';
 import { cancelZoomFogRebake } from './zoom.js';
 
 /** How long the DISCONNECTED banner shows before the page leaves the match. */
@@ -149,6 +150,14 @@ export function requeueAfterCollapse(g: Game): void {
   g.requeue();
 }
 
+/** The hand-back itself. The mount calls it alone for a match that collapsed
+ *  before its game was built: there is no session to tear down then, and it has
+ *  already let go of the room. */
+export function handBackCollapse(): void {
+  writeRequeue(collapseHandBack(matchContext));
+  leaveToPage();
+}
+
 /**
  * THE COLLAPSE REQUEUE (Story 6.3, epic-6 amendment 18; Story 13.5, R11): the
  * arena told us this lobby is gone and can never refill.
@@ -163,10 +172,7 @@ export function requeueAfterCollapse(g: Game): void {
 export function makeGameRequeue(getG: () => Game | null): () => void {
   return makeRequeue({
     leaveRoom: () => getG()?.room.leave() ?? Promise.resolve(),
-    handBack: () => {
-      writeRequeue(collapseHandBack(matchContext));
-      leaveToPage();
-    },
+    handBack: handBackCollapse,
     onStart: () => {
       const g = getG();
       if (!g) return;
@@ -196,6 +202,7 @@ function endSession(g: Game): void {
     }
   }
   g.disposers.length = 0;
+  hideWaitingLine(); // a match that ended before its first frame
   hideResults(); // an elimination modal must not survive the teardown
   destroyResultsAd(); // ...nor the ad column beside it
   hideBanner();
@@ -207,6 +214,7 @@ function endSession(g: Game): void {
 /** The room connection ended (server disposal, network death, or own leave). */
 export function handleRoomLeave(g: Game): void {
   if (g.returning) return; // we initiated it; the exit is already on its way
+  hideWaitingLine(); // a match that ended before its first frame
   haltShipAudio(g); // Story 10.13 review P1: no more frames are coming — nothing may drone on
   g.returning = true;
   g.reconnecting = false; // the reconnect window closed (retries exhausted / fast-fail)

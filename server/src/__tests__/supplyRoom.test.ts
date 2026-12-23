@@ -11,7 +11,7 @@
 // ArenaState and drives the private sync by name.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, SUPPLY_WIRE_SLOTS, supplyCountFor, supplyCycleStartMs } from '@salvo/shared';
+import { CONFIG, SUPPLY_WIRE_SLOTS, generateMap, supplyCountFor, supplyCycleStartMs, type GameMap } from '@salvo/shared';
 import { ArenaRoom } from '../rooms/ArenaRoom.js';
 import { ArenaState } from '../rooms/schema/ArenaState.js';
 import type { SanitizedRoomOptions } from '../rooms/roomOptions.js';
@@ -24,7 +24,7 @@ interface BareRoom {
   world: World;
   state: ArenaState;
   syncSupplyDrops(): void;
-  buildWorld(seed: number, sanitized: SanitizedRoomOptions): World;
+  buildWorld(sanitized: SanitizedRoomOptions, ready: { seed: number; map: GameMap }): World;
 }
 
 type Slots = Record<string, number>;
@@ -121,7 +121,7 @@ describe('ArenaRoom.syncSupplyDrops — the chart on the schema', () => {
 
 describe('ArenaRoom.buildWorld — the supply stream reaches the World', () => {
   const buildWorld = (seed: number, sanitized: SanitizedRoomOptions = {}): World =>
-    (new ArenaRoom() as unknown as BareRoom).buildWorld(seed, sanitized);
+    (new ArenaRoom() as unknown as BareRoom).buildWorld(sanitized, { seed, map: generateMap(seed) });
   const placed = (w: World): { x: number; y: number }[] => {
     openCycle(w, 0);
     return w.supplyChart.map((r) => ({ x: r.x, y: r.y }));

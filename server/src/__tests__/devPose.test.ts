@@ -17,7 +17,7 @@ const DT = CONFIG.tick.simDtMs;
 /** A World on open water (the drones.test bareWorld recipe) so a posed hull
  *  never meets land between its placement and the assertion. */
 function openWorld(seed: number, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }
@@ -116,7 +116,7 @@ describe('dev spawn pose — an invalid pose is rejected at the World, logged, a
   }
 
   it('a pose on an island of the generated map falls back to an island-clear spawn-ring point and logs dev.poseRejected once', () => {
-    const w = new World(51, CONFIG.map.playerCap, CONFIG.zone);
+    const w = new World(51, CONFIG.zone);
     const isle = w.map.islands[0];
     expect(isle, 'the generated map has an island').toBeDefined();
     const pose: DevPose = { x: isle.pole.x, y: isle.pole.y, heading: 0.5 };

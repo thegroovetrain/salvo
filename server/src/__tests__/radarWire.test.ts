@@ -31,7 +31,7 @@ import { wirePaint } from './paintFixture.js';
 /** Islands cleared AND the raster flattened (Story 4.11): real terrain must
  *  not radar-shadow a world the test built as empty water. */
 function bareWorld(seed = 50, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return clearWater(w); // clear water: these cases are about reaches and the wire, not the weather (a World rains from the start line)

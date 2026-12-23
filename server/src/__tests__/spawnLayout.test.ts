@@ -15,7 +15,7 @@ afterEach(() => setSpawnLayout(null));
 
 describe('spawn layout — harness two-ring lattice', () => {
   it('with no layout installed the ring radii are the shipped spawn ring', () => {
-    const map = generateMap(1, CONFIG.match.fillTo);
+    const map = generateMap(1);
     expect(getSpawnLayout()).toBeNull();
     expect(spawnRingRadii(map)).toEqual([map.spawnRing]);
   });
@@ -23,7 +23,7 @@ describe('spawn layout — harness two-ring lattice', () => {
   it('seats a full lobby on the two ring radii, island-clear, never stacked', () => {
     setSpawnLayout(TWO_RINGS);
     for (const seed of SEEDS) {
-      const map = generateMap(seed, CONFIG.match.fillTo);
+      const map = generateMap(seed);
       const radii = spawnRingRadii(map);
       expect(radii).toEqual([0.8 * map.radius, 0.4 * map.radius]);
       const rng = mulberry32(seed);
@@ -49,7 +49,7 @@ describe('spawn layout — harness two-ring lattice', () => {
 
   it('the first two hulls land on the outer ring (max-min prefers the wider spacing)', () => {
     setSpawnLayout(TWO_RINGS);
-    const map = generateMap(31677, CONFIG.match.fillTo);
+    const map = generateMap(31677);
     const rng = mulberry32(31677);
     const a = pickSpawn(map, [], rng, 0.3);
     const b = pickSpawn(map, [a], rng, 0.3);
@@ -58,7 +58,7 @@ describe('spawn layout — harness two-ring lattice', () => {
   });
 
   it('clearing the layout restores the shipped placement exactly', () => {
-    const map = generateMap(7920, CONFIG.match.fillTo);
+    const map = generateMap(7920);
     const before = pickSpawn(map, [], mulberry32(5), 1.1);
     setSpawnLayout(TWO_RINGS);
     setSpawnLayout(null);

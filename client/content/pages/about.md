@@ -2,16 +2,28 @@
 title: About
 ---
 
-<!-- STARTING TEXT (epic-13 amendment 51 (7)): the agent's draft, written in the Privacy page's voice (Hullcracker.io, never "we", no operator name). Eric's to replace. -->
+<!-- APPROVED BY ERIC 2026-12-22 (epic-13 amendment 76). Written from Eric's own account, in the first person. AI and Eric's engineering background are left out on purpose. -->
 
-Hullcracker.io is a naval battle royale that runs in your browser. Every captain gets one battleship on one ocean, and the last hull floating wins.
+## Who it's for
 
-## The game
+Hullcracker.io is for anyone who wants a quick battle royale in their browser that is easy to get into but has a lot of depth. There is no pay-to-win.
 
-Many ships share one ocean with islands. A storm closes in around the battle, and every minute brings a new upgrade offer. You see what your lookouts can see and what your radar paints; everything else is guesswork.
+It's just a Hull of a good time.
 
-There is nothing to install and no account to make. Pick a ship, press PLAY, and you are in the queue.
+## How it started
 
-## Where to start
+Hullcracker.io started in March 2026 as a basic version of Battleship. I kept adding to it. I put more than two players on one shared ocean, then swapped the square grid for hexes. I was even considering movement and special abilities.
 
-The [guide](/guide/) explains the controls, the four ships, the weapons and the upgrades. The [news](/news/) lists what changed in each update.
+It turns out none of that is new. There is already hex grid Battleship. There is already multiplayer Battleship. There is even one with movement and specials.
+
+What I couldn't find was Battleship as a real-time multiplayer game. So that's what this is.
+
+## Hunting in the dark
+
+The best part of Battleship is hunting for something you can't see. I've tried to keep that feeling here, with radar and limited sight in place of guessing at squares.
+
+And as a game of Battleship drags on, the number of places left to hide keeps shrinking. That is almost perfect for a battle royale. In July 2026 I rebuilt the game around that idea, and I've been changing and improving it ever since.
+
+I'm looking forward to sinking you soon!
+
+~ Eric, Developer

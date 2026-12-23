@@ -16,7 +16,7 @@
 # ledgers and the keys themselves remain in git history.)
 
 generated: '2026-07-15'
-last_updated: '2026-12-21 cycle 283: the site footer and the guide side menu are pinned (sticky, never scroll away); a line between the guide pages main sections (0.20.41, PV 127 unchanged, epic-13 amendment 70; spec-pinned-footer-guide-menu.md)'
+last_updated: '2026-12-22 cycle 287: ship pages have history, a picture and play text; no Ships page, the guide side menu is an accordion; Weapons, Upgrades and Command Abilities rewritten (0.20.45, PV 130 unchanged, epic-13 amendments 71-76; spec-ship-page-history.md)'
 project: Hullcracker.io
 project_type: 'game'
 project_context: brownfield # existing playable RT prototype (v0.16.0); new ideation cycle

@@ -117,7 +117,7 @@ export const SCENE = {
   /** Own hull fraction — CRIMSON band (<25%, amendment 239) ⇒ Tier 1 ACTIVE. */
   ownHpFrac: 0.2,
   /** Contacts inside the truesight bubble (hulls the eye must pick out). */
-  nearContacts: 12,
+  nearContacts: 8, // 12 → 8 with the 12-player cap (Eric 2026-12-22): 11 rivals, 3 of them far as at 16
   /** Contacts in the radar annulus (fogged hulls: blips only — every hull, near
    *  or far, paints since amendment 210). */
   farContacts: 7,
@@ -241,8 +241,8 @@ export function sceneHullFor(i: number): HullId {
 export const OWN_CLASS: ShipClassId = DEFAULT_CLASS_ID;
 
 /**
- * STORY 4.8's RATIFIED POPULATION — 12 near + 7 far contacts around the local
- * captain, hulls cycled off CONTACT_HULLS, every far hull painting every tick.
+ * STORY 4.8's POPULATION — 8 near contacts and the rest of the arena cap far
+ * (12 near until the cap went to 12) around the local captain, hulls cycled off CONTACT_HULLS, every far hull painting every tick.
  * The default everywhere, so no pre-7.1 call site changes behaviour.
  */
 export const READABILITY_PROFILE: SceneProfile = {
@@ -259,8 +259,8 @@ export const READABILITY_PROFILE: SceneProfile = {
  * below.
  *
  * `playerCap` rival captains less one ride slots 1..cap−1 and the local captain
- * is slot 0 — a full arena (20 when NFR1 was written; 16 since Story 9.8, Eric
- * 2026-10-13). The extra hulls follow on slots cap+.
+ * is slot 0 — a full arena (20 when NFR1 was written; 16 since Story 9.8;
+ * 12 since Eric 2026-12-22). The extra hulls follow on slots cap+.
  */
 const NFR1_CAPTAIN_SLOTS = CONFIG.map.playerCap;
 
@@ -293,7 +293,7 @@ const SWEEP_REVOLUTION_TICKS = Math.round(60_000 / CONFIG.vision.sweepRpm / SCEN
 
 /**
  * THE NFR1 POPULATION PROFILE (Story 7.1) — the arena cap of contestants + the
- * extra hulls (64 at the 16 cap since Story 9.8), sharing SCENE's flash stack and torpedo salvo.
+ * extra hulls (60 at the 12 cap), sharing SCENE's flash stack and torpedo salvo.
  *
  * Reached at `/?stage=worstcase&profile=nfr1`; the readability gate's own URL
  * (no `profile`) is untouched.
@@ -756,7 +756,6 @@ export function sceneWelcome(mapRadius: number, serverT: number): WelcomeMsg {
     mapSeed: STAGE_MAP_SEED,
     fogSeed: STAGE_MAP_SEED, // any seed: the staged scene starts no zone, so no rain falls and nothing is drawn
     mapRadius,
-    playerCap: CONFIG.map.playerCap,
     t: serverT,
   };
 }

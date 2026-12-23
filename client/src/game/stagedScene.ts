@@ -33,7 +33,9 @@ function stagedSceneProfile(search: string): string | null {
 
 /** Boot the staged scene: no seat, no connection — it is the whole page. */
 export async function startStagedScene(search: string): Promise<void> {
-  const { stage, audio, portal, settingsOverlay } = await bootShell(prepareStagedDocument());
+  const app = prepareStagedDocument();
+  const { stage, audio, portal, settingsOverlay } = await bootShell();
+  app.replaceChildren(stage.app.canvas);
   const { runWorstCaseScene } = await import('../stage/worstCase.js');
   runWorstCaseScene({
     profile: stagedSceneProfile(search),

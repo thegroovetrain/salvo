@@ -78,7 +78,7 @@ const SLOT_EMPTY_WEAPON = familySlotFor('starShells')!;
  *  the injection seam the Story 8.7 belt cases use (a test consumable
  *  registry — production's is EMPTY, amendment 41). */
 function bareWorld(seed = 7, opts?: WorldOptions): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }

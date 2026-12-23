@@ -79,7 +79,10 @@ const RANDOM_INDEX_STATS = ['armor', 'power', 'engines', 'reload', 'intel'] as c
 
 export const CONFIG = {
   /**
-   * Circular water map. radius = base * sqrt(playerCap / capRef).
+   * Circular water map of ONE FIXED SIZE: `baseRadius`, whatever the player
+   * count (Eric, 2026-08-15 and 2026-12-21: *"The map is a fixed size, it is not
+   * dependent on player count."*). Nothing derives the radius from a player
+   * count, a cap or a roster.
    *
    * RADIUS 2400 → 2800 (Story 5.6, Eric ruling 2026-08-14, epic-5 amendment
    * 42): *"lets scale the ring up a bit, I feel like the map is a little too
@@ -100,23 +103,6 @@ export const CONFIG = {
    * Headroom note for anyone retuning this: at `beatMs` 60000 the band caps
    * baseRadius near 2480 and this value is deliberately past it, on the
    * re-ratified band.
-   *
-   * THE RADIUS IS FIXED AND ALWAYS HAS BEEN (Eric ruling 2026-08-15, epic-6
-   * amendment 11). Story 6.2 (Roster-Scaled Oceans) proposed sizing the map
-   * from the roster and was CANCELLED: *"We won't be scaling the map size."*
-   * The formula below is therefore dormant by construction — `capRef` equals
-   * `playerCap` and `ArenaRoom` builds its World with that constant, so the
-   * square root is always √1 and `mapRadius()` has only ever returned
-   * `baseRadius`. That was equally true at 900u (capRef 6) and at 2400u: a
-   * lobby that filled to 20 always got the same ocean a lobby of 2 got.
-   *
-   * The machinery is KEPT deliberately rather than deleted — it costs nothing,
-   * `WelcomeMsg.playerCap` already ships at PV 36, and the unhomed TEAMS scope
-   * would reopen sizing in the OPPOSITE direction (up to 60 hulls wants a
-   * bigger ocean, not a smaller one). Feeding this a real roster is a
-   * one-argument change at `ArenaRoom`'s `new World(...)`; do not do it without
-   * a fresh ruling, and read amendment 11 first — at cap 2 the map would be
-   * 885u, where the fixed 660u endgame ring is already 56% of the water.
    */
   map: {
     // 2800 → 5500 (Story 9.1, Eric ruling 2026-10-07 after his own harness
@@ -132,11 +118,11 @@ export const CONFIG = {
     // say we drop the lobby capacity (and player count) to 16 and evenly space
     // them around the map … Would 10000 -> 7000 -> 4000 -> 2000 -> 0 fit
     // everyone without any overlap?"* → *"Yes, lets go with that."* Diameter
-    // 10,000; land stays 10 %. Sixteen evenly spaced spawns on the 0.8 R ring
-    // sit a 2·0.8R·sin(π/16) ≈ 1,561 u chord apart — outside radar reach.
+    // 10,000; land stays 10 %. Twelve evenly spaced spawns (16 → 12, Eric
+    // 2026-12-22) on the 0.8 R ring sit a 2·0.8R·sin(π/12) ≈ 2,071 u chord
+    // apart — outside radar reach.
     baseRadius: 5000, // u — map radius (2400 → 2800 amendment 42; 2800 → 5500 → 4000 Story 9.1; 4000 → 5000 Story 9.8, 2026-10-13)
-    capRef: 16, // players the base radius is scaled against (20 → 16 Story 9.8, Eric 2026-10-13)
-    playerCap: PLAYER_CAP, // lobbyRules.ts — max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13)
+    playerCap: PLAYER_CAP, // lobbyRules.ts — max clients per arena room (20 → 16 Story 9.8, Eric 2026-10-13; 16 → 12 Eric 2026-12-22)
     spawnFraction: 0.8, // spawn ring radius as a fraction of map radius
   },
 
@@ -3065,7 +3051,7 @@ export const CONFIG = {
     counts: [7, 5, 3], // spots per ring cycle, cycle 0 first; past the list = 0 (R2; Eric 2026-11-15, Story 11.7)
     surfaceMs: 60000, // ms — cycle start → the crates land (charted 0:00, land 1:00; the beacons' surface time)
     edgeMarginU: 500, // u — placement: at least this far inside the live ring edge (R10)
-    keepOutU: 500, // u — the captain keep-out disc of the placement, the soft rule. Story 11.7 (Eric 2026-11-15, "Solve the problem"): 1000 -> 500 = the old beacon rangeU, nobody starts a cycle already paid; at 1000 the 16 spawn discs walled off the ring outside ~3,300 u (was 1000 u since Story 11.2, R20)
+    keepOutU: 500, // u — the captain keep-out disc of the placement, the soft rule. Story 11.7 (Eric 2026-11-15, "Solve the problem"): 1000 -> 500 = the old beacon rangeU, nobody starts a cycle already paid; at 1000 the then 16 spawn discs walled off the ring outside ~3,300 u (was 1000 u since Story 11.2, R20)
     // × the placement radius (live ring r − edgeMarginU) — the least distance
     // between two spots of one cycle, a hard rule. Eric 2026-11-15 after
     // playing it at a fixed 1000 u: "They need to be spread out from each
@@ -3152,7 +3138,7 @@ export const CONFIG = {
     // that is what closes the leave/rejoin hostage-cycling vector the 30 s
     // gathering window carried.
     queueTimerMs: 60000,
-    fillTo: 16, // harness-only: the batch-sim lobby size (`--set match.fillTo`); ArenaRoom's fill was deleted at amendment 41 — not the lobby cap. 20 → 16 Story 9.8 (Eric 2026-10-13: player count 16)
+    fillTo: 12, // harness-only: the batch-sim lobby size (`--set match.fillTo`); ArenaRoom's fill was deleted at amendment 41 — not the lobby cap. 20 → 16 Story 9.8 (Eric 2026-10-13: player count 16); 16 → 12 Eric 2026-12-22
     // s — results overlay before the room disposes. 10 -> 45 (Story 5.3, epic-5
     // amendment 27): the old ceiling predates there being anything to READ on
     // that screen. It must now contain the last sinking captain's window closing
@@ -3438,11 +3424,6 @@ export function sanitizeHornId(raw: unknown): HornId {
 // in Story 2.8 (FR20): the boon catalog + THE DECK MODEL are the only
 // progression vocabulary. The sweep ceiling that survived it as
 // CONFIG.vision.sweepRpmMax is itself gone since Story 10.7, R6 (2026-11-06).
-
-/** Map radius for a given player cap: base * sqrt(cap / capRef). */
-export function mapRadius(playerCap: number): number {
-  return CONFIG.map.baseRadius * Math.sqrt(playerCap / CONFIG.map.capRef);
-}
 
 // THE REGATTA HUE WHEEL IS GONE (2026-11-04, Story 10.4, R6, epic-10
 // amendments 7(k) and 9): `REGATTA_HUES`, `REGATTA_NO_HUE` and `RegattaHue`

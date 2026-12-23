@@ -14,7 +14,7 @@
 //   4. dist/game/builds.json: { current: { commit, pv, files, preload }, previous? }
 //      — `pv` the PROTOCOL_VERSION this build was compiled with (from the
 //      shared build, which `npm run build` makes first), `preload` the closure
-//      of `mount.js`'s static and dynamic imports (gameBuildsLib.mjs
+//      of `mount.js`'s static and dynamic imports and workers (gameBuildsLib.mjs
 //      `preloadClosure`), what the site modulepreloads while the captain waits.
 //
 // The commit is read back from dist/build.txt, which the site build wrote with
@@ -76,6 +76,9 @@ if (adsProblem !== null) fail(adsProblem);
 if (!Number.isInteger(PROTOCOL_VERSION) || PROTOCOL_VERSION <= 0) fail(`PROTOCOL_VERSION from @salvo/shared is not a protocol version: ${PROTOCOL_VERSION}`);
 const files = listFiles(gameDir);
 const preload = preloadClosure('mount.js', files, (rel) => readFileSync(join(gameDir, ...rel.split('/')), 'utf8'));
+// The map worker (src/net/mapWorker.ts): without its file the game still plays,
+// by building the map on the main thread, so nothing else would say it is gone.
+if (!preload.some((f) => /(^|\/)mapWorker-[^/]*\.js$/.test(f))) fail('the game build emitted no map worker that its code starts');
 const current = { commit, pv: PROTOCOL_VERSION, files, preload };
 try {
   const previous = await bringPrevious({

@@ -17,7 +17,7 @@ import { BotCollector } from '../botMetrics.js';
 
 describe('botMetrics — builds, picks, offers, placement', () => {
   it('records a pick with the CARD id and its sim-time, and mirrors the build', () => {
-    const world = new World(21, 20);
+    const world = new World(21);
     const bot = world.addBot('iowa', undefined);
     const col = new BotCollector([bot.id]);
     const ship = world.ships.get(bot.id)!;
@@ -44,7 +44,7 @@ describe('botMetrics — builds, picks, offers, placement', () => {
   });
 
   it('counts an offer hand ONCE across the ticks it sits open (reference diff)', () => {
-    const world = new World(22, 20);
+    const world = new World(22);
     const bot = world.addBot('bismarck', undefined);
     const col = new BotCollector([bot.id]);
     const ship = world.ships.get(bot.id)!;
@@ -68,7 +68,7 @@ describe('botMetrics — builds, picks, offers, placement', () => {
   });
 
   it('placement comes off the passed map; absent map or row reads null', () => {
-    const world = new World(23, 20);
+    const world = new World(23);
     const bot = world.addBot('warspite', undefined);
     const other = world.addBot('iowa', undefined);
     const col = new BotCollector([bot.id, other.id]);

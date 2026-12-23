@@ -35,7 +35,7 @@ interface FogInternals {
 const internals = (w: World): FogInternals => w as unknown as FogInternals;
 
 function liveWorld(pseudonymSeed: number, seed = SEED): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, { pseudonymSeed });
+  const w = new World(seed, CONFIG.zone, { pseudonymSeed });
   w.startZone(0);
   return w;
 }
@@ -86,7 +86,7 @@ function clientFrame(w: World, zoneStartT: number | null = 0): FogFrame {
 
 describe('rain field — RAIN FROM THE START LINE: a world whose zone has not started rains its ring-0 state (Eric 2026-11-15)', () => {
   it('a world whose zone never starts rains from construction and refreshes from its first tick: over 300 ticks every epoch\'s field is bit-identical to the frame an honest client builds with no zone start on the idle ring, with rain and clear water both on the ocean', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     const pts = oceanPoints(w, 50, 1);
     expect(w.fogLive).toBe(true); // before any tick
     let epochs = 0;
@@ -114,7 +114,7 @@ describe('rain field — RAIN FROM THE START LINE: a world whose zone has not st
   });
 
   it('the gates read it: before the zone starts a long ray through the rain is refused and a short one admitted, and the walk is paid', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     fogTick(w);
     const frame = w.fogFrameForTest();
     // A seeded ray across the ocean whose shared optical depth is well past T.
@@ -133,7 +133,7 @@ describe('rain field — RAIN FROM THE START LINE: a world whose zone has not st
   });
 
   it('the zone starting changes nothing the eye can tell: the first epoch after `startZone` is bit-identical to the frame a client builds WITH the zone start on the live ring', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     for (let i = 0; i < TICKS_PER_REFRESH * 4 + 3; i++) fogTick(w);
     const t0 = w.now;
     w.startZone(t0);
@@ -233,7 +233,7 @@ describe('rain field — public weather, deterministic from the map seed', () =>
 
 describe('rain field — the memoized cell walk agrees with the shared midpoint march (the reference)', () => {
   function stormWorld(): World {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     w.setFogFrameForTest(stormFrame(w));
     return w;
   }
@@ -291,7 +291,7 @@ describe('rain field — the memoized cell walk agrees with the shared midpoint 
   });
 
   it('uniform rain: τ is exactly density × the length on the ocean — from the observer\'s own position on (no free run), and only the inside part of a ray that starts past the rim', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     const R = w.map.radius;
     for (const density of [1, 0.5]) {
       w.setFogFrameForTest(uniformRainFrame(w, density));
@@ -304,7 +304,7 @@ describe('rain field — the memoized cell walk agrees with the shared midpoint 
   });
 
   it('rays are CLIPPED to the memo lattice (the ocean square + margin): wholly outside reads 0 and evaluates nothing', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     w.setFogFrameForTest(uniformRainFrame(w, 1));
     const far = w.map.radius * 2;
     const cells = w.fogCellEvals;
@@ -316,13 +316,13 @@ describe('rain field — the memoized cell walk agrees with the shared midpoint 
 
 describe('rain field — the memo lattice is the OCEAN, and a question is walked once (Story 11.2 review gate, F2)', () => {
   it('the lattice spans the ocean\'s bounding square and at most a cell or two beyond it — its size follows the map, never a sight reach', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     expect(w.fogMemoSpanU).toBeGreaterThanOrEqual(2 * w.map.radius);
     expect(w.fogMemoSpanU).toBeLessThanOrEqual(2 * w.map.radius + 4 * CONFIG.fog.marchStepU);
   });
 
   it('a ray that leaves the ocean at the LONGEST eye reach is read exactly: the walk agrees with the fine re-integration wherever the far end lies (rain is 0 past the rim, so the clipped part owes nothing)', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     w.setFogFrameForTest(stormFrame(w));
     const frame = w.fogFrameForTest();
     const R = w.map.radius;
@@ -342,7 +342,7 @@ describe('rain field — the memo lattice is the OCEAN, and a question is walked
   });
 
   it('the same ray asked again in the same epoch walks NOTHING; another ray or a new epoch walks', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     w.setFogFrameForTest(uniformRainFrame(w, 1));
     const far = RAIN_T * 2; // long enough that the rain can decide
     const before = w.fogWalks;
@@ -360,7 +360,7 @@ describe('rain field — the memo lattice is the OCEAN, and a question is walked
   it('one observe() pass answers an observer → hull pair ONCE wherever the hull is inside the hull reach: a hull the rain hides costs at most one walk per grid point', () => {
     const grid = CONFIG.fog.hullGridCols * CONFIG.fog.hullGridRows;
     for (const tier of ['inner', 'outer'] as const) {
-      const w = new World(SEED, CONFIG.map.playerCap);
+      const w = new World(SEED);
       const me = w.addShip('me', 'ME', 'captain', undefined, undefined, undefined);
       const other = w.addShip('other', 'OTHER', 'captain', undefined, undefined, undefined);
       w.map.islands.length = 0; // open water: the rays are the rain's alone
@@ -381,7 +381,7 @@ describe('rain field — the memo lattice is the OCEAN, and a question is walked
 
 describe('rain field — resetForMatchStart and the test seam', () => {
   it('resetForMatchStart drops a test pin and puts the World back on its OWN rain, rebuilt at that clock — and it keeps refreshing', () => {
-    const w = new World(SEED, CONFIG.map.playerCap);
+    const w = new World(SEED);
     for (let i = 0; i < 7; i++) fogTick(w);
     const pinned = uniformRainFrame(w, 1);
     w.setFogFrameForTest(pinned);

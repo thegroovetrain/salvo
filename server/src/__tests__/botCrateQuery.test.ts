@@ -46,7 +46,7 @@ interface Scene {
  *  crates scattered from under the bot's keel to past its reach — so some are
  *  plainly held, some hidden by land or rain, some out of reach. */
 function freshScene(seed: number): Scene {
-  const w = new World(seed, CONFIG.map.playerCap);
+  const w = new World(seed);
   w.setFogFrameForTest(stormFrame(w));
   const rng = mulberry32(seed ^ 0xc4a7e5);
   const botRec = w.addShip('bot', 'BOT', 'bot', undefined, undefined, undefined);

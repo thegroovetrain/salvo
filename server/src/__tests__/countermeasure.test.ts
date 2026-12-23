@@ -55,7 +55,7 @@ const DT = CONFIG.tick.simDtMs;
 type P = { x: number; y: number };
 
 function bareWorld(seed = 1): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone);
+  const w = new World(seed, CONFIG.zone);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return clearWater(w); // clear water: these cases are about reaches and the wire, not the weather (a World rains from the start line)
@@ -387,7 +387,7 @@ describe('COUNTERMEASURE — the `clouds` channel (the spray disc SIGHTED or RAD
 
 describe('SMOKE — the bot (one press, then the cooldown)', () => {
   it('a hurt bot presses SMOKE on the way out — one cloud at its centre, the cooldown stamped', () => {
-    const w = new World(81624, 4);
+    const w = new World(81624);
     w.map.islands.length = 0;
     const rec = w.addBot('bismarck', 'duelist');
     const step = (ms: number): void => steps(w, Math.round(ms / DT));

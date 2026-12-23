@@ -12,6 +12,7 @@ import {
   CONFIG,
   DEFAULT_HORN_ID,
   HORN_IDS,
+  MAP_STOCK_TIMING,
   DEFAULT_SHIFT,
   SHIFT_IDS,
   SHIP_CLASS_IDS,
@@ -38,7 +39,7 @@ interface FakeRoom {
   onLeave: (cb: (code: number) => void) => void;
   leave: () => Promise<void>;
   left: number;
-  send: (type: string, msg: unknown) => void;
+  send: (type: string, msg?: unknown) => void;
   sent: Array<{ type: string; msg: unknown }>;
   fire: (type: string, msg: unknown) => void;
   /**
@@ -128,6 +129,33 @@ vi.mock('@colyseus/sdk', async (original) => ({
   },
 }));
 
+// The map builds, one entry per build asked for, finished by the test.
+interface FakeBuild {
+  seed: number;
+  finish: (map: unknown) => void;
+  fail: (err: Error) => void;
+  cancelled: boolean;
+}
+let builds: FakeBuild[] = [];
+/** The map a build finishes with by itself; null: the test finishes it. */
+let readyMap: ((seed: number) => unknown) | null = null;
+const mapOf = (seed: number): unknown => ({ seed, radius: 1 });
+
+vi.mock('../net/mapBuild', () => ({
+  startMapBuild: (seed: number) => {
+    const b: FakeBuild = { seed, finish: () => undefined, fail: () => undefined, cancelled: false };
+    const map = new Promise((resolve, reject) => {
+      b.finish = resolve;
+      b.fail = reject;
+    });
+    if (readyMap !== null) b.finish(readyMap(seed));
+    builds.push(b);
+    return { seed, map, cancel: () => void (b.cancelled = true) };
+  },
+}));
+
+import { MatchDisbanded } from '../net/boarding';
+import { gameBuilt } from '../net/loaded';
 import {
   arenaFromSeat,
   joinOptions,
@@ -153,6 +181,8 @@ beforeEach(() => {
   lastReconnectToken = undefined;
   reconnectRejection = null;
   clientEndpoints = [];
+  builds = [];
+  readyMap = mapOf;
   sessionStorage.clear();
 });
 
@@ -188,7 +218,7 @@ const SEAT = {
   publicAddress: 'game-2.test:2567',
 };
 
-const WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 };
+const WELCOME = { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 };
 
 /** Wait until the arena room is waiting on its welcome. */
 async function boarding(): Promise<void> {
@@ -239,8 +269,10 @@ describe('arenaFromSeat — boarding the seat the site was handed (Story 13.3; S
     expect(settled).toBe(true);
   });
 
-  it('enables SDK auto-reconnection with a grace-spanning retry budget (story 0.2)', async () => {
+  it('enables SDK auto-reconnection with a grace-spanning retry budget once the game is built (story 0.2)', async () => {
     const conn = await connectAndWelcome();
+    expect(conn.room.reconnection.enabled).toBe(false); // a drop before that must end the wait
+    gameBuilt(conn.room);
     expect(conn.room.reconnection.enabled).toBe(true);
     expect(conn.room.reconnection.maxRetries).toBe(RECONNECT_MAX_RETRIES);
     // Assert the DERIVED property, not a hand-picked margin: the cumulative SDK
@@ -268,6 +300,140 @@ describe('arenaFromSeat — boarding the seat the site was handed (Story 13.3; S
     expect(room.sent).toEqual([{ type: MSG.ping, msg: { n: 7 } }]);
     room.fire(MSG.ping, { n: 8, t: 123556 });
     expect(room.sent[1]).toEqual({ type: MSG.ping, msg: { n: 8 } });
+  });
+});
+
+describe('the loading stage: the map is built while the server gets its own', () => {
+  const settled = async (p: Promise<unknown>): Promise<boolean> => {
+    let done = false;
+    p.then(() => (done = true), () => (done = true));
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    return done;
+  };
+
+  it('starts on `loading` and uses that map when the welcome names the same seed', async () => {
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.loading, { mapSeed: WELCOME.mapSeed });
+    expect(builds.map((b) => b.seed)).toEqual([WELCOME.mapSeed]);
+    room.fire(MSG.welcome, WELCOME);
+    expect((await pending).map).toEqual(mapOf(WELCOME.mapSeed));
+    expect(builds).toHaveLength(1);
+  });
+
+  it('a welcome naming another seed throws the early map away and builds that one', async () => {
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.loading, { mapSeed: 99 });
+    room.fire(MSG.welcome, WELCOME);
+    expect((await pending).map).toEqual(mapOf(WELCOME.mapSeed));
+    expect(builds.map((b) => b.seed)).toEqual([99, WELCOME.mapSeed]);
+    expect(builds[0].cancelled).toBe(true);
+  });
+
+  it('with no `loading` it builds from the welcome, and waits for the map', async () => {
+    readyMap = null;
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    expect(builds).toEqual([]);
+    room.fire(MSG.welcome, WELCOME);
+    expect(await settled(pending)).toBe(false);
+    expect(builds.map((b) => b.seed)).toEqual([WELCOME.mapSeed]);
+    builds[0].finish(mapOf(1));
+    expect((await pending).map).toEqual(mapOf(1));
+  });
+
+  it('a map that cannot be built fails the connection and leaves the room', async () => {
+    readyMap = null;
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.loading, { mapSeed: 1 });
+    builds[0].fail(new Error('no valid map')); // before anybody waits for it
+    room.fire(MSG.welcome, WELCOME);
+    await expect(pending).rejects.toThrow('no valid map');
+    expect(room.left).toBe(1);
+  });
+
+  // The server closes a room that got no map in `giveUpMs`; its verdict must
+  // arrive before the browser's own patience runs out, seed known or not.
+  it.each([true, false])('waits past the server\'s own limit for the welcome (loading sent: %s), then gives up', async (seedKnown) => {
+    vi.useFakeTimers();
+    try {
+      const pending = arenaFromSeat(SEAT);
+      const outcome = settled(pending);
+      await outcome;
+      if (seedKnown) room.fire(MSG.loading, { mapSeed: 1 });
+      await vi.advanceTimersByTimeAsync(MAP_STOCK_TIMING.giveUpMs + 1_000);
+      expect(await settled(pending)).toBe(false);
+      await vi.advanceTimersByTimeAsync(MAP_STOCK_TIMING.giveUpMs);
+      await expect(pending).rejects.toThrow();
+      expect(room.left).toBe(1);
+      expect(builds.every((b) => b.cancelled)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['for the welcome', false],
+    ['for the map', true],
+  ])('a close while waiting %s rejects at once and stops the build', async (_what, welcomed) => {
+    readyMap = null;
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.loading, { mapSeed: 1 });
+    if (welcomed) room.fire(MSG.welcome, WELCOME);
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    room.fireLeave(1006);
+    await expect(pending).rejects.toThrow('1006');
+    expect(builds[0].cancelled).toBe(true);
+    expect(loadResumeToken()).toBeNull();
+  });
+
+  it('giving up on it rejects, stops the build and leaves the room; a late seed builds nothing', async () => {
+    readyMap = null;
+    const ctl = new AbortController();
+    const pending = arenaFromSeat(SEAT, ctl.signal);
+    await boarding();
+    room.fire(MSG.loading, { mapSeed: 1 });
+    ctl.abort();
+    await expect(pending).rejects.toThrow();
+    expect(builds[0].cancelled).toBe(true);
+    expect(room.left).toBe(1);
+    room.fire(MSG.loading, { mapSeed: 2 });
+    expect(builds).toHaveLength(1);
+  });
+
+  it('a match disbanded while loading is told apart from a failure', async () => {
+    const pending = arenaFromSeat(SEAT);
+    await boarding();
+    room.fire(MSG.requeue, { reason: 'cohortLost' });
+    room.fireLeave(4000);
+    await expect(pending).rejects.toBeInstanceOf(MatchDisbanded);
+  });
+
+  it('answers pings and still reports the end of the room while nothing is bound yet', async () => {
+    const conn = await connectAndWelcome();
+    room.fire(MSG.ping, { n: 3, t: 1 });
+    expect(room.sent).toEqual([{ type: MSG.ping, msg: { n: 3 } }]);
+    room.fireLeave(1006);
+    await expect(conn.over).rejects.toThrow('1006');
+  });
+});
+
+describe('gameBuilt — telling the server this captain has loaded', () => {
+  const loadedSent = (): number => room.sent.filter((m) => m.type === MSG.loaded).length;
+
+  it('says it once, and again after an in-page reconnect, once the join is acknowledged', async () => {
+    const conn = await connectAndWelcome();
+    expect(loadedSent()).toBe(0);
+    gameBuilt(conn.room);
+    expect(loadedSent()).toBe(1);
+    room.fire(MSG.welcome, WELCOME); // a repeated welcome is not a reconnect
+    room.onReconnect(() => expect(loadedSent()).toBe(1)); // not from inside the SDK's handler
+    room.fireReconnect('arena-1:tok-rotated');
+    await flushMicrotasks();
+    expect(loadedSent()).toBe(2);
   });
 });
 
@@ -312,9 +478,10 @@ describe('the frame channel', () => {
     const mines = [{ id: 'm1', x: 1.5, y: 2.5, own: true, by: 's' }];
     const pending = arenaFromSeat(SEAT);
     await boarding();
-    room.fire(MSG.frame, encoder.encode({ ...frame(1), mines })); // before the welcome, to nobody
+    room.fire(MSG.frame, encoder.encode({ ...frame(1), mines })); // before the welcome
     room.fire(MSG.welcome, WELCOME);
     const conn = await pending;
+    expect(conn.early.messages).toEqual([{ frame: { ...frame(1), mines } }]); // kept for the game
     const got: FrameMsg[] = [];
     conn.sink.handler = (f) => void got.push(f);
 
@@ -455,7 +622,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     const conn = await pending;
     expect(lastReconnectToken).toBe('arena-1:stored');
     // The welcome is consumed HERE, before any Game exists: `welcome.sessionId`
@@ -465,7 +632,6 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     expect(conn?.room).toBe(room);
     // ...and the resumed room gets the SAME reconnect policy an ordinary join
     // does, or the next in-page drop would run on the SDK's own defaults.
-    expect(conn?.room.reconnection.enabled).toBe(true);
     expect(conn?.room.reconnection.maxRetries).toBe(RECONNECT_MAX_RETRIES);
     // ...and the resume's own ack re-persisted the token it came back with.
     expect(loadResumeToken()).toBe('arena-1:tok-join');
@@ -478,7 +644,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     await pending;
     expect(lastReconnectToken).toBe('arena-1:stored');
     expect(clientEndpoints).toHaveLength(1);
@@ -494,7 +660,7 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
     await vi.waitFor(() => {
       if (!room.has(MSG.welcome)) throw new Error('welcome handler not yet registered');
     });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     await pending;
     expect(clientEndpoints[0]).not.toContain('evil.test');
   });
@@ -537,9 +703,9 @@ describe('resumeConnection — the refresh resume (Story 6.7)', () => {
       if (!room.has(MSG.results)) throw new Error('results handler not yet registered');
     });
     room.fire(MSG.results, { rows: [], winnerId: 'w' });
-    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1, playerCap: 6 });
+    room.fire(MSG.welcome, { sessionId: 's', mapSeed: 1, fogSeed: 1, mapRadius: 1 });
     const conn = await pending;
-    expect(conn?.early.results).toEqual({ rows: [], winnerId: 'w' });
+    expect(conn?.early.messages).toEqual([{ results: { rows: [], winnerId: 'w' } }]);
     expect(conn?.early.bound).toBe(false); // bindRoom has not attached yet
   });
 

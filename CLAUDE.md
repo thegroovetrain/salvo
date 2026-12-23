@@ -8,7 +8,7 @@ IMPORTANT: do not add to `CLAUDE.md` or "sync" it as part of other work. Edit it
 
 Hullcracker.io — a real-time, gridless naval battle royale in the browser: one ship per player on a circular ocean with islands, an authoritative 20 Hz server sim with client-side prediction, two-tier fog of war (true-sight bubble + rotating radar sweep with height-aware terrain shadows), a boon-card economy and a shrinking storm. Last hull floating wins. This IS `main`; the old turn-based hex game survives only in git history and `CHANGELOG.md`. Player-facing overview: `README.md`.
 
-Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `meta` (Meta API / Matchmaking: Express + Redis), `server` (game server: Colyseus, only hosts games) and `client` (Web Portal: PixiJS 8 + Vite). Three separate programs linked only through Redis; the local stack is Docker Compose. Node 22. Vitest per workspace; ESLint with `complexity: ["error", 10]`.
+Stack: TypeScript monorepo (npm workspaces) — `shared` (pure sim) → `maps` (map maker: keeps finished maps ready in Redis), `meta` (Meta API / Matchmaking: Express + Redis), `server` (game server: Colyseus, only hosts games) and `client` (Web Portal: PixiJS 8 + Vite). Four separate programs linked only through Redis; the local stack is Docker Compose. Node 22. Vitest per workspace; ESLint with `complexity: ["error", 10]`.
 
 ## Commands
 
@@ -19,7 +19,7 @@ npm run check:changed # the gate before any PR: lint + type-check and tests of o
 npm run check        # the full gate: lint + every type-check + all tests
 npm run lint         # ESLint (complexity ≤ 10 is an ERROR: fix it immediately, whatever its origin)
 npm test -w shared   # likewise -w meta / -w server / -w client; run the workspace you touched first
-npm run build        # order matters: shared → meta → client → server; the client build needs VITE_META_URL
+npm run build        # order matters: shared → maps → meta → client → server; the client build needs VITE_META_URL
 ```
 
 - The server must boot from `server/` (or `--tsconfig server/tsconfig.json`): Colyseus schema decorators need that tsconfig.
@@ -69,8 +69,8 @@ Project-local only: `/balance-sim`, `/orchestrate`, and the `bmad-*` / `gds-*` /
 
 Render, one Blueprint file: `render.new.yaml` (project → environment → services). It is live config — never change deploy settings in the Render dashboard or API; edit the file. Never write a key or a value Eric would not publish into it. Long form: `docs/deploy.md`.
 
-- Production: environment `production`, branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live). Services `hullcracker-portal`, `hullcracker-meta`, `hullcracker-game-us1`, `hullcracker-kv`.
-- Dev: environment `dev`, branch `development`, the same four as `hullcracker-dev-*` (dev key door, `noindex`, no analytics/ads, small servers).
+- Production: environment `production`, branch `main` → https://hullcracker.io/ (public; GA4 + AdSense live). Services `hullcracker-portal`, `hullcracker-meta`, `hullcracker-game-us1`, `hullcracker-maps`, `hullcracker-kv`.
+- Dev: environment `dev`, branch `development`, the same five as `hullcracker-dev-*` (dev key door, `noindex`, no analytics/ads, small servers).
 - Each service redeploys only when its own folder or `shared/` changes (`buildFilter`); a changed setting in the file restarts that service. A game-server restart ends its matches (draining is not built).
 - Flow: branch from `development` → PR to `development` → the dev environment deploys → QA there → merge `development` into `main` (merge method: merge) → production deploys.
 - Health check: poll the URL of whichever environment deployed; never health-check production after a dev deploy.

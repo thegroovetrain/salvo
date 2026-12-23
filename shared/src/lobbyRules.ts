@@ -7,8 +7,9 @@
 // here and CONFIG follows.
 
 /** Max clients per arena room, and so the berths in a private lobby (20 → 16
- *  Story 9.8, Eric 2026-10-13). `CONFIG.map.playerCap`. */
-export const PLAYER_CAP = 16;
+ *  Story 9.8, Eric 2026-10-13; 16 → 12 Eric 2026-12-22, epic-14 amendment 6:
+ *  12 divides into duos and trios). `CONFIG.map.playerCap`. */
+export const PLAYER_CAP = 12;
 
 /** Private lobbies — Eric rulings 2026-10-02 (cycle 167). */
 export const LOBBY_RULES = {

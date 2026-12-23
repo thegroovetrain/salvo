@@ -36,6 +36,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { Client } from '@colyseus/sdk';
+import { sayLoaded } from './stackLib.mjs';
 import { CATALOG, CONFIG, FrameDecoder, MSG, MULLIGAN_CHOICE, PROTOCOL_VERSION, WEAPON_SLOTS, familySlotFor } from '@salvo/shared';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -117,6 +118,7 @@ async function shutdown(proc, port) {
 async function createSolo(port, options) {
   const client = new Client(`ws://localhost:${port}`);
   const room = await client.create('arena', { pv: PROTOCOL_VERSION, solo: true, name: 'ERIC', ...options });
+  sayLoaded(room); // a solo room is a formed one-captain cohort
   const ctx = { room, welcome: null, you: null, frames: [], pts: 0 };
   const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.welcome, (m) => (ctx.welcome = m));

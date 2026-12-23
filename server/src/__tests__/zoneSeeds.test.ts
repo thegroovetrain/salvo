@@ -9,15 +9,15 @@
 import { describe, it, expect } from 'vitest';
 import type { World } from '../game/world.js';
 import type { SanitizedRoomOptions } from '../rooms/roomOptions.js';
-import { CONFIG } from '@salvo/shared';
+import { CONFIG, generateMap, type GameMap } from '@salvo/shared';
 import { ArenaRoom } from '../rooms/ArenaRoom.js';
 
 interface BuildRoom {
-  buildWorld(seed: number, sanitized: SanitizedRoomOptions): World;
+  buildWorld(sanitized: SanitizedRoomOptions, ready: { seed: number; map: GameMap }): World;
 }
 
 const buildWorld = (seed: number): World =>
-  (new ArenaRoom() as unknown as BuildRoom).buildWorld(seed, {});
+  (new ArenaRoom() as unknown as BuildRoom).buildWorld({}, { seed, map: generateMap(seed) });
 
 describe('ArenaRoom zone seeds — the amendment-10 room pin', () => {
   it('two rooms on the SAME map seed roll DIFFERENT rings (private nonces reach the world)', () => {

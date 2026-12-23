@@ -57,3 +57,36 @@ Game Servers on Vultr. Rulings and "what will bite the next agent".
    - (d) **What will bite:**
      - The queue and lobby streams (`client/src/net/metaStream.ts`) are deliberately NOT parked: closing one drops a waiting captain's place.
      - This only stops honest forgotten tabs. A script ignores the client; with no per-address cap (Eric's ruling), the Meta API still accepts any number of live streams from one address.
+
+## Build cycle 284 — the map is one fixed size (0.20.42, PV 128; `spec-fixed-map-size.md`)
+
+5. **THE OCEAN IS ONE FIXED SIZE. NOTHING ABOUT IT DEPENDS ON PLAYER COUNT, AND THE CODE THAT COULD MAKE IT DEPEND IS DELETED.**
+   - (a) **The ruling, verbatim** (Eric, 2026-12-21): *"That was supposed to be fucking deleted AGES ago. The map is a fixed size, it is not dependent on player count."* He had already ruled it on 2026-08-15 (epic-6 amendment 11: *"We won't be scaling the map size"*); an agent kept the formula "deliberately". That part of amendment 11, and the deferred-work note that says the same, are void.
+   - (b) **Deleted:** `CONFIG.map.capRef`, `mapRadius()`, the `playerCap` argument of `generateMap` and of `World`, `WelcomeMsg.playerCap` (hence PV 128). The radius is `CONFIG.map.baseRadius`.
+   - (c) **Same oceans:** 12 seeds hashed before and after are identical, height field included.
+   - (d) **What will bite:** `CONFIG.map.playerCap` still sets the lobby size and the number of spawn slots (`SPAWN_CANDIDATES`). Changing it re-spaces the start ring and nothing else about the map.
+
+## Build cycle 285 — twelve players (0.20.43, PV 129; `spec-twelve-players.md`)
+
+6. **A MATCH IS 12 PLAYERS, NOT 16.**
+   - (a) **The ruling, verbatim** (Eric, 2026-12-22): *"lets just go ahead and adjust the game to 12 players in solo."* His reason (2026-12-21): *"12 divides by 2 and 3 cleanly into 6 and 4 teams without changing the number of players in the game."*
+   - (b) **Built:** `PLAYER_CAP` 16 → 12 (and the harness lobby size `match.fillTo`). The queue, Vs AI, bot fill, private lobby berths, spawn slots and room size all read it. Private lobbies are 12 too: they play the same solo match. The lobby page shows two columns of six.
+   - (c) **Not changed:** the ocean (10,000 u), storm, supply drops, airdrops, and every ship and weapon number. Duos and trios are not built.
+   - (d) **Measured before the change** (`batch-sim-evidence-2026-12-21.md`): match time unchanged; 74 % of ships alive at 4:00 against 69 %; Warspite's win share read 38 % (28–47), not proven against its 25 % at 16. Watch it.
+   - (e) **What will bite:** the balance-sim skill's defaults (`--bots 16`, its 16-ship targets) are untracked files outside this repo's history; run it with `--bots 12`. No `--spawn-rings` flag is needed any more.
+
+## Build cycle 286 — the map maker and the loading stage (0.20.44, PV 130; `spec-map-maker.md`)
+
+7. **MAPS ARE MADE BY THEIR OWN SERVICE, AND A MATCH EXISTS BEFORE ITS MAP.**
+   - (a) **The rulings** (Eric, 2026-12-22, in chat): *"Yeah, I think we make the map service."* The stock: *"its 10 + (10 \* N) where N is the number of game servers. So 3 workers = 40 build-to."* The loading stage: *"What if, when the match is ready, players immediately join it, and then the map generates? … once everything is loaded and ready, THEN the upgrade options and countdown timer are presented"*; start without a slow player after about 15 s: *"It sounds about right."* No map making on a separate thread of the game server, and nothing that interrupts other rooms. The plan: *"Settled, plan approved."*
+   - (b) **The cause it fixes:** map generation (0.7–4.8 s at 0.5 CPU, one draw is already slow; reseeding is about 3 % of draws) ran synchronously in room creation, and `decideInTime` destroyed arenas finished between 3.5 s and 5 s while the Meta API still waited.
+   - (c) **Browser-side failures** still reach no server log. Eric will set up Sentry or similar himself; do not build an error route.
+   - (d) **Later, its own piece:** the loading screen that shows the map being generated (Eric: *"kinda fun as a player to watch the map get generated"*).
+   - (e) **While a match waits for its map** the captain sees "Synchronizing game state...", centered on the black page, in the style the boarding screen already uses, WITHOUT the x/y count (nobody knows it yet). Eric picked it 2026-12-22 over keeping the website up and over leaving the page black. It stands until the loading screen in (d) replaces it.
+   - (f) **What will bite:**
+     - **The map maker must be running before, or with, a game server of this version.** With no stock and no map maker, a linked server's matches wait 30 s and end.
+     - **`MAP_VERSION` (`shared/src/mapStock.ts`) must be bumped whenever a seed's map changes**, tuning of `CONFIG.map` included. A stocked map outlives a deploy, and browsers build theirs from the seed: without the bump they play on different oceans. The digest test in `mapStock.test.ts` fails and says so.
+     - **While a room is loading there is no `world` and no `match`.** Anything new in `ArenaRoom` that reads either checks `this.loading` first.
+     - **A headless client must send `MSG.loaded`** (`sayLoaded` in `server/scripts/stackLib.mjs`), or every formed match it boards waits 15 s.
+     - A dev-door room with a pinned `mapSeed` on a linked server gets its map on request (1–3 s), never from the stock.
+   - (g) **NEXT CHANGE, ruled by Eric 2026-12-22 (chat): browsers get the full map the server uses**, instead of building it from the seed. It is its own change after this one ships; until then (a browser gets only the seed) stands. Known going in: the map alone is about 150 KB gzipped; the stock's `v8.serialize` bytes are Node-only, so the map needs a format both sides read; sending it must not hold up a game server's running matches. It retires the "islands never travel on the wire" invariant.

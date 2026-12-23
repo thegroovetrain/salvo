@@ -67,8 +67,8 @@ function mkMind(profile: BotProfileId, seed = 7): BotMind {
 }
 
 /** An island-free world (the doctrine is about the bot, not mapgen). */
-function openWorld(seed: number, playerCap = 8): World {
-  const w = new World(seed, playerCap);
+function openWorld(seed: number): World {
+  const w = new World(seed);
   w.map.islands.length = 0;
   return w;
 }
@@ -275,7 +275,7 @@ describe('the MG / flak hold (amendments 187, 198)', () => {
   });
 
   it('KITE LIFTS THE HOLD (Eric 2026-10-17, amendment 205): MG / flak past the hold line hold in engage / pursue and fire while shadowing; the cannon is unchanged', () => {
-    const w = new World(91318, 32);
+    const w = new World(91318);
     w.map.islands.length = 0;
     const port = fakePort(w);
     const solveAt = (hull: ShipClassId, gun: 'gun' | 'machineGun' | 'flak', posture: BotPosture): ReturnType<typeof EQUIPMENT_TACTICS.gun.solve> => {

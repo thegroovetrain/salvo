@@ -74,7 +74,7 @@
 import { Client } from '@colyseus/sdk';
 import { CONFIG, DEFAULT_CLASS_ID, DEFAULT_SHIFT, FrameDecoder, MSG, PROTOCOL_VERSION, QUEUE_EVENT, QUEUE_STATE, SHIFT_IDS, TICKET_HEADER, drainSse } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
-import { holdGates, installDevKey, logLines } from './stackLib.mjs';
+import { holdGates, installDevKey, logLines, sayLoaded } from './stackLib.mjs';
 import { COUNT_RE, DIALOG, TIMER_RE, assertFaces, assertTrail, fakeQueue, followSlot, openSite, pageUntil, queueFor, setDeploy, siteCopy, slotText, slotState, stateTrail, waitMounted, waitSlot, watchGame } from './siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
@@ -236,6 +236,7 @@ async function board(captain) {
   const client = new Client(`ws://${seat.publicAddress}`);
   const room = await within(client.consumeSeatReservation(seat), 10000, `${captain.name} consuming the seat`);
   captain.room = room;
+  sayLoaded(room);
   const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage(MSG.welcome, (m) => { captain.welcome = m; });
   room.onMessage(MSG.frame, (f) => { captain.frames.push(frames.decode(f)); });

@@ -42,7 +42,7 @@ async function joinClient(name) {
   const frames = new FrameDecoder(); // one per room: it holds the stream's state
   room.onMessage('w', (m) => {
     ctx.welcome = m;
-    ctx.islands = generateMap(m.mapSeed, m.playerCap).islands; // arms islandAvoid
+    ctx.islands = generateMap(m.mapSeed).islands; // arms islandAvoid
   });
   room.onMessage('f', (m) => onFrame(ctx, frames.decode(m)));
   ctx.goal = { mode: 'idle' };
@@ -222,7 +222,7 @@ async function fightScenario(a, b, log) {
 }
 
 function pickIsland(welcome) {
-  const map = generateMap(welcome.mapSeed, welcome.playerCap);
+  const map = generateMap(welcome.mapSeed);
   assert(map.islands.length > 0, 'seed produced no islands');
   return map.islands.reduce((m, c) => (c.r > m.r ? c : m), map.islands[0]);
 }
@@ -293,7 +293,6 @@ async function main() {
   assert(a.room.roomId === b.room.roomId, 'clients joined different rooms');
   await sleep(300);
   assert(a.welcome && b.welcome, 'missing welcome');
-  assert(Number.isFinite(a.welcome.playerCap), 'welcome missing playerCap');
 
   await fightScenario(a, b, log);
   const bothSawBooms = a.booms.length > 0 && b.booms.length > 0;
@@ -304,7 +303,6 @@ async function main() {
   console.log('COMBAT SMOKE OK:', {
     room: a.room.roomId,
     seed: a.welcome.mapSeed,
-    playerCap: a.welcome.playerCap,
     boomsA: a.booms.length,
     boomsB: b.booms.length,
     kills: roster(a.room, a.room.sessionId).kills,

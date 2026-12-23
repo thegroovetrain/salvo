@@ -73,6 +73,15 @@ function resolveRelative(from, spec) {
 const STATIC_IMPORT = /\b(?:from|import)\s*["'](\.{1,2}\/[^"'\n]+)["']/g;
 const DYNAMIC_IMPORT = /\bimport\(\s*["'](\.{1,2}\/[^"'\n]+)["']\s*\)/g;
 
+const WORKER_FILE = /\bnew Worker\(\s*new URL\(\s*["'`]([^"'`\n]+)["'`]\s*,\s*import\.meta\.url\s*\)/g;
+const GAME_BASE = /^\/game\/[^/]+\//;
+
+/** The worker files one emitted module starts, relative to the build folder:
+ *  Vite writes them as absolute URLs under the build's base, `/game/<commit>/`. */
+export function workersOf(source) {
+  return [...source.matchAll(WORKER_FILE)].filter((m) => GAME_BASE.test(m[1])).map((m) => m[1].replace(GAME_BASE, ''));
+}
+
 /** Static (`import"./x.js"`, `from"./x.js"`) and dynamic (`import("./x.js")`)
  *  relative imports of one emitted module, as written. Bare specifiers are not
  *  files of the build and are skipped. */
@@ -89,7 +98,10 @@ const NEVER_PRELOAD = /(^|\/)stagedScene-[^/]*\.js$/;
 /**
  * What the site preloads for a build (Story 13.5, R2 revised): the closure of
  * `entry`'s static AND dynamic imports over the emitted JS files — Pixi's
- * renderer chunks are dynamic and needed the moment the stage is made. `files`
+ * renderer chunks are dynamic and needed the moment the stage is made — and of
+ * the workers they start: the map worker is needed the moment the captain
+ * boards. (A worker is a module graph of its own, so for it the preload only
+ * warms the HTTP cache.) `files`
  * is the build's file list; `readText(path)` returns a file's text. Paths
  * relative to the build folder, sorted; the entry itself included.
  */
@@ -101,7 +113,9 @@ export function preloadClosure(entry, files, readText) {
     const file = walk.pop();
     if (seen.has(file) || !known.has(file) || !file.endsWith('.js') || NEVER_PRELOAD.test(file)) continue;
     seen.add(file);
-    for (const spec of importsOf(readText(file))) {
+    const text = readText(file);
+    walk.push(...workersOf(text));
+    for (const spec of importsOf(text)) {
       const to = resolveRelative(file, spec);
       if (to !== null) walk.push(to);
     }

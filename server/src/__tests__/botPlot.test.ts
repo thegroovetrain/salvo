@@ -706,22 +706,27 @@ function fakePort(w: World): BotWorldPort {
   };
 }
 
-/** The player cap of the shooter's board (Story 11.2): the machine gun's reach
- *  is longer than a small board's radius and an aim point is clamped inside
- *  the map disk, so the reach-edge scenarios need a board whose rim lies past
- *  the gun's reach from the centre (asserted in `mgShooter`). */
-const MG_BOARD_CAP = 32;
-
 function mgShooter(): { w: World; rec: ShipRecord; port: BotWorldPort } {
-  const w = new World(1650, MG_BOARD_CAP);
+  const w = new World(1650);
   w.map.islands.length = 0;
   const rec = w.addShip('b-1', 'TESTER', 'bot', 'bismarck', undefined, { x: 0, y: 0 });
   rec.state.x = 0;
   rec.state.y = 0;
   rec.state.heading = 0;
-  expect(w.map.radius).toBeGreaterThan(rec.stats.equipment.machineGun.rangeU);
   rec.loadout[0] = { equipmentId: 'machineGun', state: { n: rec.stats.equipment.machineGun.maxAmmo, reloadMsLeft: 0 } };
   return { w, rec, port: fakePort(w) };
+}
+
+/** `mgShooter` moved west of the map centre by half the machine gun's reach
+ *  (`x0`): the reach is longer than the ocean's radius and an aim point is
+ *  clamped inside the map disk, so the reach-edge scenarios shoot ACROSS the
+ *  centre — the whole reach east of the shooter is on the water. */
+function mgShooterWest(): ReturnType<typeof mgShooter> & { x0: number } {
+  const s = mgShooter();
+  const x0 = -s.rec.stats.equipment.machineGun.rangeU / 2;
+  expect(Math.abs(x0)).toBeLessThan(s.w.map.radius);
+  s.rec.state.x = x0;
+  return { ...s, x0 };
 }
 
 function mgCtx(rec: ShipRecord, port: BotWorldPort, mind: BotMind, target: RememberedContact): TacticContext {
@@ -745,9 +750,9 @@ function litMind(rec: ShipRecord, at: { x: number; y: number }): BotMind {
 
 describe('ai/equipment — the machine gun (Eric rulings 2026-10-02)', () => {
   it('HOLDS its magazine on a course-less plot older than one sweep; streams just inside it; streams long after with a course (inside the amendment-198 hold line)', () => {
-    const { rec, port } = mgShooter();
+    const { rec, port, x0 } = mgShooterWest();
     const solve = (t: RememberedContact) => EQUIPMENT_TACTICS.machineGun.solve(mgCtx(rec, port, mkMind(), t));
-    const x = mgHoldU(rec) - 50; // inside the doctrine hold line, so only the staleness rule decides
+    const x = x0 + mgHoldU(rec) - 50; // inside the doctrine hold line, so only the staleness rule decides
     expect(solve(anon({ x, y: 0, seenAt: NOW - TRACK_PERSIST_MS - 1 }))).toBeNull();
     expect(solve(anon({ x, y: 0, seenAt: NOW - TRACK_PERSIST_MS + 1 }))?.held).toBe(true);
     expect(solve(anon({ x, y: 0, seenAt: NOW - 8000, vx: 0, vy: 5, vSrc: 'paint', vAt: NOW - 8000 }))?.held).toBe(true);
@@ -765,7 +770,7 @@ describe('ai/equipment — the machine gun (Eric rulings 2026-10-02)', () => {
   });
 
   it('AIMS PAST: aimDist = lead-point distance + the target\'s hull length (longest hull when unknown), clamped at reach (the edge case in own light, amendment 198)', () => {
-    const { rec, port } = mgShooter();
+    const { rec, port, x0 } = mgShooterWest();
     const rangeU = rec.stats.equipment.machineGun.rangeU;
     const longest = Math.max(...SHIP_CLASS_IDS.map((id) => hullEnvelope(id).hull.length));
     const cases: [HullId | null, number][] = [
@@ -773,35 +778,35 @@ describe('ai/equipment — the machine gun (Eric rulings 2026-10-02)', () => {
       [null, longest],
     ];
     for (const [cls, over] of cases) {
-      const t = anon({ x: 200, y: 50, cls, seenAt: NOW });
+      const t = anon({ x: x0 + 200, y: 50, cls, seenAt: NOW });
       const mind = mkMind(11);
       const twin = mkMind(11); // the same scatter stream, to rebuild the point
       const shot = EQUIPMENT_TACTICS.machineGun.solve(mgCtx(rec, port, mind, t))!;
       const p = aimPoint(twin, situationOf(rec, twin, port), t, CONFIG.machineGun.shellSpeed);
-      expect(shot.aimDist).toBeCloseTo(Math.min(Math.hypot(p.x, p.y) + over, rangeU), 9);
+      expect(shot.aimDist).toBeCloseTo(Math.min(Math.hypot(p.x - x0, p.y) + over, rangeU), 9);
     }
     // Past the hold line only own light lets the stream fire (amendment 198);
     // the zone covers the plot but not a hull beyond it, so the overshoot
     // still clamps at reach.
-    const at = { x: rangeU - 20, y: 0 };
+    const at = { x: x0 + rangeU - 20, y: 0 };
     const edge = EQUIPMENT_TACTICS.machineGun.solve(mgCtx(rec, port, litMind(rec, at), anon({ ...at, seenAt: NOW })))!;
     expect(edge.aimDist).toBe(rangeU);
   });
 
   it('the range gate measures the PREDICTED position', () => {
-    const { rec, port } = mgShooter();
+    const { rec, port, x0 } = mgShooterWest();
     const rangeU = rec.stats.equipment.machineGun.rangeU;
     // Last paint inside reach, sailing out of it: 2 s at 45 u/s carries it past.
-    const leaving = anon({ x: rangeU - 30, y: 0, seenAt: NOW - 2000, vx: 45, vy: 0, vSrc: 'paint', vAt: NOW - 2000 });
+    const leaving = anon({ x: x0 + rangeU - 30, y: 0, seenAt: NOW - 2000, vx: 45, vy: 0, vSrc: 'paint', vAt: NOW - 2000 });
     expect(EQUIPMENT_TACTICS.machineGun.solve(mgCtx(rec, port, mkMind(), leaving))).toBeNull();
   });
 
   it('HOLDS when the INTERCEPT is beyond reach: outbound 10 u inside reach holds, inbound at the same spot streams (plot in own light past the amendment-198 hold line)', () => {
-    const { rec, port } = mgShooter();
+    const { rec, port, x0 } = mgShooterWest();
     const rangeU = rec.stats.equipment.machineGun.rangeU;
     // The plot sits in a small own lit zone, so the doctrine hold is lifted
     // and the INTERCEPT rule alone decides; the intercept itself is unlit.
-    const at = { x: rangeU - 10, y: 0 };
+    const at = { x: x0 + rangeU - 10, y: 0 };
     const out = anon({ ...at, seenAt: NOW, vx: 45, vy: 0, vSrc: 'paint', vAt: NOW });
     expect(EQUIPMENT_TACTICS.machineGun.solve(mgCtx(rec, port, litMind(rec, at), out))).toBeNull();
     // Inbound at a creep that carries it a quarter hull nearer over the

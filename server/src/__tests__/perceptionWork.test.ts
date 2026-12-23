@@ -20,7 +20,8 @@
 //      the subject in reach, the ray island-clear, and the ray longer than T
 //      (a shorter ray's whole length at full density is still under the
 //      threshold) — and a HULL, asked over its sight grid, costs at most one
-//      walk per grid point per pass however many rows ask about it;
+//      walk per grid point, plus one corridor walk, per pass however many
+//      rows ask about it;
 //   3. a sight ray asks the coastline only of islands whose bounding circle
 //      it actually meets.
 // The bounds are sums over this scene's own subjects, computed here from the
@@ -38,8 +39,9 @@ import { RAIN_T, stormFrame } from './rainFixture.js';
 
 const HULLS = CONFIG.map.playerCap; // a full lobby
 const SHELLS = 200;
-/** Walks one hull question may cost: one per point of its sight grid. */
-const GRID = CONFIG.fog.hullGridCols * CONFIG.fog.hullGridRows;
+/** Walks one hull question may cost: one per point of its sight grid, and the
+ *  one corridor walk that may settle the whole grid first (World.fogCorridorHides). */
+const HULL_WALKS = CONFIG.fog.hullGridCols * CONFIG.fog.hullGridRows + 1;
 
 /** The island-line questions one pass asks about one hull: the `contact`
  *  row's, once (one hull tier since Eric 2026-11-15). */
@@ -63,7 +65,7 @@ function ringPoint(w: World, r: number, k: number, n: number): Vec2 {
 }
 
 function scene(seed: number): { w: World; ids: string[] } {
-  const w = new World(seed, HULLS);
+  const w = new World(seed);
   // The real storm: rain bands with clear water between and a clear eye.
   w.setFogFrameForTest(stormFrame(w));
   const ids: string[] = [];
@@ -98,7 +100,7 @@ function scene(seed: number): { w: World; ids: string[] } {
 interface Need {
   inReach: number; // questions whose subject is inside the reach asked
   decidable: number; // ...of which rain can change the answer
-  walks: number; // the walks those may cost (bound 2): one per point ray, one per grid point per hull
+  walks: number; // the walks those may cost (bound 2): one per point ray, HULL_WALKS per hull
   islands: number; // island circles the in-reach rays meet, × asks (bound 3)
 }
 
@@ -140,7 +142,7 @@ function hullQuestion(w: World, me: ShipRecord, other: ShipRecord, need: Need): 
   const haze = fogHazeDepth(farthestPoint, sightOf(me, w.now), hullSightOf(me, w.now), RAIN_T);
   if (!rainCanDecide(farthestPoint + haze) || !losClear(me.state, other.state, w.map.islands)) return;
   need.decidable += 1;
-  need.walks += GRID;
+  need.walks += HULL_WALKS;
 }
 
 /** Everything one fogged pass of `me` may ask, by the rules. */

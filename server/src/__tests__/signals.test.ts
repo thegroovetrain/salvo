@@ -36,7 +36,7 @@ const FAR = Math.max(CONFIG.vision.hullSight, CONFIG.vision.muzzleFlash, CONFIG.
  *  raster is flattened too (Story 4.11): the real generated terrain must not
  *  radar-shadow a world the test built as empty water. */
 function bareWorld(seed = 1, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.match.fillTo, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   w.map.heightRaster = flatRaster();
   return clearWater(w); // the rows' reaches are under test here, never the weather (a World rains from the start line)

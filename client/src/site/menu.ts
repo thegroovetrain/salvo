@@ -3,7 +3,7 @@
 // off the stylesheet opens the panel and its levels on hover and keyboard
 // focus, so every link stays reachable. Once this runs it owns the open state
 // through `data-open="true" | "false"` on `#main-menu` (the panel),
-// `#guide-menu` (the topics beside Guide) and `#guide-ships` (the four ships
+// `#guide-menu` (the topics beside Guide) and `#guide-ships` (the ships
 // beside "Ships"); each opener's `aria-expanded` follows.
 //
 // The panel (agent defaults in the spec, not ruled):
@@ -18,7 +18,7 @@
 //     (`LEAVE_GRACE_MS`), so a straight move from the row to a lower item of
 //     its level may cross the rows under it; the pointer coming back to the
 //     row or its level within the grace keeps it open; a click on Guide is
-//     its link, and so is a click on Ships (its page, /guide/ships/);
+//     its link; Ships is only a label, with no page to go to;
 //   - in any list Up / Down move and wrap; Right on Guide / Ships opens its
 //     level and focuses its first item; Left in a level closes it and goes
 //     back to its row; Esc closes everything and returns focus to the button.

@@ -12,7 +12,7 @@
 // insets, never pinned as a number.
 
 import { describe, it, expect } from 'vitest';
-import { CONFIG, mapRadius } from '@salvo/shared';
+import { CONFIG } from '@salvo/shared';
 import { Camera, intelFitSpanU, ringFitSpanU, stepZoom, type CameraOptions } from '../render/camera.js';
 import { wheelZoom } from '../render/spectate.js';
 import { CLIENT_CONFIG } from '../config.js';
@@ -23,8 +23,8 @@ const M = CLIENT_CONFIG.reveal.mapFitMargin;
  *  waypoint MECHANISM is exercised (amendment 208). An intel disc at or past the
  *  board's fit makes the stop vanish by rule — that case has its own describe
  *  at the foot of this file. */
-const R = mapRadius(CONFIG.map.playerCap) * 0.3;
-const MAP_R = mapRadius(CONFIG.map.playerCap);
+const R = CONFIG.map.baseRadius * 0.3;
+const MAP_R = CONFIG.map.baseRadius;
 const MAP_SPAN = ringFitSpanU(MAP_R, M);
 const VW = 1600;
 const VH = 900;

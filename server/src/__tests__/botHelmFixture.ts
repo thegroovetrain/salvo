@@ -64,7 +64,7 @@ export function mkMind(profile: BotProfileId, seed = 7): BotMind {
  *  secondaries are stopped by high ground, not by a coastline — a polygon
  *  with no raster presence would stop nothing). */
 export function ocean(seed: number, islands: readonly Island[] = []): World {
-  const w = new World(seed, 8);
+  const w = new World(seed);
   w.map.islands.length = 0;
   w.map.islands.push(...islands);
   w.map.heightRaster = rasterOfIslands(islands);

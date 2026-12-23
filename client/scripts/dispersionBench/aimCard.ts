@@ -3,7 +3,7 @@
 // and live readouts that make the two facts visible (how small the oval is on
 // screen, and whether neighboring shells' ovals overlap).
 
-import { CONFIG, mapRadius } from '@salvo/shared';
+import { CONFIG } from '@salvo/shared';
 import { byId, button, slider, type SliderHandle } from './controls.js';
 import { fit, type View } from './canvas.js';
 import type { BenchState } from './model.js';
@@ -20,7 +20,7 @@ import { BACKDROPS, drawBackdrop, type BackdropId } from './scene.js';
  *   whole map = 2 × mapRadius × config.ts:1521 `reveal.mapFitMargin` 1.05 (camera.ts:105, 200)
  */
 const SHORT_SIDE_PX = 1080;
-const MAP_SPAN_U = 2 * mapRadius(CONFIG.map.playerCap) * 1.05;
+const MAP_SPAN_U = 2 * CONFIG.map.baseRadius * 1.05;
 export const ZOOM_PRESETS = [
   { label: 'Zoomed all the way in', pxPerU: SHORT_SIDE_PX / 880 },
   { label: 'Default view', pxPerU: SHORT_SIDE_PX / 1320 },

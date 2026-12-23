@@ -79,7 +79,7 @@ function perTick(total: number | undefined, base: number | undefined, ticks: num
 
 function buildWorld(args: Args): { world: World; match: Match; captain: string } {
   const zoneSeeds = Array.from({ length: zoneGroups(CONFIG.zone) }, (_, i) => (args.seed * 7919 + i * 104729) >>> 0);
-  const world = new World(args.seed, Math.max(CONFIG.map.playerCap, args.hulls), CONFIG.zone, {
+  const world = new World(args.seed, CONFIG.zone, {
     zoneSeeds,
     pseudonymSeed: 0x51ed270b,
     dispersionKey: new Uint8Array(32).fill(7),

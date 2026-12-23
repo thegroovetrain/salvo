@@ -134,7 +134,7 @@ projects:
             dockerContext: .
             plan: 0.5c-512mb
             region: oregon
-            branch: development # until the first release with maps/ on main
+            branch: main
             autoDeployTrigger: commit
             buildFilter:
               paths:

@@ -113,7 +113,7 @@ function assertOpenOcean(w: World): void {
 }
 
 function buildRig(start: { x: number; y: number }): Rig {
-  const w = new World(9101, 4);
+  const w = new World(9101);
   w.map.islands.length = 0;
   // Clearing islands leaves the generated height raster in place and it would
   // still cast radar shadows: install genuinely open ocean.

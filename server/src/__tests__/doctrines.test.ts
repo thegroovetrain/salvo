@@ -52,7 +52,7 @@ const SLOT_SEED_2 = familySlotFor('starShells')!;
 // catalog with nothing injected.
 const hpLost = (s: { hp: number; stats: { maxHp: number } }): number => s.stats.maxHp - s.hp;
 function bareWorld(seed = 3, opts: WorldOptions = {}): World {
-  const w = new World(seed, CONFIG.map.playerCap, CONFIG.zone, opts);
+  const w = new World(seed, CONFIG.zone, opts);
   w.map.islands.length = 0;
   return w;
 }

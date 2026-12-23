@@ -96,7 +96,7 @@ export const PING_UNKNOWN = '—';
 export const PLAY_SLOT = {
   /** The X's accessible name. */
   leave: 'Leave the queue',
-  /** Between the wait and the count on line 2: "00:42 · 3/16" (amendment 39 l). */
+  /** Between the wait and the count on line 2: "00:42 · 3/12" (amendment 39 l). */
   separator: '·',
 } as const;
 
@@ -181,11 +181,15 @@ export const LOBBY_PAGE = {
   notReady: 'not ready',
 } as const;
 
-/** The guide's frame words (2.3-guide). The Ships page's own words come from
- *  its file (client/content/guide/ships.md). DRAFTS. */
+/** The guide's frame words (2.3-guide). DRAFTS. */
 export const GUIDE = {
   crumb: 'Guide',
   sideLabel: 'Guide pages',
+  /** The header over the ship pages (it has no page of its own). */
+  ships: 'Ships',
+  /** The smoke cloud's two rows in its upgrade table. */
+  growthStart: 'Starting size',
+  growthEnd: 'Final size',
 } as const;
 
 /** The News reader's list label. DRAFT. */

@@ -31,5 +31,6 @@ export function bringPrevious(opts: {
   log: (line: string) => void;
 }): Promise<BuildEntry | undefined>;
 export function importsOf(source: string): string[];
+export function workersOf(source: string): string[];
 export function preloadClosure(entry: string, files: readonly string[], readText: (path: string) => string): string[];
 export function adsTxtProblem(facts: { configured: boolean; atRoot: boolean; inGameDir: boolean }): string | null;

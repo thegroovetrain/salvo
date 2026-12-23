@@ -26,7 +26,7 @@ import type { FormRequest, FormResult } from './formMatch.js';
 import type { FrozenMatch, LineSource } from './line.js';
 import { botsOf, legacyBotFill } from './lobby.js';
 import { LOBBY_KEYS, type LobbyPort, type LobbyRecord, type LobbySeatRecord } from './lobbyPort.js';
-import type { LogFields } from './log.js';
+import { errorText, type LogFields } from './log.js';
 import type { PushPort } from './pushPort.js';
 import type { TicketOutcome } from './queuePort.js';
 import { QUEUE_TIMING } from './queueService.js';
@@ -129,6 +129,7 @@ export class LobbyMatches implements LineSource {
         captains: seated.map((s) => s.captain),
       },
       tickets: seated.map((s) => s.ticket),
+      ids: { lobbyId },
     };
   }
 
@@ -152,16 +153,19 @@ export class LobbyMatches implements LineSource {
     });
     await this.nudge();
     const seatedCount = outcomes.filter((o) => o.outcome.k === 'seat').length;
-    log.info('lobby.form', {
+    const failed = outcomes.length - seatedCount;
+    const fields = {
       lobbyId,
       captains: outcomes.length,
       seated: seatedCount,
-      failed: outcomes.length - seatedCount,
+      failed,
       // Outcomes that arrived after the lobby's deadline had already failed it.
       late: outcomes.length - settled.length,
       bots: match.request.botTiers?.length ?? 0,
       seeded: match.request.seedText !== undefined,
-    });
+    };
+    if (failed > 0) log.warn('lobby.form', fields);
+    else log.info('lobby.form', fields);
   }
 
   /** Tell every copy a lobby changed (lobbyService.ts, `nudge`). */
@@ -169,7 +173,7 @@ export class LobbyMatches implements LineSource {
     try {
       await this.deps.push.publish(LOBBY_KEYS.channel, '1');
     } catch (err) {
-      this.deps.log.warn('lobby.nudge', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
+      this.deps.log.warn('lobby.nudge', { state: 'failed', message: errorText(err) });
     }
   }
 }

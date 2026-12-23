@@ -29,7 +29,26 @@ export const MSG = {
   // Colyseus wire in Story 13.3: the queue and the lobby are the Meta API's
   // HTTP routes now — metaApi.ts.)
   requeue: 'rq', // server->client RequeueMsg (go home, then queue again)
+  // The loading stage: a room exists before its map does.
+  loading: 'l', // server->client LoadingMsg (the seed: start building the map now)
+  loaded: 'ld', // client->server, no payload (this captain's game is built)
 } as const;
+
+/**
+ * Server -> client "start building the map" ("l"), sent as soon as the room
+ * knows its seed and before the welcome: the browser builds the same map from
+ * the seed while the server waits for its own copy. The seed and nothing else —
+ * map data never travels to a browser.
+ */
+export interface LoadingMsg {
+  mapSeed: number;
+}
+
+/**
+ * Client -> server "my game is built" ("ld"). It carries NOTHING: the sender's
+ * seat says who it is, and the server ignores anything that comes with it.
+ */
+export type LoadedMsg = undefined;
 
 /**
  * Server -> client "go home and start a fresh queue join" ("rq"), broadcast on
@@ -1722,7 +1741,6 @@ export interface WelcomeMsg {
   sessionId: string;
   mapSeed: number;
   mapRadius: number; // u
-  playerCap: number; // the cap the server sized the map against (feeds generateMap)
   fogSeed: number; // uint32 — the fog field's seed (Story 9.10): both sides derive the fog density field from it, the match clock and CONFIG.fog
   t: number; // ms — server time at welcome (seeds the client clock)
 }
