@@ -49,7 +49,7 @@ These do less damage than Naval Mines, but the blast is bigger and slows every e
 
 :::: upgrades Mine upgrades
 ::: entry secondMineRack
-A second mine rack with its own mines and reload. Your racks take turns.
+A second mine rack with its own mines and reload.
 :::
 
 ::: entry expandedMineRacks
