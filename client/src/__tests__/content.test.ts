@@ -158,6 +158,12 @@ describe('the renderer', () => {
     expect(parse(render('{{link discord}}\n').html).querySelectorAll('a')).toHaveLength(0);
   });
 
+  it('no table cell holds a growth ("a → b"): it is two rows', () => {
+    const cells = entryTable('smokeScreen')!.rows.flatMap((r) => r.values);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.filter((v) => v.includes('→'))).toEqual([]);
+  });
+
   it('a tabled line has an entry table', () => {
     expect(entryTable('lightTorpedo')).not.toBeNull();
   });

@@ -39,14 +39,6 @@ projects:
               - type: redirect
                 source: /guide/how-to-play/*
                 destination: /guide/
-              # The Ships page is gone (epic-13 amendment 72); its ship pages stay,
-              # so no wildcard here.
-              - type: redirect
-                source: /guide/ships
-                destination: /guide/
-              - type: redirect
-                source: /guide/ships/
-                destination: /guide/
               - type: rewrite
                 source: /play/*
                 destination: /play/index.html
@@ -135,6 +127,30 @@ projects:
               - key: HC_CAPACITY
                 value: "8"
 
+          - type: worker
+            name: hullcracker-maps
+            runtime: docker
+            dockerfilePath: ./maps/Dockerfile
+            dockerContext: .
+            plan: 0.5c-512mb
+            region: oregon
+            branch: main
+            autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - maps/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
+            numInstances: 1
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-kv
+                  property: connectionString
+
           - type: keyvalue
             name: hullcracker-kv
             region: oregon
@@ -182,14 +198,6 @@ projects:
                 destination: /guide/
               - type: redirect
                 source: /guide/how-to-play/*
-                destination: /guide/
-              # The Ships page is gone (epic-13 amendment 72); its ship pages stay,
-              # so no wildcard here.
-              - type: redirect
-                source: /guide/ships
-                destination: /guide/
-              - type: redirect
-                source: /guide/ships/
                 destination: /guide/
               - type: rewrite
                 source: /play/*
@@ -278,6 +286,30 @@ projects:
                 value: https://dev.hullcracker.io,https://hullcracker-dev-portal.onrender.com
               - key: HC_CAPACITY
                 value: "8"
+
+          - type: worker
+            name: hullcracker-dev-maps
+            runtime: docker
+            dockerfilePath: ./maps/Dockerfile
+            dockerContext: .
+            plan: 0.5c-512mb
+            region: oregon
+            branch: development
+            autoDeployTrigger: commit
+            buildFilter:
+              paths:
+                - maps/**
+                - shared/**
+                - tsconfig.base.json
+              ignoredPaths:
+                - "**/__tests__/**"
+            numInstances: 1
+            envVars:
+              - key: REDIS_URL
+                fromService:
+                  type: keyvalue
+                  name: hullcracker-dev-kv
+                  property: connectionString
 
           - type: keyvalue
             name: hullcracker-dev-kv

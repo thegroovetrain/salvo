@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 # Every workspace's manifest, so `npm ci` sees the lockfile's whole workspace set;
 # only the workspaces named with -w are installed.
 COPY shared/package.json shared/
+COPY maps/package.json maps/
 COPY meta/package.json meta/
 COPY server/package.json server/
 COPY client/package.json client/
@@ -86,10 +87,6 @@ server {
     # Story 13.7: the old How to Play pages moved to the guide (as
     # render.new.yaml's redirect routes).
     location ~ ^/(guide/)?how-to-play(/.*)?$ {
-        return 301 /guide/;
-    }
-    # The Ships page is gone (epic-13 amendment 72); the ship pages under it stay.
-    location ~ ^/guide/ships/?$ {
         return 301 /guide/;
     }
 }

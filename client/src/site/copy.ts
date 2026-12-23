@@ -187,6 +187,9 @@ export const GUIDE = {
   sideLabel: 'Guide pages',
   /** The header over the ship pages (it has no page of its own). */
   ships: 'Ships',
+  /** The smoke cloud's two rows in its upgrade table. */
+  growthStart: 'Starting size',
+  growthEnd: 'Final size',
 } as const;
 
 /** The News reader's list label. DRAFT. */

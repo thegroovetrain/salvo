@@ -18,6 +18,7 @@ import { CATALOG, CONFIG, DEFAULT_CLASS_ID, SHIP_CLASS_IDS, effectiveStats, tier
 import { equipmentGlyphSvgMarkup } from '../glyphs/equipmentGlyphs.js';
 import { escapeHtml } from '../seo/escape.js';
 import { abilityTable, shipUpgradeTable, tierDamage, tierTable, TABLE_HULLS, type StatTable } from '../how-to-play/weaponTables.js';
+import { GUIDE } from '../site/copy.js';
 import { hullSvg, panelPxPerU, shapeSvg } from '../site/picker/art.js';
 import { shipName, shipSheet } from '../site/picker/sheet.js';
 import { statTableHtml } from '../site/picker/statBlock.js';
@@ -90,13 +91,31 @@ export function entryTable(lineId: string): StatTable | null {
   const line = CATALOG[lineId];
   if (line === undefined) throw new Error(`unknown card line "${lineId}"`);
   if (line.kind === 'addon') return null;
-  if (line.kind === 'ladder' && Object.hasOwn(ABILITY_LADDERS, lineId)) return abilityTable(lineId);
+  if (line.kind === 'ladder' && Object.hasOwn(ABILITY_LADDERS, lineId)) return splitGrowth(abilityTable(lineId));
   if (line.kind === 'ladder' && tierTargetOf(line) === undefined) {
     const t = shipUpgradeTable(lineId);
     // A ship ladder's rows are the hulls: their site names (as the picker's).
     return { ...t, rows: t.rows.map((r, i) => ({ ...r, label: shipName(TABLE_HULLS[i]) })) };
   }
   return inHullShares(lineId, tierTable(lineId));
+}
+
+/** A growth cell, "0.55 → 1.1 km": its start, its end, its unit. */
+const GROWTH_RE = /^([\d.]+) → ([\d.]+)( \S+)$/;
+
+/** A row of growths (the smoke cloud's) as two rows, its start and its end: a
+ *  tier column is too narrow for both (Eric 2026-12-22). The game's tooltip
+ *  keeps the one row. */
+function splitGrowth(table: StatTable): StatTable {
+  const rows = table.rows.flatMap((r) => {
+    const cells = r.values.map((v) => GROWTH_RE.exec(v));
+    if (!cells.every((c) => c !== null)) return [r];
+    return [
+      { ...r, label: GUIDE.growthStart, values: cells.map((c) => c[1] + c[3]) },
+      { ...r, label: GUIDE.growthEnd, values: cells.map((c) => c[2] + c[3]) },
+    ];
+  });
+  return { ...table, rows };
 }
 
 /** A share of a hull: one decimal for a hit, two for a burn per second. */
@@ -143,7 +162,7 @@ function unitInLabel(row: StatTable['rows'][number]): { label: string; values: r
   const unit = sharedUnit(row.values);
   const label = titleCaseLabel(row.label);
   if (unit === undefined) return { label, values: row.values };
-  return { label: `${label} (${unit})`, values: row.values.map((v) => v.slice(0, -(unit.length + 1))) };
+  return { label: `${label} (${unit === 'S' ? 's' : unit})`, values: row.values.map((v) => v.slice(0, -(unit.length + 1))) };
 }
 
 /** A table: header row (first cell empty), then the row label and one value
