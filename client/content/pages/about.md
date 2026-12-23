@@ -2,16 +2,28 @@
 title: About
 ---
 
-<!-- STARTING TEXT (epic-13 amendment 51 (7)): the agent's draft, written in the Privacy page's voice (Hullcracker.io, never "we", no operator name). Eric's to replace. -->
+<!-- DRAFT 2026-12-22 from Eric's own account of the game, in the first person; awaiting Eric's approval. AI is left out of the page on purpose: Eric gave it as background only. -->
 
-Hullcracker.io is a naval battle royale that runs in your browser. Every captain gets one battleship on one ocean, and the last hull floating wins.
+Hullcracker.io is a real-time naval battle royale that runs in your browser. Last hull floating wins.
 
-## The game
+## How it started
 
-Many ships share one ocean with islands. A storm closes in around the battle, and every minute brings a new upgrade offer. You see what your lookouts can see and what your radar paints; everything else is guesswork.
+I've been a software engineer for 30 years, and this game is a labor of love.
 
-There is nothing to install and no account to make. Pick a ship, press PLAY, and you are in the queue.
+It started in March 2026 as a basic version of Battleship. I kept adding to it. I put more than two players on one shared ocean, then swapped the square grid for hexes. I was even considering movement and special abilities.
 
-## Where to start
+It turns out none of that is new. There is already hex grid Battleship. There is already multiplayer Battleship. There is even one with movement and specials.
 
-The [guide](/guide/) explains the controls, the four ships, the weapons and the upgrades. The [news](/news/) lists what changed in each update.
+What I couldn't find was Battleship as a real-time multiplayer game. So that's what this is.
+
+## Hunting in the dark
+
+The best part of Battleship is hunting for something you can't see. I've tried to keep that feeling here, with radar and limited sight in place of guessing at squares.
+
+And as a game of Battleship drags on, the number of places left to hide keeps shrinking. That is almost perfect for a battle royale. In July 2026 I rebuilt the game around that idea, and I've been changing and improving it ever since. The [news](/news/) page lists the updates.
+
+## Who it's for
+
+Hullcracker.io is for anyone who wants a quick battle royale in their browser that is easy to get into but has a lot of depth. There is no pay-to-win.
+
+It's just a Hull of a good time.
