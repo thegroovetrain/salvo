@@ -4,7 +4,7 @@ updated: Last updated 22 December 2026
 description: The terms that apply when you use Hullcracker.io and play the game.
 ---
 
-<!-- DRAFT 2026-12-22, awaiting Eric's approval. A NORMAL terms page: the standard sections in the standard order (from the Termly template and the Krunker, Diep, CrazyGames, Miniclip, ZombsRoyale and Poki terms). -->
+<!-- APPROVED BY ERIC 2026-12-22 (epic-13 amendment 75). A change to a word here is a change to an approved legal text. A NORMAL terms page: the standard sections in the standard order (from the Termly template and the Krunker, Diep, CrazyGames, Miniclip, ZombsRoyale and Poki terms). -->
 
 These Terms of Use ("Terms") govern your use of hullcracker.io and our game (the "Service"), operated by Hullcracker.io ("we", "us" or "our"). By using the Service, you agree to these Terms. If you do not agree, do not use the Service.
 
