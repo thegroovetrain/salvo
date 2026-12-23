@@ -59,18 +59,20 @@ Every mine rack holds one more mine.
 
 ## Shells
 
+Special shells are support weapons. Each solves a different problem. You can fire them in any direction, and they are not blocked by terrain like other weapons.
+
 ::: entry starShells
-Fires a flare to where you click. While it burns you see everything in the circle. Damages every ship under it when it bursts.
+For when you want a clear look at what you're shooting. The flare lights up a circle of ocean, and you see everything in it until it burns out, even behind an island. It also does a little damage to every enemy underneath when it bursts.
 :::
 
 ::: entry phosphorShells
-Explodes into a patch of burning water that keeps burning anyone who sits in it.
+For when you just want more damage. The shell sets a patch of water on fire, and every enemy in it burns until they get out. Put it where they'll have to sit in it or sail through it.
 :::
 
 ::: entry foulingShell
-Leaves a patch of fouled water where it lands. Any enemy inside is slowed, and stays slow for a moment after leaving.
+For when you want someone to slow down. It leaves a patch of fouled water that slows every ship in it, and they stay slow for a few seconds after they leave. That includes you, so don't follow them in.
 :::
 
 ::: entry dazzleShells
-Every enemy caught in the flash is blinded for a while. No damage.
+For when you want to ruin someone's aim. Every enemy caught in the flash has their whole screen go white, HUD and radar included. It clears slowly, starting around their ship.
 :::
