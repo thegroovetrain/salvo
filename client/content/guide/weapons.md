@@ -36,7 +36,7 @@ Adds a second launcher at your stern, with as many tubes as the first. It works 
 Mines are for making parts of the ocean dangerous. They drop off your stern and stay there until something sets them off or destroys them, so drop them where people will want to go. They're hard to see until you're close, and your secondary batteries can clear the ones you spot.
 
 ::: entry navalMines
-The basic mine, and the one that hurts most. It explodes when an enemy sails over it, and the blast sets off any other Naval Mines it reaches. Drop them close together and one mistake sets off the whole lot.
+The basic mine. It explodes when an enemy sails over it, and the blast sets off any other Naval Mines it reaches. Drop them close together and one mistake sets off the whole lot.
 :::
 
 ::: entry captiveMines
