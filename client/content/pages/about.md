@@ -23,3 +23,5 @@ What I couldn't find was Battleship as a real-time multiplayer game. So that's w
 The best part of Battleship is hunting for something you can't see. I've tried to keep that feeling here, with radar and limited sight in place of guessing at squares.
 
 And as a game of Battleship drags on, the number of places left to hide keeps shrinking. That is almost perfect for a battle royale. In July 2026 I rebuilt the game around that idea, and I've been changing and improving it ever since.
+
+I'm looking forward to sinking you soon!
