@@ -2,7 +2,7 @@
 title: About
 ---
 
-<!-- DRAFT 2026-12-22 from Eric's own account of the game, in the first person; awaiting Eric's approval. AI is left out of the page on purpose: Eric gave it as background only. -->
+<!-- APPROVED BY ERIC 2026-12-22 (epic-13 amendment 76). Written from Eric's own account, in the first person. AI and Eric's engineering background are left out on purpose. -->
 
 Hullcracker.io is a real-time naval battle royale that runs in your browser. Last hull floating wins.
 
