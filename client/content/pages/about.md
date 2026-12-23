@@ -8,7 +8,7 @@ Hullcracker.io is a real-time naval battle royale that runs in your browser. Las
 
 ## How it started
 
-Hullcracker.io started in January 2026 as a basic version of Battleship. I kept adding to it. I put more than two players on one shared ocean, then swapped the square grid for hexes. I was even considering movement and special abilities.
+Hullcracker.io started in March 2026 as a basic version of Battleship. I kept adding to it. I put more than two players on one shared ocean, then swapped the square grid for hexes. I was even considering movement and special abilities.
 
 It turns out none of that is new. There is already hex grid Battleship. There is already multiplayer Battleship. There is even one with movement and specials.
 
