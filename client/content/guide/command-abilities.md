@@ -3,20 +3,14 @@ title: Command Abilities
 order: 50
 ---
 
-Your Command Ability goes on SHIFT, and every ship also carries Hull Repair on C and Smoke Screen on V.
+## Speed Boost
 
-## Command Abilities
+Raises your top speed for a few seconds.
 
-SPEED BOOST makes you faster for a few seconds. INSTANT RELOAD finishes every reload on the ship at once and cools your secondaries. HUNKER gives you a big burst of temporary armor.
+## Instant Reload
 
-## Hull Repair and Smoke Screen
+Instantly finishes the reloads running on your main guns, torpedoes, mines and special shells, and cools your secondary batteries.
 
-Every ship carries Hull Repair on C and Smoke Screen on V from the start. Each has its own cooldown, which your RELOAD stat does not change; their own Ship cards do. Neither works while you are sinking.
+## Hunker
 
-::: entry hullRepair
-Heals some HP instantly and the rest over a few seconds. Using another one restarts the timer instead of adding to it.
-:::
-
-::: entry smokeScreen
-Puts a growing cloud of smoke around you. Smoke blocks sight, not radar. Anyone inside smoke, including you, is nearly blind. But they also can't see you.
-:::
+Gives you a lot of extra armor for a few seconds.

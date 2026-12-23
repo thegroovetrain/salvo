@@ -42,7 +42,6 @@ const fm = (fields: Record<string, string | number | boolean>, body = 'Text.\n')
 const GUIDE = {
   'guide/b.md': fm({ title: 'B', order: 20 }),
   'guide/a.md': fm({ title: 'A', order: 10, index: true }),
-  'guide/ships.md': fm({ title: 'S', order: 12 }),
   'guide/ships/yamato.md': fm({ title: 'Y', order: 15, ship: 'yamato' }),
 };
 
@@ -52,7 +51,7 @@ const render = (body: string): ReturnType<typeof renderBody> => renderBody(body,
 describe('the manifest', () => {
   it('orders the guide by `order`; the index page is /guide/, the rest /guide/<slug>/, ships under /guide/ships/', () => {
     const site = loadContent(tree(GUIDE));
-    expect(site.guide.map((p) => p.path)).toEqual(['/guide/', '/guide/ships/', '/guide/ships/yamato/', '/guide/b/']);
+    expect(site.guide.map((p) => p.path)).toEqual(['/guide/', '/guide/ships/yamato/', '/guide/b/']);
   });
 
   it('builds no draft post, and lists posts newest first', () => {
@@ -68,14 +67,13 @@ describe('the manifest', () => {
     expect(contentPages(site).some((p) => p.title === 'Wip')).toBe(false);
   });
 
-  it('refuses, naming the file: an unknown key, a missing title, a bad date, two index pages, a reserved slug, ships without the Ships page', () => {
+  it('refuses, naming the file: an unknown key, a missing title, a bad date, two index pages, a reserved slug', () => {
     const bad: Record<string, string>[] = [
       { ...GUIDE, 'guide/c.md': fm({ title: 'C', order: 30, colour: 'red' }) },
       { ...GUIDE, 'guide/c.md': fm({ order: 30 }) },
       { ...GUIDE, 'news/p.md': fm({ title: 'P', date: '11 Dec 2026' }) },
       { ...GUIDE, 'guide/c.md': fm({ title: 'C', order: 30, index: true }) },
       { ...GUIDE, 'pages/play.md': fm({ title: 'Play' }) },
-      Object.fromEntries(Object.entries(GUIDE).filter(([k]) => k !== 'guide/ships.md')),
     ];
     for (const files of bad) expect(() => loadContent(tree(files))).toThrow(/client\/content\//);
   });
@@ -160,6 +158,12 @@ describe('the renderer', () => {
     expect(parse(render('{{link discord}}\n').html).querySelectorAll('a')).toHaveLength(0);
   });
 
+  it('no table cell holds a growth ("a → b"): it is two rows', () => {
+    const cells = entryTable('smokeScreen')!.rows.flatMap((r) => r.values);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.filter((v) => v.includes('→'))).toEqual([]);
+  });
+
   it('a tabled line has an entry table', () => {
     expect(entryTable('lightTorpedo')).not.toBeNull();
   });
@@ -175,29 +179,37 @@ describe('the pages', () => {
     }),
   );
 
-  it('a guide page: the side menu lists every guide page but the (folded) ships, the open one lit with its sub-rows, then the content and the ad column', () => {
-    const page = site.guide.find((p) => p.slug === 'b')!;
-    const doc = parse(guideMarkup(page, site).html);
-    const rows = [...doc.querySelectorAll('nav.guide-side a.side-row:not(.side-sub)')].map((a) => a.getAttribute('href'));
-    expect(rows).toEqual(expect.arrayContaining(site.guide.filter((p) => p.ship === undefined).map((p) => p.path)));
-    expect(doc.querySelector('nav.guide-side [aria-current="page"]')?.getAttribute('href')).toBe(page.path);
-    expect([...doc.querySelectorAll('a.side-sub')].map((a) => a.getAttribute('href'))).toEqual(['#first', '#second']);
+  const menuOf = (path: string): Document => parse(guideMarkup(site.guide.find((p) => p.path === path)!, site).html);
+  const hrefs = (root: ParentNode, sel: string): (string | null)[] => [...root.querySelectorAll(sel)].map((a) => a.getAttribute('href'));
+
+  it('a guide page: the side menu links every guide page, the open one lit, then the content and the ad column', () => {
+    const doc = menuOf('/guide/b/');
+    expect(hrefs(doc, 'nav.guide-side a.side-row:not(.side-sub)').sort()).toEqual(site.guide.map((p) => p.path).sort());
+    expect(hrefs(doc, 'nav.guide-side [aria-current="page"]')).toEqual(['/guide/b/']);
     expect(doc.querySelectorAll('h1')).toHaveLength(1);
     expect(doc.querySelector('.guide > aside.ad-gutter')).not.toBeNull();
   });
 
-  it('the ships show in the side menu only under an open Ships page or ship, and their crumb links the Ships page', () => {
-    const kids = (path: string): string[] => {
-      const page = site.guide.find((p) => p.path === path)!;
-      return [...parse(guideMarkup(page, site).html).querySelectorAll('nav.guide-side a.side-kid')].map((a) => a.getAttribute('href') ?? '');
+  it('the side menu is an accordion: one group name, only the open page\'s group served open', () => {
+    const opened = (path: string): (string | null)[][] => {
+      const doc = menuOf(path);
+      const groups = [...doc.querySelectorAll('nav.guide-side details')];
+      expect(groups.length).toBeGreaterThan(1);
+      expect(new Set(groups.map((g) => g.getAttribute('name'))).size).toBe(1);
+      return groups.filter((g) => g.hasAttribute('open')).map((g) => hrefs(g, ':scope > ul a'));
     };
     const ships = site.guide.filter((p) => p.ship !== undefined).map((p) => p.path);
-    expect(kids('/guide/')).toEqual([]);
-    expect(kids('/guide/b/')).toEqual([]);
-    expect(kids('/guide/ships/')).toEqual(ships);
-    expect(kids(ships[0])).toEqual(ships);
-    const crumb = parse(guideMarkup(site.guide.find((p) => p.path === ships[0])!, site).html).querySelectorAll('.crumb a');
-    expect([...crumb].map((a) => a.getAttribute('href'))).toEqual(['/guide/', '/guide/ships/']);
+    expect(opened('/guide/b/')).toEqual([['#first', '#second']]);
+    expect(opened(ships[0])).toEqual([ships]);
+    expect(opened('/guide/')).toEqual([]);
+    // From another page a section's link is its page's full address.
+    expect(hrefs(menuOf('/guide/'), 'a.side-sub')).toEqual(['/guide/b/#first', '/guide/b/#second']);
+  });
+
+  it('the Ships header is a label, not a link, in the side menu and the crumb', () => {
+    const doc = menuOf(site.guide.find((p) => p.ship !== undefined)!.path);
+    expect(hrefs(doc, '.crumb a')).toEqual(['/guide/']);
+    expect(hrefs(doc, 'nav.guide-side a')).not.toContain('/guide/ships/');
   });
 
   it('a post: the list of every post, the open one lit; description from the first sentence when none is given', () => {

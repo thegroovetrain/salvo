@@ -2,7 +2,7 @@
 title: Contact
 ---
 
-<!-- STARTING TEXT (epic-13 amendment 51 (7)): the agent's draft. Eric's to replace. Contact names Discord, Reddit and the email address as text (Eric 2026-12-04). {{link discord}} and {{link reddit}} print the real addresses from the build's settings (VITE_DISCORD_INVITE, VITE_SUBREDDIT, set on Render); a build without them prints nothing there. -->
+<!-- APPROVED BY ERIC 2026-12-22 (epic-13 amendment 75). Contact names Discord, Reddit and the email address as text (Eric 2026-12-04). {{link discord}} and {{link reddit}} print the real addresses from the build's settings (VITE_DISCORD_INVITE, VITE_SUBREDDIT, set on Render); a build without them prints nothing there. -->
 
 Questions, bug reports and ideas are welcome.
 
