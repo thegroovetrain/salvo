@@ -194,6 +194,14 @@ export type LeaveResult = 'left' | 'gone';
 /** `taken` = the tickets now in the new batch, in join order. */
 export type ApplyResult = { applied: false } | { applied: true; taken: string[] };
 
+/** A ready match failed because nobody wrote its outcomes in time. */
+export interface AbandonedMatch {
+  /** The batch id (the queue's), or the lobby id (the lobbies'). */
+  id: string;
+  /** How many captains were told `failed`; never 0. */
+  captains: number;
+}
+
 export interface QueuePort {
   /** Put a new ticket at the back of the pool, seen now. */
   join(ticket: string, captainJson: string): Promise<void>;
@@ -233,8 +241,8 @@ export interface QueuePort {
    *  deadline keeps that answer). Returns the tickets that took theirs. */
   settle(batchId: string, outcomes: ReadonlyArray<{ ticket: string; outcome: TicketOutcome }>, ttlMs: number): Promise<string[]>;
   /** Fail every batch being asked for whose deadline has passed. Returns the
-   *  tickets failed. */
-  failAbandoned(ttlMs: number): Promise<string[]>;
+   *  ones that still had a captain to tell. */
+  failAbandoned(ttlMs: number): Promise<AbandonedMatch[]>;
 }
 
 type Bag = Record<string, unknown>;

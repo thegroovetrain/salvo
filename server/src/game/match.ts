@@ -53,6 +53,7 @@
 
 import {
   CONFIG,
+  MAP_STOCK_TIMING,
   isAfloat,
   isSinking,
   type ShiftId,
@@ -111,6 +112,9 @@ export interface MatchTimings {
   expectedCaptains?: number;
   /** Boarding backstop (see BOARDING_GRACE_MS). Overridable for tests. */
   boardingGraceMs?: number;
+  /** THE LOADED GATE's patience with one captain (see `captainLoaded`):
+   *  MAP_STOCK_TIMING.slowCaptainMs when absent. Overridable for tests. */
+  slowCaptainMs?: number;
   /**
    * DEV SMOKE ARM (Story 8.10, from `matchOverride.mulligan`, HC_DEV_OPTIONS
    * only): perform the level-zero MULLIGAN for every captain on the first
@@ -393,6 +397,12 @@ export class Match {
    *  grace's base (see markBoardingStart). Meaningless in a non-boarding room,
    *  where it is written but never read. */
   private boardingSince: number | null = null;
+  /** THE LOADED GATE (the map maker plan, Eric 2026-12-22). A boarding room's
+   *  captains who have said their game is built (`captainLoaded`)... */
+  private readonly loadedCaptains = new Set<string>();
+  /** ...and the server ms each captain was first seen aboard: a captain who
+   *  has not said so `slowCaptainMs` after that no longer holds the countdown. */
+  private readonly aboardSince = new Map<string, number>();
   /** The no-shows were counted (see reportNoShows): never twice. */
   private noShowsReported = false;
   /** The boarding grace ended with too few captains aboard and the room was
@@ -493,7 +503,43 @@ export class Match {
    * them onto the public schema while the match is boarding.
    */
   boardingCount(): { boarded: number; expected: number } {
-    return { boarded: this.humanCount(), expected: this.timings.expectedCaptains ?? 0 };
+    // In a formed room the count is of captains whose game is BUILT (the
+    // loaded gate): that is what the room is waiting for.
+    const boarded = this.boardingRoom ? this.loadedCount() : this.humanCount();
+    return { boarded, expected: this.timings.expectedCaptains ?? 0 };
+  }
+
+  /**
+   * THE LOADED GATE: captain `id`'s browser has built its game (`MSG.loaded`).
+   * Counted ONCE per captain and only for a captain who is aboard — a repeat,
+   * a stranger's id or a bot's changes nothing. The countdown arms at once if
+   * this was the last one waited for. In a room with no formed cohort (the
+   * dev/sandbox door) nothing reads it.
+   */
+  captainLoaded(id: string): void {
+    const ship = this.world.ships.get(id);
+    if (ship === undefined || !isHuman(ship) || this.loadedCaptains.has(id)) return;
+    this.loadedCaptains.add(id);
+    // The last one waited for: the gate re-runs now, not a tick later.
+    if (this.phase === 'waiting' && this.boardingRoom) this.notifyRosterChanged();
+  }
+
+  /** Captains aboard who have loaded. */
+  private loadedCount(): number {
+    let n = 0;
+    for (const s of this.world.ships.values()) if (isHuman(s) && this.loadedCaptains.has(s.id)) n += 1;
+    return n;
+  }
+
+  /** Has every captain aboard loaded — or been aboard `slowCaptainMs` without
+   *  saying so? A slow captain stays seated and comes in late. */
+  private captainsLoadedOrSlow(): boolean {
+    const patience = this.timings.slowCaptainMs ?? MAP_STOCK_TIMING.slowCaptainMs;
+    for (const s of this.world.ships.values()) {
+      if (!isHuman(s) || this.loadedCaptains.has(s.id)) continue;
+      if (this.world.now < (this.aboardSince.get(s.id) ?? this.world.now) + patience) return false;
+    }
+    return true;
   }
 
   /** Call after any join (and after onPlayerLeave): opens/cancels the
@@ -634,7 +680,8 @@ export class Match {
 
   /**
    * THE BOARDING GATE (amendment 8): may the countdown arm yet? True the
-   * instant every seated captain is aboard, and true again once the grace has
+   * instant every seated captain is aboard AND has loaded (or has been aboard
+   * `slowCaptainMs` — the loaded gate), and true again once the grace has
    * run out — that second clause is the backstop, not the mechanism, and it
    * still needs `enough` from notifyRosterChanged (a grace expiry below
    * minHumans arms nothing; update()'s collapseShortBoarding ends that room).
@@ -646,7 +693,7 @@ export class Match {
     const expected = this.timings.expectedCaptains;
     if (expected === undefined) return true;
     if (this.boardingCollapsed) return false; // an ended room starts nothing
-    if (this.humanCount() >= expected) return true;
+    if (this.humanCount() >= expected && this.captainsLoadedOrSlow()) return true;
     return this.boardingGraceOver();
   }
 
@@ -691,7 +738,10 @@ export class Match {
    *  rather than 0-sentinelled because a room's clock legitimately reads 0 at
    *  the tick the first captain seats. */
   private markBoardingStart(): void {
-    if (this.boardingSince === null && this.humanCount() > 0) this.boardingSince = this.world.now;
+    for (const s of this.world.ships.values()) {
+      if (isHuman(s) && !this.aboardSince.has(s.id)) this.aboardSince.set(s.id, this.world.now);
+    }
+    if (this.boardingSince === null && this.aboardSince.size > 0) this.boardingSince = this.world.now;
   }
 
   /** The boarding gate opened: tell the room, ONCE, how many expected captains

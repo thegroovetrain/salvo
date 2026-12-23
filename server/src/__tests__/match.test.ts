@@ -304,6 +304,7 @@ describe('match — a boarding room never re-opens a countdown', () => {
       const m = new Match(w, timings, rec.hooks);
       for (const id of ids) {
         w.addShip(id, id.toUpperCase(), 'captain', 'bismarck', undefined, undefined);
+        m.captainLoaded(id); // its game is built (the loaded gate: loadedGate.test.ts)
         m.notifyRosterChanged();
       }
       expect(m.phase).toBe('countdown');
@@ -333,6 +334,7 @@ describe('match — the opening at the countdown', () => {
     const m = new Match(w, timings, rec.hooks);
     for (const id of ids) {
       w.addShip(id, id.toUpperCase(), 'captain', 'bismarck', undefined, undefined);
+      m.captainLoaded(id); // its game is built (the loaded gate: loadedGate.test.ts)
       m.notifyRosterChanged();
     }
     return { w, m, ...rec };
@@ -346,9 +348,11 @@ describe('match — the opening at the countdown', () => {
     const rec = recorder();
     const m = new Match(w, { ...TIMINGS, expectedCaptains: 2 }, rec.hooks);
     w.addShip('a', 'A', 'captain', 'bismarck', undefined, undefined);
+    m.captainLoaded('a');
     m.notifyRosterChanged();
     const ai = w.addShip('bot-1', 'BOT', 'bot', 'bismarck', undefined, undefined);
     w.addShip('b', 'B', 'captain', 'bismarck', undefined, undefined);
+    m.captainLoaded('b');
     m.notifyRosterChanged(); // both captains aboard: the countdown arms here
     const ctx: Ctx = { w, m, ...rec };
 
@@ -386,6 +390,7 @@ describe('match — the opening at the countdown', () => {
     const hand = a.offer;
 
     const c = ctx.w.addShip('c', 'C', 'captain', 'bismarck', undefined, undefined);
+    ctx.m.captainLoaded('c');
     ctx.m.notifyRosterChanged();
 
     expect(ctx.m.phase).toBe('countdown');
@@ -431,9 +436,11 @@ describe('match — the opening at the countdown', () => {
     const rec = recorder();
     const m = new Match(w, TIMINGS, rec.hooks); // no expectedCaptains: NOT a boarding room
     w.addShip('a', 'A', 'captain', 'bismarck', undefined, undefined);
+    m.captainLoaded('a');
     m.notifyRosterChanged();
     const ai = w.addShip('bot-1', 'BOT', 'bot', 'bismarck', undefined, undefined);
     w.addShip('b', 'B', 'captain', 'bismarck', undefined, undefined);
+    m.captainLoaded('b');
     m.notifyRosterChanged(); // both captains aboard: the countdown arms here
     const ctx: Ctx = { w, m, ...rec };
     expect(m.phase).toBe('countdown');
@@ -873,7 +880,7 @@ describe('match — the win check counts PARTICIPANTS, the countdown counts HUMA
 // covers an AI captain. Untested, that argument is a claim.
 //
 // The `minHumans: 1` timings here are exactly what the solo room derives (see
-// rooms/ArenaRoom.finishCreate) — a one-captain cohort. minHumans is still a
+// rooms/ArenaRoom.onCreate) — a one-captain cohort. minHumans is still a
 // PEOPLE count: the last case pins that nineteen bots arm nothing on their own.
 describe('match — AI CAPTAINS are participants (Story 6.5: 1 human + a bot fleet)', () => {
   const SOLO = { ...TIMINGS, minHumans: 1, expectedCaptains: 1 };
@@ -887,6 +894,7 @@ describe('match — AI CAPTAINS are participants (Story 6.5: 1 human + a bot fle
     const m = new Match(w, timings, rec.hooks);
     for (let i = 0; i < bots; i++) w.addBot(undefined, undefined);
     w.addShip('alice', 'ALICE', undefined, undefined, undefined, undefined);
+    m.captainLoaded('alice');
     m.notifyRosterChanged();
     return { w, m, ...rec };
   }

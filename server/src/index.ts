@@ -7,6 +7,8 @@ import { ARENA_ROOM, type ArenaMaker } from './linkHost.js';
 import { foldArenaLoad } from './linkLoad.js';
 import { createLinkPort } from './linkRedis.js';
 import { createLogger } from './log.js';
+import { createMapStockPort } from './mapRedis.js';
+import { LinkedMapSource, setMapSource } from './mapSource.js';
 import { arenaCount, localPlayers, roomTick, serverLoad } from './metrics.js';
 import { loadServerSettings } from './serverSettings.js';
 
@@ -41,6 +43,11 @@ const settings = loadServerSettings();
 if (settings.link !== undefined && settings.publicAddress !== undefined) {
   const linkPort = createLinkPort(settings.link.redisUrl);
   await linkPort.ready(5000);
+  // THE MAPS: a linked server makes none. Every arena takes a finished map
+  // from the map maker's stock, or asks it for one (mapSource.ts) — set before
+  // the link starts, so no match is ever hosted on the local source.
+  const mapPort = createMapStockPort(settings.link.redisUrl);
+  setMapSource(new LinkedMapSource({ port: mapPort, serverId: matchMaker.processId, log: createLogger({}) }));
   const link = startLink({
     port: linkPort,
     maker: arenaMaker,
@@ -78,6 +85,7 @@ if (settings.link !== undefined && settings.publicAddress !== undefined) {
   server.onShutdown(async () => {
     await writer.flush();
     linkPort.close();
+    mapPort.close();
   });
 } else {
   // Booting with no REDIS_URL is allowed — the smokes that boot their own

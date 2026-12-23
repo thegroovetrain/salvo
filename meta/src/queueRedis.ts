@@ -19,6 +19,7 @@ import {
   encodeOutcome,
   parseStoredBatch,
   parseTicketMark,
+  type AbandonedMatch,
   type ApplyResult,
   type Attendance,
   type FreezeResult,
@@ -320,18 +321,20 @@ end
 end_batch(ARGV[3])
 return settled`;
 
-/** ARGV ttlMs, failedJson → the tickets failed */
+/** ARGV ttlMs, failedJson → [batch id, captains failed] per batch that had any */
 const FAIL_ABANDONED = `${PRELUDE}
 local failed = {}
 for _, id in ipairs(redis.call('ZRANGEBYSCORE', forming, '-inf', int(now()))) do
   local raw = redis.call('GET', batchPrefix .. id)
+  local n = 0
   for _, m in ipairs(raw and cjson.decode(raw).m or {}) do
     local key = ticketPrefix .. m.t
     if redis.call('GET', key) == fmark(id) then
       redis.call('SET', key, ARGV[4], 'PX', ARGV[3])
-      failed[#failed + 1] = m.t
+      n = n + 1
     end
   end
+  if n > 0 then failed[#failed + 1] = { id, n } end
   end_batch(id)
 end
 return failed`;
@@ -362,6 +365,11 @@ function toFreeze(reply: string[]): FreezeResult {
   if (reply[0] === 'asking') return { kind: 'asking' };
   const batch = reply[0] === 'frozen' ? parseStoredBatch(reply[1] ?? '') : undefined;
   return batch === undefined ? { kind: 'gone' } : { kind: 'frozen', batch };
+}
+
+/** A FAIL_ABANDONED script's reply (the queue's and the lobbies' alike). */
+export function toAbandoned(reply: unknown): AbandonedMatch[] {
+  return (reply as Array<[id: string, captains: number]>).map(([id, captains]) => ({ id, captains }));
 }
 
 export function createQueuePort(commands: Redis): QueuePort {
@@ -407,7 +415,7 @@ export function createQueuePort(commands: Redis): QueuePort {
       return (await run(SETTLE, batchId, String(ttlMs), ...pairs)) as string[];
     },
     async failAbandoned(ttlMs) {
-      return (await run(FAIL_ABANDONED, String(ttlMs), encodeOutcome({ k: 'failed' }))) as string[];
+      return toAbandoned(await run(FAIL_ABANDONED, String(ttlMs), encodeOutcome({ k: 'failed' })));
     },
   };
 }

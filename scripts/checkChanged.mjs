@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // THE GATE FOR WHAT A CHANGE TOUCHES (Eric 2026-12-10, epic-13 amendment 33).
 //
-// The four workspaces are three separate programs plus the sim they share, so a
+// The five workspaces are four separate programs plus the sim they share, so a
 // change only needs the checks of the workspaces it touches and of everything
 // that depends on them:
 //
 //   shared/                        -> every workspace (all of them run the sim)
-//   meta/ | server/ | client/      -> that workspace: type-check + tests
+//   maps/ | meta/ | server/ | client/ -> that workspace: type-check + tests
 //   package-lock.json (beyond its
 //   "version" lines), tsconfig*.json -> every workspace (deps and compiler setup;
 //                                     a version bump alone does not count)
@@ -20,7 +20,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const WORKSPACES = ['shared', 'meta', 'server', 'client'];
+const WORKSPACES = ['shared', 'maps', 'meta', 'server', 'client'];
 const EVERYTHING = /^(shared\/|tsconfig[^/]*\.json$)/;
 
 function git(args) {

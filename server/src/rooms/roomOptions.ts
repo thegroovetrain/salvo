@@ -7,6 +7,7 @@
 
 import {
   CONFIG,
+  cleanSeedText,
   DEFAULT_SHIFT,
   DEFAULT_BOT_DIFFICULTY,
   isBotDifficulty,
@@ -347,6 +348,10 @@ export interface RoomOptions extends JoinOptions {
    *  is read as the default and the list is trimmed to the berths the captains
    *  leave. */
   botTiers?: BotDifficulty[];
+  /** A PRIVATE LOBBY host's seed text: the map maker turns it into the map
+   *  (mapSource.ts). Ticket-gated like botFill; cleaned again here. Wins over
+   *  `mapSeed`. */
+  seedText?: string;
   /** The server-private LINK ticket (linkTicket.ts, Story 13.3): the bag was
    *  built by the link's "host this match" handler — the only trusted bag.
    *  Never echoed into the sanitized result. */
@@ -381,6 +386,9 @@ export interface SanitizedRoomOptions {
   /** A private lobby's listed bots (valid tiers, trimmed). Only from a trusted
    *  bag; absent = none listed. */
   botTiers?: BotDifficulty[];
+  /** A private lobby host's seed text, cleaned and not blank. Only from a
+   *  trusted bag; absent = none. */
+  seedText?: string;
 }
 
 export interface SanitizeResult {
@@ -412,7 +420,7 @@ export function sanitizeRoomOptions(options: RoomOptions, devEnabled: boolean): 
 }
 
 /**
- * The link-only keys (`botFill`, `mode`, `botDifficulty`, `botTiers`), admitted ONLY under the trust
+ * The link-only keys (`botFill`, `mode`, `botDifficulty`, `botTiers`, `seedText`), admitted ONLY under the trust
  * ticket. Untrusted, each PRESENT key is dropped and reported in
  * `rejectedKeys` (after the dev keys), and so is a present-but-wrong ticket —
  * a guessed ticket is a probe worth seeing in the log. Absent keys add no
@@ -422,16 +430,17 @@ function admitPrivateKeys(
   options: RoomOptions,
   trusted: boolean,
   rejectedKeys: string[],
-): Pick<SanitizedRoomOptions, 'botFill' | 'mode' | 'botDifficulty' | 'botTiers'> {
+): Pick<SanitizedRoomOptions, 'botFill' | 'mode' | 'botDifficulty' | 'botTiers' | 'seedText'> {
   if (trusted) {
     return {
       botFill: options.botFill === true ? true : undefined,
       mode: options.mode === 'private' ? 'private' : undefined,
       botDifficulty: isBotDifficulty(options.botDifficulty) ? options.botDifficulty : undefined,
       botTiers: sanitizeBotTiers(options.botTiers, options.expectedCaptains),
+      seedText: cleanSeedText(options.seedText) || undefined,
     };
   }
-  for (const key of ['botFill', 'mode', 'botDifficulty', 'botTiers', 'linkTicket'] as const) {
+  for (const key of ['botFill', 'mode', 'botDifficulty', 'botTiers', 'seedText', 'linkTicket'] as const) {
     if (options[key] !== undefined) rejectedKeys.push(key);
   }
   return {};

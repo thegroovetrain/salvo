@@ -72,16 +72,18 @@ describe('POST /queue/join', () => {
   it('pools a sanitized captain and hands back an unguessable ticket', async () => {
     const s = await stack();
     const res = await post(s.a.base, '/queue/join', {
-      pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual, name: '  ERIC  ', cls: 'no-such-hull', shift: 42, mapSeed: 7, botFill: true, solo: true,
+      pv: PROTOCOL_VERSION, kind: QUEUE_KIND.casual, name: '  ERIC  ', cls: 'no-such-hull', shift: 42, mapSeed: 7, botFill: true, solo: true, joinId: 'mine',
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe('http://portal.test');
     const { ticket } = (await res.json()) as QueueJoinResponse;
     expect(isQueueTicket(ticket)).toBe(true);
     expect(ticket).not.toBe(await joinVia(s.a, 'OTHER'));
-    // Exactly a captain reached the pool: nothing else a browser sent.
+    // Exactly a captain reached the pool — and the join's own id, minted here:
+    // nothing else a browser sent.
     const pooled = JSON.parse(s.w.queueStore.captains.get(ticket) ?? '{}') as Record<string, unknown>;
-    expect(Object.keys(pooled).sort()).toEqual(['cls', 'horn', 'name', 'shift']);
+    expect(Object.keys(pooled).sort()).toEqual(['cls', 'horn', 'joinId', 'name', 'shift']);
+    expect(pooled.joinId).not.toBe('mine');
     expect(pooled.name).toBe('ERIC');
   });
 

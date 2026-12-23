@@ -57,7 +57,7 @@ function walk(entry: string): Graph {
 /** A reached file the site may not contain. */
 function isGameFile(file: string): boolean {
   const rel = relative(SRC, file).split(sep).join('/');
-  return /^(render|stage|app|game)\//.test(rel) || rel.startsWith('net/connection') || rel === 'main.ts';
+  return /^(render|stage|app|game)\//.test(rel) || rel.startsWith('net/connection') || /^net\/map(Build|Worker)\./.test(rel) || rel === 'main.ts';
 }
 
 const graph = walk(ENTRY);

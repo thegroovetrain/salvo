@@ -40,9 +40,9 @@
 
 import { PROTOCOL_VERSION, type GameServerAnnouncement } from '@salvo/shared';
 import { freeRooms } from './chooseServer.js';
-import { wantsRoom, type FormRequest, type FormResult } from './formMatch.js';
+import { wantsRoom, type FormRequest, type FormResult, type StartIds } from './formMatch.js';
 import { LINE_KEYS, parseLineMember, type LineKind, type LinePort } from './linePort.js';
-import type { LogFields } from './log.js';
+import { errorText, type LogFields } from './log.js';
 import type { Former } from './play.js';
 import { withLock, type PushPort } from './pushPort.js';
 
@@ -68,6 +68,8 @@ export interface FrozenMatch {
   request: FormRequest;
   /** The captains' tickets, lined up with `request.captains`. */
   tickets: string[];
+  /** The start's ids, for the log. */
+  ids: StartIds;
 }
 
 /** What a store that keeps ready matches gives the line. */
@@ -108,10 +110,6 @@ interface Claimed {
   source: LineSource;
   ref: string;
   match: FrozenMatch;
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : 'unknown';
 }
 
 export class MatchLine {
@@ -165,7 +163,7 @@ export class MatchLine {
       if (!stepped) this.retrySoon();
     } catch (err) {
       // One line per outage, not one per tick.
-      if (this.sawRedis) this.deps.log.warn('line.step', { state: 'failed', message: messageOf(err) });
+      if (this.sawRedis) this.deps.log.warn('line.step', { state: 'failed', message: errorText(err) });
       this.sawRedis = false;
     }
   }
@@ -193,11 +191,12 @@ export class MatchLine {
     const { port, region } = this.deps;
     const members = await port.head(LINE_SCAN);
     if (members.length === 0) {
-      this.note(false, 0);
+      this.note(false, 0, []);
       return [];
     }
-    const room = freeRooms(await this.deps.servers(), { region, pv: PROTOCOL_VERSION });
-    this.note(room <= 0, members.length);
+    const servers = await this.deps.servers();
+    const room = freeRooms(servers, { region, pv: PROTOCOL_VERSION });
+    this.note(room <= 0, members.length, servers);
     const claimed: Claimed[] = [];
     try {
       await this.tellWaiting(await this.walk(members, room, renew, claimed));
@@ -205,7 +204,7 @@ export class MatchLine {
       // What was frozen before the error IS asking now: it must be asked for
       // here, or nothing asks and its deadline fails it. The rest wait for
       // the next step.
-      this.deps.log.warn('line.walkError', { claimed: claimed.length, message: messageOf(err) });
+      this.deps.log.warn('line.walkError', { claimed: claimed.length, message: errorText(err) });
     }
     return claimed;
   }
@@ -254,19 +253,30 @@ export class MatchLine {
     return typeof match === 'string' ? match : { member, source, ref: parsed.ref, match };
   }
 
-  /** One line when the wait for room begins and one when it ends. Counts only. */
-  private note(waiting: boolean, held: number): void {
+  /** One line when the wait for room begins and one when it ends. Counts only;
+   *  the servers' say why there is none: nobody live, another protocol
+   *  version, gates shut, or simply full. */
+  private note(waiting: boolean, held: number, servers: readonly GameServerAnnouncement[]): void {
     if (waiting === this.waiting) return;
     this.waiting = waiting;
-    this.deps.log.info(waiting ? 'line.waiting' : 'line.moving', { held });
+    if (!waiting) return this.deps.log.info('line.moving', { held });
+    this.deps.log.info('line.waiting', {
+      held,
+      servers: servers.length,
+      sameProtocol: servers.filter((s) => s.pv === PROTOCOL_VERSION).length,
+      open: servers.filter((s) => s.open).length,
+    });
   }
 
   /** One ask for one frozen match. Never rejects. */
   private async ask(claimed: Claimed): Promise<void> {
     const { former, port, log } = this.deps;
     const { source, ref, match, member } = claimed;
+    // How far it got: what a failure below left undone.
+    let formed: string | undefined;
     try {
-      const result = await former.form(match.request);
+      const result = await former.form(match.request, match.ids);
+      formed = result.ok ? 'seats' : result.reason;
       if (wantsRoom(result)) {
         // Nothing was created anywhere: the match keeps its place in line.
         await source.release(ref);
@@ -276,7 +286,7 @@ export class MatchLine {
       await port.remove(member);
     } catch (err) {
       // Neither released nor settled: the match's own deadline fails it.
-      log.warn('line.askError', { affected: match.tickets.length, message: messageOf(err) });
+      log.warn('line.askError', { ...match.ids, affected: match.tickets.length, formed, message: errorText(err) });
     }
     // A room may have opened behind this one, or the next in line is waiting.
     this.kick();

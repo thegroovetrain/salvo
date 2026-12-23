@@ -28,6 +28,7 @@ import {
   type WriteResult,
 } from './lobbyPort.js';
 import { encodeOutcome } from './queuePort.js';
+import { toAbandoned } from './queueRedis.js';
 
 const I = LOBBY_MARK_PREFIX.aboard;
 const F = LOBBY_MARK_PREFIX.forming;
@@ -217,17 +218,19 @@ end
 return settled`;
 
 /** KEYS forming, line · ARGV outcomeTtlMs, codePrefix, ticketPrefix, batchPrefix,
- *  lobbyPrefix, failedJson → the tickets failed */
+ *  lobbyPrefix, failedJson → [lobby id, captains failed] per lobby that had any */
 const FAIL_ABANDONED = `${PRELUDE}
 local failed = {}
 for _, id in ipairs(redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', int(now()))) do
+  local n = 0
   for _, ticket in ipairs(redis.call('LRANGE', ARGV[4] .. id, 0, -1)) do
     local key = ARGV[3] .. ticket
     if redis.call('GET', key) == '${F}' .. id then
       redis.call('SET', key, ARGV[6], 'PX', ARGV[1])
-      failed[#failed + 1] = ticket
+      n = n + 1
     end
   end
+  if n > 0 then failed[#failed + 1] = { id, n } end
   local code = redis.call('HGET', ARGV[5] .. id, 'code')
   if code and redis.call('GET', ARGV[2] .. code) == id then redis.call('DEL', ARGV[2] .. code) end
   redis.call('DEL', ARGV[5] .. id)
@@ -387,10 +390,10 @@ export function createLobbyPort(commands: Redis): LobbyPort {
       )) as string[];
     },
     async failAbandoned(outcomeTtlMs) {
-      return (await commands.eval(
+      return toAbandoned(await commands.eval(
         FAIL_ABANDONED, 2, K.forming, LINE_KEYS.line,
         String(outcomeTtlMs), K.codePrefix, K.ticketPrefix, K.batchPrefix, K.lobbyPrefix, encodeOutcome({ k: 'failed' }),
-      )) as string[];
+      ));
     },
     async attend(tickets, ttlMs, heldTtlMs) {
       const reply = (await commands.eval(

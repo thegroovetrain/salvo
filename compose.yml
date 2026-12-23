@@ -4,17 +4,17 @@
 #   docker compose up            (or: npm run dev)       — Ctrl-C stops it
 #   docker compose down          (or: npm run dev:down)
 #
-# Four containers: Redis, one Meta API (http://localhost:2570), one game server
-# (http://localhost:2567, dev door open: HC_DEV_OPTIONS=1) and the Portal on
-# Vite's dev server (http://localhost:5173). Every value below is a local-only
+# Five containers: Redis, the map maker (no port), one Meta API
+# (http://localhost:2570), one game server (http://localhost:2567, dev door open:
+# HC_DEV_OPTIONS=1) and the Portal on Vite's dev server (http://localhost:5173). Every value below is a local-only
 # default; a host port already taken can be moved with HC_META_PORT,
 # HC_GAME_PORT or HC_PORTAL_PORT.
 #
 # RELOAD ON SAVE. Each container runs from its Dockerfile's `dev` stage with the
 # source bind-mounted over the image's copy; node_modules are the image's own,
 # never the host's.
-#   - meta/src, server/src: `tsx watch` restarts the program on save.
-#   - shared/src: the Meta API and the game server each run `tsc -w` on shared,
+#   - maps/src, meta/src, server/src: `tsx watch` restarts the program on save.
+#   - shared/src: the map maker, the Meta API and the game server each run `tsc -w` on shared,
 #     re-emitting shared/dist inside their container; tsx watch sees the new
 #     dist and restarts. The Portal aliases shared to its source (vite.config),
 #     so Vite reloads it directly.
@@ -49,6 +49,28 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+
+  # The map maker: finished maps for the game server, kept ready in Redis.
+  maps:
+    build:
+      context: .
+      dockerfile: maps/Dockerfile
+      target: dev
+    init: true
+    command: ["sh", "-c", "npx tsc -p ../shared/tsconfig.json --watch --preserveWatchOutput & exec npm run dev"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      <<: *watch-polling
+    volumes:
+      - ./maps/src:/app/maps/src:ro
+      - ./shared/src:/app/shared/src:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-health
+      # No port to ask: the loop's own mark in Redis is fresh and a map is ready.
+      test: ["CMD", "npx", "tsx", "src/health.ts"]
 
   meta:
     build:

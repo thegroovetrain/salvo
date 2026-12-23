@@ -24,11 +24,12 @@ import {
   type PlayErrorResponse,
 } from '@salvo/shared';
 import type { CreateGate } from './createThrottle.js';
-import type { FormRequest, FormResult } from './formMatch.js';
+import type { FormRequest, FormResult, StartIds } from './formMatch.js';
 
 /** One ask of the game servers for one match (formMatch.ts). */
 export interface Former {
-  form(request: FormRequest): Promise<FormResult>;
+  /** `ids` name the start in the log lines. */
+  form(request: FormRequest, ids?: StartIds): Promise<FormResult>;
 }
 
 type Bag = Record<string, unknown>;
@@ -55,8 +56,14 @@ export function difficultyFrom(body: Bag): BotDifficulty | undefined {
   return isBotDifficulty(body.difficulty) ? body.difficulty : undefined;
 }
 
-function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {
+/** Where a refusal's kind is left on the response for the route's one log line
+ *  (queueRoutes.ts, `guarded`). */
+export const REFUSED_KIND = 'refusedKind';
+
+/** Turn a request away in the API's own shape. */
+export function refuse(res: Response, status: number, kind: PlayErrorKind, error: string): void {
   const body: PlayErrorResponse = { error, kind };
+  res.locals[REFUSED_KIND] = kind;
   res.status(status).json(body);
 }
 

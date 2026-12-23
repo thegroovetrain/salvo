@@ -48,7 +48,7 @@ import { promisify } from 'node:util';
 import { Client } from '@colyseus/sdk';
 import { CONFIG, FrameDecoder, LINK_TIMING, LIVENESS_STREAM_PATH, PROTOCOL_VERSION } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../client/scripts/perfLib.mjs';
-import { holdGates, installDevKey } from '../server/scripts/stackLib.mjs';
+import { holdGates, installDevKey, sayLoaded } from '../server/scripts/stackLib.mjs';
 import { assertFaces, assertTrail, followSlot, openSite, queueFor, setDeploy, waitMounted } from '../server/scripts/siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
@@ -139,6 +139,7 @@ function watch(room) {
 async function board(seat) {
   const client = new Client(`ws://${seat.publicAddress}`);
   const room = await within(client.consumeSeatReservation(seat), 10000, 'consuming the seat');
+  sayLoaded(room);
   return watch(room);
 }
 

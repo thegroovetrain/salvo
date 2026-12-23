@@ -15,8 +15,9 @@
 //                                           only saves a KEYS scan
 //   host match  hc:gs:<serverId>:host       LIST of requests for ONE server
 //               hc:host:<requestId>:open    exists while the asker still waits:
-//                                           its expiry IS the deadline (no two
-//                                           hosts' clocks are ever compared)
+//                                           its expiry IS the deadline, less
+//                                           `replyTripMs` (no two hosts' clocks
+//                                           are ever compared)
 //               hc:meta:<metaId>:replies    LIST of replies for ONE Meta copy
 //   results     hc:results                  STREAM, read by the consumer group
 //                                           `meta`: one copy takes each entry
@@ -45,6 +46,11 @@ export const LINK_TIMING = {
    *  by the time an arena takes to build, so a match that is started is one
    *  whose seats still reach a waiting asker. */
   hostStartByMs: 3500,
+  /** The reply's trip back: the asker's open key goes this much before its wait
+   *  ends, so a server that still sees the key can answer in time. A server
+   *  therefore starts only with `hostTimeoutMs - hostStartByMs - replyTripMs` of
+   *  the key's life left — the same moment, seen from its side. */
+  replyTripMs: 250,
   /** A request or reply nobody collected is swept after this long. */
   mailboxTtlMs: 30000,
   /** A result a Meta API copy took but never acknowledged is taken over by

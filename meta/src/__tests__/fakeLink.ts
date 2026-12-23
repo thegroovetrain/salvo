@@ -33,6 +33,8 @@ export class FakeLink implements MetaLinkPort {
   readonly consumers = new Set<string>();
   /** Every request pushed, by the list it went to — what crossed the link. */
   readonly pushed: Array<{ listKey: string; request: HostMatchRequest }> = [];
+  /** Each request's open key, and when it expires. */
+  private readonly openUntil = new Map<string, number>();
   /** Set to make every call fail, as a Redis outage does. */
   down = false;
 
@@ -71,6 +73,17 @@ export class FakeLink implements MetaLinkPort {
     return this.pending.size;
   }
 
+  /** `EXISTS` on a request's open key: how a game server sees whether anybody
+   *  is still waiting. */
+  isOpen(requestId: string): boolean {
+    return (this.openUntil.get(LINK_KEYS.hostOpen(requestId)) ?? 0) > Date.now();
+  }
+
+  /** A reply arriving on a copy's list, whenever the test says (any text). */
+  reply(metaId: string, raw: string): void {
+    this.push(LINK_KEYS.hostReplies(metaId), raw);
+  }
+
   private push(listKey: string, value: string): void {
     const waiter = this.waiters.get(listKey)?.shift();
     if (waiter !== undefined) {
@@ -99,9 +112,14 @@ export class FakeLink implements MetaLinkPort {
     if (!this.values.has(serverKey)) this.index.delete(id);
   }
 
-  async openRequest(openKey: string): Promise<void> {
+  async openRequest(openKey: string, ttlMs: number): Promise<void> {
     this.check();
-    this.values.set(openKey, '1');
+    this.openUntil.set(openKey, Date.now() + ttlMs);
+  }
+
+  async closeRequest(openKey: string): Promise<void> {
+    this.check();
+    this.openUntil.delete(openKey);
   }
 
   async pushRequest(listKey: string, json: string): Promise<void> {
@@ -229,9 +247,26 @@ export function seatsEveryone(server: GameServerAnnouncement): Responder {
   });
 }
 
+export interface LoggedLine {
+  level: 'info' | 'warn' | 'error';
+  event: string;
+  fields: Record<string, unknown>;
+}
+
+type LogCall = (event: string, fields?: Record<string, unknown>) => void;
+
+export interface MemoryLog {
+  lines: LoggedLine[];
+  info: LogCall;
+  warn: LogCall;
+  error: LogCall;
+  /** The lines of one event, in order. */
+  of(event: string): LoggedLine[];
+}
+
 /** A log that keeps its lines for the assertions. */
-export function memoryLog(): { lines: Array<{ event: string; fields: Record<string, unknown> }>; info: (e: string, f?: Record<string, unknown>) => void; warn: (e: string, f?: Record<string, unknown>) => void } {
-  const lines: Array<{ event: string; fields: Record<string, unknown> }> = [];
-  const add = (event: string, fields: Record<string, unknown> = {}): void => void lines.push({ event, fields });
-  return { lines, info: add, warn: add };
+export function memoryLog(): MemoryLog {
+  const lines: LoggedLine[] = [];
+  const at = (level: LoggedLine['level']): LogCall => (event, fields = {}) => void lines.push({ level, event, fields });
+  return { lines, info: at('info'), warn: at('warn'), error: at('error'), of: (event) => lines.filter((l) => l.event === event) };
 }

@@ -67,7 +67,7 @@ import {
   hashSeedText,
 } from '@salvo/shared';
 import { launchMuted, loadPlaywright } from '../../client/scripts/perfLib.mjs';
-import { holdGates, installDevKey, portalUrl } from './stackLib.mjs';
+import { holdGates, installDevKey, portalUrl, sayLoaded } from './stackLib.mjs';
 import { aboardCount, createLobby, joinLobby, openSite, pageUntil, setDeploy, slotState, waitMounted, watchGame } from './siteLib.mjs';
 
 // With HC_DEV_KEY set (a stack brought up behind the door) every request to a
@@ -229,6 +229,7 @@ async function board(m) {
   assert(GAME.includes(seat.publicAddress), `${m.name}: the seat names "${seat.publicAddress}", not one of this stack's game servers`);
   const room = await within(new Client(`ws://${seat.publicAddress}`).consumeSeatReservation(seat), 10000, `${m.name} consuming the seat`);
   m.room = room;
+  sayLoaded(room);
   room.onMessage(MSG.welcome, (w) => { m.welcome = w; });
   room.onMessage(MSG.ping, (p) => room.send(MSG.ping, { n: p.n }));
   room.onMessage('*', () => {});

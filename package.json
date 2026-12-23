@@ -1,9 +1,10 @@
 {
   "name": "hullcracker",
-  "version": "0.20.44",
+  "version": "0.20.45",
   "private": true,
   "workspaces": [
     "shared",
+    "maps",
     "meta",
     "server",
     "client"
@@ -13,14 +14,14 @@
     "dev:down": "docker compose down -v",
     "stack:test": "HC_BUILD=${HC_BUILD:-$(git rev-parse --short HEAD)} docker compose -f compose.test.yml up --build -d --wait",
     "stack:smoke": "node scripts/stackSmoke.mjs",
-    "stack:smokes": "node scripts/stackSmoke.mjs && node server/scripts/queueSmoke.mjs && node server/scripts/lobbySmoke.mjs && node server/scripts/soloSmoke.mjs && node server/scripts/livenessSmoke.mjs && node server/scripts/reconnectSmoke.mjs && HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs && WS_URL=ws://localhost:2578 node server/scripts/weaponsSmoke.mjs && node server/scripts/failureSmoke.mjs",
+    "stack:smokes": "node scripts/stackSmoke.mjs && node server/scripts/queueSmoke.mjs && node server/scripts/lobbySmoke.mjs && node server/scripts/soloSmoke.mjs && node server/scripts/livenessSmoke.mjs && node server/scripts/reconnectSmoke.mjs && HC_SMOKE_ENDPOINT=ws://localhost:2577 node server/scripts/matchSmoke.mjs && WS_URL=ws://localhost:2578 node server/scripts/weaponsSmoke.mjs && node server/scripts/failureSmoke.mjs && node server/scripts/mapSmoke.mjs",
     "stack:test:down": "docker compose -f compose.test.yml down -v",
-    "build": "npm run build -w shared && npm run build -w meta && npm run build -w client && npm run build -w server",
+    "build": "npm run build -w shared && npm run build -w maps && npm run build -w meta && npm run build -w client && npm run build -w server",
     "start": "node server/dist/index.js",
-    "test": "npm test -w shared && npm test -w meta && npm test -w server && npm test -w client",
+    "test": "npm test -w shared && npm test -w maps && npm test -w meta && npm test -w server && npm test -w client",
     "lint": "eslint .",
     "check:changed": "node scripts/checkChanged.mjs",
-    "check": "npm run lint && npx tsc --noEmit -p shared/tsconfig.json && npx tsc --noEmit -p meta/tsconfig.json && npx tsc --noEmit -p server/tsconfig.json && npx tsc --noEmit -p client/tsconfig.json && npm test"
+    "check": "npm run lint && npx tsc --noEmit -p shared/tsconfig.json && npx tsc --noEmit -p maps/tsconfig.json && npx tsc --noEmit -p meta/tsconfig.json && npx tsc --noEmit -p server/tsconfig.json && npx tsc --noEmit -p client/tsconfig.json && npm test"
   },
   "devDependencies": {
     "eslint": "^10.1.0",

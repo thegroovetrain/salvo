@@ -207,6 +207,9 @@ export class QueueStreams {
   /** The stream's last word, and its end. */
   private finish(ticket: string, stream: SseStream, state: Exclude<TicketState, { kind: 'pooled' } | FormingState>): void {
     if (state.kind === 'gone') {
+      // Usually the captain's own leave reaching their stream, which looks the
+      // same from here as a wait Redis lost: hence info, and how far it got.
+      this.deps.log.info('queue.stream.gone', { told: [...this.heard(ticket)].at(-1) });
       stream.send(QUEUE_EVENT.gone, {});
     } else if (state.outcome.k === 'seat') {
       this.tell(ticket, stream, beforeSeat(this.heard(ticket), state.outcome.via));

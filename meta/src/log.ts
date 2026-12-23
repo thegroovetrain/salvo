@@ -7,6 +7,17 @@ export type LogFields = Record<string, unknown>;
 
 type Level = 'info' | 'warn' | 'error';
 
+/** A URL with whatever it carries: a Redis URL holds a password. */
+const ANY_URL = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+const ERROR_TEXT_MAX = 300;
+
+/** An error in words, safe to log: any URL in it is blanked, and it is cut to
+ *  a line's length. */
+export function errorText(err: unknown): string {
+  const text = err instanceof Error ? err.message : 'unknown';
+  return text.replace(ANY_URL, '<url>').slice(0, ERROR_TEXT_MAX);
+}
+
 function formatLine(level: Level, event: string, fields: LogFields): string {
   let json: string;
   try {

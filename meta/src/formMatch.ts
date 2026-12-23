@@ -10,12 +10,16 @@
 //             asks again when a server has room. Nobody is told anything.
 //   a REAL failure — a server took the request and its create or its seats
 //             went wrong (`failed`), the request itself was unhostable
-//             (`bad-request`), or the bounded wait ran out. The captains hear
+//             (`bad-request`), the reply could not be believed (`unbelieved`)
+//             or the bounded wait ran out (`timeout`). The captains hear
 //             today's sentence, `FORM_FAILED_ERROR`.
 //
 // HOW AN ASK TRAVELS.
-//   1. `hc:host:<id>:open` is set with an expiry: the request's deadline. A
-//      game server that reaches the request after that never starts it.
+//   1. `hc:host:<id>:open` is set with an expiry: this ask's whole wait, less
+//      REPLY_TRIP_MS for the reply to travel. The game server does not start
+//      a request with too little of it left, and once the arena is made it
+//      only answers while the key is still there. An ask that ends without a
+//      reply that can be used lets the key go at once.
 //   2. The request is pushed onto the chosen server's own list.
 //   3. The reply comes back on THIS copy's list, which one loop reads for every
 //      ask this copy has outstanding (`ReplyInbox`).
@@ -27,6 +31,10 @@
 //
 // The queue, the lobbies and solo all reach `form` through the line (line.ts),
 // which is what makes one copy ask for a given match.
+//
+// THE LOG JOINS THREE PROGRAMS' LINES. Every ask is announced (`form.ask`) with
+// its request id — the id the game server logs too — and every line carries
+// the start's own ids (`StartIds`), which the join or the lobby logged before.
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -50,7 +58,7 @@ import {
 } from '@salvo/shared';
 import { rankServers } from './chooseServer.js';
 import type { MetaLinkPort } from './linkPort.js';
-import type { LogFields } from './log.js';
+import { errorText, type LogFields } from './log.js';
 import { liveServers } from './registry.js';
 
 /** The host request's bot difficulty (epic-13 amendment 59): a Solo vs AI
@@ -65,6 +73,23 @@ export function botDifficultyOf(request: FormRequest): Pick<HostMatchRequest, 'b
  *  every other mode sends none. */
 export function botTiersFor(request: FormRequest): Pick<HostMatchRequest, 'botTiers'> {
   return request.mode === 'private' && request.botTiers !== undefined ? { botTiers: request.botTiers } : {};
+}
+
+/** How much of an ask's wait is kept back for the reply's trip through Redis,
+ *  ms: the open key ends this long before the wait does, so a server that saw
+ *  the key still there reaches an asker who is still listening. */
+const REPLY_TRIP_MS = LINK_TIMING.replyTripMs;
+
+/** WHICH START AN ASK IS FOR, for the log and nothing else (never sent to a
+ *  game server, never told to a browser as such). Never a ticket: a ticket is
+ *  a bearer secret. */
+export interface StartIds {
+  /** A queue match or a Solo vs AI: its batch id. */
+  batchId?: string;
+  /** The queue joins in that batch, as `queue.join` logged them. */
+  joinIds?: string[];
+  /** A private lobby's match: its lobby id. */
+  lobbyId?: string;
 }
 
 export interface FormRequest {
@@ -89,7 +114,7 @@ export interface FormRequest {
 /** Why a match was not formed. `no-room` is not a failure (see the header):
  *  the match is held and asked again. The rest are, and the captains hear one
  *  sentence for all of them. */
-export type FormFailure = 'no-room' | 'refused' | 'timeout' | 'error';
+export type FormFailure = 'no-room' | 'refused' | 'timeout' | 'unbelieved' | 'error';
 
 export type FormResult =
   | {
@@ -141,39 +166,74 @@ function isSeat(v: unknown): v is LinkSeat {
   return [v.name, v.sessionId, v.roomId, v.processId, v.publicAddress].every((f) => typeof f === 'string' && f !== '');
 }
 
-function parseAccepted(b: Bag, id: string, serverId: string): HostMatchReply | undefined {
-  if (typeof b.roomId !== 'string' || !Array.isArray(b.seats)) return undefined;
-  if (!b.seats.every((s) => s === null || isSeat(s))) return undefined;
-  return { v: LINK_VERSION, id, ok: true, serverId, roomId: b.roomId, seats: b.seats as Array<LinkSeat | null> };
+/** A reply off the wire — or what is wrong with it, and the request id it named
+ *  if that much could be read. */
+export type ReadReply = { ok: true; reply: HostMatchReply } | { ok: false; id?: string; problem: string };
+
+function readAccepted(b: Bag, id: string, serverId: string): ReadReply {
+  if (typeof b.roomId !== 'string') return { ok: false, id, problem: 'no room id' };
+  if (!Array.isArray(b.seats)) return { ok: false, id, problem: 'no seats' };
+  const bad = b.seats.filter((s) => s !== null && !isSeat(s)).length;
+  if (bad > 0) return { ok: false, id, problem: `${bad} of ${b.seats.length} seats malformed` };
+  const seats = b.seats as Array<LinkSeat | null>;
+  return { ok: true, reply: { v: LINK_VERSION, id, ok: true, serverId, roomId: b.roomId, seats } };
 }
 
-/** A reply off the wire, or undefined when it is not one. Pure. */
-export function parseReply(raw: string): HostMatchReply | undefined {
+function readRefused(b: Bag, id: string, serverId: string): ReadReply {
+  const reason = HOST_REFUSALS.find((r) => r === b.reason);
+  if (b.ok === false && reason !== undefined) return { ok: true, reply: { v: LINK_VERSION, id, ok: false, serverId, reason } };
+  return { ok: false, id, problem: b.ok === false ? 'a refusal with an unknown reason' : 'neither seats nor a refusal' };
+}
+
+/** Read a reply off the wire. Pure. */
+export function readReply(raw: string): ReadReply {
   let b: unknown;
   try {
     b = JSON.parse(raw);
   } catch {
-    return undefined;
+    return { ok: false, problem: 'not JSON' };
   }
-  if (!isBag(b) || b.v !== LINK_VERSION || !isLinkId(b.id) || !isLinkId(b.serverId)) return undefined;
-  if (b.ok === true) return parseAccepted(b, b.id, b.serverId);
-  const reason = HOST_REFUSALS.find((r) => r === b.reason);
-  return b.ok === false && reason !== undefined
-    ? { v: LINK_VERSION, id: b.id, ok: false, serverId: b.serverId, reason }
-    : undefined;
+  if (!isBag(b)) return { ok: false, problem: 'not an object' };
+  if (!isLinkId(b.id)) return { ok: false, problem: 'no request id' };
+  if (b.v !== LINK_VERSION) return { ok: false, id: b.id, problem: `not link version ${LINK_VERSION}` };
+  if (!isLinkId(b.serverId)) return { ok: false, id: b.id, problem: 'no server id' };
+  return b.ok === true ? readAccepted(b, b.id, b.serverId) : readRefused(b, b.id, b.serverId);
+}
+
+/** A reply off the wire, or undefined when it is not one. Pure. */
+export function parseReply(raw: string): HostMatchReply | undefined {
+  const read = readReply(raw);
+  return read.ok ? read.reply : undefined;
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** How one ask's wait ended. `unbelieved` = something came back for it that was
+ *  not a usable reply, and `problem` says why. */
+type Heard = { kind: 'reply'; reply: HostMatchReply } | { kind: 'timeout' } | { kind: 'unbelieved'; problem: string };
+
+interface Waiter {
+  answer(reply: HostMatchReply): void;
+  /** An unreadable reply came for this ask: the wait goes on (a good one may
+   *  follow), but it no longer ends as a plain timeout. */
+  spoiled(problem: string): void;
+  cancel(): void;
+}
+
 /**
  * THE REPLY INBOX: one loop, on one blocking connection, reading this copy's
  * reply list and handing each reply to whoever is waiting on its request id.
- * A reply nobody is waiting for (its asker already gave up) is dropped.
+ * A reply nobody is waiting for (its asker already gave up) is logged and
+ * dropped.
  */
 export class ReplyInbox {
-  private readonly waiting = new Map<string, (reply: HostMatchReply) => void>();
+  private readonly waiting = new Map<string, Waiter>();
+  /** Asks whose wait ended with no reply, and when — so a reply that comes
+   *  after all can be told from one nobody ever asked for. Kept as long as a
+   *  reply can sit uncollected. */
+  private readonly gaveUp = new Map<string, number>();
   private stopping = false;
   private down = false;
   private loop: Promise<void> | undefined;
@@ -189,28 +249,66 @@ export class ReplyInbox {
     await this.loop;
   }
 
-  /** The reply to `id`, or null when `timeoutMs` passes without one. */
-  wait(id: string, timeoutMs: number): Promise<HostMatchReply | null> {
+  /** The reply to `id`, or how the wait ended without one after `timeoutMs`. */
+  wait(id: string, timeoutMs: number): Promise<Heard> {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(id);
-        resolve(null);
-      }, timeoutMs);
-      this.waiting.set(id, (reply) => {
+      let problem: string | undefined;
+      const end = (heard: Heard): void => {
         clearTimeout(timer);
         this.waiting.delete(id);
-        resolve(reply);
+        if (heard.kind !== 'reply') this.remember(id);
+        resolve(heard);
+      };
+      const expire = (): void => end(problem === undefined ? { kind: 'timeout' } : { kind: 'unbelieved', problem });
+      const timer = setTimeout(expire, timeoutMs);
+      this.waiting.set(id, {
+        answer: (reply) => end({ kind: 'reply', reply }),
+        spoiled: (what) => {
+          problem = what;
+        },
+        cancel: expire,
       });
     });
   }
 
+  /** Stop waiting for `id` now: the ask never got out. */
+  cancel(id: string): void {
+    this.waiting.get(id)?.cancel();
+  }
+
+  private remember(id: string): void {
+    const now = Date.now();
+    for (const [old, at] of this.gaveUp) {
+      if (now - at <= LINK_TIMING.mailboxTtlMs) break; // in the order they ended
+      this.gaveUp.delete(old);
+    }
+    this.gaveUp.set(id, now);
+  }
+
   private deliver(raw: string): void {
-    const reply = parseReply(raw);
-    if (reply === undefined) {
-      this.deps.log.warn('link.reply.unreadable', {});
+    const read = readReply(raw);
+    if (!read.ok) {
+      this.deps.log.warn('link.reply.unreadable', { requestId: read.id, message: read.problem });
+      if (read.id !== undefined) this.waiting.get(read.id)?.spoiled(read.problem);
       return;
     }
-    this.waiting.get(reply.id)?.(reply);
+    const waiter = this.waiting.get(read.reply.id);
+    if (waiter === undefined) this.logUnclaimed(read.reply);
+    else waiter.answer(read.reply);
+  }
+
+  /** A reply with nobody waiting: `late` when its ask gave up first (with
+   *  `ok`, an arena stands on that server with nobody coming), `unasked` when
+   *  this copy has no such ask. */
+  private logUnclaimed(reply: HostMatchReply): void {
+    const endedAt = this.gaveUp.get(reply.id);
+    this.deps.log.warn(endedAt === undefined ? 'link.reply.unasked' : 'link.reply.late', {
+      requestId: reply.id,
+      serverId: reply.serverId,
+      ok: reply.ok,
+      ...(reply.ok ? { arenaRoomId: reply.roomId } : { reason: reply.reason }),
+      lateMs: endedAt === undefined ? undefined : Date.now() - endedAt,
+    });
   }
 
   private async run(): Promise<void> {
@@ -224,7 +322,7 @@ export class ReplyInbox {
         if (raw !== null) this.deliver(raw);
       } catch (err) {
         // One line per outage, not one per turn.
-        if (!this.down) log.warn('link.replies', { state: 'failed', message: err instanceof Error ? err.message : 'unknown' });
+        if (!this.down) log.warn('link.replies', { state: 'failed', message: errorText(err) });
         this.down = true;
         await sleep(this.deps.retryDelayMs ?? 1000);
       }
@@ -233,11 +331,14 @@ export class ReplyInbox {
 }
 
 /** A reply is only believed if it is the asked server's, with a seat slot per
- *  captain, every seat naming that server's own address. */
-function replyFits(reply: HostMatchReply, server: GameServerAnnouncement, captains: number): boolean {
-  if (reply.serverId !== server.id) return false;
-  if (!reply.ok) return true;
-  return reply.seats.length === captains && reply.seats.every((s) => s === null || s.publicAddress === server.address);
+ *  captain, every seat naming that server's own address. Returns what does not
+ *  fit, or null when it all does. Pure. */
+function misfit(reply: HostMatchReply, server: GameServerAnnouncement, captains: number): string | null {
+  if (reply.serverId !== server.id) return `answered by server ${reply.serverId}`;
+  if (!reply.ok) return null;
+  if (reply.seats.length !== captains) return `${reply.seats.length} seats for ${captains} captains`;
+  const strays = reply.seats.filter((s) => s !== null && s.publicAddress !== server.address).length;
+  return strays === 0 ? null : `${strays} of ${captains} seats name another address`;
 }
 
 /** May a refusal be followed by asking the next server? */
@@ -247,6 +348,31 @@ function mayAskAnother(reason: HostRefusal): boolean {
 }
 
 const FAILED = (reason: FormFailure, refusals: HostRefusal[] = []): FormResult => ({ ok: false, error: FORM_FAILED_ERROR, reason, refusals });
+
+/** One server asked, as the log tells it. */
+interface Asked {
+  requestId: string;
+  serverId: string;
+  at: number;
+  /** What it answered, and how long that took, when it refused. */
+  refusal?: { reason: HostRefusal; ms: number };
+}
+
+/** What one `form` did, for its log lines. */
+interface Trace {
+  startedAt: number;
+  limitMs: number;
+  asked: Asked[];
+  /** What went wrong, in words: an error's message, or what did not fit. */
+  message?: string;
+}
+
+/** The ask a failure is about: the server whose refusal was not about room,
+ *  else the last one asked; undefined when nobody was. Pure. */
+function failedAsk(asked: readonly Asked[], reason: FormFailure): Asked | undefined {
+  const refused = reason === 'refused' ? asked.find((a) => a.refusal !== undefined && !isRoomRefusal(a.refusal.reason)) : undefined;
+  return refused ?? asked.at(-1);
+}
 
 export class MatchFormer {
   readonly inbox: ReplyInbox;
@@ -264,16 +390,18 @@ export class MatchFormer {
   }
 
   /** Ask for one match, once. Never rejects; always answers within the host
-   *  timeout (plus one registry read). */
-  async form(request: FormRequest): Promise<FormResult> {
+   *  timeout (plus one registry read). `ids` name the start in the log. */
+  async form(request: FormRequest, ids: StartIds = {}): Promise<FormResult> {
+    const trace: Trace = { startedAt: Date.now(), limitMs: this.deps.hostTimeoutMs ?? LINK_TIMING.hostTimeoutMs, asked: [] };
+    let result: FormResult;
     try {
-      const result = await this.ask(request);
-      this.logOutcome(request, result);
-      return result;
+      result = await this.ask(request, ids, trace);
     } catch (err) {
-      this.deps.log.warn('form.failed', { reason: 'error', message: err instanceof Error ? err.message : 'unknown' });
-      return FAILED('error');
+      trace.message = errorText(err);
+      result = FAILED('error');
     }
+    this.logOutcome(request, ids, result, trace);
+    return result;
   }
 
   private async candidates(request: FormRequest): Promise<GameServerAnnouncement[]> {
@@ -282,8 +410,8 @@ export class MatchFormer {
     return rankServers(live, { region: this.deps.region, pv: PROTOCOL_VERSION });
   }
 
-  private async ask(request: FormRequest): Promise<FormResult> {
-    const total = this.deps.hostTimeoutMs ?? LINK_TIMING.hostTimeoutMs;
+  private async ask(request: FormRequest, ids: StartIds, trace: Trace): Promise<FormResult> {
+    const total = trace.limitMs;
     const startBy = this.deps.hostStartByMs ?? LINK_TIMING.hostStartByMs;
     // What a server needs AFTER it starts: the gap between the two clocks.
     const buildMs = total - startBy;
@@ -295,11 +423,18 @@ export class MatchFormer {
     for (const server of await this.candidates(request)) {
       const left = deadline - Date.now();
       if (left <= buildMs) break; // no time for another full attempt
-      const reply = await this.askOne(server, request, left - buildMs, left);
-      if (reply === null) return FAILED('timeout', refusals);
+      const asked: Asked = { requestId: randomUUID(), serverId: server.id, at: Date.now() };
+      trace.asked.push(asked);
+      const heard = await this.askOne(server, request, ids, asked.requestId, left);
+      if (heard.kind !== 'reply') {
+        if (heard.kind === 'unbelieved') trace.message = heard.problem;
+        return FAILED(heard.kind, refusals);
+      }
+      const { reply } = heard;
       if (reply.ok) {
         return { ok: true, serverId: server.id, address: server.address, build: server.build, pv: server.pv, roomId: reply.roomId, seats: reply.seats };
       }
+      asked.refusal = { reason: reply.reason, ms: Date.now() - asked.at };
       refusals.push(reply.reason);
       if (!isRoomRefusal(reply.reason)) failure = 'refused';
       if (!mayAskAnother(reply.reason)) break;
@@ -307,16 +442,10 @@ export class MatchFormer {
     return FAILED(failure, refusals);
   }
 
-  /** One ask of one server: the reply, or null on a timeout (or a reply that
-   *  cannot be believed, which is treated as none). */
-  private async askOne(
-    server: GameServerAnnouncement,
-    request: FormRequest,
-    startByMs: number,
-    waitMs: number,
-  ): Promise<HostMatchReply | null> {
-    const { port, metaId } = this.deps;
-    const id = randomUUID();
+  /** One ask of one server, and how it ended. Rejects when Redis would not
+   *  take the ask. */
+  private async askOne(server: GameServerAnnouncement, request: FormRequest, ids: StartIds, id: string, waitMs: number): Promise<Heard> {
+    const { port, metaId, log } = this.deps;
     const message: HostMatchRequest = {
       v: LINK_VERSION,
       id,
@@ -330,32 +459,78 @@ export class MatchFormer {
       ...botTiersFor(request),
       captains: request.captains,
     };
+    const openKey = LINK_KEYS.hostOpen(id);
+    const openMs = Math.max(1, waitMs - REPLY_TRIP_MS);
+    // Before the ask, so a copy that dies waiting still leaves the request id.
+    log.info('form.ask', { ...ids, requestId: id, serverId: server.id, mode: request.mode, captains: request.captains.length, waitMs, openMs });
     // Listen BEFORE asking, so a fast reply always finds its waiter.
     const waiting = this.inbox.wait(id, waitMs);
-    await port.openRequest(LINK_KEYS.hostOpen(id), startByMs);
-    await port.pushRequest(LINK_KEYS.hostRequests(server.id), JSON.stringify(message), LINK_TIMING.mailboxTtlMs);
-    const reply = await waiting;
-    if (reply === null) return null;
-    return replyFits(reply, server, request.captains.length) ? reply : null;
+    try {
+      await port.openRequest(openKey, openMs);
+      await port.pushRequest(LINK_KEYS.hostRequests(server.id), JSON.stringify(message), LINK_TIMING.mailboxTtlMs);
+    } catch (err) {
+      this.inbox.cancel(id);
+      this.letGo(id, openKey);
+      throw err;
+    }
+    const heard = await waiting;
+    const problem = heard.kind === 'reply' ? misfit(heard.reply, server, request.captains.length) : null;
+    if (heard.kind === 'reply' && problem === null) return heard;
+    this.letGo(id, openKey);
+    return problem === null ? heard : { kind: 'unbelieved', problem };
   }
 
-  /** Counts only: no callsign, no session id. */
-  private logOutcome(request: FormRequest, result: FormResult): void {
+  /** Nobody is waiting on this ask any more: drop its key, so a server that is
+   *  late sees so. Not awaited — the captains' answer does not wait on it, and
+   *  the key's own expiry is the backstop. */
+  private letGo(requestId: string, openKey: string): void {
+    void this.deps.port.closeRequest(openKey).catch((err: unknown) => {
+      this.deps.log.warn('form.letGo', { state: 'failed', requestId, message: errorText(err) });
+    });
+  }
+
+  /** Ids and counts only: no callsign, no session id, no seed text. */
+  private logOutcome(request: FormRequest, ids: StartIds, result: FormResult, trace: Trace): void {
+    if (result.ok) this.logFormed(request, ids, result, trace);
+    else this.logNotFormed(request, ids, result.reason, trace);
+  }
+
+  private logFormed(request: FormRequest, ids: StartIds, result: Extract<FormResult, { ok: true }>, trace: Trace): void {
     const { log } = this.deps;
-    if (!result.ok) {
-      const fields = { reason: result.reason, mode: request.mode, captains: request.captains.length, refusals: result.refusals.join(',') };
-      // No room is the match waiting, not a failure: its own line, at info.
-      if (wantsRoom(result)) log.info('form.noRoom', fields);
-      else log.warn('form.failed', fields);
-      return;
-    }
     const seated = result.seats.filter((s) => s !== null).length;
-    log.info('form', {
+    const refused = result.seats.length - seated;
+    const fields = {
+      ...ids,
+      requestId: trace.asked.at(-1)?.requestId,
       serverId: result.serverId,
       arenaRoomId: result.roomId,
       mode: request.mode,
       seated,
-      refused: result.seats.length - seated,
-    });
+      refused,
+      elapsedMs: Date.now() - trace.startedAt,
+    };
+    // A captain without a seat is told the match failed.
+    if (refused > 0) log.warn('form', fields);
+    else log.info('form', fields);
+  }
+
+  private logNotFormed(request: FormRequest, ids: StartIds, reason: FormFailure, trace: Trace): void {
+    const { log } = this.deps;
+    const about = failedAsk(trace.asked, reason);
+    const fields = {
+      ...ids,
+      requestId: about?.requestId,
+      serverId: about?.serverId,
+      reason,
+      message: trace.message,
+      elapsedMs: Date.now() - trace.startedAt,
+      limitMs: trace.limitMs,
+      mode: request.mode,
+      captains: request.captains.length,
+      refusals: trace.asked.flatMap((a) => (a.refusal === undefined ? [] : [{ serverId: a.serverId, requestId: a.requestId, ...a.refusal }])),
+    };
+    // No room is the match waiting, not a failure: its own line, at info.
+    if (reason === 'no-room') log.info('form.noRoom', fields);
+    else log.warn('form.failed', fields);
   }
 }

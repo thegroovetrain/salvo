@@ -205,7 +205,7 @@ import { dispersionShellSeed, keyedStreamSeed, offlineDispersionKey } from './di
 import { paintSalt, paintSaltKey, type PaintKind } from './paintSalt.js';
 import { BotController } from './ai/botDriver.js';
 import { makeBotPort } from './botPort.js';
-import { navCacheFor, type NavCache } from './navCache.js';
+import { navCacheFor, supplyNav, type NavCache, type ReadyNav } from './navCache.js';
 import type { AnyProfileId, BotTickEntry } from './ai/types.js';
 import { closeBotPass, observeBot } from './perception.js';
 import { SPAWN_ISLAND_CLEARANCE, islandClearance, isSpawnClear, pickSpawn, pickSupplySpot } from './spawn.js';
@@ -274,6 +274,14 @@ function grindKey(attackerId: string | undefined, victimId: string): string {
 
 const GRIND_KEY_PREFIX = 'grind:';
 
+/** The World's map: the finished one it was handed (with its nav data, when
+ *  that came too), else the one it generates from the seed. */
+function worldMap(seed: number, opts: WorldOptions): GameMap {
+  if (opts.map === undefined) return generateMap(seed);
+  if (opts.nav !== undefined) supplyNav(opts.map, opts.nav);
+  return opts.map;
+}
+
 /**
  * Injectable engine registries (Story 2.5). Production omits both (the empty
  * shared HOOK_REGISTRY; the FULL shared CATALOG as of Story 8.1); tests
@@ -282,6 +290,17 @@ const GRIND_KEY_PREFIX = 'grind:';
  * enter the production hook registry).
  */
 export interface WorldOptions {
+  /**
+   * THE FINISHED MAP of this World's seed, made elsewhere (the map maker,
+   * shared/src/mapStock.ts): the World uses it and generates nothing. It must
+   * be the map `generateMap(seed)` gives — every client builds that one from
+   * the seed. Absent = the World generates it, as every test and offline run
+   * does.
+   */
+  map?: GameMap;
+  /** `map`'s nav grid and distance raster, made with it: the bots' nav cache
+   *  then builds neither. Read only beside `map`. */
+  nav?: ReadyNav;
   hookRegistry?: HookRegistry;
   catalog?: Catalog;
   /**
@@ -2460,7 +2479,7 @@ export class World {
     this.supply = new SupplyField(this.dispersionKey);
     this.paintKey = paintSaltKey(this.dispersionKey);
     this.seed = seed;
-    this.map = generateMap(seed);
+    this.map = worldMap(seed, opts);
     this.rng = mulberry32((seed ^ 0x9e3779b9) >>> 0); // spawn stream, decorrelated from mapgen
     // The match's one spawn-lattice phase — see the field's doc for why it gets
     // its own stream rather than a draw off this.rng.

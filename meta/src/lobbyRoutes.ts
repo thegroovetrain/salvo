@@ -58,8 +58,8 @@ import {
 } from '@salvo/shared';
 import type { LobbyActionResult, LobbyJoinResult } from './lobbyService.js';
 import type { CreateGate } from './createThrottle.js';
-import { admitCreate, captainFrom, enterBody } from './play.js';
-import { guarded, isBag, refuse, streamTicket, type Bag, type Handler } from './queueRoutes.js';
+import { admitCreate, captainFrom, enterBody, refuse } from './play.js';
+import { guarded, isBag, streamTicket, type Bag, type DoorLog, type Handler } from './queueRoutes.js';
 import { openSse, type SseStream } from './sse.js';
 
 /** The slice of LobbyService the routes use. */
@@ -83,6 +83,7 @@ export interface LobbyStreamHolder {
 }
 
 export interface LobbyRouteDeps {
+  log: DoorLog;
   lobbies: LobbyDoor;
   streams: LobbyStreamHolder;
   /** THE DOOR (AC 7) — runs before every lobby route, the stream included. */
@@ -188,21 +189,21 @@ function streamHandler(streams: LobbyStreamHolder): Handler {
 }
 
 export function lobbyRouter(deps: LobbyRouteDeps): Router {
-  const { lobbies, streams } = deps;
+  const { lobbies, streams, log } = deps;
   const router = express.Router();
   router.use(deps.door);
   // A lobby request is a handful of short strings.
   router.use(express.json({ limit: '4kb' }));
-  router.post('/create', guarded(createHandler(lobbies, deps.admitCreate)));
-  router.post('/join', guarded(joinHandler(lobbies)));
-  router.post('/ready', guarded(actionHandler(booleanAt('ready'), (ticket, ready) => lobbies.ready(ticket, ready))));
-  router.post('/seed', guarded(actionHandler(textAt('text'), (ticket, text) => lobbies.seed(ticket, text))));
-  router.post('/bot/fill', guarded(actionHandler(tierAt, (ticket, tier) => lobbies.fillBots(ticket, tier))));
-  router.post('/bot/add', guarded(actionHandler(slotAndTier, (ticket, v) => lobbies.addBot(ticket, v.slot, v.tier))));
-  router.post('/bot/tier', guarded(actionHandler(botAndTier, (ticket, v) => lobbies.setBotTier(ticket, v.bot, v.tier))));
-  router.post('/remove', guarded(actionHandler(textAt('id'), (ticket, id) => lobbies.remove(ticket, id))));
-  router.post('/start', guarded(actionHandler(() => true, (ticket) => lobbies.startNow(ticket))));
-  router.post('/leave', guarded(leaveHandler(lobbies)));
-  router.get('/stream', guarded(streamHandler(streams)));
+  router.post('/create', guarded(log, 'lobby/create', createHandler(lobbies, deps.admitCreate)));
+  router.post('/join', guarded(log, 'lobby/join', joinHandler(lobbies)));
+  router.post('/ready', guarded(log, 'lobby/ready', actionHandler(booleanAt('ready'), (ticket, ready) => lobbies.ready(ticket, ready))));
+  router.post('/seed', guarded(log, 'lobby/seed', actionHandler(textAt('text'), (ticket, text) => lobbies.seed(ticket, text))));
+  router.post('/bot/fill', guarded(log, 'lobby/bot/fill', actionHandler(tierAt, (ticket, tier) => lobbies.fillBots(ticket, tier))));
+  router.post('/bot/add', guarded(log, 'lobby/bot/add', actionHandler(slotAndTier, (ticket, v) => lobbies.addBot(ticket, v.slot, v.tier))));
+  router.post('/bot/tier', guarded(log, 'lobby/bot/tier', actionHandler(botAndTier, (ticket, v) => lobbies.setBotTier(ticket, v.bot, v.tier))));
+  router.post('/remove', guarded(log, 'lobby/remove', actionHandler(textAt('id'), (ticket, id) => lobbies.remove(ticket, id))));
+  router.post('/start', guarded(log, 'lobby/start', actionHandler(() => true, (ticket) => lobbies.startNow(ticket))));
+  router.post('/leave', guarded(log, 'lobby/leave', leaveHandler(lobbies)));
+  router.get('/stream', guarded(log, 'lobby/stream', streamHandler(streams)));
   return router;
 }

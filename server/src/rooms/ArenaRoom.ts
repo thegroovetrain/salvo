@@ -1,5 +1,9 @@
 // Thin Colyseus adapter around the plain-TS World simulation + Match state
-// machine. All game logic lives in game/ — this room only bridges: joins/
+// machine. A ROOM EXISTS BEFORE ITS MAP (rooms/loadingStage.ts): onCreate
+// returns at once and asks the map source for the map; the World, the Match,
+// the bots and the timestep are built when it arrives (`installMap`), and the
+// captains who joined meanwhile are admitted then, in join order.
+// All game logic lives in game/ — this room only bridges: joins/
 // leaves <-> roster schema + match roster notifications, "i" input bytes ->
 // World's input store, fixed steps -> match update + per-client frames, and
 // implements the Match side-effect hooks (lock/unlock/broadcast/disconnect).
@@ -20,6 +24,7 @@ import {
   sanitizeHornId,
   zoneGroups,
   isShiftId,
+  type LoadingMsg,
   type RequeueMsg,
   type ResultsMsg,
   type MatchPhase,
@@ -59,6 +64,8 @@ import {
   type SpawnPose,
 } from './roomOptions.js';
 import { tierDealerFor, type TierDealer } from './botTiers.js';
+import { LoadingStage, type PendingCaptain } from './loadingStage.js';
+import { getMapSource, type ReadyMap } from '../mapSource.js';
 
 const SIM_DT_MS = CONFIG.tick.simDtMs; // 50ms fixed step (20Hz)
 const INTERVAL_MS = 1000 / 60; // setTimestep cadence
@@ -214,6 +221,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private world!: World;
   /**
+   * THE LOADING STAGE: non-null from onCreate until the room's map is
+   * installed — and for good in a room that ended without one. WHILE IT IS
+   * NON-NULL THERE IS NO `world` AND NO `match`: every method that reads either
+   * and can run before the map checks this first. Null in a room a test built
+   * by hand without onCreate.
+   */
+  private loading: LoadingStage<Client, JoinOptions> | null = null;
+  /**
    * The room's BOT-FLEET stream — seeded ONCE per room from mapSeed
    * decorrelated by a fresh mixing constant (distinct from world.ts's
    * spawn/upgrade streams). Born as the Regatta hue stream (Story 1.12);
@@ -299,27 +314,158 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // sandbox room, DoS via huge minHumans/countdownMs/resultsMs, or desync
     // the server's storm from what honest clients render.
     const devEnabled = process.env.HC_DEV_OPTIONS === '1';
-    const { sanitized, rejectedKeys } = sanitizeRoomOptions(options, devEnabled);
+    const { sanitized: input, rejectedKeys } = sanitizeRoomOptions(options, devEnabled);
+    // SOLO VS AI (Story 6.5): a one-captain cohort. Both fields are DERIVED
+    // here rather than taken from matchOverride — that is the dev-gated door,
+    // and this is a production mode. expectedCaptains 1 is what makes the
+    // boarding gate arm on the single human's join (and what locks the room at
+    // birth); minHumans 1 is what lets the countdown arm at all.
+    const sanitized: SanitizedRoomOptions = input.solo ? { ...input, expectedCaptains: 1 } : input;
 
-    // mapSeed pins the deterministic map: dev-only (HC_DEV_OPTIONS-gated like
-    // the other overrides) for latency-harness smokes, OR the private lobby's
-    // host seed (cycle 167, ruling 3), admitted only under the server's link
-    // ticket. Every other room rolls a random seed.
-    const seed = sanitized.mapSeed ?? (Math.random() * 0xffffffff) >>> 0;
-    this.world = this.buildWorld(seed, sanitized);
-
+    const stage = new LoadingStage<Client, JoinOptions>();
+    this.loading = stage;
+    // Registers the room's metrics: from here it counts under the hard cap,
+    // map or no map.
     this.initOperability(rejectedKeys);
 
     // Core attaches its dispose handling only after onCreate returns — a
     // throw below would otherwise strand the metrics registration forever
     // (no onDispose ever runs for a room that failed to create).
     try {
-      this.finishCreate(sanitized, seed);
+      this.openRoom(sanitized);
+      this.requestMap(stage, sanitized);
     } catch (err) {
+      stage.over = true;
       this.metrics?.unregister();
       this.metrics = null;
       throw err;
     }
+  }
+
+  /**
+   * Everything a room is BEFORE ITS MAP: its state, its lock, its listing and
+   * its message handlers. No World, no Match and no timestep — those are
+   * `installMap`'s.
+   */
+  private openRoom(sanitized: SanitizedRoomOptions): void {
+    // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
+    // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
+    // it means the cohort was fixed at the instant the match formed — so the
+    // room is locked here rather than at startCountdown, and Match never
+    // unlocks it again.
+    //
+    // Locking does NOT interfere with the seats the link is about to reserve:
+    // _reserveSeat checks maxClients and never consults `locked`, and the join
+    // path consumes a reservation without testing it either. Verified against
+    // @colyseus/core 0.18.13 (Room.mjs:1302-1304 — the only gate is
+    // hasReachedMaxClients()).
+    //
+    // In production this is defence in depth — ArenaRoom.onAuth already refuses
+    // every direct create or join without HC_DEV_OPTIONS — but it makes the guarantee
+    // STRUCTURAL rather than a property of one door being shut.
+    if (sanitized.expectedCaptains !== undefined) void this.lock();
+
+    // mapSeed and mapRadius read 0 until the map is installed; the welcome a
+    // captain is sent then carries both.
+    this.state = new ArenaState();
+
+    // LISTING metadata for the link's census (Story 6.6). This is the ONLY place the
+    // arena's mode is written down, and it goes on the ROOM LISTING — never
+    // into the World, the Match or anything under game/, which still never
+    // learns what kind of door created it (Story 6.5's boundary).
+    //
+    // FREE at create time: setMetadata skips its driver.persist while
+    // `_internalState` is CREATING, and core only flips that to CREATED after
+    // onCreate returns (@colyseus/core 0.18.13 MatchMaker.mjs:307). It assigns
+    // `_listing.metadata` in place on the live listing, and the create-time
+    // `driver.persist(listing, true)`
+    // that runs right after onCreate carries the metadata with it. So this
+    // costs zero extra driver writes — one write, as before.
+    this.mode = ArenaRoom.listingModeOf(sanitized);
+    this.publishListing();
+
+    this.onMessageBytes(MSG.input, (client: Client, bytes: unknown) => this.onInputMessage(client, bytes));
+    this.onMessage(MSG.spend, (client: Client, raw: unknown) => this.onSpendMessage(client, raw));
+    this.onMessage(MSG.ping, (client: Client, raw: unknown) => this.onPongMessage(client, raw));
+    this.onMessage(MSG.loaded, (client: Client) => this.onLoadedMessage(client));
+  }
+
+  /**
+   * Ask the map source for this room's map (mapSource.ts). A LINKED server's
+   * source answers later, off this call: the room stays in its loading stage
+   * meanwhile. A server with no Redis has the LOCAL source, which answers
+   * before `request` returns — such a room is live when onCreate returns.
+   *
+   * mapSeed pins the deterministic map: dev-only (HC_DEV_OPTIONS-gated like
+   * the other overrides) for latency-harness smokes, OR a trusted bag's. A
+   * private lobby's host seed arrives as TEXT (cycle 167, ruling 3), admitted
+   * only under the server's link ticket. Every other room gets a random map.
+   */
+  private requestMap(stage: LoadingStage<Client, JoinOptions>, sanitized: SanitizedRoomOptions): void {
+    stage.creating = true;
+    const cancel = getMapSource().request(
+      { log: this.log, mapSeed: sanitized.mapSeed, seedText: sanitized.seedText },
+      {
+        seed: (seed) => this.onMapSeed(stage, seed),
+        ready: (map) => this.onMapReady(stage, sanitized, map),
+        unavailable: () => this.onMapUnavailable(stage),
+      },
+    );
+    stage.creating = false;
+    if (!stage.over) stage.cancel = cancel;
+    // The local source installed the map inside the call and it threw: the
+    // create fails, as it did when onCreate built the World itself.
+    if (stage.failure !== undefined) throw stage.failure.error;
+  }
+
+  /** The seed is known (before the map, or changed): tell every captain held
+   *  so far, so their browsers build the map meanwhile. */
+  private onMapSeed(stage: LoadingStage<Client, JoinOptions>, seed: number): void {
+    if (stage.over || stage.seed === seed) return;
+    stage.seed = seed;
+    for (const held of stage.captains) this.sendLoading(held.client, seed);
+  }
+
+  /** Best effort: a captain the seed could not be sent to still gets the
+   *  welcome, whose seed is the one that counts. */
+  private sendLoading(client: Client, mapSeed: number): void {
+    try {
+      const msg: LoadingMsg = { mapSeed };
+      client.send(MSG.loading, msg);
+    } catch (err) {
+      this.warnQuietly('room.loadingSendFailed', err);
+    }
+  }
+
+  /**
+   * The map arrived. NOTHING MAY THROW OUT OF HERE: on a linked server this is
+   * called from the map source's own promise chain. A room that was disposed or
+   * gave up meanwhile ignores it.
+   */
+  private onMapReady(stage: LoadingStage<Client, JoinOptions>, sanitized: SanitizedRoomOptions, map: ReadyMap): void {
+    if (stage.over) return;
+    try {
+      this.installMap(stage, sanitized, map);
+    } catch (err) {
+      stage.over = true;
+      stage.failure = { error: err };
+      if (stage.creating) return; // onCreate throws it (requestMap)
+      try {
+        this.log.error('room.installFailed', describeError(err));
+      } catch {
+        /* diagnostics are best-effort */
+      }
+      void this.disconnect();
+    }
+  }
+
+  /** No map could be had (mapSource.ts logged `map.unavailable`): the room
+   *  ends. A captain held here sees their connection close before any welcome,
+   *  which the client already answers with its own words. */
+  private onMapUnavailable(stage: LoadingStage<Client, JoinOptions>): void {
+    if (stage.over) return;
+    stage.over = true;
+    void this.disconnect();
   }
 
   /**
@@ -344,7 +490,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * per-ship state is the only draw input, and the take ledger never leaves
    * the World.
    */
-  private buildWorld(seed: number, sanitized: SanitizedRoomOptions): World {
+  private buildWorld(sanitized: SanitizedRoomOptions, ready: ReadyMap): World {
     const zoneCfg = sanitized.zoneOverride ?? CONFIG.zone;
     const zoneSeeds = Array.from({ length: zoneGroups(zoneCfg) }, () => (Math.random() * 0xffffffff) >>> 0);
     // The pseudonym seed is fresh per-room adapter entropy (the zoneSeeds
@@ -354,7 +500,11 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // SANITIZED matchOverride — the dev-gated door — not off the Match, so a
     // sandbox room (no Match) honours them too. Undefined on every production
     // room.
-    return new World(seed, zoneCfg, {
+    return new World(ready.seed, zoneCfg, {
+      // THE FINISHED MAP (and, from the map maker, its nav data): the World
+      // generates nothing.
+      map: ready.map,
+      nav: ready.nav,
       zoneSeeds,
       pseudonymSeed: (Math.random() * 0xffffffff) >>> 0,
       // Story 11.1 review fix: the per-room DISPERSION KEY — 32 random bytes,
@@ -436,14 +586,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     });
   }
 
-  /** The post-operability remainder of room creation (see onCreate's guard). */
-  private finishCreate(input: SanitizedRoomOptions, seed: number): void {
-    // SOLO VS AI (Story 6.5): a one-captain cohort. Both fields are DERIVED
-    // here rather than taken from matchOverride — that is the dev-gated door,
-    // and this is a production mode. expectedCaptains 1 is what makes the
-    // boarding gate arm on the single human's join (and, below, what locks the
-    // room at birth); minHumans 1 is what lets the countdown arm at all.
-    const sanitized: SanitizedRoomOptions = input.solo ? { ...input, expectedCaptains: 1 } : input;
+  /**
+   * THE MAP IS IN: build everything a match is — the World on the finished
+   * map, the Match, the bots — start the timestep, then admit the captains who
+   * joined while the room was loading, in join order.
+   */
+  private installMap(stage: LoadingStage<Client, JoinOptions>, sanitized: SanitizedRoomOptions, ready: ReadyMap): void {
+    const seed = ready.seed;
+    this.world = this.buildWorld(sanitized, ready);
     // The bot-fleet stream (born as the Story 1.12 hue stream): one mulberry32
     // per room, decorrelated from mapgen/spawn/upgrade streams by a
     // fresh mixing constant.
@@ -452,24 +602,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     if (!sanitized.matchOverride?.sandbox) {
       this.match = new Match(this.world, this.timings(sanitized), this.matchHooks(ArenaRoom.fillsNoShows(sanitized)));
     }
-    // A FORMED room is SEALED FROM BIRTH (Eric ruling 2026-08-15: "No more late
-    // arrivals"). expectedCaptains is set by "host this match" (Story 13.3), and
-    // it means the cohort was fixed at the instant the match formed — so the
-    // room is locked here rather than at startCountdown, and Match never
-    // unlocks it again.
-    //
-    // Locking does NOT interfere with the seats the link is about to reserve:
-    // _reserveSeat checks maxClients and never consults `locked`, and the join
-    // path consumes a reservation without testing it either. Verified against
-    // @colyseus/core 0.18.13 (Room.mjs:1302-1304 — the only gate is
-    // hasReachedMaxClients()).
-    //
-    // In production this is defence in depth — ArenaRoom.onAuth already refuses
-    // every direct create or join without HC_DEV_OPTIONS — but it makes the guarantee
-    // STRUCTURAL rather than a property of one door being shut.
-    if (sanitized.expectedCaptains !== undefined) void this.lock();
-
-    this.state = new ArenaState();
     this.state.mapSeed = seed;
     this.state.mapRadius = this.world.map.radius;
     // Idle full-map ring until the match activates and anchors the storm
@@ -497,29 +629,28 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const fleet = ArenaRoom.doorFleetSize(sanitized);
     if (fleet > 0) this.buildBotFleet(fleet);
 
-    // LISTING metadata for the link's census (Story 6.6). This is the ONLY place the
-    // arena's mode is written down, and it goes on the ROOM LISTING — never
-    // into the World, the Match or anything under game/, which still never
-    // learns what kind of door created it (Story 6.5's boundary).
-    //
-    // FREE at create time: setMetadata skips its driver.persist while
-    // `_internalState` is CREATING, and core only flips that to CREATED after
-    // onCreate returns (@colyseus/core 0.18.13 MatchMaker.mjs:307). It assigns
-    // `_listing.metadata` in place on the live listing, and the create-time
-    // `driver.persist(listing, true)`
-    // that runs right after onCreate carries the metadata with it. So this
-    // costs zero extra driver writes — one write, as before.
-    this.mode = ArenaRoom.listingModeOf(sanitized);
-    this.publishListing();
-
-    this.onMessageBytes(MSG.input, (client: Client, bytes: unknown) => this.onInputMessage(client, bytes));
-    this.onMessage(MSG.spend, (client: Client, raw: unknown) => this.onSpendMessage(client, raw));
-    this.onMessage(MSG.ping, (client: Client, raw: unknown) => this.onPongMessage(client, raw));
+    // THE LOADING STAGE ENDS HERE: from this line the room has a World, and a
+    // join takes the direct path.
+    stage.over = true;
+    this.loading = null;
 
     this.setTimestep((dt) => this.update(dt), INTERVAL_MS);
     // D1 RTT loop: ping every connected client on the room clock. The 'p'
     // channel rides the room-wide transport guard only (never the input store).
     this.clock.setInterval(() => this.sendPings(), CONFIG.net.pingIntervalMs);
+
+    for (const held of stage.drain()) this.admitHeld(held);
+  }
+
+  /** Admit one captain who joined while the room was loading. One captain's
+   *  failure costs that captain the seat, never the others theirs. */
+  private admitHeld(held: PendingCaptain<Client, JoinOptions>): void {
+    try {
+      this.admit(held.client, held.options, held.loaded);
+    } catch (err) {
+      this.warnQuietly('client.admitFailed', err);
+      held.client.leave(CloseCode.WITH_ERROR);
+    }
   }
 
   /**
@@ -540,6 +671,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * routing through a slow link).
    */
   private sendPings(): void {
+    if (this.loading !== null) return; // no World yet
     for (const client of this.clients) {
       if (client.state !== ClientState.JOINED) continue;
       const st = this.pingStateFor(client.sessionId);
@@ -573,6 +705,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * pruned) and malformed payloads are ignored — fail-closed, no state change.
    */
   private onPongMessage(client: Client, raw: unknown): void {
+    if (this.loading !== null) return; // no World yet (and no ping was sent)
     const st = this.pings.get(client.sessionId);
     const n = (raw as { n?: unknown } | null)?.n;
     if (!st || typeof n !== 'number') return;
@@ -594,7 +727,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.matchId = generateId();
     this.log = createLogger(
       { roomId: this.roomId, matchId: this.matchId, mode: MODE },
-      () => ({ tick: this.world.tick }),
+      // A room in its loading stage has no World, so no tick to stamp.
+      () => (this.loading === null ? { tick: this.world.tick } : {}),
     );
     if (rejectedKeys.length > 0) {
       this.log.warn('room.devOptionsRejected', { rejected: rejectedKeys });
@@ -613,6 +747,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * (monotonic), never the sim clock: a sim that falls behind real time must
    * not turn an honest 20 Hz stream into a flood (game/inputs.ts header). */
   private onInputMessage(client: Client, bytes: unknown): void {
+    if (this.loading !== null) return; // no World yet: nothing to steer
     this.world.submitInput(client.sessionId, decodeInput(bytes), performance.now());
   }
 
@@ -624,7 +759,19 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * cap — only the room-wide transport guard (maxMessagesPerSecond) applies.
    */
   private onSpendMessage(client: Client, raw: unknown): void {
+    if (this.loading !== null) return; // no World yet: nothing to spend
     this.world.spendPoint(client.sessionId, (raw as { choice?: unknown } | null)?.choice);
+  }
+
+  /**
+   * "MY GAME IS BUILT" (`MSG.loaded`, no payload — anything sent with it is
+   * never read). From a captain still held in the loading stage it is
+   * remembered and counted at admission; from a seated captain it goes to the
+   * Match's loaded gate, which counts it once. From anyone else it is nothing.
+   */
+  private onLoadedMessage(client: Client): void {
+    if (this.loading !== null) this.loading.markLoaded(client.sessionId);
+    else this.match?.captainLoaded(client.sessionId);
   }
 
   /**
@@ -877,7 +1024,38 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     };
   }
 
+  /**
+   * A captain's socket joined. WHILE THE ROOM IS LOADING the captain is held —
+   * no hull, no roster row — and told the seed if it is known, so the browser
+   * builds the map meanwhile; `installMap` admits the held captains in join
+   * order. Once the map is in, a join is admitted at once (and is sent no
+   * `MSG.loading`: its welcome follows in the same breath).
+   *
+   * The JOINING deadline and the listing are the SOCKET's, so they are armed
+   * and published here, once, whichever path the captain takes; everything
+   * about the captain's SEAT is `admit`'s, also once.
+   */
   onJoin(client: Client, options: JoinOptions = {}): void {
+    const stage = this.loading;
+    if (stage === null) {
+      this.admit(client, options, false);
+    } else {
+      stage.hold(client, options);
+      if (stage.seed !== undefined) this.sendLoading(client, stage.seed);
+      this.log.info('client.hold', { sessionId: client.sessionId });
+    }
+    this.armJoiningDeadline(client);
+    // The census (Story 6.6): the population moved. Publish-on-change, so a room
+    // whose roster is stable never writes to the driver again.
+    this.publishListing();
+  }
+
+  /**
+   * SEAT A CAPTAIN IN THE MATCH — the one path every captain takes, whether
+   * they joined a live room or were held through its loading stage. `loaded`:
+   * the captain already said their game is built, while held.
+   */
+  private admit(client: Client, options: JoinOptions, loaded: boolean): void {
     const classId = sanitizeClassId(options.cls);
     // A PRESENT-BUT-UNKNOWN class (the three retired ids included) is logged
     // once, the coerced-option style of the other doors (Story 10.4).
@@ -932,15 +1110,12 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
     client.send(MSG.welcome, this.buildWelcome(client.sessionId));
 
+    if (loaded) this.match?.captainLoaded(client.sessionId);
     this.match?.notifyRosterChanged();
 
     // The seat's Shift rides the join line (Story 10.4, replacing the gun):
     // ops-only, and a captain's OWN pick — never another client's.
     this.log.info('client.join', { sessionId: client.sessionId, shift });
-    this.armJoiningDeadline(client);
-    // The census (Story 6.6): the population moved. Publish-on-change, so a room
-    // whose roster is stable never writes to the driver again.
-    this.publishListing();
   }
 
   /**
@@ -1017,6 +1192,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * so this takes the warnQuietly posture every other room hook uses.
    */
   onReconnect(client: Client): void {
+    // A captain held in the loading stage is granted no reconnection (onDrop),
+    // so this cannot run before the map; were it to, there is no welcome yet.
+    if (this.loading !== null) return;
     this.frameWire.reset(client.sessionId); // a resumed client (maybe a fresh page) holds nothing: keyframe
     try {
       client.send(MSG.welcome, this.buildWelcome(client.sessionId));
@@ -1101,6 +1279,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // CONFIG.net.reconnectGraceSeconds later. Publishing now is what makes
     // `PLAYERS ONLINE` drop when the tab closes rather than a minute after.
     this.publishListing();
+    // WHILE LOADING there is no hull to keep sailing: no grace. Core calls
+    // onLeave next, which takes the captain off the pending list.
+    if (this.loading !== null) return;
     const ship = this.world.ships.get(client.sessionId);
     const policy = dropPolicy(
       this.match?.phase === 'active',
@@ -1158,6 +1339,15 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // routes straight here), a reconnection that expired, and room dispose.
     // Idempotent by publish-on-change, so the drop→leave pair costs one write.
     this.publishListing();
+    // A captain held in the loading stage is simply taken off the list: never
+    // spawned, no roster row. (A room that ended without a map keeps its
+    // stage, so its closing captains come through here too.)
+    if (this.loading !== null) {
+      if (this.loading.remove(client.sessionId)) {
+        this.log.info('client.leave', { sessionId: client.sessionId, code: code ?? null, held: true });
+      }
+      return;
+    }
     // Log only when the teardown actually removed something: with onDrop
     // defined, core can route one departure into onLeave through several
     // paths, and a repeat must stay silent (one info line per real leave).
@@ -1229,7 +1419,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     // Once a tick-error abort fired, stop attempting steps entirely — the
     // simulation interval keeps firing until this.disconnect() finishes
     // disposing the room, and re-stepping a broken world would just re-throw.
-    if (this.aborting) return;
+    if (this.aborting || this.loading !== null) return; // (no timestep runs while loading)
     this.accumulator = Math.min(this.accumulator + dtMs, MAX_ACCUMULATED_MS);
     while (this.accumulator >= SIM_DT_MS) {
       this.accumulator -= SIM_DT_MS;
@@ -1405,6 +1595,13 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
    * unless the tick-error path already claimed the shared abort guard.
    */
   onDispose(): void {
+    // DISPOSED WHILE LOADING (it emptied, or gave up on its map): stop waiting.
+    // A map that arrives after this is ignored.
+    const stage = this.loading;
+    if (stage !== null) {
+      stage.over = true;
+      stage.cancel();
+    }
     this.releaseDeparted(true); // no seat outlives the room, reaped or not
     if (this.match?.phase === 'active') this.emitMatchAbort('abandoned');
     this.metrics?.unregister();

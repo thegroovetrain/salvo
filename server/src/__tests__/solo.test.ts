@@ -118,6 +118,8 @@ function join(r: SoloRoom, id: string, options: Record<string, unknown> = {}): F
   const c = fakeClient(id);
   r.clients.push(c);
   r.onJoin(c, options);
+  // ...with their game already built (the loaded gate: loadedGate.test.ts).
+  r.match?.captainLoaded(id);
   return c;
 }
 
@@ -400,6 +402,7 @@ describe('bots one tick late — the failure the timing pin exists to catch', ()
     const calls: string[] = [];
     const m = new Match(w, TIMINGS, hooks(calls));
     w.addShip('alice', 'ALICE', undefined, undefined, undefined, undefined);
+    m.captainLoaded('alice');
     m.notifyRosterChanged();
     for (let i = 0; i < 10; i += 1) {
       w.step(DT);
@@ -418,6 +421,7 @@ describe('bots one tick late — the failure the timing pin exists to catch', ()
     const m = new Match(w, TIMINGS, hooks(calls));
     for (let i = 0; i < 5; i += 1) w.addBot(undefined, undefined);
     w.addShip('alice', 'ALICE', undefined, undefined, undefined, undefined);
+    m.captainLoaded('alice');
     m.notifyRosterChanged();
     for (let i = 0; i < 10; i += 1) {
       w.step(DT);
