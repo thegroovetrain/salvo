@@ -40,7 +40,7 @@ The basic mine. It explodes when an enemy sails over it, and the blast sets off 
 :::
 
 ::: entry captiveMines
-A torpedo waiting on the seabed. When an enemy comes in range, it launches at them and homes in on their engine noise. It can fire from farther away than they can see it, but you only get one per rack.
+A torpedo waiting on the seabed. When an enemy comes in range, it launches at them and homes in on their engine noise. It can fire from farther away than they can see it, but a rack holds fewer of them than other mines.
 :::
 
 ::: entry foulingMines
